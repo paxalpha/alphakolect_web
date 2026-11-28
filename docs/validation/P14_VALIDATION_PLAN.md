@@ -86,3 +86,16 @@ states to hold at once: `main` (TransactPay adapter, merged 11 November) and PR 
 **Pin rule (instruction from the parent session):** every assumption about P9 names an exact upstream SHA. For P14 that is
 `feat/p9-paystack` `7a80448022bd88d4c34d99645b4066f0b18aaf9d`. Anything cited from the Paystack work is re-read when that branch
 moves; the matrix cites the commit beside every provider-specific row.
+
+## 4. Existing state, in one view (what the first pass found)
+
+| Deliverable | State at the first pass |
+|---|---|
+| Legacy parity inventory | 190 routes, one row each: **KEPT 35, CHANGED 48, DROPPED 22, DEFERRED 71, UNPLACED 14**. 18 legacy defects listed (X1 to X18): **11** shown gone by an existing test (found by title), **3** partly, **2** unverified (X14, X15), **2** deferred to P10 |
+| Traceability matrix | 50 rows: **18 COVERED** (5 read to body depth), 8 PARTIAL, 1 GAP, 12 NOT BUILT, 4 EXTERNAL, 6 PROCESS, 1 pointer. All 11 billing and loan rules are unbuilt |
+| Security review | 12 review items startable against `main`; 14 adversary cases written; final acceptance waits for P10 to P13 and P15 |
+| Integration | 16 journeys; J-01 to J-10 can run on `main` with the fake provider; J-11 to J-16 wait |
+| UAT | 17 scripts designed; S-01 to S-11 and S-17 can be dry-run now; nothing can be signed until features and a staging environment exist |
+| Problems found | 20 recorded (`PROBLEMS_LOG.md`): 6 contradictions between documents, 4 stale assumptions, 7 gaps, 3 risks |
+| Owner questions | 10 on `docs/business/P14_OWNER_UAT.md`, each with a suggestion; none answered |
+

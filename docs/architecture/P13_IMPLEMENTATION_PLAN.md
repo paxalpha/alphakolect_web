@@ -138,3 +138,36 @@ apps/web/
 3. Modules import the design system and `src/api`/`src/session`, never each other's internals; shared pieces go to `components/` or `src/lib/`.
 4. No import from `legacy/`. Porting copies the file (§2.3).
 5. No reference to a `process.env` value outside `src/env.ts`.
+
+## 4. Design system and routing
+
+### 4.1 Design system
+
+- **Tokens first.** Colours, type scale, spacing, radius, shadow and motion are CSS variables in one `globals.css`, light and dark. They are extracted from the legacy stylesheets (`globals.css`, `global.css`, `admin/global2.css`, `tailwind.config.js`) by reading the values actually used, not by redrawing the interface. The look the owner knows is the baseline; any visual change is listed in the port ledger and shown to the owner before it ships (question Q8).
+- **One kit, two shells.** The kit (`components/ui`): button (loading state replaces `LoadingButton`), input, select (ported from `src/components/ui/select.tsx`), checkbox, switch, textarea, phone input (the legacy `react-phone-input-2` use is replaced or wrapped), money input (decimal string, kobo-safe), date input, modal, drawer, toast, tabs, table with cursor pagination, badge/status chip, empty state, error state, skeleton, confirm dialog with reason field (for deactivations and reversals that require a reason). Two shells: merchant and platform, visually related, differently labelled; the legacy merchant and admin layouts become these.
+- **States are part of the component.** Every data component has loading, empty, error (by envelope code) and forbidden variants, so a screen cannot ship with only the happy path.
+- **Accessibility floor.** Keyboard operable, visible focus, labelled controls, error text associated with fields, colour contrast AA, reduced-motion respected, dialogs trap focus. Checked by axe in component tests and in Playwright (§8).
+- **Copy.** Plain-language messages from the API's refusal catalog (`P5_OWNER_REFUSAL_MESSAGES.md`) are shown as returned; the client maps `error.code` to a title and an action, never parses `message`. Provider names do not appear in UI copy ("bank transfer into your Live wallet", not a provider's name), so the Paystack change touches no screen.
+- **Responsive.** The legacy dashboard is desktop-first. Target: merchant dashboard works from 360 px (agents and owners use phones), platform console from 768 px. Marketing is fully responsive.
+
+### 4.2 Route structure
+
+Route groups follow the audiences (ADR-14 D7: web = platform and merchant). Names below are the target; the legacy path each replaces is in §2.1.
+
+| Group | Routes | Guard |
+|---|---|---|
+| `(marketing)` | `/`, `/pricing`\*, `/financial`, `/agents`, `/customers`, `/contact`, `/help`, `/help/[id]` | none; \* pricing waits for P10 |
+| `(auth)/merchant` | `/merchant/signup`, `/merchant/verify-email`, `/merchant/login`, `/merchant/login/select` (membership choice, T4), `/merchant/forgot-password`, `/merchant/reset-password`, `/merchant/change-password` | none; redirect away if already signed in |
+| `(auth)/staff` | `/staff/accept-invitation`, `/staff/setup-password` (account setup link), staff sign in reuses `/merchant/login` | as above |
+| `(auth)/platform` | `/platform/login`, `/platform/mfa`, `/platform/mfa/enrol`, `/platform/setup-password`, `/platform/forgot-password`, `/platform/reset-password` | as above; MFA states from `LoginResponse.status` |
+| `(merchant)` | `/dashboard`\*\*, `/customers`, `/customers/[id]`, `/packages`, `/collections`, `/remittances`, `/accounting/{accounts,journal,statements,reports}`, `/branches`, `/team` (members and invitations), `/roles`, `/agents`, `/audit`, `/settings`, `/wallet`\*, `/subscription`\*, `/loans`\*, `/investments`\* | merchant session; each route also needs its permission (hint only) |
+| `(platform)` | `/platform`, `/platform/merchants`, `/platform/merchants/[id]`, `/platform/staff`, `/platform/audit`, `/platform/payments`\*, `/platform/billing`\*, `/platform/verifications`\*, `/platform/wallet-parameters`\*, `/platform/support`\*, `/platform/settings` | platform session |
+
+\* built only when the module's gate is open (§6); \*\* waits for an aggregate endpoint (§6.3, G2). A gated route **does not exist** in the build until its gate opens: it is not shipped behind a flag, so a missing API can never be reached by URL.
+
+Rules for routes:
+
+- The URL carries no tenant: no `merchantId` in any merchant path. Platform routes that address a merchant use the id the API lists; the API decides whether the caller may see it (404 otherwise).
+- Deep links survive sign-in: a `next` parameter holds a same-origin path only (validated against an allow-list pattern; anything else is dropped), never a full URL.
+- 401, 403 (`WRONG_AUDIENCE`, `FORBIDDEN`), 404 and 5xx have their own pages and are the same for a missing resource and a foreign one (A8: no existence leak).
+- `error.tsx` and `not-found.tsx` per group; every page has a `<title>`; no page sets a request id the server did not return.

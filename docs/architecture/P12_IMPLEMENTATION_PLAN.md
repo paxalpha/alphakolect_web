@@ -513,3 +513,25 @@ P12 is **technically complete** when every item below is true on one head of PR 
 
 **What P12 does not assume of P9 on `7a80448`:** the shape of `create_order` after the Paystack change. The plan pins the *current* merged signature and re-reads it when P9's Paystack branch is merged; any difference is a revision of §4.5.4 before code.
 
+## 12. Sequence and commits
+
+The order is dependency-first, each step a migration with its tests, or a small group of commits, never padded (lane rule 4). **No step starts before the reviewer rules on this plan and the project lead authorises implementation.**
+
+| Step | Content | Why here |
+|---|---|---|
+| 1 | Outbox: `jobs` tables and functions, `Outbox.enqueueWithin`, event catalog, tests, worker role grants | everything else emits events |
+| 2 | Scheduler: `jobs.schedules`, `runDueTasks`, the purge task for the outbox | later tasks register here |
+| 3 | Email port: the richer result, the stand-in provider, delivery state machine, templates module, suppression | before any real notification |
+| 4 | Dispatcher, deliveries, in-app notifications and their routes | the first consumer of 1 to 3 |
+| 5 | Delivery webhook and its tests | needs 3 |
+| 6 | Documents: purposes, tables, the object-store port, MinIO in compose and CI, upload, validation, signed access, audit, erasure | independent of 3 to 5; needs 1 and 2 for its tasks |
+| 7 | Support: tickets, messages, notes, lifecycle, routes, notifications | needs 4 and 6 |
+| 8 | KYC: tiers, versions, requests, review, `subject_tiers`, reads | needs 4 and 6 |
+| 9 | Limits: `reserve_limit`, `settle_limit`, usage, reservations, nightly recheck, the contract double | needs 8; **no `create_order` edit** |
+| 10 | Announcements and FAQs | last; can be cut |
+| 11 | Purge reminder task and its two alerts | needs 2 and 4 |
+| 12 | Integration of the limit check into `create_order` | needs P9 Paystack and P10 merged and the reviewer's ruling on the interface |
+| 13 | Runbook entries, `.env.example`, the closure record | last |
+
+Each step's own plan note (files, migration name, tests) goes in its first commit, and every step ends with its CI run read. Steps 1 to 5 can be reviewed as one batch, 6 alone, 7 to 11 as another, since a reviewer's time is a cost too; the reviewer may say otherwise.
+

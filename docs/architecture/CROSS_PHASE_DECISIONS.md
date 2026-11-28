@@ -34,3 +34,8 @@ A phase that needs a change to something it does not own **submits it to the own
 **Temporary precaution.** Until P10 demonstrates its own overlap safety, P15 may deploy the **billing workload** as one instance with stop-then-start releases. This is an operational limit on one workload, not the architecture.
 **P10 must demonstrate** (in CI, against database state, not process exit codes): different workers claiming different jobs; two workers competing for one job; duplicate delivery; retry after an interrupted run; termination mid-process; two attempts on the same subscription and period; rollback and recovery.
 **Owners.** P9 the claim and payment-processing guarantees. P10 billing idempotency. P15 runtime concurrency settings and deploy order. P14 the cross-phase concurrency scenarios.
+
+### D-02 Worker identities
+
+**Decision.** One reviewed worker image, separately configured runtime instances with separately scoped identities and credentials. The image is shared; credentials and database privileges are not. P15's proposal of a *payments* runtime (Paystack key) and a *platform* runtime (mail and storage credentials) is **approved as a principle**. The role name `alphakolect_jobs` and its implementation are **not** approved until the role matrix of D-07 exists.
+**Work.** P9, P12 and P15 agree, in one document owned by P15: which jobs belong to which runtime; which database objects and functions each role may use; which credentials each runtime receives; how roles are provisioned in every environment; how they are tested; how credentials are rotated and revoked. P12 then revises its relay grants to the agreed identity. P9's role check is revised to validate the agreed roles.

@@ -888,3 +888,41 @@ for P6's owner and the reviewer — **never worked around inside P11**.
 **separate** change adds the wallet disbursement, with its own hostile review (fee, stamp duty, late reversal: the payout
 dependency record, rows 1 to 8).
 
+
+## 20. Revision 3: the cross-phase decisions applied
+
+Source: the reviewer's cross-phase verdict as recorded in `docs/architecture/CROSS_PHASE_DECISIONS.md` on `feat/p9-paystack`
+at `3965061` (read with `git show` on 2026-11-28; **status of every decision there: adopted as recommended, subject to the
+reviewer's confirmation**; it authorises no implementation). This section **supersedes** any earlier statement of this plan
+that it contradicts; §20.6 lists exactly which.
+
+### 20.1 (D-06) The chart and template additions are a **submission to P6**, not a P11 migration
+
+P6 owns the canonical chart and the shared templates. P11 owns only its domain's accounting requirement. **This plan
+therefore adds nothing to `ledger.*` itself.** It submits the five items below to P6's foundation, to be written as a
+forward migration **by or for P6's owner**, reviewed against P6's rules (P6 plan §3.2, §4, P6-12: templates versioned,
+a version fixed once written). The reviewer's checklist is answered item by item.
+
+**Checked against `main` `031e4db` (`ledger.chart_template`, `ledger.posting_templates`, migration `20261023000100`) on 2026-11-28:**
+no account `5400` exists; no template named `cash.drawn_from_bank`, `loan.written_off_interest` or `loan.written_off_principal`
+exists; the identifiers are unused. *Not checked:* the P9 Paystack branch adds account `2290` (provider fees) and P10 may
+add others (a VAT account is mentioned in the decision register); **the parent must confirm that `5400` and these template
+codes collide with neither** before the submission is accepted.
+
+| # | Addition | Classification | Debit / credit direction | Purpose | Reversal handling | Needed by |
+|---|---|---|---|---|---|---|
+| S-1 | Account **`5400 Bad debts`**, merchant ledger | Expense; debit-normal; not non-negative (like `5100`–`5300`); not a control account (no subject) | Increases by a debit | The cost of a loan the business gives up on (Q10) | An account is never deleted; it is archived only at a zero balance (P6-14); but it is a *system* chart account, so never archived by a business. The entries that use it are reversed by their own domain command | Q10 only |
+| S-2 | Template **`loan.written_off_interest`** v1 | Reduces a liability (unearned interest) against the receivable | **Dr `2300`** Unearned loan interest / **Cr `1300`** customer | Write off the unearned remainder of the interest (`interest − earned`); no income is lost because none was earned | `ledger.post_reversal` of its entry, by the domain's own `reverse_write_off`, newest event only, mistakes only (recovery of a written-off loan is **not** designed) | Q10 only |
+| S-3 | Template **`loan.written_off_principal`** v1 | Expense against the receivable | **Dr `5400`** Bad debts / **Cr `1300`** customer | Write off the unpaid principal (the rest of the outstanding balance) | As S-2 | Q10 only |
+| S-4 | Template **`cash.drawn_from_bank`** v1 | Asset to asset | **Dr `1200`** Cash at office / **Cr `1000`** Cash at bank | The business takes cash out of its bank account to hand to a borrower (G-1). `1000` itself can hold funds only by `directors.funding` or `wallet.loaded` reversals, so a business that lends from bank cash first records the funding that put money there | `ledger.post_reversal`; the ledger refuses it if the cash has meanwhile been spent (`1200` is non-negative) | Needed by **any** cash loan funded from bank cash; **not Q10-dependent** |
+| S-5 | *(none)* — P11 needs no new account for investments, charges or interest | — | — | The existing `2120`, `5300`, `4200`, `4300`, `2300` suffice | — | — |
+
+A write-off is **two entries** because a template takes one amount (P6 §4): the interest part and the principal part; their
+sum is the outstanding balance, so `1300` returns to zero for the loan.
+
+**Migration order (requested position; the parent fixes it in the dependency graph before anything is written):** the
+register's order is P9, then **P6's additions (D-06)**, then P10 and P11. P11 asks for S-4 before its build step 4 (disbursement,
+if the reviewer accepts G-1) and S-1 to S-3 before its step 12 (only if the owner answers Q10 yes). **P11 writes none of
+them**, edits no ledger object in any of its migrations, and its build steps wait for the accepted submission. If P6's owner
+declines S-4, G-1 stands as a documented limit (a cash loan is refused when office cash is too low).
+

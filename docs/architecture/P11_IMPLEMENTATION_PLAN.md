@@ -390,3 +390,60 @@ answer without reading the books (the P6-8 posture).
   agents; P11 inherits it by registering its endpoints in the same matrix (A7, §14).
 - **Activity record (TA-14):** identifiers and amounts only, never a name or a free-text note's content (§7.3).
 
+## 7. Interfaces (D P11-14: the endpoint set; paths follow P6 and P8; amounts are kobo strings, ADR-11)
+
+Contracts are written first in `packages/contracts` (zod + the endpoint registry), the OpenAPI is regenerated and the
+`openapi:check` and the oasdiff breaking-change check run in CI. The frozen route map (99 operations at P8) grows by
+the endpoints below; the registry-parity test covers them. Money commands carry an `Idempotency-Key` (P6, P8-9).
+
+### 7.1 Merchant (business owner and staff)
+
+| Endpoint | Permission | Notes |
+|---|---|---|
+| `GET /v1/merchant/loan-products` · `POST` · `PATCH …/{productId}` | `loans.read` / `loans.manage` | rename or archive only (terms immutable) |
+| `GET /v1/merchant/loan-applications` · `GET …/{applicationId}` | `loans.read` | filters: customer, status, branch; cursor |
+| `POST /v1/merchant/loan-applications` | `loans.apply` | body: customer, product, requested amount, purpose, notes; `Idempotency-Key` |
+| `POST …/loan-applications/{applicationId}/approval` | `loans.approve` | fixes the terms (principal, interest, charge, frequency, instalments) and creates the loan, status `approved`; may approve a **lower** amount than requested (the approver names it), never higher |
+| `POST …/loan-applications/{applicationId}/rejection` · `…/cancellation` | `loans.approve` / `loans.apply` | reason required for a rejection |
+| `GET /v1/merchant/loans` · `GET …/{loanId}` | `loans.read` | the loan, its schedule (with overdue as a computed field), outstanding principal and interest, repayments |
+| `POST …/loans/{loanId}/disbursement` | `loans.disburse` | cash only (§5.5); posts §5.1; creates the schedule; `Idempotency-Key` |
+| `POST …/loans/{loanId}/disbursement/reversal` | `loans.disburse` | only while no posted repayment exists; reason required |
+| `POST …/loans/{loanId}/repayments` | `loans.repay` | body: amount, `source` (`cash` \| `collection_savings` \| `target_savings`), date received; posts §5.2–5.3; `Idempotency-Key` |
+| `POST …/loans/{loanId}/repayments/{repaymentId}/reversal` | `loans.repay` | newest posted repayment only (§5.8); reason required |
+| `POST …/loans/{loanId}/default` | `loans.approve` | marks `defaulted`; no entry |
+| `POST …/loans/{loanId}/write-off` | `loans.writeoff` | **only if Q10 is yes**; otherwise not registered |
+| `GET /v1/merchant/loans/overdue` | `loans.read` | instalments past due, by branch and customer; the read the P12 notifications will use |
+| `GET/POST /v1/merchant/investment-products` · `PATCH` | `investments.read` / `investments.manage` | as loan products |
+| `GET/POST /v1/merchant/investment-applications` · `GET …/{id}` | `investments.read` / `investments.approve` | applying and funding are one permission here (Q13 may split it) |
+| `POST …/investment-applications/{id}/approval` | `investments.approve` | **funds it**: posts `investment.created`, creates the investment; refused above the Collection balance |
+| `POST …/investment-applications/{id}/rejection` · `…/cancellation` | `investments.approve` | |
+| `GET /v1/merchant/investments` · `GET …/{investmentId}` | `investments.read` | status, maturity date, interest |
+| `POST …/investments/{investmentId}/withdrawal` | `investments.withdraw` | matured only; posts `investment.withdrawn`; `Idempotency-Key` |
+| `POST …/investments/{investmentId}/funding-reversal` | `investments.approve` | active only; reason required |
+
+Approving **is** a decision, not a request for the money: an approved loan holds no money and posts nothing until the
+disbursement command. A customer can be approved today and handed the cash tomorrow.
+
+### 7.2 Customer (mobile app; read only in P11)
+
+`GET /v1/customer/loans` · `GET /v1/customer/loans/{loanId}` (the schedule, what is still owed, repayments, overdue) and
+`GET /v1/customer/investments` · `GET …/{investmentId}`. No other write exists. (Applying from the app and repaying
+from the Live wallet are not delivered by P11: Q7, Q13, §5.4.)
+
+### 7.3 Errors and events
+
+| Errors (stable codes) | |
+|---|---|
+| `409` | `IDEMPOTENCY_KEY_REUSED`, `IDEMPOTENCY_IN_PROGRESS` (P6); `LOAN_STATE` (a command not allowed in the loan's status, e.g. repaying an `approved` loan); `ALREADY_REVERSED`; `RUNNING_LOAN_EXISTS` (Q6); `PRODUCT_NAME_TAKEN` |
+| `422` | `INSUFFICIENT_BALANCE` (office cash, or the savings wallet, or the Collection wallet for a charge or a funding); `OVERPAYMENT`; `PAYOUTS_OFF` (§5.5); `NOT_REVERSIBLE` (later repayments exist, §5.8); `AMOUNT_OUT_OF_RANGE` (the product's bounds); `PRODUCT_ARCHIVED`; `NOT_MATURED`; `CUSTOMER_INACTIVE` (P7-13) |
+| `404` | not found **or another business's** (never a `403` that reveals existence) |
+| `403` | the permission is missing, or the audience is wrong |
+
+Activity events (atomic, pattern A, **identifiers and amounts only**, TA-14), mirrored in the audit catalog: `loans.product_created`,
+`loans.product_updated`, `loans.application_created`, `loans.application_decided`, `loans.loan_disbursed`,
+`loans.disbursement_reversed`, `loans.repayment_recorded`, `loans.repayment_reversed`, `loans.loan_defaulted`,
+`loans.loan_written_off` (only with Q10), `investments.product_created`, `investments.product_updated`,
+`investments.application_created`, `investments.application_decided`, `investments.funded`, `investments.matured`,
+`investments.withdrawn`, `investments.funding_reversed`. A refusal by the database alone is recorded best effort (`…/denied`),
+as in P6 to P8.
+

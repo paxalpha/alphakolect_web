@@ -208,3 +208,35 @@ Otherwise D is unbilled with the first reason that applies: `billing_off`, `deac
 **The run** is one database function per business, with no lease and no claim (review decision 5). A worker task finds businesses with a date ready (`next_billing_on` reached) and calls the function for each, one transaction each, skipping a business whose row another run holds (`FOR NO KEY UPDATE SKIP LOCKED`). In one transaction, holding the business's `merchant_billing` row: decide the date; if invoiced, count agents for D's window (never "now"), pick the band and the version in force on D; insert the period row; move `next_billing_on`. The row lock serializes runs for a business and the primary key refuses a second row for a date, so a repeated run, or two at once, produce one row per business and date (a test). A business several dates behind gets one row per date; more than one late invoice at once is listed for the platform team. A business with no date yet (billing never switched on) is not touched; the preview computes without writing.
 
 **The upcoming charge (Q7).** From 7 days before `next_billing_on`, `GET /v1/merchant/subscription` returns `upcoming`: `billingOn`; `agentsSoFar` (the count for the window ending now, marked an estimate); the band and version in force on that date; the amount, or `awaitingPrice: true`; and `walletShort`, whether the Live wallet's balance is below what is owed for months not held plus the upcoming amount (the shortfall that would suspend, G2). A held month is shown separately as owed. It is not shown while billing is off or the business is exempt. With no wallet, it says so (H1).
+
+## 6. The charge (BR-10.3; P10-8, P10-10, P10-11)
+
+### 6.1 The principle and its preconditions
+
+A charge is **one database transaction** that, for every month a business owes and the plan says to take, posts `subscription.paid` in the business's ledger (Dr 5100 / Cr 1100) and `platform.subscription_received` in the platform's (Dr 1100 / Cr 4100), marks the invoices paid and restores access. Committed, all of it is true; not committed, none of it is. No provider is called, so there is no state between "taken" and "not taken" for anyone to recover from.
+
+A charge is attempted only when **all** of these hold, each checked **under the locks** of §6.2:
+
+1. `billing.settings.enabled` is true (§9);
+2. the business is neither `exempt` nor `deactivated` (§5.1, G1);
+3. **the business has an active Live wallet and so has the platform** (`payments.live_wallets.status = 'active'`). The second is required so the reconciler's sum stays whole (§1, C3); the first is H1's case;
+4. there is at least one `open` invoice;
+5. the business's 1100 holds at least what the plan says to take (§6.4).
+
+Anything else is a defined outcome (§6.6), never a half posting.
+
+### 6.2 The settle function, step by step
+
+One function, `billing.settle_merchant(merchant, trigger)`, executable by the worker's role alone. The business's "pay now" reaches it through a session-checked wrapper (§6.5). It is the only code that posts a subscription.
+
+1. **Unlocked reads, to know what to lock.** The business's billing row; its ledger and the platform's; the four accounts (business 1100 and 5100, platform 1100 and 4100, each with no subject); the two wallet rows. Nothing is decided from these reads.
+2. **Locks, in the category order** (§7): **category 14**, one `ledger.lock_projections(NULL, ...)` over all four accounts, sorted by id, across both ledgers (C1); **category 18**, the two `payments.live_wallets` rows `FOR SHARE`, sorted by id; **category 19**, `billing.settings` `FOR SHARE`, then the business's `merchant_billing` row `FOR NO KEY UPDATE`, then its invoice rows `FOR NO KEY UPDATE` in `billing_on` order.
+3. **Re-read under the locks:** the state and the `deactivated` mirror, `settings.enabled`, both wallets' status, and the open invoices, split into those **not held** (their sum is N) and those **held** (their sum is H).
+4. **Gates** (§6.1): any failing gate returns its outcome and writes nothing but, where §6.6 says so, an attempt row.
+5. **The sufficiency check:** read business 1100's projection balance, held under the lock from step 2. If it is below N, record the attempt `insufficient`, move `current` to `suspended`, and return the shortfall. Nothing is posted.
+6. **What to take:** every non-held invoice. Held invoices are added only when the balance covers N + H and their retry is due (§6.6).
+7. **Post, oldest first, each invoice through one internal function:** the business's entry, then the platform's, both through `ledger.post_template_locked` (the `_locked` core re-asserts the held projections with NOWAIT and waits for nothing). Any outcome other than `ok` from either, including `replayed`, `key_reused`, `insufficient_balance` and `inactive_account`, **raises an exception naming the invoice**. The exception rolls back the whole transaction, including the postings of earlier invoices in the loop. This is what makes "everything owed or nothing" structural (Q5, Q6).
+8. **Settle the books of the invoices:** mark each `paid` with `paid_at`, both entry ids and a cleared hold; if the business was `suspended`, move it to `current` (no non-held invoice remains by construction); record the attempt `paid`; write the activity events (`billing.invoice_paid` per invoice, `billing.restored` if access returned).
+9. **Commit.** Return the outcome and the invoices taken.
+
+A fault (step 7's exception) is recorded by a second, separate transaction, `billing.record_fault`, which the caller invokes after the rollback (§6.6). Recording a fault never needs the projections, so it takes only category 19.

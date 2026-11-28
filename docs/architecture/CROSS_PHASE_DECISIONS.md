@@ -39,3 +39,8 @@ A phase that needs a change to something it does not own **submits it to the own
 
 **Decision.** One reviewed worker image, separately configured runtime instances with separately scoped identities and credentials. The image is shared; credentials and database privileges are not. P15's proposal of a *payments* runtime (Paystack key) and a *platform* runtime (mail and storage credentials) is **approved as a principle**. The role name `alphakolect_jobs` and its implementation are **not** approved until the role matrix of D-07 exists.
 **Work.** P9, P12 and P15 agree, in one document owned by P15: which jobs belong to which runtime; which database objects and functions each role may use; which credentials each runtime receives; how roles are provisioned in every environment; how they are tested; how credentials are rotated and revoked. P12 then revises its relay grants to the agreed identity. P9's role check is revised to validate the agreed roles.
+
+### D-03 Billing notifications
+
+**Decision.** Three layers. **P10** owns what a billing event *means*: identity, type, subject, period, time, state, versioning. **P12** owns persistence, retry and delivery of any event, and the shared template engine. **P15** owns the runtime that executes delivery. P10 reviews billing-specific message content; P12 does not invent billing language and P10 does not build a transport.
+**Work.** P10 and P12 write one **event registry** (producer, consumers, payload version, deduplication identity, delivery policy, owner) with event names agreed in both plans, using a versioned naming convention. Neither plan is final until the names match.

@@ -284,3 +284,42 @@ Staging uses fixtures (the P1 fixtures) and the provider's test mode; it receive
 ### 8.7 Failover (the standby)
 
 Depends on Q-L1. With Option A the vendor's standby provides it, and the drill (b) triggers a failover in staging and measures the interruption. With Options B or C the lane writes the failover procedure and the drill proves it. In every case the application's connection handling must survive a failover (reconnect with back-off); that is tested in the I-jobs by stopping the database container mid-run and checking the API's readiness and the worker's recovery. [R; the worker's reconnect behaviour is **not yet verified** and is part of that test]
+
+## 9. Monitoring and alerting
+
+### 9.1 What must be watched
+
+From `TARGET_ARCHITECTURE` §28, the P5 obligations (E12b, c, f) and the P9 plan. Each row names the **signal** (what is measured), where it **comes from today** and the **gap**.
+
+| # | Alert | Signal | Source today | Gap |
+|---|---|---|---|---|
+| M1 | The API is down or unready | An external check of `GET /v1/health` through the proxy, every minute, from outside the host | route exists [V] | none; the monitor is infrastructure |
+| M2 | 5xx rate high | Proxy status counts (no addresses logged, F7) | proxy | proxy log format (§10.3) |
+| M3 | **Audit unavailable** (E12b) | `audit_write_failure`, `audit_validation_failure`, `audit_denial_write_failure` signals, and 500s on sign-in, refresh and MFA **together with** that signal | the signal is a logged field [V `audit-log.ts:39`] | log shipping and a rule that joins the signal and the 500s |
+| M4 | Worker not running or stuck | A worker **heartbeat**: the worker's last completed pass time | **none** (F8) | a small, reviewed addition: either a log line per pass read by the log rule, or a table the worker's function updates (a new function and grant: a P9/P10-lane change) [Q-L2] |
+| M5 | Pending payment orders older than N minutes; events stuck in `received`/`pending`; wallets stuck `provisioning` | counts of rows by status and age | rows exist (`provider_events_due_idx`, `live_wallets_due_idx`) [V] | `alphakolect_readonly` can read `live_wallets`, `payment_orders`, `provider_transactions`, `receipts` and `reconciliation_findings` but **has no grant on `provider_events`** (migration `…000100`, lines 292–297) [V], so wallets and orders can be counted that way, **events cannot**. And that role reads **across all tenants**, so giving it to a monitor gives the monitor every business's money rows. Both argue for a **counts-only definer function** the monitor's own narrow role executes; it is a new P9-area function [Q-L2] |
+| M6 | Reconciliation difference | `payments.reconciliation_findings` has an open row | table exists, readable by the readonly role [V] | the same counts-only function (a finding's existence, not its content); note P9-35: with T+1 settlement every deposit is a difference until settled, so this alert **will be noisy until the settlement-aware reconciliation (P9, not built) exists** |
+| M7 | Ledger projection mismatch | the nightly projection check (§20 job) | not in the P9 jobs list as built [A] | P6-area; the monitor reads its result |
+| M8 | Backups | newest base backup older than 26 h; WAL archive lag over 5 minutes; storage-side expiry not running; **monthly restore drill overdue** (§8.4) | none | a backup-side check, host-specific |
+| M9 | Certificates, disk, memory, CPU, connection counts, replication lag of the standby | host or vendor metrics | | host adapter |
+| M10 | Failed-login spikes, signup spikes (fake-signup detection, §28) | counts by audience per minute | the API logs them [A: confirm the event names] | log rule |
+| M11 | **The purge is due, or a copy is awaited, or a copy unreceived for 7 days** (E12f) | the purge's own state in the database (`audit:purge-reports` lists it) | the operator command exists [V] | a read-only status function, or the operator's own reminder (§9.3) |
+| M12 | The worker's database role drifted | a daily run of `worker-role.sql` against production, read-only, as the migrator or admin, from the **operator path** | the script exists [V] | a scheduled run whose failure alerts; it needs a privileged credential, so it runs from the operator machine or the release step, **never from the worker or the API** |
+| M13 | Secrets near their rotation date | the secret store's age list | | host adapter |
+| M14 | Webhook door | count of notifications received and refused (bad signature) per hour; a drop to zero while deposits are expected; a spike of refusals | API logs [A] | log rule |
+
+### 9.2 Principles
+
+1. **Alerts go to named people** (the owner and the son, E6), by at least two channels, and an alert that nobody acknowledges is escalated. Who, and how, is Q-O4.
+2. **No personal data in an alert and none in error tracking.** Sentry (or its replacement) is configured to send **no IP address and no user agent** (E12c): a setting, plus a test that builds an event with those fields and checks the outgoing payload (a unit test in the API, a P15 code change after approval). Request bodies, headers and cookies are not sent either.
+3. **The monitor is not the thing it monitors.** Uptime checks come from outside the host; the alert path does not depend on the database or the API.
+4. **Every alert has a runbook entry** (`docs/operations/ALERTS.md`): what it means, how to look, who decides, what is safe to do. An alert without one is not enabled.
+5. **A metrics endpoint is not assumed.** The plan prefers log-based and database-count alerts first, because a metrics endpoint is a new public-or-internal surface in the API. If the reviewer wants metrics, it is a separate, reviewed change that binds to a private address only.
+
+### 9.3 The audit purge: a reminder, not a runner (F2) [Q-L3]
+
+The purge runs from the designated operator machine with the migrator credential and a physical handover to the owner (`AUDIT_PURGE.md`). It cannot be a container job, and P15 will **not** make it one without a change to that runbook approved by whoever owns it (the project lead, as P5's delegate). What P15 builds instead is M11: an alert on the first working day of the month if the purge has not run, a daily alert while a requested copy is awaited, and an alert on day 7 of an unreceived copy. If the project lead prefers an unattended runner, the P5 privacy and handover design would have to change; that is outside P15.
+
+### 9.4 What is proved before launch
+
+Each alert is **fired once on purpose** in staging (stop the worker, fill a quota, make the audit write fail with a revoked privilege, make the backup lag) and the page is received by the named people. The evidence is a record per alert in the environment's evidence folder. A CI job can only prove the **rules parse** and fire against a synthetic log stream (job I6, §13), not that a human is reached.

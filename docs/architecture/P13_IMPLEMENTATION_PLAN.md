@@ -43,3 +43,47 @@ How to read this document: §0 is what was verified on the day. §1 to §12 are 
 - **Billing, loans, investments, KYC, notifications, documents and support screens before their endpoints are settled** (§6.1).
 - **Production deployment, DNS, hosting, cutover** (P15) and the parity checklist and UAT (P14). P13 supplies the evidence P14 needs (§9, §12).
 - **No real money, no production action, no secret.** CI uses the fake provider and test-only values.
+
+## 2. Inventory of the existing UI to port
+
+The legacy UI is the most valuable carried-over asset (map §2): screens are ported **as UI**; every data call is re-wired to generated hooks; tenant ids and permission logic leave the client. The source stays in `legacy/current-system/` untouched; files are **copied** into `apps/web` when their module starts, never moved (map §0, ADR-13).
+
+### 2.1 What exists, by area (67 pages)
+
+| Area | Legacy source | Target in `apps/web` | Readiness (§6) |
+|---|---|---|---|
+| Marketing and shared | `src/app/{page,pricing,financial,agents,customers,contact,help,help/[id]}`, `components/{Header,Headerwrapper,Footer,menus/menu,FaqAccordion,data/helpdata}`, `public/**` (117 files) | `src/app/(marketing)/…`, `src/components/marketing/` | Static pages: ready. `pricing` reads tiers from the API (BR-10.2): waits for P10 |
+| Auth screens | `(auth)/{login,signup,verify-otp,forgot-password,change-password}`, `(auth)/collaborator/*`, `admin/page.tsx`, `admin/{forgot,reset}-password` | `(auth)/merchant/*`, `(auth)/staff/*` (merchant staff), `(auth)/platform/*` | Ready (P3, P4 closed) |
+| Merchant shell | `dashboard/layout`, `components/dashboard/{Header,Sidebar,Footer,cards,charts,sidebarmenuitems}` | `(merchant)/layout` and shell components | Ready (sidebar from `Session.permissions`) |
+| Merchant: tenancy | `branchManagement`, `staffManagement`, `components/EditStaffModal`, `settings` | `(merchant)/branches`, `/team`, `/roles`, `/settings` | Ready (P4, P5) |
+| Merchant: agents | `agents`, `view-agent`, `view-agent/[id]` | `(merchant)/agents` | Ready as membership management; "last activity" (BR-10.6a) to be verified against the member schema |
+| Merchant: customers | `customer`, `dashboard/customer/[id]` | `(merchant)/customers`, `/customers/[id]` | Ready (P7) for the customer and savings parts; Live wallet part gated (P9) |
+| Merchant: savings | `package/**`, `collection/**`, `components/{Single,Bulk}CollectionForm` | `(merchant)/packages`, `/collections`, `/remittances`, customer withdrawal | Ready for packages, enrolment, collections list/cancel, remittances, withdrawals (P8); **merchant-side recording has no endpoint** (§6.3, G1) |
+| Merchant: ledger and accounting | `accounting/**` | `(merchant)/accounting/*` | Ready (P6) |
+| Merchant: dashboard home | `dashboard/page.tsx` | `(merchant)/` | **No aggregate endpoint** (§6.3, G2): waits |
+| Merchant: wallet | `wallet` | `(merchant)/wallet` | Endpoints in `main`; P9 open; gated (§6.2) |
+| Merchant: subscription | `subscription` | `(merchant)/subscription` | Waits for P10 |
+| Merchant: loans, investments | `loan/**`, `investment/**`, `src/components/Investment*Form` | `(merchant)/loans`, `/investments` | Waits for P11 |
+| Merchant: charges | `charges` | none yet | Map says re-scope before porting (owner question Q3) |
+| Platform shell | `admin/layout`, `admin/dashboard/layout`, `components/admin/*`, `admin/utilis/sidebarmenuitems`, `admin/global2.css` | `(platform)/layout` | Ready |
+| Platform: merchants, staff, audit | `merchants/**`, `staffs`, `auditlogs`, `components/tables/{merchants,Staff,auditslogs}` | `(platform)/merchants`, `/staff`, `/audit` | Ready (P4, P5) |
+| Platform: payments views | `transactions`, `components/tables/transactions` | `(platform)/payments` | Endpoints in `main` (findings, unmatched, wallets); P9 open; gated |
+| Platform: billing | `billings`, `components/tables/billings/**` | `(platform)/billing` | Waits for P10 |
+| Platform: verifications, wallet parameters, support, settings | `verifications`, `wallet-parameters`, `support`, `settings`, `components/tables/{verifications,wallet,supports,settings}` | `(platform)/…` | Verifications, parameters, support wait for P12; own-profile and MFA settings are ready (P3) |
+| Design system | `globals.css`, `global.css`, `tailwind.config.js`, `postcss.config.{js,mjs}`, `components.json`, `src/components/ui/select.tsx`, `src/lib/utils.ts`, `components/LoadingButton` | `apps/web` design system | Ready |
+
+### 2.2 What does **not** carry over
+
+| Legacy thing | Why it goes | Replacement |
+|---|---|---|
+| `services/api.tsx` (2,375 lines, 119 calls), `admin/utilis/adminApi.ts`, per-component `fetch` | Untyped; every screen builds its own URLs and headers; hard-coded `localhost:5000` fallback | Generated client and hooks (§5) |
+| Tokens and user objects in `localStorage` (`adminToken`, `collaboratorToken`, `user`, `email`, …) | Readable by any script on the page | HttpOnly cookies set by the API (D7); the page keeps no token |
+| Client-side tenant and role logic, ids sent as parameters | The server derives tenant, actor and permissions from the session (principle 2, ADR-6) | `Session` from `GET /v1/auth/session`; permissions as UI hints only |
+| Direct wallet-transaction posting, JS summing of full histories, platform "reset merchant password" | Map §2.3, §2.4 | Reads from the API; reset-link flow |
+| Nested `<html>` in the admin layout, two `postcss.config.*`, `global.css` and `global2.css` duplicates, SweetAlert2 as the dialog system | Map §2.4 | One provider tree, one stylesheet, accessible modal and toast primitives in the design system |
+| `…/collection/(pages)/remittance/test.tsx`, `src_dashboard_charges_page.tsx`, `local_edit/**`, `live_*.js` snapshots | Stale copies (inventory §F) | Not ported |
+| Pages that call non-existent endpoints (e.g. `accounting/page.tsx`; the investments page calling the applications API) | Map §2.3 | Rebuilt against the real operations |
+
+### 2.3 How a screen is ported (the unit of work)
+
+For each legacy page: (1) copy the markup and styles into the target route; (2) delete every data call, local token, role check and tenant id; (3) bind the screen to the generated hooks for the operations in §6; (4) add loading, empty, error (envelope codes) and permission-denied states; (5) add the component tests and, where it is a journey, the Playwright path; (6) record in a parity table (`docs/architecture/P13_PORT_LEDGER.md`, created with the first port) the legacy file, the target route, the operations used and the changes made. The ledger is what P14 reads for the parity checklist.

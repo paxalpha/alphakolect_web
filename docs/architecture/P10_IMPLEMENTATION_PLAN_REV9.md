@@ -150,6 +150,7 @@ All dates are WAT (Africa/Lagos, UTC+1, no daylight saving; ADR-11). A "day" is 
 - **"Invoice" means an invoiced period;** `billing.invoices` is a view. The amount owed is the sum of the `open` invoices.
 - **`billing.charge_attempts`** records each attempt, with no order and no provider: the business, when, the outcome (`paid`, `insufficient`, `wallet_inactive`, `fault`), the amount owed, the balance seen and the invoices covered. It is a record for the business, the platform team and the tests, and drives nothing.
 - **Every state change** is made by a billing function, in the same transaction as its cause, and recorded in the activity record.
+- **Nothing is deleted** (BR-11.1, 11.2): periods, attempts, histories, approvals and the ledger entries a charge made are kept indefinitely; a mistake is corrected by a visible reversal (§11.1). The activity record's two-year rule (D9) applies to the activity events only. Attempts carry the business's balance at the time, so they are visible only to that business and the platform team.
 
 **The transitions** (a test covers each row):
 

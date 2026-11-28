@@ -597,3 +597,55 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | Rev | Date | Change |
 |---|---|---|
 | 1 | 2026-11-28 | First complete draft for the independent reviewer |
+
+
+## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)
+
+A pinned SHA records which version P12 relies on; it does **not** put that code on this branch. P12 branches from `main` (`031e4db`), which holds P0 to P8 and the **TransactPay** P9. It lacks P9 Paystack (PR #13, `7a80448`), P10 (`ee42e1d`) and P11 (`63a8b79`). This branch's structure is not changed by this plan.
+
+### 16.1 Every dependency, classified
+
+(a) = planning-only: P12 cites its documents, decisions or contracts and builds nothing against it. (b) = implementation-required: P12's code needs its interfaces, migrations, types or services.
+
+| Dependency | Class | What exactly, from which SHA | Integration strategy |
+|---|---|---|---|
+| P5 audit and authorization | **(b)** | On `main` `031e4db`: the closed permission catalog and its tests, `assert_authority`, the closed audit-event catalog and writer guard, the sensitive-read class, the route registry and the authorization-matrix, route-parity, declarations and tenant-isolation tests; the purge's request and handover rows (read-only, §4.7) | Nothing to wait for. Additive migrations through the same catalogs |
+| P3, P4 identity and tenancy | **(b)** | On `main`: identities, merchants, memberships and roles, session context, the rate-limit helper (`identity/rate-limits.ts`), `secret-box`; the `Mailer` and its six call sites | Nothing to wait for |
+| P9 TransactPay (merged) | **(b)** | On `main`: `worker.ts`, role `alphakolect_worker`, `WORKER_DATABASE_URL`, the lease pattern (P9-1, P9-R3), the `payments` schema, order states, `payments.create_order(...)` and `payments.record_event(...)` as built | Steps 1 to 11 need only the worker entry point, the role and the lease pattern. Step 12 (the limit call in `create_order`, `record_inflow` in the credit path) edits these functions |
+| P9 Paystack (PR #13, `7a80448`) | **(b) for step 12 only; otherwise (a)** | (a) the signed-webhook pattern (P9-15), the `PAYSTACK_PAYOUTS` and `PAYSTACK_WALLET_CREATION` switches, the identity gate (P9-23, condition 3). (b) whatever `create_order` and the credit path look like after the Paystack change | Step 12 is written **after** PR #13 merges; P12 rebases step 12 on the new `main` and re-reads the signatures (§11.2). Until then P12 builds the two KYC functions against a contract double |
+| P10 billing (`ee42e1d`) | **(b) for step 12 only; otherwise (a)** | (a) which notifications P10 needs and who owns their wording (P10 plan: the warning, suspension, restore, held invoice; invoice PDFs). (b) its reservation change to `create_order` (P10-14) and the order kind that marks a subscription charge, which `reserve_limit` must exempt | Step 12 after P10 merges. P12 provides `Outbox.enqueueWithin`, the event catalog, the templates module and the invoice document purpose; **P10 adds its own events and templates by reviewed change** |
+| P11 loans and investments (`63a8b79`) | **(a)** | P11 has no plan yet. Needs P12 will serve: a loan-paper documents purpose and loan-decision notifications | P11 enables its purpose and adds its events by reviewed change after its plan exists |
+| P7 customers | **(a)** | The SMS sign-in remark and customer KYC (OPEN-13) are cited, built by nobody in P12 | none |
+| P13 frontend, P15 infrastructure | **(a)** | P13 consumes the contracts and must escape support text. P15 provides the bucket, DNS, secrets, alert rules and deploys the worker | contracts from P12; runbook entries from P12 |
+| Paystack's written answer on identity | gate | arrives after 28 Nov; only gates enabling an identity purpose | none for P12's build |
+
+**Consequence for sequencing.** Steps 1 to 11 of §12 depend only on `main` as it is. They can be built and tested with nothing from P9 Paystack, P10 or P11. Step 12 is the one place P12 needs code that does not exist on its branch, and it waits.
+
+### 16.2 What P12 owns
+
+**Database.** Schemas `jobs` (`event_types`, `outbox_events`, `schedules`), `notifications` (`deliveries`, `notifications`, `suppressions`, `provider_events`), `documents` (`documents`, `purposes`), `kyc` (tiers, versions, subject tiers, requirements, requests and items, usage, reservations), `support` (tickets, messages, attachments, announcements, FAQs). Functions in each, and the new grants to `alphakolect_app` and `alphakolect_worker`. P12 touches **no table** of another phase. Its only edits to another phase's objects are step 12's two function edits.
+
+**API contracts added** (§6.2): notifications, documents, merchant and platform KYC, merchant and platform support, announcements and FAQs, platform notification health, and one webhook, `POST /v1/webhooks/<email-provider>`. All additive, so the breaking-change check applies and should pass.
+
+### 16.3 Shared services: one owner each, and what could be duplicated
+
+| Shared thing | Owner | Decision | Duplication risk and handling |
+|---|---|---|---|
+| The `EmailSender` port, `InMemoryEmailSender`, the SMTP adapter and `Mailer` (built in P3) | **P12** from now | P12 extends the port; `Mailer` stays as the legacy path (R1) | Other lanes must not add a second sender; they call the outbox |
+| The **outbox** and the event catalog | **P12** | the only transactional outbox | P9 and P10 must not build their own notification tables. P9's order and event rows are *work queues*, not notifications, and stay in `payments` |
+| The **job runner** | **Split, stated plainly.** `worker.ts` is the shared process entry point and is **P9's file**. P12 adds *passes* to it and owns `jobs.*`, the schedule table and the scheduler | P9's `PaymentsWorker` leases stay in the payments rows. P12 does **not** migrate them into `jobs`; P12 does not run payments work | The lease-claim pattern is repeated, not shared code: **a small `leaseClaim` SQL convention** documented once in P12's migration header and referenced, not a shared library. If P10's billing run needs a schedule it may register a row in `jobs.schedules` once P12 is merged; before that it uses its own pass |
+| The in-app notification list | **P12** | one list for every audience | the web must not build a second one |
+| The documents service | **P12** | every upload and every signed read goes through it | P10 invoices and P11 papers use `registerSystemDocument` and a purpose; no other lane touches storage |
+| Rate limiting | P3 (`identity/rate-limits.ts`) | P12 uses it | P12 adds no second limiter |
+| Audit | P5 | P12 uses it | no side log |
+| Webhook intake pattern | P9 (Paystack) | P12 copies the **pattern** (signature on exact bytes, store, 401) for its one webhook | a second implementation of the same discipline, on purpose; if P9 extracts a shared helper later, P12 adopts it |
+
+### 16.4 Worker and deployment assumptions
+
+- The worker is **one process** running passes in turn; it connects as `alphakolect_worker` only, never with the API's credentials, and the API refuses `WORKER_DATABASE_URL` in production (P9 ruling 4). P15 must run the worker as a separate service identity.
+- P12's passes add **mail, storage and (later) scanner credentials** to the worker's environment. The worker therefore holds the storage key, which the API also needs; they are separate keys with separate rotation.
+- Multiple worker replicas are safe by design (leases, unique keys). Zero replicas stops delivery, validation, expiry and the scheduler; P15 alerts on the lag counts P12 emits.
+- Clock: tasks use database time and WAT for calendar rules (E11).
+- The outbound network: the worker needs egress to the email provider and the object store only.
+- Storage: one private bucket, a quarantine prefix with a 24-hour lifecycle rule, server-side encryption; owner-held DNS records for mail. All P15.
+- CI: one MinIO service container; no provider account, no third-party call.

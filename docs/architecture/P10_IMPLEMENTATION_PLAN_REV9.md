@@ -405,3 +405,36 @@ There is no order to claim and no lease to hold (review decision 5), so three ca
 **Deactivation (G1).** P4's lifecycle function appends each deactivation and reactivation to `billing.lifecycle_history` and sets the row's `deactivated` mirror, holding the business's billing row for update. A date whose decision moment falls while deactivated is unbilled (`deactivated`); what the business owes stays owed; no charge is taken while it is deactivated; once reactivated it is billed from its next date and what it owes is taken as usual.
 
 **Visibility.** The platform view shows whether billing is on, the approvals, the platform wallet's status, the switch history, the businesses owing, held and suspended, any business with no active wallet, and any fault. "Billing switched on but something wrong" is visible, never silent.
+
+## 10. Failure handling and edge cases
+
+Each row says what happens, who sees it, and what is **not** done automatically. Every row has a test (§13).
+
+| Situation | What happens |
+|---|---|
+| **The wallet is short** | `insufficient`: nothing posted, `suspended`, the shortfall shown (§6.6). The retry is the sweep, after a deposit that covers it, or "pay now" |
+| **The worker crashes or loses its connection mid-charge** | PostgreSQL rolls back: no entry, nothing paid, no state change. The next trigger re-evaluates. No recovery code exists because no state needs recovering |
+| **Two charges for one business at once** | The second waits, then finds the invoices paid and takes nothing (§6.3, layer 1). Two *different* businesses run in parallel, serialized only on the platform rows (§7) |
+| **A lock cannot be had at once, or a deadlock is reported** | `busy`: no state change, no fault counted, the next trigger tries again |
+| **Our own posting faults** (the ledger refuses a posting it should accept, an account is missing, the amounts disagree) | Rolled back; `billing.record_fault` counts it; the third in a row **holds** the invoice (G2); the platform status lists it with the fault code. Never suspends |
+| **`replayed` or `key_reused` on an open invoice** | An integrity fault: an entry with this period's key exists that the invoice does not know. Nothing is overwritten. It is held on the first occurrence (no counting), listed for a person, and resolved by a person with a note (§11) |
+| **A business has no active Live wallet** (wallet creation off, a wallet failed or closed) | `wallet_inactive`: the invoice stays `open`, the state is unchanged, **the business is not suspended** (H1 **[R]**: owed, never suspended while it has no wallet to load). Once it has an active wallet it is treated as any business: owed months are taken if the wallet covers them, and if it does not, it is suspended then |
+| **The platform has no active Live wallet** | `wallet_inactive` for every charge, listed on the platform status as the cause; billing cannot have been switched on without it (§9) |
+| **Billing is off, or the business is exempt or deactivated** | No charge; dates are recorded unbilled (§5.4); owed months stay owed (F4, G1) |
+| **A deposit is reversed or charged back after a charge used it** | P9's contradiction path sends the deposit to a person (P9 plan E1); **nothing is undone automatically** (review §5, decision 3). If the business's 1100 can no longer carry the reversal, the ledger's non-negative rule refuses it and the person resolves it. A posted charge stands unless the Super Admin reverses it (§11, H4) |
+| **A charge was posted in error** | The Super Admin reverses both postings with a reason (§11) |
+| **A confirmed deposit is credited but Paystack has not settled it** | The share counts (P10-38, H6): a charge between two shares moves no Paystack money. The reconciler's own settlement-awareness is P9's gate (§15) |
+| **The price changes between issue and charge** | Nothing: the invoice fixed its version, band and price when issued (§5.2) |
+| **The business's agent count changes** | Nothing: the invoice fixed the count for its own window (§5.3) |
+| **The run is behind by several dates** | One invoice per date, each for its own window; they are taken together by the next charge if the wallet covers all (Q5), and listed for the platform team |
+| **The sweep and "pay now" race** | Two charges for one business: one wins, the other takes nothing (above) |
+| **A midnight WAT charge** | The entry's effective date is the WAT day on which it is taken (§6.3); a test runs it at 23:30 and 00:30 WAT |
+
+**A consistency check that watches all of this.** `billing.verify_charges()`, read by the platform status and run hourly by the worker, returns every disagreement:
+
+- a `paid` invoice without both entries, or whose entries' amounts differ from its price (the platform's by the recorded VAT split);
+- an entry whose key starts `billing.sub.` that no invoice owns;
+- an invoice `paid` whose entries are reversed, or `open` with an unreversed pair;
+- for each ledger, the sum of subscription expense (business 5100) against subscription income (platform 4100 and VAT payable), which must agree.
+
+A disagreement is a finding for a person, recorded once per cause as P9's reconciliation findings are. It is a separate check from P9's reconciler, which compares the provider's balance with the books; **a charge leaves the reconciler's sum unchanged** (a business share down, the platform share up by the same amount), and a test pins it (§13).

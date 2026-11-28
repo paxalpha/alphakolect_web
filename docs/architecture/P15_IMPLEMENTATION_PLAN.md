@@ -671,3 +671,72 @@ The owner's questions are put in **plain language, with tick boxes, in `docs/bus
 |---|---|---|
 | 2 | 2026-11-28 | Adds §20 (dependency classification, integration proposal, worker ownership, shared services) and §21 (hostile validation) at the parent's and reviewer's request; amends M11 ownership and adds M15 |
 | 1 | 2026-11-28 | First complete draft, written from the recovery of §2 at P9 `7a80448` and this branch at `3957d98` |
+
+## 20. Cross-phase dependencies, worker ownership and shared services (revision 2)
+
+Added at the parent's and reviewer's request (28 November 2026). §17 listed the lanes; this section classifies each dependency and states the architecture assumptions a cross-phase review needs. Pinning a SHA records which version the plan relies on; it does **not** put that code on this branch (this branch holds P9's code at `7a80448` and nothing from P10–P14).
+
+### 20.1 Dependency classification
+
+"Planning-only" means the plan reads the other lane's document to avoid contradicting it; no code of that lane is needed to do P15 stage R. "Implementation-required" means P15's build, test or release needs that lane's **code** to exist in the tree it builds from.
+
+| Dependency | Read at (SHA) | Class | Exactly what is needed | Present on this branch? |
+|---|---|---|---|---|
+| P9 worker entry point, loop, tasks, config, the four roles, `roles.sql`, `worker-role.sql`, the migrations, the webhook route | `7a80448022bd88d4c34d99645b4066f0b18aaf9d` (`feat/p9-paystack`) | **Implementation-required** (images, I2–I5, I7, I11–I13 run it) | Those files unchanged, or P9 telling P15 of any change | **Yes**, it is this branch's base [V] |
+| P5 audit module, its signals and `audit:purge` | in the P9 base (`apps/api/src/modules/audit/audit-log.ts` read at `7a80448`) | Implementation-required (alerts M3, the purge reminder) | the signal names | Yes [V] |
+| P9 closure state: conditions 3, 8, 11, 13; D2a–D2c | P9 plan at `7a80448` | **Planning-only** | nothing in code; they gate stage G, not R or S | n/a |
+| P10 billing (billing worker tasks, `BILLING_CHARGES`, payouts, clock allowance) | `feat/p10-billing-paystack` `ee42e1d7b7ac629bde6c13a0d86dae0339645a2b` (plan only; `feat/p10-billing` `11ea6b4` is the older TransactPay plan, treated as superseded) [V that both branches exist] | **Planning-only now; implementation-required from stage S1** (staging must run billing to be rehearsed) | the billing tasks, their `alphakolect_worker` grants, the setting names | **No** |
+| P11 loans and investments (investment maturity by the worker) | `feat/p11-loans-investments` `7a785327c72407ff4ed9436e883950d3cce248b8` (plan) | Planning-only now; implementation-required at S1 if its worker task ships | the maturity task and its function grant | **No** |
+| P12 platform services (outbox relay, scheduler, object storage, KYC documents, purge reminders) | `feat/p12-platform-services` `40350f270ff8a67d0e5cd49f951b4c2ed174e743` (plan) | Planning-only now; **implementation-required for the worker's final shape (§5.3 rule 5), the object-storage backup rule and the alert logic** | its worker duties, `SMTP_URL` use, storage credentials, MinIO service, scheduler | **No** |
+| P13 web | `feat/p13-frontend` `109e1b79855aa0a259cf9663d762a6387ccd2682` (plan) | Planning-only now; implementation-required for the `web` image target at S1 | the web build output and its start command | **No** |
+| P14 validation | `feat/p14-validation` `d51574f` (not read beyond its existence) | Planning-only: the security review takes this plan's infrastructure as input; UAT needs staging | none | **No** |
+
+### 20.2 Integration strategy (a proposal; this lane changes no branch structure)
+
+1. **Stage R needs only P9's code**, so it proceeds on this branch as it is. R1–R7, R9 (after P9 agreement), R12 and the hostile suite of §21 touch no other lane's code.
+2. **Stage S needs P9 + P10 + P11 + P12 + P13 together**, because staging must run the whole system to rehearse a release, a restore and an alert. No lane's code should be cherry-picked into this branch. **Proposal for the parent:** an integration branch, owned by the parent, that merges lane branches in dependency order (P9, then P10, P11, P12 in any order that passes their own CI and reviews, then P13), each only after its own plan verdict and green CI. P15 builds staging images from that branch and re-pins this plan's baseline to its head by a commit saying so.
+3. **A lane that adds a worker duty registers it**: one reviewed file, `infrastructure/worker-duties.md`, listing the duty, the functions it needs executable, the environment variable **names** it adds, its outbound destinations, and whether it may run in more than one instance. I2 and the deploy name check (§6.3) read it. A duty not registered fails the build. P15 owns the file's format; each lane writes its own row.
+4. **If P9 merges to `main` first**, this branch rebases onto `main` (a branch-structure decision for the parent, not made here).
+
+### 20.3 Worker ownership and deployment assumptions
+
+What the plans say today [V from the three plans]: every lane adds its duties to **one** worker entry point, `apps/api/src/worker.ts`, connecting as **one** role, `alphakolect_worker` (P9-1, P9-10; P12 E3 and §4.1 grant its relay functions to the same role). P10 states that P15 runs **one billing worker process at a time** (its §6; also line 711: "so two processes' rows never interleave"). P9 states several workers may run, with leases.
+
+| Question | Today's assumption | This lane's position |
+|---|---|---|
+| Who owns the worker's **code** | P9 for the loop and the payments tasks; P10, P11, P12 for the duties they add | unchanged; P15 owns none of it |
+| Who owns the **runtime** (image, instances, restart policy, secrets, network, deployment) | nobody has been named | **P15**, entirely |
+| Single runtime or several | One, by accumulation | **[R] Two runtimes from one image, with two roles.** A *payments* runtime: P9, P10's charges, P11's maturity posting (anything that talks to Paystack or posts money), holding the Paystack key and role `alphakolect_worker`. A *platform* runtime: P12's outbox and email relay, the scheduler's reminders, orphan expiry and retention tasks, holding `SMTP_URL` and any storage credential, with a **new** role (provisionally `alphakolect_jobs`) that has no payments functions. Reason: one process holding the Paystack key, the SMTP credential and a storage credential, plus a role that can fabricate a confirmed credit, is the widest credential in the system; the split costs one role, one env file and one container |
+| Credentials per role | one database credential for everything | `alphakolect_worker`: payments runtime only. `alphakolect_jobs` (proposed): platform runtime only. Neither is in the API's container, the API's `DATABASE_URL` is in neither. Each has its own rotation (§7.4) |
+| Instances | P9: any number; P10: exactly one at a time | **The payments runtime is deployed as exactly one instance, and a release stops the old one before starting the new** (no overlap), until P10 shows by its own concurrency test that overlap is safe and the project lead says so. The platform runtime may have two |
+| Clock | P10 compares our clock with Paystack's and allows K = 5 minutes | hosts run a time-sync service, and an alert fires on skew (new alert **M15**, below) |
+| Deployment order | not stated by P10/P12 | migrate, API, then runtimes (§11.1); a lane's migration must keep the previous runtime working (§11.4) |
+
+The split is a **change to P12's plan** (its grants name `alphakolect_worker`) and to `roles.sql` (a P9-area shared file). It is therefore a **proposal for the parent's cross-phase review**, with a question for the project lead (**Q-L10**). Until decided, this plan's single-runtime tests (§5, I2) are written so they pass with either shape, and §5.3's worker schema becomes "one schema per runtime".
+
+### 20.4 Infrastructure objects this lane owns
+
+Production, staging and CI compose files; the Dockerfile (all targets, including P13's `web` and any runtime); the registry and release pipeline; the proxy and its certificates; the database host or service, `pg_hba`/network rules, backups, WAL archive, restore tooling and drills; the secret store, per-service env files and the allowed-names lists; the deploy tool and host access; monitoring, uptime checks, the alert transport and the on-call list; log collection and its redaction rules; host time sync; DNS records for AlphaKolect's names (executed by the owner); the object-storage *deployment, access policy and backup* (the bucket's creation and credentials; P12 states that P15 deploys them); the decommissioning of TransactPay and the legacy system (checklists).
+
+### 20.5 Shared services this lane could duplicate, and the single owner of each
+
+| Service | Risk of duplication | Owner | The other lanes' part |
+|---|---|---|---|
+| **Alert transport and on-call list** | P10 and P12 each describe alerts | **P15** (one channel, one escalation) | each lane defines its **signals and thresholds** and supplies the runbook line (§9.2 rule 4) |
+| **Purge reminders (M11)** | P12 builds the reminder and its two alerts (its §4.7); §9.3 of this plan also described them | **P12 builds the logic**; P15 supplies the transport only. §9.3 and M11 are amended by this section: P15 builds **no** second reminder | P12 |
+| **Scheduler** | P12 builds one; P15 must not add cron containers | **P12** (inside the platform runtime) | P15 only runs the runtime |
+| **Retention passes** | P12 deletes outbox rows after 30 days (D11); P15 redacts `provider_events` (§12) | each owns its own table's rule; the **mechanism** (a bounded, counted pass in a worker) is P12's pattern. The event redaction runs in the payments runtime (the table is the payments schema's), or in P12's scheduler if the project lead prefers (Q-L8) | |
+| **Object storage** | P12 puts MinIO in compose and CI; P15 deploys the real bucket | P12: the code, the dev/CI stand-in. **P15: production and staging buckets, credentials, access policy, backup** | |
+| **Dockerfile and image build** | P13 may add its own for the web | **P15**; P13 supplies the build and start commands | |
+| **Compose file** | P12 adds MinIO to `infrastructure/compose.yaml` | one file, edited by each lane for its own service; P15 owns the production variants | |
+| **Email sending** | P12's adapter; the SMTP account and DNS (SPF/DKIM/DMARC) are the owner's, deployed by P15 | P12 code; P15 deployment | |
+| **Secrets store** | each lane could invent its own | **P15** | each lane lists its variable **names** in `worker-duties.md` or the API's list |
+| **Error tracking** | each runtime could configure Sentry differently | **P15** configures once (no IP, no user agent, E12c) | |
+| **Time sync / clock** | P10's clock rule | **P15** | P10 |
+
+### 20.6 Recovery (the cross-phase view)
+
+- **Worker down while a notification arrives:** the API, not the worker, receives and stores it (`store_event`, P9-10), so a stopped worker loses nothing; the payments runtime catches up from the rows, which are leased. If the **API or database** is down at that moment, Paystack must retry; whether and for how long it retries is **not verified** [A: to be read from Paystack's documentation before the first live use; Q-P1]. The balance difference found by the reconciler is the backstop (P9 §3.6, with the settlement caveat P9-35).
+- **Database failover:** both runtimes and the API must reconnect without a person. Not yet verified in code; tested in §21 (H-W4).
+- **Restore:** the order of §8.5 holds for every lane's schemas, including `jobs` (P12): a restored outbox may re-send emails that were already sent; P12 must make the relay idempotent by `dedupe_key` so a restore does not duplicate sends [dependency on P12; flagged in its plan lane].
+- **Object storage:** has no backup rule yet (R-9 of §18); proposal in §21 (H-B6).

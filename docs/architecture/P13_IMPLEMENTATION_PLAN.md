@@ -321,3 +321,63 @@ Customer personal data appears only where the API returned it for the caller's p
 ### 7.7 Gated switches
 
 The deny-list test (§5.4), the absence of any route for a gated module, and the bundle scan are the three controls. A reviewer can check that no file under `apps/web/src` mentions `createPlatformWallet`, a customer-wallet operation or a payout.
+
+## 8. Testing strategy (everything runs in GitHub Actions on PR #17)
+
+Only quick, minor checks (a formatter run, a single typecheck) happen on a developer machine, in Docker. Nothing counts as passed until the result for the exact head is read from GitHub (§8.6).
+
+### 8.1 Layers
+
+| Layer | Tool | What it proves | Where it runs |
+|---|---|---|---|
+| Static | Prettier, ESLint (typescript-eslint, `eslint-config-next`, `jsx-a11y`, the §3.3 restricted-syntax rules), `tsc --noEmit` | Style, the dependency rules, no stray `fetch`/`localStorage`/`dangerouslySetInnerHTML`, types | existing `checks` job (the root scripts already run recursively; `apps/web` provides `lint`, `typecheck`, `test`, `build`) |
+| Contract | `openapi:check` (existing), web typecheck against generated types, manifest parity and deny-list tests (§5.4) | The spec is current, the web uses only operations that exist, and never a forbidden one | `checks` job |
+| Build | `next build` with a production env fixture; bundle scan for denied paths; build fails on missing env | The artifact is what ships; no debug path leaks into it | `checks` job (`pnpm build` is recursive) |
+| Unit | Vitest | `Money` (BigInt, rounding, formatting), CSRF/idempotency/requestId/error/refresh middleware (single-flight; repeat only when safe; session cleared on failed refresh), `next` validation, permission helpers, env parsing | `checks` job |
+| Component | Vitest, Testing Library, `vitest-axe`, fetch mocks typed from the spec's `paths` | Each screen's loading, empty, error, forbidden and success states; form validation from the zod request schemas; axe has zero violations; forms map `VALIDATION_ERROR` onto fields | `checks` job |
+| End-to-end | Playwright (Chromium), `@axe-core/playwright` | Journeys against the **real API**, a disposable PostgreSQL and Mailpit, with the fake payment provider | new workflow `web-e2e` (§8.3) |
+| Security | Playwright and unit | See §8.4 | both |
+| Dependency | `pnpm audit --prod` (informational at first, then blocking on high), lockfile frozen | Known-vulnerable packages | `checks` job |
+
+Mocks are typed from the generated `paths`, so a spec change that matters breaks the mock at compile time. Component tests never invent a response shape.
+
+### 8.2 The map's exit criteria, read against the real endpoints
+
+| Exit item (map §7.2) | End-to-end reading | Ready when |
+|---|---|---|
+| Login per audience | Merchant owner (signup, verify via Mailpit, sign in); merchant staff (invitation, setup, sign in; and a person with two memberships choosing one); platform super admin (bootstrap CLI, setup link, password, TOTP enrolment, sign in with a code computed in the test from the enrolment secret); wrong-audience page; refused sign-ins; sign out. **Agent and customer sign-in are mobile and are not web audiences** | P13.2 |
+| Collection → remittance → approval | Setup (API calls in the test, not UI): an agent signs in with the bearer endpoint and records a collection for an assigned customer. UI: the merchant sees it as recorded, creates the remittance (this **is** the approval, `createRemittance`), sees the fee posting and the customer's balances; a cancelled collection is not approvable; a second tab approving the same collection is refused | P13.5 |
+| Withdrawal | Merchant records a withdrawal for a customer from the Collection or Target wallet with an idempotency key; the balance and the movement list agree; double submit gives one movement; insufficient funds shows the server's message. (Withdrawal to loan waits for P11) | P13.5 |
+| Suspension redirect | Needs the P10 contract (G4). **Cannot be written or claimed before then.** | P13.7 |
+
+### 8.3 The end-to-end job
+
+- **Separate workflow file `.github/workflows/web-e2e.yml`**, not an edit of `ci.yml`: `feat/p9-paystack`, `feat/p10-billing-paystack` and `feat/p15-infrastructure` all modify `ci.yml`, and three lanes editing one file guarantees merge conflicts. The new file triggers on pull requests like `ci.yml` and carries the same pinned actions and `permissions: contents: read`.
+- Services: PostgreSQL 16 (as `ci.yml`), Mailpit (`axllent/mailpit`, pinned by digest) as the SMTP sink for the API's existing SMTP adapter; the API and the web are started from their production builds; Playwright waits on `/v1/health` and the web's root.
+- **No new API behaviour is needed**: the verification, reset and setup links are read from Mailpit's HTTP API. All credentials are CI-only values defined in the workflow file; none is a real secret.
+- Test data is created through the application: signup, the bootstrap CLI for the first super admin, invitations, and the public agent sign-in for setup. The tests never write to the database directly and never use the `FakeProvider` outside what the API wires itself.
+- Browsers: Chromium only. `__Secure-` cookies are accepted on `http://localhost` by Chromium; WebKit's treatment differs, so cross-browser runs are a later decision (Q11), not an assumption.
+- Artifacts: Playwright traces, screenshots and the HTML report are uploaded on failure only. Traces must contain no real data; the data is synthetic.
+- Runs are serial per spec file with unique data per test (a run id in emails and business names) so retries do not collide.
+
+### 8.4 Security tests (named, each failing if the control is removed)
+
+1. After every sign-in flow, `localStorage`, `sessionStorage` and `document.cookie` contain no access or refresh token (the refresh and access cookies are HttpOnly and absent from `document.cookie`).
+2. Every state-changing request carries `X-CSRF-Token`; a request with it removed is refused by the API with `CSRF_FAILED` and the UI shows the reload message.
+3. Response headers on a sample of routes: CSP with a nonce and no `unsafe-eval`, `frame-ancestors 'none'`, `nosniff`, HSTS (production build), `no-store` on token pages.
+4. The `next` parameter: `//evil.example`, `https://evil.example`, `javascript:` and encoded variants all land on the default page.
+5. Token pages strip the token from the address bar and set no-referrer.
+6. A merchant user cannot see a platform page; a platform user cannot see a merchant page (`WRONG_AUDIENCE` page); a foreign resource id renders the neutral not-found page.
+7. The built bundle contains none of the denied operation paths (§5.4), and the manifest has no entry for a closed gate.
+8. A permission removed server-side (role change by the owner in a second context) takes effect on the next request in the first context: the control disappears after the session refetch and a forced call shows 403 handling.
+9. A secret scan (gitleaks, existing) covers every commit of the lane.
+
+### 8.5 Accessibility and quality gates
+
+- Zero axe violations (serious and critical) on every page covered by a component or Playwright test; the list of covered pages is in the port ledger and every ported page must appear in it.
+- A bundle-size report is published per build as an artifact; a regression budget is proposed at the end of P13.1 when a baseline exists (no number is asserted now).
+- Visual regression is **not** in scope (Q8 covers visual sign-off by the owner instead).
+
+### 8.6 Reading CI honestly
+
+After every push: `gh pr view 17 --json headRefOid,statusCheckRollup`; the report quotes the head SHA, each check's name, conclusion and run id. A check that is queued, in progress, cancelled or skipped is reported as exactly that. A commit that is documentation only is not reported as evidence for code. The concurrency group in `ci.yml` cancels an older run when a newer commit lands: a "cancelled" run is not a pass.

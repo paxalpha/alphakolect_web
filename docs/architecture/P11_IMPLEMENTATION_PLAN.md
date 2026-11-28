@@ -966,3 +966,60 @@ disbursement, repayment, reversals, application decisions):**
 A failed test here is a finding, never weakened (§19). These are added to §9.2 as races 8 to 10 (T-2/T-3, T-4/T-7, T-5) and
 to **AC-5/AC-12**: acceptance requires T-1 to T-9 green on the exact head.
 
+### 20.3 (D-07) Worker grants: none until the role matrix exists
+
+**No execute grant to `alphakolect_worker` (or any worker role) is written by this plan or by P11's build until P15 and P9
+publish the role and privilege matrix (D-02, D-07).** The role name `alphakolect_jobs` is not assumed either.
+
+**The one function P11 will need a runtime to execute, to be listed in that matrix:**
+
+| Function | Purpose | Reads / writes | Why a runtime needs it |
+|---|---|---|---|
+| `investments.mature_due(p_limit integer)` | Matures investments whose `matures_on` has passed: status `active → matured` and the `investment.interest` entry, idempotent (§20.2) | `investments.investments` (update), the ledger through the posting core, `audit` events | the only time-driven operation in P11 |
+
+Everything else in P11 is a session command (staff or customer), executed by the API's application role, **not** by a
+worker. Loans have no time-driven operation at all (§5.6). Until the matrix exists:
+
+- `investments.mature_due` is created **without** any worker grant (privileges follow P8's pattern: no app privilege on the
+  tables, the function reachable only by its stated role once one is named);
+- **maturity runs only as a staff command** (`POST …/investments/{id}/maturity`, permission `investments.approve`, same
+  function, same idempotency) — which is also the fallback of §18; no scheduling is needed for correctness;
+- F1's test (§19.5) is re-stated: *no grant on any P11 function to any worker role exists*, and when the matrix names a role
+  the test becomes *that role holds execute on `investments.mature_due` and nothing else of P11's*, rejecting excess as the
+  reviewer's `worker-role.sql` rule requires.
+
+### 20.4 (D-05) Suspension: classification waits for P10's table; the extension is not added
+
+P11 adds **no `x-while-suspended` extension and no suspension code** (P10 owns the semantics; tenancy status is P4's). The
+register says the extension will fail closed when a classification is absent and never implies "permitted while
+suspended". So that P11 can classify the moment P10 publishes its table by operation category, the plan records the
+operations and what each *is*, which is **not a classification and not binding**:
+
+| Category (by what the operation does) | P11 operations |
+|---|---|
+| Read only | every `GET` (products, applications, loans, schedules, overdue, investments); the customer's reads |
+| Creates an obligation or an instrument | approve a loan application; disburse; fund an investment |
+| Moves money records between a customer's wallets | repayment (cash, from Collection or Target Savings); investment withdrawal into Collection |
+| Corrects | reversals (repayment, disbursement, funding); default |
+| Administrative data | products, applications (create, cancel, reject) |
+| Time-driven | `investments.mature_due` (and its staff command) |
+
+Open points P10's table must answer for P11 (asked, not assumed): whether a **repayment** by a suspended business's staff
+or customer is allowed (BR 10.4 makes customers read-only while suspended, which would block a customer repaying from the
+app; staff-recorded cash repayments are the business's own books); whether **maturity** continues for a suspended business
+(interest is owed to customers regardless); and what happens to a command already running when suspension begins.
+
+### 20.5 Approval, obligation and actual disbursement stay distinct; nothing disburses while payouts are off
+
+| Concept | Loan | Investment |
+|---|---|---|
+| **Approval** (a decision) | `application → approved`: the terms are fixed and the loan row exists with status `approved`. **No money, no entry, no obligation, no schedule** | `application → approved` **is** the funding (an internal record-to-record move; no cash and no provider) |
+| **Obligation** (what the customer owes) | Created **only** when the disbursement is recorded: the `1300` receivable and the `2300` unearned interest are posted, the schedule is created, status `active` | Created at funding: the business owes the customer in `2120` |
+| **Actual disbursement** | The cash was handed over, **recorded by the named person** (`loans.disburse`); for a cash loan the obligation and the actual disbursement are one recorded event because the handing over *is* the record | not applicable (nothing leaves the business) |
+| **A wallet or bank disbursement** | **Not available.** While payouts are off (P9-22, refused in production) the request is `422 PAYOUTS_OFF`: the loan stays `approved`, nothing is posted, no obligation arises. When a payout path exists, a **separate state between `approved` and `active`** (payout ordered, awaiting provider confirmation) is added then, so that the obligation arises only on confirmation — **designed in a later reviewed change, never inferred now** | — |
+
+**Consequently no code path in P11 can create an obligation without a recorded disbursement, and none can record a
+disbursement the business did not make in cash.** Payment and payout contracts are consumed **only through P9's published
+dependency contract** when it exists (its items are `available`, `available-with-constraints`, `planned`, `unresolved` or
+`not-authorized`); P11 builds against none of them, and treats every one not `available` as absent.
+

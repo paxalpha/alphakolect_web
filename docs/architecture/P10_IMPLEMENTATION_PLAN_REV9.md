@@ -133,3 +133,44 @@ Rule 10.3 says the subscription is taken "from the business's Live wallet and mo
 | Paystack Q9 | The business bears the transfer fee and the stamp duty on a payout | **Designed here, not enabled** (§11) |
 | Paystack Q2 | A deposit is credited net of Paystack's fee, borne by the business | Unchanged; the balance a charge checks is that net balance |
 | New | A business with no Live wallet; what "immediately" means; a deposit reversed after a charge; charging an unsettled share; the note under 10.3 | **Not answered by any form.** Owner form `P10_OWNER_BILLING_PAYSTACK.md` (H1 to H7, §18). Until answered, the recommended option is the working assumption and nothing builds on a different one |
+
+## 5. The design that carries over (rev 8 §3.1 to §3.4, simplified)
+
+All dates are WAT (Africa/Lagos, UTC+1, no daylight saving; ADR-11). A "day" is a WAT calendar day.
+
+### 5.1 Billing state and invoices (P10-2)
+
+- **`billing.merchant_billing`,** one row per business, created in the transaction in which the business first becomes `active` (P10-31, unchanged from rev 8 §3.1): in `identity.verify_email`, and in the lifecycle function when a business deactivated before its owner confirmed is reactivated after. The trial runs from the later of the business's `created_at` and its owner's `email_verified_at`, plus 90 days (Q1). Creating the row takes `billing.settings` for share, so a row made at the moment of the first switch-on either is seen by it or sees it. A migration creates rows for businesses that already exist (`active`, or `deactivated` with a confirmed owner), in `trial`, with no date until billing is first switched on, and lists each one. In every environment so far this is test data (BR-1.1). If a real business exists in production before the migration runs there, P15 shows the owner its trial dates before billing can be switched on.
+- **Columns:** the state (`trial`, `current`, `suspended`, `exempt`); `trial_ends_on`; `anchor_day`; `next_billing_on`; the exemption's reason and author; and **`deactivated`**, a mirror of the merchant's lifecycle, set by the lifecycle function under this row's lock. The charge reads the mirror, so it needs nothing from the merchants category (§7).
+- **Kept apart from the merchant lifecycle** (`tenancy.merchants.status`): a suspended business is still `active`. Unconfirmed businesses have no billing row.
+- **`billing.periods`,** one row per business and billing date, primary key `(merchant_id, billing_on)`. Its `outcome` is `invoiced` or `unbilled`:
+  - an **invoice** holds the price-list version, the band, the price in kobo and the agents counted, and its state: **`open`, `paid` or `waived`**. It also holds `charge_seq` (how many times it has been charged and reversed, §6.3), `held` with its `hold_reason` (`faults` or `reversed`), `fault_count`, `next_try_at`, and, once paid, the two ledger entries it posted;
+  - an **unbilled** row holds its reason (§5.4) and nothing else;
+  - a check constraint ties each outcome to its columns; a trigger refuses any change to a row's outcome, reason, amounts or decision moment once written; only an invoice's state and its charge fields change; and a paid invoice must carry both entry ids (a check).
+- **"Invoice" means an invoiced period;** `billing.invoices` is a view. The amount owed is the sum of the `open` invoices.
+- **`billing.charge_attempts`** records each attempt, with no order and no provider: the business, when, the outcome (`paid`, `insufficient`, `wallet_inactive`, `fault`), the amount owed, the balance seen and the invoices covered. It is a record for the business, the platform team and the tests, and drives nothing.
+- **Every state change** is made by a billing function, in the same transaction as its cause, and recorded in the activity record.
+
+**The transitions** (a test covers each row):
+
+| From | Event | To | Invoices |
+|---|---|---|---|
+| none | the business's email is confirmed | `trial` | none; `trial_ends_on` = the confirmation day + 90 days |
+| `trial` | its first billing date is decided invoiced | `current` | the first invoice, `open`. The trial ends here, whatever the charge then does |
+| `trial` | its first date is decided unbilled | `trial` | none; the date is recorded unbilled and the next follows |
+| `current` | a billing date is decided invoiced | `current` | a new invoice, `open`; an earlier open one stays owed |
+| `suspended` | a billing date is decided invoiced | `suspended` | a new invoice, `open`, added to what is owed (Q5) |
+| `current`, `suspended` | a charge finds the wallet short of what is owed for months not held | `suspended` | all stay `open`; the attempt is `insufficient` |
+| `current`, `suspended` | a charge finds the business or the platform without an active wallet | unchanged | stay `open`; the attempt is `wallet_inactive`; never suspends (H1) |
+| `current`, `suspended` | a charge faults in our own posting | unchanged | stays `open`; `fault_count` rises; at 3 the invoice is **held** (G2); never suspends |
+| `current` | a charge succeeds | `current` | every non-held `open` invoice `paid`, together |
+| `suspended` | a charge succeeds | `current` | every non-held `open` invoice `paid`, together. A held invoice stays owed and does not keep the business suspended (G2) |
+| `current`, `suspended` | a charge covers a held invoice too (the wallet covers everything owed) | as above | the held invoice `paid` and its hold ends |
+| any but `exempt` | the Super Admin marks the business "not billed" (Q11) | `exempt` | every `open` invoice becomes `waived`, with the reason (F1) |
+| `exempt` | a date whose decision moment came before the exemption is processed after it | `exempt` | issued `waived`, with the exemption's reason (F1) |
+| `exempt` | the exemption is lifted | `trial` if `trial_ends_on` has not passed, otherwise `current` | none for the exempt time; billing restarts at the next date after today (F2). Lifting never suspends |
+| `suspended` | billing is switched off | `current` | stay `open` and visible; nothing is taken while off (F4) |
+| `current`, `suspended` | the Super Admin reverses a paid invoice (§11) | unchanged | back to `open`, **held** with the reason `reversed`, so nothing retakes it by itself; a reversal never suspends |
+| `exempt` | the same, for a paid invoice | `exempt` | `waived` |
+
+**Nothing else changes a state.** Rev 8's `waiver_pending` and its transitions are void (Appendix A): an exemption and a charge each hold the business's billing row for update, so one commits first and the other sees it; there is no money past a point of no return.

@@ -354,3 +354,42 @@ TLS 1.2+ with a modern cipher set, HSTS after the first successful issue, HTTP t
 ### 10.5 What this plan does not decide
 
 The domain layout beyond the OPEN-17 default, and any use of `app.` or `www.` subdomains, is the owner's (OPEN-17). Email DNS records (§15.3) are separate from the proxy.
+
+## 11. Deployment and rollback
+
+### 11.1 The release pipeline [R, on E2]
+
+```
+merge to main ─▶ CI (existing gates) ─▶ build api, worker, migrate (and web) images, once
+              ─▶ scan, SBOM, push by SHA ─▶ deploy to STAGING automatically
+              ─▶ release checks on staging ─▶ [approval] ─▶ PRODUCTION: the same digests
+```
+
+- Production receives **the same image digests** staging ran. Nothing is rebuilt for production.
+- **Merging is not deploying.** Production deployment is a separate, approved, recorded action (E19), taken by a named person following `docs/operations/DEPLOY.md`.
+- Order inside a release: (1) take a **pre-release restore point** (a labelled base backup and the WAL position); (2) run the **migrate** step as `alphakolect_migrator` (stops on any failure); (3) start the new API instances beside the old; (4) wait for `/v1/health` on each; (5) switch the proxy; (6) **drain and replace the worker** (SIGTERM; it finishes its pass and closes; work is leased in the rows so nothing is lost, P9-1); (7) smoke checks (§11.3); (8) record the release.
+- **Worker and API versions may differ briefly**, so a migration must keep the old and the new code both working (§11.4).
+
+### 11.2 Verification before the switch
+
+The deploy fails, and the old version keeps serving, if: an image digest is not the one staging ran; an env file's variable **names** fall outside the service's allowed list (§6.3); the API starts with `WORKER_DATABASE_URL` (it already refuses); the worker starts with any of the API's secrets (§5.3); `worker-role.sql` fails; or `/v1/health` is not healthy within the limit. If the host can verify image signatures, that is added (§6.2).
+
+### 11.3 Smoke checks after a release
+
+Health through the proxy; a sign-in with a synthetic monitoring account that exists **only** to test (no personal data; a platform-side account created by the operator bootstrap, with a recorded purpose; Q-L7 whether the owner accepts one in production); the worker's heartbeat advances (M4); a **Paystack test-mode** round trip in staging only. **In production no payment is made as a smoke test**: real money is never the test.
+
+### 11.4 Migrations and rollback [R]
+
+- The database migrations are **forward-only** (Prisma has no down; P1–P9 are written that way). **The rule for a rollback to be "the previous tag" (E2) is that every release's migrations are backward-compatible with the previous release's code**: add before use, remove only in the *next* release after nothing reads it (the usual expand-then-contract). A migration that cannot meet this is marked in its pull request and handled as a *planned downtime* release with the pre-release restore point as its rollback.
+- A CI job (I8) enforces what it can: it applies the migrations of the commit under test to a database prepared by the **previous release's** schema, then runs the **previous release's** API and worker test subset against the new schema. It cannot prove semantic compatibility, only that the old code's database tests still pass; the reviewer's checklist for a migration adds the rest.
+- **Rollback**, in order: switch the proxy back to the old API instances (still running until the release is judged good, a stated period); redeploy the previous worker digest; do **not** reverse a migration; if data were written that the old code misreads, restore from the pre-release restore point only when the project lead decides (this loses the writes since it).
+- **What cannot be rolled back:** a payout that went out, and a posted ledger entry. Both are forward-corrected by reversal entries, never edited (ADR-5); payouts are off in production anyway (E17).
+- **Rehearsed**: the exit criterion says "rollback rehearsed". The rehearsal is on staging: deploy release N, then N+1 with a deliberately failing smoke check, and watch the rollback restore service, with times recorded. The first rehearsal is a gate before production (§16).
+
+### 11.5 Access to the host [E6]
+
+Named SSH keys per person, no root login, no passwords, a key's removal part of the leaver checklist; deploy credentials are a CI-held, narrowly scoped identity, not a person's key; every administrator action is recorded by the host (shell audit or the vendor's log), and **that log is itself protected**: only the owner can turn it off. Both the owner and the son have accounts; neither shares one.
+
+### 11.6 Runbooks this section produces (in `docs/operations/`)
+
+`DEPLOY.md`, `ROLLBACK.md`, `KEY_ROTATION.md` (§7.4), `BACKUP_RESTORE.md` (§8), `ALERTS.md` (§9), `INCIDENT.md` (who is called, the first containment steps, including the existing `AUTHORIZATION_CONTAINMENT.md`), `WORKER_ROLE_CHECK.md` (§7.2), `CUTOVER.md` and `LEGACY_DECOMMISSION.md` (§15), `TRANSACTPAY_DECOMMISSION.md` (§14). Each is a runbook a person can follow at three in the morning: numbered steps, the command, the expected output, the stop condition and who to call.

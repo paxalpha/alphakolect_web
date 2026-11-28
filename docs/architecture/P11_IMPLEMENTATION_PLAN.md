@@ -573,6 +573,7 @@ P11 may be proposed for closure only when **all** of these hold, each by a resul
 | AC-9 | The secret scan is green and no credential is in any file | the gitleaks job |
 | AC-10 | The independent reviewer's verdict is recorded; the project lead's approval is recorded | the plan's §13 |
 | AC-11 | The release record names what stays blocked: wallet and bank disbursement (P9-22), Live-wallet repayment (OPEN-12, P9 Paystack), write-off if Q10 is no | §13 |
+| AC-12 | **Every hostile scenario of §19 has its named test and a result read from CI on the exact head recorded in §17**; none was weakened or skipped; any failure is recorded as a finding (H6 first); the cross-phase sheet of §18 is current and each (b) dependency has its agreed strategy | the CI run; §17; §18 |
 
 ## 11. Implementation sequence (after the plan is reviewed **and** implementation is authorized; none of it starts before)
 
@@ -740,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 2 | 2026-11-28 | The parent's review requests: §18 (every dependency classed planning-only or implementation-required, what P11 owns, the worker's integration strategy) and §19 (hostile validation); AC-12 added. No other section changed |
 | 1 | 2026-11-28 | First plan, for the independent reviewer. The owner's form (`P11_OWNER_LOANS_INVESTMENTS.md`) is written and unanswered; no code |
 
 ## 17. Build record
@@ -878,8 +880,7 @@ customer; PL = platform staff; X = an outside attacker with no session; W = a ma
 | H8 | Enumeration and timing | Probing which loan ids exist | `404` for foreign and missing alike; no timing difference by design (constant-shaped lookup inside the function) | Indistinguishable | identical-response test | M / med | P11 |
 | H9 | Rate-limit/abuse | Hammering money commands | The platform's existing rate limits on authenticated routes | `429` | one test per command class | M / med | P3/P5 |
 
-**H6 is recorded as a possible finding, not a claim:** I have not run it. Reading P6 §3.3 and §3.1 suggests a manual entry may
-post to a customer's sub-account; the plan treats that as a hostile test to be written first, and if it passes, as a finding
+**H6 is recorded as a possible finding, not a claim:** I have not run it. `ledger.post_manual_entry` refuses a *control* account (`control_account`, migration `20261023000300`) but takes any other active account of the ledger, and a customer's `1300` or `2120` is a sub-account, so a manual entry may be able to post to it, bypassing the loan row; the same would hold for P8's `2100`/`2110`. The proposed P6-side control, if the test passes, is to refuse manual entries on domain-owned sub-accounts; the plan treats that as a hostile test to be written first, and if it passes, as a finding
 for P6's owner and the reviewer — **never worked around inside P11**.
 
 **What P11 depends on from P9 and P10 for these scenarios:** only that payouts remain off and refused in production (P9-22,

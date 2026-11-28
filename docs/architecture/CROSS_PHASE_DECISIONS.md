@@ -9,3 +9,19 @@
 **Evidence tags.** [V] verified by the parent this session from the repository or GitHub. [R] reviewer's reasoning, taken as given. [U] taken from a lane's report and not re-read.
 
 **Three kinds of ownership (reviewer, adopted as a project rule).** Domain ownership (who defines and implements a capability), integration ownership (who establishes the contract another phase consumes) and operational ownership (who runs, secures, monitors and recovers it). They may belong to different phases; each must be named.
+
+## 1. Ownership principle (project-wide)
+
+| Concern | Owner |
+|---|---|
+| Business rules | the phase owning the business domain |
+| Domain database objects | the phase owning the domain |
+| Shared database primitives | their foundational owner (chart of accounts and shared templates: P6) |
+| API operation semantics | the phase owning the operation |
+| Outbox and delivery infrastructure | P12 |
+| Worker runtime, credentials and deployment | P15 |
+| Domain event production | the producing domain |
+| Settlement and provider-balance semantics | P9 |
+| Cross-phase validation | P14 |
+
+A phase that needs a change to something it does not own **submits it to the owner as a reviewed contract change**. It does not edit the owner's object in its own migration.

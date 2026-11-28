@@ -1,6 +1,6 @@
 # P11 lane: Loans and investments
 
-**Opened:** 29 November 2026. **Branch:** `feat/p11-loans-investments`, from `main`. **Pull request:** a draft, based on `main`, so it shows only this phase's work. **Status:** not started; the plan comes first and goes to the independent reviewer before any code.
+**Opened:** 29 November 2026. **Branch:** `feat/p11-loans-investments`, from `main`. **Pull request:** a draft, based on `main`, so it shows only this phase's work. **Status:** the plan is drafted (`docs/architecture/P11_IMPLEMENTATION_PLAN.md`, revision 1, 2026-11-28) and awaits the independent reviewer; no code.
 
 **The scope, from the restructuring map:** Loan lifecycle (application, approval, disbursement record, repayment schedule, outstanding principal and interest, repayment posting and reversal), investment applications and transactions, their business rules, tenant isolation, permissions and the double-entry tests.
 

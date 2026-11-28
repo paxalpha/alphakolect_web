@@ -655,3 +655,17 @@ The owner's questions are put in **plain language, with tick boxes, in `docs/bus
 | R-11 | The reviewer's verdict or the P9 branch moves under this plan | stale plan | the baseline is re-pinned by a commit (§2) |
 | R-12 | A `legacy/` secret or a TransactPay key remains in a place nobody listed | A live key outlives the decommission | §14 inventory; gitleaks history scan stays on |
 | R-13 | Hosting cost exceeds what the owner accepts | Option A is not affordable | Q-O1 answered before S1; B changes the owner's recovery condition, so only the owner may choose it |
+
+## 19. For the reviewer
+
+**What is asked:** a verdict on this plan, in particular on: (1) F1 and the proposal to give the worker its own configuration before any container is built; (2) the reading of condition 10 as a two-way separation (§5.1); (3) the hosting options and the recovery targets they must meet (§6.1), since the owner's condition constrains the choice; (4) the retention rule and the choice to redact rather than delete (§12); (5) the reconciliation of F2 (the purge stays on the operator machine); (6) the proxy design and the no-address logging next to an address allowlist (§10); (7) the gating of stage G; and (8) the three proposed changes to P9-owned files and the rule for making them (§17).
+
+**What is not claimed:** that any container exists; that any proof in §13 has run; that any host, key, backup, alert or DNS record exists; that any P9 condition has moved. CI on the pull request's head at the time of writing passed on documentation-only changes and proves nothing about infrastructure (§2).
+
+**What the lane will do next, on approval:** start P15-R1, R6 and R12's skeletons (no P9-file changes), send the three P9-area proposals to the P9 lane in writing, and stop again at the first point that needs Q-L1.
+
+**Revision log**
+
+| Rev | Date | Change |
+|---|---|---|
+| 1 | 2026-11-28 | First complete draft, written from the recovery of §2 at P9 `7a80448` and this branch at `3957d98` |

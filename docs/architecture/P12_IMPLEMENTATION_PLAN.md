@@ -159,3 +159,33 @@ The plan builds (a), and designs the outbox payload and the delivery row so (b) 
 - **Backpressure:** the relay's batch size and a per-recipient cap (a recipient may receive at most N emails per hour from the system; excess is held and coalesced, not dropped) protect the provider's reputation and a recipient from a loop.
 
 **What the worker may do.** `alphakolect_worker` gets EXECUTE on `jobs.claim_events`, `record_event_dispatched`, `jobs.claim_deliveries`, `record_delivery_result`, and the purge functions, and nothing else on `jobs`. It reads no business data: a delivery row carries the rendered-at-send parameters it needs (D10), so the worker never queries a tenant's tables. A test proves the worker role cannot select from any tenant table and cannot call an API function.
+
+### 4.2 Notifications
+
+**Two channels in P12:** in-app and email. Each is a **delivery** (D2) with a recipient, a template and a state.
+
+**Recipients.** An identity in an audience (merchant owner or staff, platform staff, agent, customer), or an address for a pre-account email (an invitation). A notification to a membership is addressed to the **identity**, so it is not lost if the membership changes; a read checks the caller's current audience and tenant.
+
+**Dispatch rules** (code, one table in `notifications/rules.ts`; closed): an event type maps to channels, a template, and a recipient resolver. Examples the plan commits to for P12, all new (none replaces the six existing emails, R1):
+
+| Event | Recipients | Channels |
+|---|---|---|
+| `support.ticket_opened` | platform staff with `platform.support.manage` | in-app |
+| `support.reply_added` | the ticket's requester, or its assignee | in-app, email |
+| `support.ticket_status_changed` | the requester | in-app |
+| `kyc.request_submitted` | platform staff with `platform.kyc.review` | in-app |
+| `kyc.request_decided` | the business's owner | in-app, email |
+| `kyc.limit_exceeded` (flag, D8) | the owner; staff with `platform.kyc.review` | in-app, email to staff |
+| `document.rejected` | the uploader | in-app |
+| `announcement.published` | the merchants it targets | in-app |
+| `ops.purge_copy_awaited`, `ops.purge_copy_waiting_7_days` | the super admin | in-app, email |
+| `ops.delivery_dead` | staff with `platform.notifications.operate` | in-app |
+
+P10's and P11's events (the billing warning, the suspension, the restore, loan decisions) are **added by their lanes** to the same catalog, through a reviewed change to `jobs.event_types` and `rules.ts` (§11.2).
+
+**In-app.** `notifications.notifications`: recipient identity, audience, tenant (null for platform), type, title and body from the template, `read_at`, `created_at`. Routes (contract, §6.2): list (cursor-paginated, newest first, an `unread` filter), unread count, mark one read, mark all read. A person sees only their own. No notification holds a link with a credential, a full account number, or an amount beyond the template's allow-list.
+
+**Preferences.** None in P12 for *transactional* mail (verification, reset, security and money notices cannot be turned off, as is normal). Opt-out applies only to non-transactional categories (announcements by email); the table has the column, the route is deferred to the first non-transactional email (Q4).
+
+**Templates** (D9): `notifications/templates/<name>.ts` exports `{ id, version, params: zod schema, subject(params), text(params), maxAge }`. A change to wording is a new version; deliveries record the version used. The test suite renders each template with fixture parameters against a **snapshot**, checks no template contains a token-shaped string (the redaction patterns in `logger.ts`), and checks every template's parameter schema is a subset of its event's allow-list.
+

@@ -178,7 +178,7 @@ task: closing the old virtual accounts (Q3) once TransactPay answers B3.
 
 | Rev | Date | Change |
 |---|---|---|
-| 8 | 2026-11-19 | The provider is Paystack (§16): adapter, signed notifications, fees, provider-scoped claims, conditions rewritten, owner form |
+| 8 | 2026-11-19 to 2026-11-28 | The provider is Paystack (§16): adapter, signed notifications, fees, provider-scoped claims, conditions rewritten, owner form. Added after: the reviewer's first review (§16.10), the owner's answers (§16.11), the closing roadmap (§16.12, §16.13), the DVA research and decisions P9-30 to P9-38 (§16.14); status record `P9_STATUS_AND_CLOSING_PLAN.md` |
 | 7 | 2026-11-10 | The reviewer's second re-check (§15): the four rulings, R2 hardened, the API refuses the worker's connection in production; condition 10 |
 | 6 | 2026-10-31 | The sandbox's first results (§14): real not-found answers, creation not idempotent, the wallet holds the lookup's account |
 | 5 | 2026-10-31 | The money-flow matrix and three journeys (§13); P9 stays open |

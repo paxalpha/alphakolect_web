@@ -486,3 +486,28 @@ P13 is closed in this order, and this lane signs off nothing of its own:
 Nothing in P13 merges to `main` without the owner's merge: the lane never merges and never pushes anywhere except `feat/p13-frontend`.
 
 Status log (filled in as the phase moves): _plan revision 1 drafted 2026-11-28; no verdict yet._
+
+## 13. Problems noticed (contradictions, gaps, stale assumptions, cross-lane dependencies)
+
+Found while reading; none was waiting to be told. Each has an owner and what happens if it is not resolved.
+
+| # | Finding | Evidence | Consequence and handling |
+|---|---|---|---|
+| N1 | **Remittance "approve / reject / partial" (map §2.3, OPEN-4) does not match the contract.** There is no approve, reject or partial operation. Approval **is** `createRemittance` (the remittance object holds `approvedByMembershipId` and "an agent's cash, approved for the collections it covers"); rejection is `cancelCollection` (before approval, with a reason, P8 Q6) | `savings.ts` Remittance schema; operations list | The screens follow the contract: select recorded collections → approve as a remittance; cancel the ones not accepted. The map wording is updated in the port ledger, not in the code. The exit item "collection → remittance → approval" is read as in §8.2 |
+| N2 | **Merchant-side collection recording has no endpoint** (G1). Map §2.3 keeps `SingleCollectionForm` and `BulkCollectionForm` "for staff with permission" | operations list: only `POST /v1/agent/collections` (bearer) | Not ported until the lead decides (Q5); the web approves what agents recorded |
+| N3 | **No aggregate endpoint for dashboards** (G2) although the map says "stats from API aggregates, no JS summing of full histories" | operations list | Home pages carry no summary cards until one exists; the legacy JS summing is forbidden |
+| N4 | **Suspension (BR-10.4, exit item) depends on a P10 contract that does not exist** (G4); the map's exit list was written before any billing design | no billing operation in the spec | Item stays open; no suspension code before the contract |
+| N5 | **`createPlatformWallet` is in the contract on `main`** although the Platform Live wallet is a P9 switch the lead keeps off the web | `payments.ts`; lane document | Hooks are produced from a manifest, not from the whole spec; the deny-list test and bundle scan (§5.4) make the control structural |
+| N6 | **Payments schemas are not stable between `main` and `feat/p9-paystack`** (two schemas and one path differ), contrary to the first reading that only the webhook changes | schema diff on 2026-11-28 | Payments screens are gated on P9's closing SHA; nothing is generated for them before |
+| N7 | **The map says "login per audience", but only platform and merchant are web audiences**; agents and customers use bearer endpoints for mobile (ADR-14 D7) | TARGET_ARCHITECTURE §3.2 D7; contract | Per-audience e2e covers platform, merchant owner and merchant staff; mobile sign-in is exercised only as test setup |
+| N8 | **`Session` (login response) has no permissions; `CurrentSession` (`getSession`) and `CurrentMembership` do.** Easy to read the wrong schema for "sidebar from server-provided permissions" | spec schemas | The permission hints come from `getSession` only |
+| N9 | **CI has no Playwright job and `ci.yml` is being edited by three other lanes** (`feat/p9-paystack`, `feat/p10-billing-paystack`, `feat/p15-infrastructure`) | branch diffs | `web-e2e` is its own workflow file (§8.3); the existing `checks` job covers web lint, typecheck, test and build through the recursive root scripts |
+| N10 | **Legacy styling is internally inconsistent**: Tailwind 3.4 and `@tailwindcss/postcss` 4 are both declared; two `postcss.config.*`; `global.css` vs `globals.css` vs `admin/global2.css` | legacy `package.json`, file list | Settled once, at P13.1 (assumption A2) |
+| N11 | **Hosting topology is undefined**: cookies are specified for `.alphakolect.com` but no document says where the web and the API are served | TARGET_ARCHITECTURE §3.2; `.env.example` | Same-site is required by the cookie policy; the web is written to be indifferent (rewrite or sub-domain). Q4 |
+| N12 | **Server-side rendering cannot refresh an expired access cookie** | Next.js behaviour; D5 lifetimes (15 min) | The refresh route handler of §5.3, proven by an end-to-end test; confirmed in a P13.2 spike before the auth screens are built on it |
+| N13 | **Legacy "charges" overlaps package fee rules** and the map itself says to re-scope before porting | map §2.3 | Not ported; an owner question (Q3) |
+| N14 | **`/pricing` must read tiers from the API (BR-10.2)** but no public tiers operation exists | spec | Page absent until P10 (G3) |
+| N15 | **The lane document gives the opening date as 29 November 2026; the first commit of the lane is dated 28 November 2026 (02:49 +0100)**; today is 28 November 2026 | `git log`, lane document | A date typo in a lane document; harmless, recorded so the reviewer is not surprised |
+| N16 | **The reviewer's P9 approval was for the TransactPay adapter**, and P9 revision 8 switches the provider; the P9 full re-review is pending | P9 plan header on `feat/p9-paystack` | Every payment-related assumption here is pinned (§10) and conditional |
+| N17 | **Legacy had no `middleware.ts` and kept tokens in `localStorage`** (22 files): the guards in the map are new work, not a port | legacy tree | Treated as new design (§5.5, §7) with its own tests |
+| N18 | **A 2,375-line `api.tsx` and per-page `fetch` in the legacy** hide which endpoints the old UI really used; some are known to be non-existent | map §2.3 | The port ledger lists, per legacy page, the operations now used, which feeds P14's parity checklist |

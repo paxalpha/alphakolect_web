@@ -198,3 +198,46 @@ An alternative is reading each secret from a file path (`*_FILE`, as many images
 | Registry credentials, deploy credentials, backup-storage credentials, monitoring and alerting tokens, Sentry DSN | the CI, the host adapter, the backup job, the monitor | each separate; the backup writer cannot read data, the monitor cannot change it |
 
 The environment files of the **legacy** system and `apps/api/.env.prod` are outside this table and handled by §14.
+
+## 7. The database in each environment: roles, access and rotation (conditions 9 and 10)
+
+### 7.1 The network contract
+
+- The database listens on a private address only; no public port. [R]
+- `pg_hba.conf` (or the managed service's equivalent) has one line per role and per source: `alphakolect_app` from the API host(s), `alphakolect_worker` from the worker host, `alphakolect_migrator` from the migrate step's host and the operator's address, `alphakolect_readonly` from the reporting address; all `hostssl`, SCRAM, nothing else. The default `host all all` line is absent. [R; condition 10's "database access limited to its endpoint"]
+- TLS to the database is verified by the client (`sslmode=verify-full`). A managed service that cannot be reached over a private network but only a public address would need an IP allowlist and TLS instead; that is host-specific (Q-L1).
+
+### 7.2 Condition 9 as a procedure (per environment)
+
+In order; each step's output is saved without secrets to the environment's evidence record:
+
+1. Run `packages/db/sql/bootstrap/bootstrap.psql` (which runs `roles.sql` then `database.sql`) as the database administrator, passing four fresh passwords of at least 16 characters (the file refuses fewer). `roles.sql` creates the roles, re-applies their attributes and passwords, and **revokes every membership of `alphakolect_worker` or in it** (P9-27).
+2. Apply migrations as `alphakolect_migrator` (the migrate image).
+3. Run `psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -f packages/db/sql/checks/worker-role.sql`. It must end with the notice "alphakolect_worker: attributes, memberships and privileges are as required".
+4. Start the worker; its first pass proves it connects. Start the API; in production it must start **without** the worker's URL.
+5. Record: the date, the commit of the files used, the three outputs, and who ran it. No password or URL is recorded.
+
+**Order matters:** a migration grants to `alphakolect_worker` and stops if the role is missing (P9 cond. 9). So bootstrap precedes migrations, on every new environment and after every restore (§8.5).
+
+**CI counterpart:** a job (I3, §13) starts a clean PostgreSQL 16, runs steps 1–3 against it with `ci-only` passwords, and then **mutates** it (grants the worker a membership, then a table privilege, then drops its CONNECT right) and checks that `worker-role.sql` fails each time with the named reason. That shows the check can fail, not only that it passed once. [V: P9's `packages/db/test/worker-role.test.ts` already covers a membership, a missing CONNECT, a table privilege and a create right, inside the database package. I3 adds only what that test does not: the same `psql` invocation the operator will run, from the release image, in the environment's own sequence.]
+
+**A managed service may change step 1** (Q-L1). If it cannot run `roles.sql` as written, the difference is recorded as a reviewed change to the bootstrap, tested in CI against a plain Postgres, and not edited on the day.
+
+### 7.3 Per-environment separation
+
+Staging and production each have **their own** four passwords, their own signing keys, their own provider keys (a test key in staging, a live key only in production; the code already refuses a mismatch, P9-19), their own database and their own backup storage. Nothing is copied from production to staging except through §8.6's anonymised path. [E7]
+
+### 7.4 Rotation (the runbook this lane writes to `docs/operations/KEY_ROTATION.md`)
+
+| Secret | Method | Overlap | Proof |
+|---|---|---|---|
+| Worker DB password | `ALTER ROLE alphakolect_worker PASSWORD …` (the bootstrap does it, idempotently); write the new worker env file; restart the worker. **API untouched** | Short: the old password stops working at the `ALTER`, so the worker is restarted at once; because work is leased in the rows, a stopped worker loses nothing (P9-1) | CI drill I4: rotate, restart, confirm the old password is refused and the worker's next pass succeeds |
+| App DB password | Same, for `alphakolect_app`; API rolling restart | Two API instances behind the proxy, so one always serves | drill |
+| Migrator password | Same; only the release step and the operator hold it | none needed | drill |
+| Access-token signing key | Add the new key as current, keep the old as `AUTH_SIGNING_JWK_PREVIOUS` until the longest access token has expired, then drop it (E8) | One token lifetime | the existing P3 key-rotation tests plus a runbook walk-through |
+| MFA encryption key | Same pattern with `MFA_ENCRYPTION_KEY_PREVIOUS`; re-encryption of stored secrets is **not** automatic: the runbook says what must be re-saved before the previous key is dropped | until every secret is re-encrypted | [Q-L4: does a re-encryption tool exist? not found in `apps/api/scripts/`; if not, rotation of this key is a P3-area gap] |
+| Paystack key (test and live) | Create the new key on the dashboard, deploy to api **and** worker, revoke the old one | minutes | staging drill with the test key |
+| Paystack signing secret | Set the new one on the dashboard and in the API; the older signature keeps verifying with the secret key meanwhile (P9-15) | by design | staging drill |
+| SMTP, registry, backup, monitoring tokens | provider-specific; each in the runbook | | |
+
+**A rotation is also triggered by a suspected leak.** The runbook's first page is the emergency path: who is called, which secret is rotated first (the worker's role can fabricate a confirmed credit to any wallet, per P9's own description of condition 10, so it is first), and how to check the books afterwards (reconciliation run; ledger projection check).

@@ -560,3 +560,39 @@ P10's build is accepted when each of these is shown by a test that ran in CI on 
 | AC-16 | **The contract.** The OpenAPI spec is regenerated, every operation has `x-while-suspended`, and CI's breaking-change check passes | CI |
 | AC-17 | **The gate, in CI, on the exact head.** `format:check`, `lint`, `typecheck`, `build`, `openapi:check`, `test`, `test:concurrency`, and the gitleaks scan all pass, with the counts (contracts, db, API, concurrency) recorded in the plan's closing section against P9's baseline of contracts 105, db 910, API 2126 passed and 3 skipped, concurrency 38 | CI run on the exact head, read |
 | AC-18 | **Nothing is live.** No wallet creation, deposit, payout, tunnel or production action was made or enabled by P10; billing remains off at close | the closure record (§20) |
+
+## 15. Dependencies, pinned commits, and what P10 changes
+
+### 15.1 What P10 depends on (pinned)
+
+| Depends on | Pinned at | What P10 uses | If it changes |
+|---|---|---|---|
+| **P9 (Paystack line)** | **`7a80448022bd88d4c34d99645b4066f0b18aaf9d`** (`feat/p9-paystack`) | `payments.live_wallets` (its `owner_kind`, `merchant_id`, `status`), `payments.reconcile_wallets()` and the pooled comparison in `worker-tasks.ts`, the worker's harness (`apps/api/src/worker.ts`, `worker-loop.ts`), `GET /v1/merchant/wallet`, the role `alphakolect_worker` and its grants pattern, the lock footprints of P9's functions (`lock-plan.ts`), and the live-money conditions of plan §16.4 | §15.3 |
+| P6 and P8 (ledger) | in the same commit; migrations `20261023000100`, `…0200`, `…0300`, `20261025000100`, `20261027000300` | The two charts, the seeded templates `subscription.paid` and `platform.subscription_received`, `lock_projections`, `post_template_locked`, `post_reversal_locked`, `non_negative` 1100 | Any change to a template, to 1100's `non_negative`, or to the `_locked` functions' signatures is a change to this plan |
+| P3, P4, P5 | same | `identity.verify_email`, `tenancy.set_merchant_status` and the reactivation path, `tenancy.assert_authority`, the permission catalog, the registry, ADR-16 | P10 extends these three functions; a change by another lane to the same functions is a merge to be planned |
+| The owner | forms in `docs/business/` | H1 to H7 (§18) | the recommended option is the working assumption |
+| The independent reviewer | this plan, then the build | approval of the plan; review of the build | no code before the first |
+| The project lead | | authorization to build; decisions P10-38, P10-39 (§17) | |
+| The accountant | | VAT treatment (release approval B) | billing cannot be switched on without it |
+| Paystack (through P9) | open | wallet creation and the identity question; settlement; custody. **P10 asks Paystack nothing itself.** P9's open questions gate going live and whether any business has a wallet, not the design of the charge | H1 applies until wallets exist |
+
+**Cross-lane notes.** P12 sends the billing emails (the 7-day warning, suspension, restore, a held month). P13 builds the Subscription page and the redirect while suspended, and must handle the "no wallet yet" state (H1) and the synchronous "pay now" answer. P15 runs the worker's billing tasks (`BILLING_TASKS`), one worker process or several (the charge needs no single-process rule), and keeps the servers' clocks reasonable (the WAT date is taken from the database). P11 (loans) adds postings that may debit business 1100; they take the same projection lock, so a charge and a loan posting serialize and neither overdraws.
+
+### 15.2 What P10 changes
+
+- **Adds:** the `billing` schema (tables, functions, grants, RLS), the `modules/billing` API module, the worker's billing tasks, the contract's new operations and `x-while-suspended`, the permission flag, the new platform account and template for VAT (unused until a treatment is recorded), and, if §11.2 stays, the payout-charge account and templates.
+- **Extends, with the existing tests extended and none loosened:** P3's `identity.verify_email` (the billing row), P4's lifecycle function (history and mirror, and the billing row on a first activation by reactivation), P5's `tenancy.assert_authority` (the `suspended` outcome), the permission catalog and the contract registry.
+- **Does not change: any P9 object.** No `payments` function, table, migration, adapter, route or worker file is edited. This is AC-14 and a change from rev 8, which changed six.
+
+### 15.3 If P9 moves
+
+P10 is pinned at the P9 commit above, and nothing in P10 is written until the plan is approved, so a move now changes only this document. The impact assessment, to be made on any P9 push and reported to the lead and the reviewer:
+
+1. **`payments.live_wallets`:** a column or status value changed or added, or wallet creation switched on in an environment (the H1 case ends there).
+2. **The reconciler:** any change to `reconcile_wallets` or the pooled sum. **The settlement-aware reconciliation of P9-35 is the one most likely to matter:** if P9 splits the ledger into credited-but-unsettled and available balances (a new account, or a change to what 1100 holds), the balance this plan checks, and decision P10-38 (a confirmed, unsettled share may be charged), must be reviewed again before the build, and the reconciler test of AC-9 rewritten.
+3. **The fee on deposits:** P9-14 (net credit, as built) against P9-34 (a separate entry, as written). A change affects only §11.2.
+4. **The worker harness,** if P10's tasks are to sit beside P9's.
+5. **`current_date` and the session time zone** in P9's functions (§1, C8): any pinned zone is welcome and changes nothing in P10, which uses its own WAT date.
+6. **The ledger or lock plan,** if P9 adds categories, footprints or `payments` functions whose locks overlap §7's.
+
+**Not a P10 concern:** anything P9 changes in its adapter, webhook, claims or payouts, since a subscription touches none of them.

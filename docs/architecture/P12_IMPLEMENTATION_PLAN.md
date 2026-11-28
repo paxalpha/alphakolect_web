@@ -20,7 +20,7 @@
 4. **Private documents:** private object storage, upload through a quarantine, validation, signed expiring access after an authorisation check, audit of every platform-staff read (§4.4).
 5. **KYC tiers and limits as a framework:** tiers and their limits as data, a request lifecycle and review by platform verification staff, a limit check that payments call. **No identity data is collected** (§4.5).
 6. **Support:** tickets, messages, internal notes, assignment, lifecycle (§4.6). ★ **Announcements and FAQs** (BR 9.1 keeps both; the map assigns them to no phase): planned here as part of support, as a question (Q5).
-7. ★ **The scheduler for the audit purge** (map §7.2 item 6: "P12, 2026-10-18": `audit:purge` runs monthly on the first working day once a job runner exists, and alerts when a requested copy is awaited or has waited 7 days for the owner's receipt) (§4.7).
+7. ★ **The scheduler**, and from the map's §7.2 item 6 ("P12, 2026-10-18") the monthly audit-purge reminder and its two alerts (a requested copy awaited; a copy waiting 7 days for the owner). **The built purge cannot be started by a worker** (it is bound to the operator's machine), so P12 reminds and alerts and does not run it (§4.7, Q-R2).
 
 **Not in P12:**
 
@@ -265,3 +265,20 @@ A reservation row per order makes the totals **rebuildable**: a nightly check (t
 **What P12 cannot prove alone:** that P9's real payout path calls `reserve_limit`. Payouts are off (`PAYSTACK_PAYOUTS` defaults off on the Paystack branch, PR #13) and the first outflow, the subscription, is exempt. P12 therefore proves the check against `create_order` with the fake provider and a test order kind, and the **integration is a gate item for whichever lane first turns a non-exempt outflow on** (§11.2, §13).
 
 **4.5.5 Reads.** A business's owner and staff with `merchant.kyc.read` (added with the permission list, §6.1) see their tier, the limits that apply, today's and this month's use, and any open request. Platform staff with `platform.kyc.read` list requests and businesses by tier. Limits shown to a business are the business's own only.
+
+### 4.6 Support (tickets, announcements, FAQs)
+
+**Who talks to whom.** A business's owner, or staff holding `merchant.support.create`, opens a ticket **to the platform**. Platform staff with `platform.support.read` or `.manage` answer. Agents and customers have no ticket in P12 (they contact their business; Q7). A ticket is the requester business's record: tenant-scoped, RLS on, and a business never sees another's.
+
+**Lifecycle.** `open → in_progress → waiting_on_business → resolved → closed`; `resolved → open` (the requester replies, within 14 days), `closed` is final after 14 days in `resolved` (a scheduler task). Every transition is a database function with an audit event. Category (`billing`, `wallet`, `account`, `kyc`, `other`) and priority (`normal`, `urgent`; urgent is set by staff only) are closed lists.
+
+**Messages.** `support.messages`: ticket, author identity and audience, body (plain text, 1 to 5,000 characters, never rendered as HTML; the web escapes it), `internal` flag, attachments (documents of purpose `support_attachment`, at most 3 per message). **Internal notes** are visible to platform staff only; the read functions filter on audience in SQL, and a test reads a ticket as the requester and asserts no internal row is returned. Editing and deleting a message are not offered (a record; a mistake is corrected by a following message).
+
+**Assignment and queues.** `platform.support.manage` assigns a ticket to a staff member or takes it. A list for staff by status, assignee and age. No SLA clock, no auto-assignment in P12.
+
+**Abuse limits.** At most 5 open tickets per business, 20 new tickets and 60 messages per business per day, and a per-identity rate limit through the existing rate-limit helper. A message to a closed ticket opens none: it is refused with a code that names the next step.
+
+**Privacy.** A ticket body can contain anything a person types, including account numbers. The audit summary carries ids and the category only (TA-14); notification text for a reply says "you have a reply on ticket <short id>", never the message body; the email for a reply carries a link to sign in, never the text. Ticket retention follows Q4; the owner decides it, and until then tickets are kept (nothing deletes them).
+
+**Announcements and FAQs (G3, Q5).** `support.announcements` (title, body, audience filter of all merchants or a list, `publish_at`, `expires_at`, author) and `support.faqs` (question, answer, order, published). Authors need `platform.support.manage`. Merchants read published, unexpired announcements and FAQs; publishing an announcement emits `announcement.published`, which fans out an in-app notification per business owner **by a bounded, batched dispatcher task**, never one transaction for all. Announcements carry no personal data. This is the smallest reading of BR 9.1 and is built last in the sequence so it can be cut without touching the rest.
+

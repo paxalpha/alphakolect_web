@@ -676,7 +676,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 |---|---|---|
 | A1 | *(Resolved: customer sub-accounts `1300`, `2100`, `2110`, `2120` exist for every customer, opened at onboarding and backfilled by the savings migration — verified in the migrations; kept here so the numbering stays stable)* | — |
 | A2 | Lock categories 20 (loans) and 21 (investments) are free | The lock-order guard run against the tips of the P9, P10 and P12 branches before step 4 |
-| A3 | A due date is a calendar date in the business's day (Africa/Lagos); the ledger's effective date is the date of the command | **Not verified against P8's cycle-day handling**; read it before step 4 and record the answer |
+| A3 | A due date is a calendar date, taken from the database's `current_date` exactly as P8 takes its cycle days (`savings_functions`, `current_date`): **there is no business time zone anywhere in `main`**; the ledger's effective date is the date of the command | Read in the migrations on 2026-11-28 (the P8 use); a business time zone is a platform-wide decision, not P11's; recorded as a known simplification |
 | A4 | No legacy loan or investment data is carried over (all test data, F-A1) | Confirmed by the inventory (0 rows); the owner confirms once in the form's sign-off |
 | A5 | Investment interest is an expense when due (maturity), not accrued daily | Q11; the accountant (OPEN-8) |
 | A6 | One running loan per customer (Q6) | Q6 |
@@ -720,7 +720,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 | G-8 | **Platform staff have no read of loans or investments** (BR 3: "only if you give that permission"). A support or finance staff member cannot see a business's loans in P11 | Later, with the platform grants; **not yet asked of the owner** (the form's Q14 covers business staff only) |
 | G-9 | **The secret scan reads every branch's history**; the first head of this lane (`96181e6`) failed it for two P9 fingerprints, fixed by `63a8b79`. Any further lane cut from a branch carrying them needs the same two entries | recorded; no action in P11 |
 | G-10 | **Legacy defects the new design closes by construction:** a loan found by customer *name*; the interest recomputed differently in the detail view; a loan charge taken with the journal "skipped"; a repayment deleted with no reversing entry; a free status write; the applications model that could not work; `merchantId` from the body with a fallback to `1` | §2.3, §4.3, §6.2 |
-| G-11 | **Time zone of "due" and "matures" is not established** (A3) | read before step 4 |
+| G-11 | **No business time zone exists in `main`**: P8 uses the database's `current_date`, and P11 would follow, so "due" and "matures" are days in the database's zone (A3). Late-evening Nigerian transactions could land on the next UTC day | Raised for the reviewer; a platform-wide decision, not P11's |
 | G-12 | **The `charge.loan_application` template is named for an application but the legacy charged at creation**; the owner's Q4 decides the timing, and P11-8 puts it at disbursement | Q4 |
 
 ### Risks

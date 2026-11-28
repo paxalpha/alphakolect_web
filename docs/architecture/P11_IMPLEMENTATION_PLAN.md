@@ -447,3 +447,63 @@ Activity events (atomic, pattern A, **identifiers and amounts only**, TA-14), mi
 `investments.withdrawn`, `investments.funding_reversed`. A refusal by the database alone is recorded best effort (`…/denied`),
 as in P6 to P8.
 
+## 8. Failure handling, concurrency and the lock order
+
+### 8.1 Principles (E from P6/P8)
+
+One command is one database transaction; **nothing is written unless the outcome is `ok`**; every money command is
+idempotent; the ledger never runs ahead of reality — and in P11 there is no provider, so nothing in P11 can leave the
+books and a provider out of step. Retries return the first answer; a different body under a used key is `409`.
+Idempotency is held **on the command's own row**, unique per actor (`(merchant, actor, idem_key)`, P8-9), checked under
+the posting's locks; entry keys derive from the command (§5).
+
+### 8.2 The failures and their outcomes
+
+| Failure | Outcome |
+|---|---|
+| The same request retried (client timeout, double click) | The first answer; one set of entries (the unique `(merchant, actor, idem_key)` and the derived entry keys) |
+| A different body under a used key | `409 IDEMPOTENCY_KEY_REUSED` |
+| Two repayments on one loan at once | Both take the same projections in ascending order; the second sees the first's `paid` and either lands or is refused `OVERPAYMENT`; the schedule and `paid` are never lost (the legacy read-modify-write race) |
+| A repayment from savings racing a P8 withdrawal on the same wallet | Serialised by the wallet's `2100`/`2110` projection lock; the second is refused `INSUFFICIENT_BALANCE`; neither overdraws (BR 7.4) |
+| Approval racing a rejection or a cancellation | The application row lock; one wins, the other `409 LOAN_STATE` |
+| Two disbursements of one loan | The loan row lock and its status; the second `409`; the derived entry keys would also return the first entry |
+| A second running loan for one customer (Q6) | A partial unique index on `(merchant_id, customer_id)` for loans in `approved`, `active`, `defaulted`: the DB refuses the contested insert, `409 RUNNING_LOAN_EXISTS` |
+| A repayment racing a reversal of an earlier repayment | The newest-first rule is checked under the loan's lock: the reversal is refused `NOT_REVERSIBLE` if a newer posted repayment exists at that moment |
+| The loan charge cannot be taken (Collection wallet too low) | The whole disbursement is refused, nothing written (§5.1) — never a loan handed over with its charge missing (the legacy "Journal entry skipped") |
+| Office cash too low | `INSUFFICIENT_BALANCE`, nothing written (§5.1; gap G-1) |
+| The process dies mid-command | The transaction rolls back; nothing partial; a stale in-progress claim is taken over by the same request after two minutes (P6-10) |
+| The customer is deactivated between approval and disbursement | The disbursement is refused `CUSTOMER_INACTIVE` (P7-13); the approved loan can be cancelled (nothing was posted) |
+| An anonymisation while money is outstanding | Refused by the existing check on `1300` (`BALANCE_NOT_ZERO`); P11 adds the `2120` check for investments (§9) |
+| A product is archived after approval | No effect: the loan holds its snapshot of the terms |
+| A payout (wallet or bank) is requested | `422 PAYOUTS_OFF` before any lock; nothing created, nothing sent (§5.5) |
+| The maturity worker crashes or runs late | Idempotent per investment (`investment:{id}:interest`); due rows are claimed `SKIP LOCKED`; a late run catches up everything with `matures_on ≤ today`; a double run posts once |
+| A projection drifts from its lines | `ledger.verify_projections()` (P6) and `loans.verify_balances()` (§5.9) report it; the nightly run is P12's |
+| A loan's `paid` disagrees with the ledger | L-1 to L-6 fail the invariant tests in CI; nothing repairs silently — a correction is a reversal plus a new entry (BR 11.1) |
+
+### 8.3 Lock order (P8's discipline, L3/L6; **the numbers are an assumption (A2)** until the guard is run against the branch tips)
+
+Every command takes locks in ascending category, and **every projection it will post to in one sorted acquisition before
+the first entry**; contested inserts come last. Loans are category **20** and investments **21**, after payments (18) and
+billing (19) on the P9/P10 branches; if P12 or P9 takes a number first, the plan renumbers — the lock-order guard fails
+loudly rather than allowing a clash. The loan's customer never changes, so reading it before the projection locks is safe.
+
+| Command | Footprint (P8's notation: category:mode, `+` a contested insert) |
+|---|---|
+| `approve_application` | business 2:S, actor, customer 16:S, application 20:NKU, `+20` loan (the partial unique index decides a second running loan) |
+| `disburse_loan` | 2:S, actor, projections 14:NKU (`1300`, `1200`, `2300`, `2100`+`4300` with a charge), customer 16:S, loan 20:NKU, `+20` instalments, `+15` entries |
+| `record_repayment` (cash) | 2:S, actor, projections 14:NKU (`1300`, `1200`, `2300`, `4200`), 16:S, loan 20:NKU, instalments 20:NKU, `+20` repayment and allocations, `+15` |
+| `record_repayment` (savings) | the same with `2100` or `2110` in place of `1200` |
+| `reverse_repayment`, `reverse_disbursement` | as the command they undo, with the repayment row 20:NKU |
+| `fund_investment` (approval) | 2:S, actor, projections 14:NKU (`2100`, `2120`), 16:S, application 21:NKU, `+21` investment, `+15` |
+| `mature_investments` (worker) | per investment: projections 14:NKU (`5300`, `2120`), investment 21:NKU skip locked, `+15` |
+| `withdraw_investment` | projections 14:NKU (`2120`, `2100`), 16:S, investment 21:NKU, `+15` |
+
+Every new function is classified with its footprint in the guard (`packages/db/test/support/lock-*.ts`) and the lock
+categories 20 and 21 are added to it — the guard is the reviewer's evidence, not this table.
+
+### 8.4 The worker task
+
+`investments.mature_due()` is registered like P9's `worker-tasks.ts`: a periodic task, idempotent, run under the worker's
+own role (which needs execute on this one function and nothing else: a grants-inventory entry and a worker-role test,
+as P9 did). Loans have **no worker task**: "overdue" is a read, and nothing posts on the passage of time (§5.6).
+

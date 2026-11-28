@@ -120,3 +120,42 @@ Four kinds, kept apart so the reviewer can see what is binding.
 | A7 | A 30-second poll is acceptable latency for email and notifications. | Q8; the interval is a constant. |
 
 The questions for the owner are in `docs/business/P12_OWNER_PLATFORM_SERVICES.md` (§14).
+
+## 4. Design
+
+### 4.1 The transactional outbox and the relay
+
+**What it does.** A domain change that must cause a notification writes an **outbox event** in the same transaction (E1). The worker's relay claims events, the dispatcher turns each into deliveries, and delivery attempts are tracked. Nothing leaves the process while a transaction is open (TA-10).
+
+**Writing an event.** A function `jobs.enqueue_event(event_type, merchant_id, payload jsonb, dedupe_key)`, granted to `alphakolect_app` and callable only inside the caller's transaction:
+
+- `event_type` must exist in the closed event catalog (`jobs.event_types`, seeded by migration, one row per type with its payload allow-list). An unknown type or a payload key outside the allow-list raises. This is the same discipline as the audit catalog (ADR-16).
+- `merchant_id` is taken from the session context for tenant events (the caller cannot name another business), and is null for platform events.
+- `dedupe_key` plus `event_type` is unique: the same business fact enqueued twice (a retried request) makes one event.
+- The module services call it through a thin TypeScript `Outbox.enqueueWithin(tx, …)`, mirroring `AuditLog.recordWithin(tx, …)`. A static guard (as P5's writer guard) fails a build that inserts into `jobs.*` any other way.
+
+**Claiming and relaying.** `jobs.claim_events(limit, lease_seconds)`, granted to `alphakolect_worker` only: selects due events `FOR NO KEY UPDATE SKIP LOCKED`, sets `lease_until`, increments `attempts`, returns one row at a time (P9-R3: a lease is shorter than the work it covers, and a call with an effect starts only if it ends within the lease). The dispatcher runs in the worker, in TypeScript, because rendering and the provider call are not database work; it records its result through `jobs.record_event_dispatched(event_id, deliveries[])` in one short transaction, which inserts the delivery rows and marks the event `dispatched` atomically. A dead worker's lease expires and another claims the event: a delivery is created at most once per `(event_id, rule_id, recipient_id)` (a unique key), so a repeat dispatch adds nothing.
+
+**Deliveries.** Each delivery has its own row and state (§4.2, §4.3), claimed and retried on its own lease. An email provider call is **outside every transaction**, with a timeout shorter than the lease.
+
+**R1 — the raw-token problem (G9).** The six existing emails carry a raw single-use token in their link. Identity stores only token hashes (D12 of ADR-14), so the raw value exists only in memory and in the sent message. An outbox that holds the message holds a credential at rest. Options, with the recommendation:
+
+| Option | Effect |
+|---|---|
+| (a) Leave the six on `Mailer.dispatch` in P12 and move only new notifications to the outbox | Smallest risk; keeps today's best-effort delivery for sign-in-critical mail, which the user can ask for again (resend, forgot). **Recommended for the first release of P12.** |
+| (b) Move them, encrypting the parameter set with a key held outside the database (`secret-box`, MFA-key pattern), erasing the encrypted body at the first terminal state and at most 1 hour after enqueue | Gives retries for the critical mail; adds key management and a crash window; needs the reviewer's explicit ruling on the credential-at-rest exposure. |
+| (c) Regenerate the token at send time inside the worker | Moves credential minting into the worker role: refused (it would give the worker the power to mint sign-in links). |
+
+The plan builds (a), and designs the outbox payload and the delivery row so (b) is a later, reviewed change. A decision for the reviewer (Q-R1).
+
+**Failure model** (the TA review's "retries, poison messages, retention and alerts"):
+
+- **Retry:** exponential backoff with jitter: 30 s, 2 min, 10 min, 1 h, 6 h; a delivery has at most 6 attempts and at most 24 h of life for a time-sensitive template (a template declares its own `max_age`). A permanent provider rejection (invalid address, a suppressed address) ends at once with no retry.
+- **Poison:** an event or delivery that exhausts its attempts, or whose rendering throws, moves to `dead`, keeps its error **code** (never the body or the provider's free text, which can echo the address or a link), and raises an alert (below). A dead row is retained 90 days and can be **re-queued only by a platform operator** with `platform.notifications.operate`, as an audited action.
+- **Unknown outcome:** a timeout after the request was sent is `unknown`, not `failed`. With an idempotency key at the provider (A1) the retry is safe; without one the delivery is retried **at most once** and marked `possibly_duplicated`, because a duplicate email is a smaller harm than a lost reset link. (The decision is per template: money-notice templates may never duplicate; they stay `unknown` for a person to look at.)
+- **Alerts:** the relay exposes counts to the existing pino logs and the P15 alerting: events older than 5 minutes undispatched, deliveries `dead` in the last hour, the oldest unclaimed due row, suppressed-address rate. P12 emits the structured log lines and a read function; the alert rules and the pager are P15's.
+- **Retention:** terminal rows are deleted by a purge task in the scheduler (§4.7), never by hand, 30 days after the terminal state (D11). The task deletes in bounded batches and records its count.
+- **Ordering:** none promised across events. A template must be correct if delivered late or twice.
+- **Backpressure:** the relay's batch size and a per-recipient cap (a recipient may receive at most N emails per hour from the system; excess is held and coalesced, not dropped) protect the provider's reputation and a recipient from a loop.
+
+**What the worker may do.** `alphakolect_worker` gets EXECUTE on `jobs.claim_events`, `record_event_dispatched`, `jobs.claim_deliveries`, `record_delivery_result`, and the purge functions, and nothing else on `jobs`. It reads no business data: a delivery row carries the rendered-at-send parameters it needs (D10), so the worker never queries a tenant's tables. A test proves the worker role cannot select from any tenant table and cannot call an API function.

@@ -57,3 +57,22 @@ cleaner for statements but needs a P6 chart addition and a second posting per de
 **Status: `unresolved`.** Not designed to a decision, not built, not authorized to build. What is known **[V in code at `7a80448`]**: the reconciler reads one Paystack balance and compares it with the sum of every wallet's 1100 (`worker-tasks.ts`, `perAccountBalance` false), so a credited-but-unsettled deposit
 reads as a difference. What is not known **[A]**: whether Paystack's balance lags, which field names settlement, and whether the fee is taken at deposit (condition 4; item 6 of the sent email). What blocks it: the reviewer's choice of the settlement source (`P9_STATUS_AND_CLOSING_PLAN.md` §6, §11), D2c for the real behaviour, and
 Paystack's reply. **Consequence for others:** P10 postings that post to, rely on or change 1100 wait; P10 billing design that does not depend on settlement continues (D-08). No phase may treat the reconciler's silence as proof that a balance is available.
+
+## 4. The payment-order and credit-path hook (D-04): P9 is the sole owner
+
+**Status: `planned`.** The contract is defined here for the reviewer to review; no code or migration is written. P10 and P12 integrate **through** it and **do not edit** `payments.create_order`, `record_order`, `record_event` or the claims in their own migrations. A change they need is a reviewed contract request to P9.
+
+**As built [V]:** `create_order(from_wallet, to_wallet, to_bank, amount, reference, purpose, ledger, posting_template, posting_subjects)` is a definer function called by definer functions and tests only; no application role may execute it, and nothing creates an order in P9. `record_order` posts one ledger entry on success.
+
+**The proposed operation, one P9-owned entry point** (name and signature to be fixed in review): *request a movement from a business's wallet*, with a purpose, of two kinds: a **book transfer** to the platform (a subscription; no provider call; two ledgers in one transaction) and a **payout** (a provider call; `not-authorized`). Inputs: the business, the source wallet, the destination, the amount in kobo, **a caller-supplied idempotency key** unique per purpose, subject and period (P10 supplies one per subscription and period, D-01), and the purpose with its posting template.
+
+| Question (D-04) | Contract |
+|---|---|
+| Who owns what | P9: order creation, order state, provider confirmation, ledger posting, the availability check. P10: billing eligibility and the key. P12: the policy that says whether a limit allows it. P6: the templates. |
+| Idempotency | The same key returns the same order and posts once. A repeat after an interrupted run finds the order and never makes a second. An `unknown` order is looked up, never resent (TA-8). |
+| Available-amount check (P10's reservation, P10-14) | **A requirement P9 will own**, inside the one entry point, atomic with the insert: the wallet's share must cover the amount (and for payouts the fee and duty), **and** the available amount, not the ledger credit alone (P9-35). Until P9-35 is resolved the check can only be the ledger share, and the contract says so. |
+| Policy (P12 KYC and limits) | Evaluated **in the backend operation, never the client**, **before** an order exists. What is evaluated: business, operation kind, amount, period totals. Which limits apply: the business's, as P12 defines. The result carries a version and a time and **does not carry over** to a later attempt. A policy change applies at the next order and never cancels an order already created. **Policy unavailable fails closed** (no order). The call is a narrow function P12 owns and P9 invokes inside its transaction **without a network call** (TA-9); P12 builds it against a contract double until P9 publishes this. |
+| Suspension (D-05) | Classified by P10's table once published; until then the operation is refused for a suspended business **[R: fail closed]**. |
+| Failure behaviour | Refused with a typed reason (`insufficient`, `limit`, `suspended`, `policy_unavailable`, `duplicate`); no partial order. |
+| Tests P9 owns (CI) | Same key twice, concurrently; interrupted creation; insufficient share; the limit double returning allow, deny and unavailable; a refusal never leaves an order; tenant isolation; lock-order footprint. |
+| Not in the contract | P10's billing schedule, P12's policy rules, any payout while off. |

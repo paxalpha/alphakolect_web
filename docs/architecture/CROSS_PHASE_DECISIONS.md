@@ -44,3 +44,10 @@ A phase that needs a change to something it does not own **submits it to the own
 
 **Decision.** Three layers. **P10** owns what a billing event *means*: identity, type, subject, period, time, state, versioning. **P12** owns persistence, retry and delivery of any event, and the shared template engine. **P15** owns the runtime that executes delivery. P10 reviews billing-specific message content; P12 does not invent billing language and P10 does not build a transport.
 **Work.** P10 and P12 write one **event registry** (producer, consumers, payload version, deduplication identity, delivery policy, owner) with event names agreed in both plans, using a versioned naming convention. Neither plan is final until the names match.
+
+### D-04 Payment order creation and the credit path
+
+**Decision (critical).** **P9 exclusively owns** payment order creation, provider transaction state, webhook handling, payment confirmation and financial credit posting. P10 and P12 integrate **through reviewed contracts** and do not edit `payments.create_order` or the credit path in their own migrations.
+**Policy checks.** P12 may own the KYC and limits policy. Enforcement stays in the backend payment operation, never in the client. The P9/P12 contract must state: what is evaluated, for which business and operation, which limits apply, whether a result can go stale, how a changed policy affects an in-progress operation, and what happens when the policy is unavailable (fail closed).
+**P10.** Billing asks P9's interface for a charge and owns only billing eligibility. The reservation change P10 proposed (its P10-14) becomes a contract request to P9.
+**P12.** Its step 12 (the limit call inside `create_order`, `record_inflow`) becomes a P9-owned hook defined in the contract; P12 builds the policy side only, against a contract double, until P9 publishes the hook.

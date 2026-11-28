@@ -574,3 +574,77 @@ P11 may be proposed for closure only when **all** of these hold, each by a resul
 | AC-10 | The independent reviewer's verdict is recorded; the project lead's approval is recorded | the plan's §13 |
 | AC-11 | The release record names what stays blocked: wallet and bank disbursement (P9-22), Live-wallet repayment (OPEN-12, P9 Paystack), write-off if Q10 is no | §13 |
 
+## 11. Implementation sequence (after the plan is reviewed **and** implementation is authorized; none of it starts before)
+
+Each step is its own commit or small run of commits, pushed to PR #15, and **each step's CI result is read before the
+next begins**. Nothing is merged. The order follows P6 and P8 (contracts and database first, API last) and puts what
+needs the owner's answers last, so a late answer delays only that step.
+
+| Step | What | Needs |
+|---|---|---|
+| 0 | **Preconditions, no code**: the reviewer's plan verdict; the owner's answers to `P11_OWNER_LOANS_INVESTMENTS.md` (at least Q1–Q9 for loans; Q11–Q13 before investments); the owner's approval of the permissions' wording (Q14); the lock categories checked against the branch tips (A2); the project lead's authorization to implement | reviewer; owner; project lead |
+| 1 | `packages/contracts`: the new permissions, the endpoint set of §7, the errors; OpenAPI regenerated; the registry-parity test | step 0 |
+| 2 | Migration `…_loans_core`: the `loans` tables of §4.1, composite FKs, RLS with no app privilege, the partial unique indexes (running loan, one pending), immutable-terms triggers; Prisma models; the RLS, grants and migrations-table guards | 1 |
+| 3 | Migration `…_loans_functions` (products, applications, approval): the permissions' catalog rows and descriptions, the events, `create_product`, `update_product`, `create_application`, `decide_application`, `cancel_application` and the reads | 2 |
+| 4 | **Disbursement**: `compute_terms`, the schedule, `disburse_loan` (cash only, `PAYOUTS_OFF` for the rest), the three postings, `reverse_disbursement`; the lock-order guard's category 20 and footprints | 3; G-1's answer if a business needs bank cash |
+| 5 | **Repayments**: `record_repayment` from cash, `recognise_interest` (the `numeric` function), allocation, completion; `reverse_repayment` (newest first) | 4; Q3 |
+| 6 | **Repayment from savings**: the `withdrawal.*_to_loan` source of step 5, with the savings wallets' locks; the races of §9.2 against P8's withdrawal | 5 |
+| 7 | Loan reads, `overdue`, the customer's `self_loans`, `default`, `loans.verify_balances()` | 5 |
+| 8 | The loans API module (repository, service, routes), the audit catalog mirror, refusal wording, the contract and matrix tests | 7 |
+| 9 | Migration `…_investments_core` and `…_investments_functions`; products, applications, funding, `mature_due`, withdrawal, funding reversal; category 21; the worker task and its role test | 8; Q11–Q13 |
+| 10 | The investments API module and the customer's reads; matrices | 9 |
+| 11 | The property run, the seven races, the static guards, the anonymisation tests; the whole-phase gate in CI | 10 |
+| 12 | **Only if Q10 is yes:** the chart's `5400 Bad debts`, the two write-off templates, `write_off`, its permission and tests, as one forward migration and its own review | 11; accountant (OPEN-8) |
+| 13 | The plan's build record (§17) and the closure request to the reviewer | 11 |
+
+A step that finds the plan wrong **stops and amends the plan first** (revision log), as P6 and P8 did.
+
+## 12. Dependencies and the exact upstream commits they rest on
+
+P11's branch is cut from `main` and **does not contain the P9 Paystack branch or any P10 branch**. Every assumption about
+them is pinned to an exact commit, read on **2026-11-28**; if a pin moves, the assumption is re-read before any step that
+depends on it.
+
+| Dependency | What P11 uses | Pinned to | State |
+|---|---|---|---|
+| **`main`** | P1 to P9 (TransactPay build): RLS and roles, identity, tenancy, authorization and audit (P5), the ledger (P6), customers (P7), savings (P8), payments core (TransactPay) | `031e4db138c6955d16a17b27998c5dc54a26eb10` (PR #15's base) | read; CI green on PR #15's head `63a8b79` |
+| **P6 ledger** (closed, in `main`) | the chart, `ledger.post_template[_locked]`, `post_reversal[_locked]`, `open_subaccount`, `verify_projections`; templates v1 | `main` above; P6 plan rev 4 | the only writer; **no change proposed except the optional G-1 template and Q10's chart/template additions, each a P6-interface change reviewed first** |
+| **P7 customers** (closed, in `main`) | `customers.customers`, branch scope, the four sub-accounts opened at onboarding, anonymisation's all-sub-accounts check | `main` above | unchanged |
+| **P8 savings** (closed, in `main`) | the `2100`/`2110` wallets and their non-negative rule, withdrawal discipline (P8-9/P8-10), the idempotency pattern, the permission-form pattern | `main` above; branch tip `0f7f15e` at read | **no P8 table or function is changed** (P11-9) |
+| **P9 payments** | **only what §5.4 and §5.5 name as later work**: payment orders and verified events (Live-wallet repayment), the payout switch `PAYSTACK_PAYOUTS` and its production refusal (P9-22), the fee and stamp-duty posting (the payout dependency record, row 1, with the provider-fee chart account 2290 added by P9). **P11's build touches none of it** and imports none of it | `feat/p9-paystack` at `7a80448` (plan rev 8; payouts off by default and refused in production). `main` carries the older TransactPay build | P9 is open (reviewer's Paystack verdict and the project lead's closure outstanding, per the P9 plan header) |
+| **P10 billing** | **Nothing at build time.** Its relevance is the payout fee and stamp duty (owner Q9: the business bears both), which a wallet disbursement would need posted; P10 is the first to send a payout and owns that work | `feat/p10-billing-paystack` at `ee42e1d` (recovery review §6, plan rev 9); the older `feat/p10-billing` at `11ea6b4` is superseded by it | plan under review; nothing built |
+| **P12** | the nightly `verify_projections` and `loans.verify_balances` run; notifications of due and overdue instalments; documents for loan forms | `feat/p12-platform-services` (no commits ahead of `main` read) | not started; obligations only |
+| **P13 / P14** | P13 ports the legacy loan and investment pages to the contracts of §7; P14's parity report maps the legacy endpoints (`/loans`, `/loan-applications`, `/repayments`, `/investments`, `/investment-applications`, `/investment-transactions`) to them | — | later |
+
+Interface agreements this plan asks the neighbouring lanes to confirm **before** integration (lane rule 5):
+
+1. **P9/P10:** the payout switch stays off and refused in production; P11 never reads or writes `payments.*`; a later
+   wallet disbursement and wallet repayment are built **after** both lanes' closure, as a forward migration against the
+   then-current `main`, with the order reference and the `(provider, provider_tx_id)` idempotency P9 defines.
+2. **P12:** lock categories 20 and 21 and the migration timestamps (the latest on `main` is `20261028000200`; the Paystack
+   branch adds `20261119000100`); permission names `merchant.loans.*` and `merchant.investments.*`; the chart's `5400`
+   if Q10 is yes (P10 may also add chart accounts: the payout fee account is 2290 on the P9 branch).
+3. **P6:** whether to add `cash.drawn_from_bank` (G-1) and, with Q10, `5400` and the two write-off templates.
+
+## 13. Closure, and what is passed on
+
+**Closure** follows the pattern of P6 to P8: the plan is reviewed and approved; implementation is authorized; the build is
+done in the steps of §11; the whole gate passes in CI on the exact head; the independent reviewer gives a verdict on the
+build; **the project lead approves the closure** (never this lane, never the reviewer alone; the reviewer keeps every gate,
+no self-approval). A phase can be technically complete while its release stays blocked: the closure record must name
+what stays blocked (AC-11).
+
+**What stays blocked at P11's closure, by design:**
+
+| Blocked | By |
+|---|---|
+| Loan disbursement by wallet or bank transfer (a payout) | P9-22 (off, refused in production), the owner's explicit approval, and P10's fee and stamp-duty posting |
+| Loan repayment from a customer's Live wallet (BR 8.2) | OPEN-12 (customer Live wallets feature-gated), the P9 Paystack branch's merge, P12's KYC limits |
+| Write-off, if the owner answers Q10 no | the owner |
+| Customer self-application and agent-collected repayments | the owner (Q7, Q8, Q13) |
+
+**Obligations passed on:** P12 — run `ledger.verify_projections()` and `loans.verify_balances()` nightly and alert;
+notifications for due and overdue instalments; loan documents. P10/P9 — the wallet disbursement and wallet repayment
+paths above, and the fee and stamp-duty posting. P13 — the screens, with the legacy page/API naming confusion fixed. P14 —
+the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
+

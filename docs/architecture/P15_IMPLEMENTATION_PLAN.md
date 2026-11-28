@@ -422,3 +422,41 @@ What the body holds, in Paystack's `charge.success` shape, is documented rather 
 ### 12.4 Tests the build must carry (named now so the reviewer can judge the rule)
 
 A finished row older than the cutoff is redacted and a younger one is not; a `received` or `pending` row is never redacted whatever its age; a held row is skipped; the function cannot be executed by the app or readonly role (privilege test); a second run changes nothing; `reference` and `outcome` survive; the check constraints still hold after redaction; and **a replayed notification with the same reference after redaction is still recognised as already handled** (it is, through `provider_transactions`; the test makes it explicit, since replay protection must not depend on the raw body).
+
+## 13. Environments, and the CI that proves the infrastructure
+
+### 13.1 Environments [E4]
+
+| | Local | CI | Staging | Production |
+|---|---|---|---|---|
+| Purpose | development | the proof | UAT with the owner (P14), release rehearsal, restore drills | live |
+| Database | `infrastructure/compose.yaml` | a service container or a job-scoped compose | its own, vendor or self-run per Q-L1 | its own, HA |
+| Provider | FakeProvider or Paystack test | FakeProvider; Paystack test only in the on-demand workflow | **Paystack test mode** | **Paystack live**, `PAYMENT_PROVIDER=paystack`, wallet creation and payouts as P9 allows |
+| Data | fixtures | synthetic | fixtures, no production data (§8.6) | real |
+| Secrets | `generate-local-secrets` | `ci-only-*` values in the workflow | the staging store | the production store |
+| Who may deploy | a developer | automatic | automatic on merge | **a named person, with approval (E19)** |
+
+Staging is **P15's to create** and does not exist [V]. Creating it needs a host (Q-L1) and a domain name for it (Q-O6), and is therefore a **gated** step (§16 stage S2), though far lighter than production: no real money, no real customers.
+
+### 13.2 New CI jobs (a new workflow file, `.github/workflows/infrastructure.yml`; `ci.yml` is untouched)
+
+Every proof in this plan that can run without a real host runs here, on the pull request, on the exact head. A claim is made only after the result is read.
+
+| Job | Proves | Notes |
+|---|---|---|
+| **I1 images** | The three final images build; run as non-root with a read-only root; contain no `.env*`, no `legacy/`, no test files, no dev dependencies; a **marker secret** passed at build time appears in no layer; the scanner passes or lists only reviewed exceptions; an SBOM is produced | Builds the images for real but **pushes nothing** from a pull request |
+| **I2 separation** (condition 10) | With the API and worker containers running against a CI PostgreSQL: the API has none of the worker's secrets and the worker none of the API's (searched in `env`, mounted files, `docker history`, process arguments); each cannot read the other's mounted secret; the worker starts with only its own variables and **refuses** to start if any API secret is present in production mode; the API refuses the worker's URL | Needs the §5.3 code change first; until then this job is written to **expect failure** for the worker-side search and a comment says why, so the gap is visible rather than skipped |
+| **I3 role check** (condition 9) | Bootstrap, migrate, `worker-role.sql` pass in the order of §7.2 from the migrate image; the same run **fails** when the database is mutated in each of the four ways | uses the real `psql` command line |
+| **I4 network and rotation** (condition 10) | With `pg_hba` as §7.1 on a private network: the worker's role is refused from the API's container and the app's role from the worker's, and each is accepted from its own; the rotation drill of §7.4 (worker, app, migrator) | |
+| **I5 backup and restore** | §8.4(a): base backup + WAL, restore to a timestamp, integrity checks, bootstrap and role check after the restore, a time budget | synthetic data only |
+| **I6 alert rules** | The alert rules parse and fire against a synthetic stream (including M3's join of the signal and the 500s) | tool depends on the monitoring choice (Q-L1) |
+| **I7 proxy** | `caddy validate` (or `nginx -t`) on the production file; the webhook route allows a listed test source and 404s an unlisted one; 64 KiB limit; **no client address or user agent in the proxy's log**; `x-request-id` from the response is logged; the production allowlist equals the three documented addresses; an explorer path is refused | uses a private Docker network with fixed addresses to simulate sources |
+| **I8 migration compatibility** | §11.4: the previous release's tests pass against the new schema | needs a previous release; skipped, and said so, until there is one |
+| **I9 runbook lint** | Every runbook the plan lists exists, has the sections the template requires (steps, expected output, stop condition, contacts), and every command it names that is a repository script actually exists | catches a runbook that drifts from the code |
+| **I10 secret scan** | The existing `secrets` job, unchanged, scans the history including the new files | |
+
+**What CI cannot prove**, said once so it is not forgotten: that a real host's accounts and firewall match the contract; that the people named will answer a page; that a vendor's failover meets 5 minutes; the real RPO and RTO; and anything about DNS. Those are the rehearsals and drills of §8.4(b), §9.4, §11.4 and §15, each recorded as evidence from the real environment.
+
+### 13.3 Where local checks are allowed
+
+Minor checks only, in a container, while writing: `docker compose config`, `caddy validate`, `shellcheck`, a Markdown link check. Nothing a reviewer relies on is established on a laptop [E: lane rule 3].

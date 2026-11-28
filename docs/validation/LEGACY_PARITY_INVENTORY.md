@@ -79,10 +79,10 @@ State describes existence, not correctness. Correctness is the matrix's and the 
 | `/admin/billing/run`, `/admin/billing/preview/:merchantId` (2) | Manual billing trigger; **unreachable** (registered after the 404 handler) | billing (P10) | DEFERRED | N | Never worked, so there is no behaviour to preserve |
 | `/health` (1), `/` (1), `/api-docs/swagger.json` (1) | Liveness, root, swagger document | `/v1/health`; the committed OpenAPI spec | KEPT | B | Spec drift and breaking changes are already CI gates |
 
-**Totals at the pin, by group (a group is counted by the state of its routes' main behaviour; a route-level appendix replaces
-this coarse count, see §5):** groups with at least some of their behaviour on `main`: **116** routes; groups wholly
-deferred to a phase not built: **63**; routes with no phase at all (**UNPLACED**): **11** (charges 7; fiscal periods 3 and
-transaction mappings 1). 116 + 63 + 11 = 190.
+**Totals by disposition, route by route** (from `LEGACY_ROUTE_APPENDIX.md`, which applies this table's rules to each of the
+190 registrations): **KEPT 35, CHANGED 48, DROPPED 22, DEFERRED 71, UNPLACED 14** (total 190). The 14 UNPLACED are the 11 of
+the groups above plus three collection routes with no equivalent (bulk, by status, overdue). A DEFERRED route is not a gap in
+P14's own work: it waits for the phase that builds it, and P14 must re-open it then.
 
 ## 3. Legacy defects the new system must be shown **not** to reproduce
 
@@ -135,8 +135,9 @@ re-created; and that no legacy file upload (16 ID and loan files in git, SEC-10)
 
 ## 6. What this document still needs
 
-1. **A route-level appendix** (`LEGACY_ROUTE_APPENDIX.md`): all 190 routes, one row each, with disposition, new operation (where
-   one exists), state, and the matrix row or journey that proves it. The group table above is the key from which it is derived.
+1. **The route-level appendix** (`LEGACY_ROUTE_APPENDIX.md`, written) maps every route to a disposition and the nearest new
+   operation. It still needs a column naming the matrix row or journey that proves each KEPT or CHANGED route; that column is
+   filled as the matrix and the integration plan settle (WP-1).
 2. **A re-check when PR #13 (Paystack) and each lane merge**, since a DEFERRED row becomes KEPT, CHANGED or DROPPED only then.
 3. **The reviewer's ruling** on the UNPLACED groups (charges; fiscal periods and transaction mappings) and on the three
    collection routes with no equivalent (bulk, by status, overdue): plan §8, D-3 and D-4.

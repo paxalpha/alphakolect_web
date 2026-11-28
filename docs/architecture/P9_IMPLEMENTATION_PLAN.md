@@ -15,7 +15,7 @@ the independent reviewer's.
 
 | | |
 |---|---|
-| Branch | `feat/p9-payments`, from the P8 tip (P8 closed 2026-10-26) |
+| Branch | Revision 8: `feat/p9-paystack` (PR #13), from `main` at `031e4db`. Revisions 1 to 7: `feat/p9-payments` (PR #11, merged 2026-11-11), from the P8 tip (P8 closed 2026-10-26) |
 | Inputs | `TARGET_ARCHITECTURE.md` §8 (wallets), §12 (TransactPay boundary), §20 (jobs); `TARGET_ARCHITECTURE_REVIEW.md` TA-2, TA-8, TA-11 (due before P9); `RESTRUCTURING_MAP.md` P9 row and §8 (TransactPay's facts); `BUSINESS_RULES.md` 2.3, 2.4, 4.1–4.5; the P0 provider port and FakeProvider (`apps/api/src/integrations/payments`); the legacy TransactPay client (`legacy/current-system/backend/utils/transactPay.js`, read for its endpoints only) |
 | Exit (RESTRUCTURING_MAP) | BR-2.3 test; a replayed or forged event cannot credit (test); the reconciler detects drift (test) |
 

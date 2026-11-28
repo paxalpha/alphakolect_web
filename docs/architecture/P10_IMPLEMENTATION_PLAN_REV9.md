@@ -240,3 +240,38 @@ One function, `billing.settle_merchant(merchant, trigger)`, executable by the wo
 9. **Commit.** Return the outcome and the invoices taken.
 
 A fault (step 7's exception) is recorded by a second, separate transaction, `billing.record_fault`, which the caller invokes after the rollback (§6.6). Recording a fault never needs the projections, so it takes only category 19.
+
+### 6.3 The postings, the keys, and idempotency per period
+
+**Amounts.** Both postings are for the invoice's price in kobo, exactly (F5: the business pays the price and nothing more). There is no fee, so there is no fee model, no split, and no capability to declare.
+
+**Keys.** The idempotency key, used in **both** ledgers (a key is unique per ledger, so the same string cannot collide), is
+
+`billing.sub.<merchant_id>.<billing_on>.<charge_seq>`
+
+`charge_seq` starts at 1 and rises only when a staff reversal reopens the invoice (§11), so a re-charge after a reversal has a new key and a reversed entry's key is never reused.
+
+**Idempotent by period, three independent ways.** A second worker, a retry, or a crash after commit can post a period once only:
+
+1. **The invoice row's state, read under the lock.** A second settle waits on the business's row or the projections, then finds the invoice `paid` and takes nothing.
+2. **The ledger's own key.** If a posting were attempted twice, the ledger answers `replayed` for the same lines. P10 treats `replayed` on an *open* invoice as an integrity fault, not a success: it can only mean an entry exists that the invoice does not know about, which a person must look at (§10).
+3. **Unique constraints:** the primary key `(merchant_id, billing_on)` of the period, and uniqueness of each recorded entry id, so one entry can never belong to two invoices.
+
+**The effective date** is the WAT calendar day on which the charge is taken, `(now() AT TIME ZONE 'Africa/Lagos')::date`, never `current_date` (§1, C8). The invoice keeps its own billing date. **The narrative** names the billing date; `source_type` is `billing_period` and `source_id` is `<merchant_id>:<billing_on>:<charge_seq>`, so either entry leads a reader to the other.
+
+**Tax (Q10).** The price is the whole amount charged. If the accountant's written treatment says VAT is inside the price, the **platform's** posting splits (Dr 1100 for the price; Cr 4100 for the price less the VAT; Cr a new VAT-payable account for the VAT), through a second platform template and a new platform account the migration adds, unused until the recorded treatment says so. The rate and the VAT amount in kobo are fixed on the invoice when it is issued, so a later rate change never alters a posting. The business's posting is the same either way. **[A]** the accountant's answer decides the treatment; the design carries both.
+
+**Both ledgers, one tenant rule.** The platform ledger has no merchant (`merchant_id` null), as P9's `platform.wallet_received` credit already posts **[V]** (`payments.record_event`). The function is `SECURITY DEFINER`, as every posting function is, and a business's row-level view of the ledger still shows only its own entry.
+
+### 6.4 Sufficiency, inside the locks
+
+**Definitions** (under the held locks): **balance** is business 1100's projection; **N** is the sum of `open`, non-held invoices; **H** is the sum of the held ones.
+
+- **Non-held invoices are taken only if balance ≥ N**, all together. If not, none is taken (Q6) and the business is suspended (Q5, BR-10.4).
+- **A held invoice is taken only when balance ≥ N + H**, after the others, and its retry is due (§6.6). A held month never counts towards the shortfall that suspends, and so cannot suspend a business by itself (G2).
+- **Why the check cannot be stale.** The check and the postings run under one exclusive hold on business 1100's projection. Every other writer to that balance (a deposit credited by P9's worker, a manual entry, anything a later phase adds) takes the same lock first, so it either commits before the check and is counted, or waits and is counted by the next attempt. Nothing can change the balance between the check and the posts. **A check made before the transaction, or before the lock, is never trusted** (review §4.3).
+- **The ledger is the second wall.** If the aggregate check passed and the ledger still refused (`insufficient_balance`), the check and the ledger disagree. That is a fault in our code, never a business being short: it raises, rolls back, and is recorded as a fault (§6.6), not as a suspension.
+- **A reservation is not needed** (rev 8 P10-17 is void): nothing is in flight to reserve against.
+- **Edges that have tests:** a balance of exactly N pays and leaves zero; a balance of N minus one kobo takes nothing; two months owed with a balance covering one takes neither.
+
+**Settled or not (P9-35, decision 2 of the review).** The balance is the books' 1100, which P9 credits when it confirms a deposit, before Paystack settles it. A charge between two books' shares moves no Paystack money, so it may use a confirmed, unsettled share **[R]** (§17, P10-38; the owner is told in H6). The platform's share, once credited, is AlphaKolect's revenue sitting in the pooled balance; sending it to a bank is a payout, which is off.

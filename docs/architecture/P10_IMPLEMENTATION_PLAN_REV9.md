@@ -687,3 +687,46 @@ New decisions of this revision, numbered after rev 8's 34. The "Whose" column sa
 **No self-approval.** This session writes the plan and the build; it does not approve either. The reviewer's verdicts and the lead's closure are theirs to give and are recorded as given.
 
 **Evidence kept at closure:** the CI run on the final head with its counts against the baseline in AC-17; the plan's closing section with the commit range; the reviewer's verdicts; the owner's answers to H1 to H7 and the approvals recorded in the system; and a line stating that billing was off at the close.
+
+## Appendix A. What happened to each of revision 8's decisions
+
+**K** kept, **C** changed, **V** void (it guarded a provider call that no longer exists).
+
+| Rev 8 | Decision | | Under revision 9 |
+|---|---|---|---|
+| P10-1 | The job runner: P9's worker and leases, not pg-boss | C | P9's worker harness hosts the tasks; no leases or claims (P10-36) |
+| P10-2 | Suspension in its own billing state | K | §5.1 |
+| P10-3 | The gate: a per-endpoint declaration plus a per-permission flag | K | §8 |
+| P10-4 | The state read without a row lock | K | §7, §8 |
+| P10-5 | What triggers a restore: a confirmed provider charge | C | The charge's own transaction; the sweep after a deposit; "pay now" (§6.5, §8) |
+| P10-6 | Price changes are versions, 30 days' notice | K | §5.2 |
+| P10-7 | Agent activity from existing rows, with a guard test | K | §5.3 |
+| P10-8 | Posting a subscription: P9's order gains the platform's posting by the fee model | V | P10-35: two seeded templates, no fee model |
+| P10-9 | Billing off: nothing invoiced or charged; a preview | K | §5.4, §9 |
+| P10-10 | How money moves: a provider transfer; books alone **not** chosen | V | **Reversed:** books alone is the design (owner Q5, 19 Nov 2026) |
+| P10-11 | Not enough money: N, N + H, the reservation as the last check | C | N and N + H kept (§6.4); the reservation is void, the lock is the check |
+| P10-12 | Billing's lock category 19 | K | §7 |
+| P10-13 | Businesses billing leaves alone | K | §5.1, §9; the claim clause is void |
+| P10-14 | P10 changes six things in P9, and in P3, P4, P5; does not close before P9 | C | **P9: no change** (P10-46). P3, P4, P5 changes kept. "Does not close before P9" kept (§20) |
+| P10-15 | Gate: this plan's review now; one review of the build | K | §20 |
+| P10-16 | The customer audience leaves P10 by amendment | K | §2, §8 |
+| P10-17 | Concurrent spending: every outbound order reserves | V | §6.4 |
+| P10-18 | The release guard: four conditions, checked in the run, the task, `create_order`, the claim, the send | C | §9: the switch, an active platform wallet, two approvals |
+| P10-19 | Deciding a date from recorded history | K | §5.4, without the guard's history |
+| P10-20 | Retry only with a provider's guarantee that a final failure is final | V | |
+| P10-21 | Bounded retries at 1 h, 6 h and 24 h; hold after four; never suspending | C | P10-40: faults, hold at three, hourly retry, never suspending |
+| P10-22 | The point of no return, and cancelling a created order | V | No order exists; a charge is committed or absent (§7) |
+| P10-23 | One row per billing date | K | §5.1 |
+| P10-24 | An order the provider never received; "not found" final | V | |
+| P10-25 | Judgments recorded as release approvals | K | §9, two approvals redefined |
+| P10-26 | The decision moment | K | §5.4 |
+| P10-27 | A success later reversed: a watch, a window, two clocks | V | §11.1: one Super Admin function |
+| P10-28 | The status table of TransactPay | V | |
+| P10-29 | Order findings | V | `verify_charges` and the platform status (§10) |
+| P10-30 | The reconciler with charges in flight | V | A charge leaves the reconciler's sum unchanged (§6.1, §13) |
+| P10-31 | When the billing row is created | K | §5.1 |
+| P10-32 | Held months and what is owed | K | §6.4, §6.6; its cause is now a fault |
+| P10-33 | The clock allowance K = 5 minutes | V | |
+| P10-34 | Declaring a provider capability only in a reviewed adapter release | V | No capability exists |
+
+**Also void from rev 8:** §9.1 ("when TransactPay answers"), the document `P10_TRANSACTPAY_QUESTIONS.md` (never sent), the status table and capabilities, the `cancelled` and `reversed` order states, `payments.order_findings`, `billing.guard_history`, the reasons `charges_held` and the claim's cancellation, `waiver_pending`, the reservation, the request-to-pay's one-an-hour limit, and rev 8's baseline gate figures (history). **Still true from rev 8, and carried:** §3.1 (the transitions, minus the void rows), §3.2 to §3.4, §3.6 and §3.7 in substance, and the owner's answers in full.

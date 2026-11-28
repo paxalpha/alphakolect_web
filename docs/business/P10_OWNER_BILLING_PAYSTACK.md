@@ -62,7 +62,7 @@ Two of your earlier answers mention a payment "sent to the provider":
 - **F4:** when billing is switched off, "a payment already sent to TransactPay is finished and recorded, because it can't be called back";
 - **F5:** "AlphaKolect pays the provider's fee. The business pays exactly the price in rule 10.1 and nothing more".
 
-With the new design a subscription is either recorded or not, in one step, so nothing can be "already sent". There is no provider fee on a subscription at all, so the business pays exactly the price, as you chose. (Paystack still charges a fee when money arrives, which you decided the business bears, and when money is sent out, see H7 of the Paystack form, Q9.)
+With the new design a subscription is either recorded or not, in one step, so nothing can be "already sent". There is no provider fee on a subscription at all, so the business pays exactly the price, as you chose. (Paystack still charges a fee when money arrives, which you decided the business bears, and when money is sent out, which you decided in Q9 of the Paystack form.)
 
 - ☐ **Yes, my answers to F4 and F5 stand as they are, understood this way** *(Our suggestion: nothing changes for the business.)*
 - ☐ No. My answer is: ______

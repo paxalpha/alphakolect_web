@@ -491,3 +491,47 @@ The business's 1100 falls by A + F + D, as does Paystack's one balance, so the *
 **Activity events** (atomic; identifiers and amounts only): `billing.invoice_issued`, `billing.date_unbilled`, `billing.release_approved`, `billing.charge_requested` (a "pay now"), `billing.invoice_paid`, `billing.invoice_waived`, `billing.suspended`, `billing.restored`, `billing.charge_faulted`, `billing.charge_held`, `billing.hold_released`, `billing.charge_reversed`, `billing.prices_set`, `billing.prices_withdrawn`, `billing.custom_price_set`, `billing.switched`, `billing.exempted`, `billing.exemption_lifted`. Rev 8's `billing.charge_cancelled` and `payments.order_finding_recorded` are void. **Sensitive reads** are recorded once per page, as in P9. The P9 Live-wallet read (`GET /v1/merchant/wallet`) is declared allowed while suspended; this is a change to that route's declaration in the registry, not to its code or its database function.
 
 **Contracts.** `x-while-suspended` on every existing operation and every new one; the OpenAPI spec regenerated; CI's breaking-change check on the pull request.
+
+## 13. Tests
+
+**Where they run.** All of them run in GitHub Actions on PR #14 (the main job on every push; the contract and secret checks). A laptop runs only a small check while writing. A check is cited as passed only after its result on the exact head commit has been read. The database suites are `packages/db/test` (the ledger, lock-order and race tests live there, and the concurrency suite is `test:concurrency`); the API suites are in `apps/api`. **No test calls a provider**, and a test shows `settle_merchant` works with the payment provider configured as unavailable.
+
+**The charge and its ledgers**
+- A charge posts, for a business and a period, exactly one `subscription.paid` entry (Dr 5100 / Cr 1100) and one `platform.subscription_received` entry (Dr 1100 / Cr 4100), each for exactly the price; the invoice is `paid` with both entry ids; the business's 1100 falls and the platform's rises by the same amount.
+- With the recorded VAT treatment "inside the price", the platform's entry splits 4100 and VAT payable at the invoice's recorded amount, and the business's entry is unchanged.
+- **Atomicity.** A fault forced at the platform's posting (an archived platform 4100) leaves **no** business entry, no paid invoice, no state change. A fault on the second of three invoices rolls back the first.
+- **A crash.** A connection terminated mid-charge (`pg_terminate_backend` between the two postings) leaves nothing; the next attempt takes the invoices.
+- **Idempotency per period.** Two sequential settles, and N concurrent ones, for one business and period leave exactly one entry in each ledger. A `replayed` key on an open invoice is an integrity fault, held and listed, not paid. Unique entry ids refuse one entry on two invoices.
+- A reversed-and-retaken invoice uses a new key (`charge_seq` 2) and does not collide with the reversed entry.
+- **The reconciler's sum is unchanged by a charge:** `payments.reconcile_wallets` summed over active wallets before and after a charge is equal. With the platform's wallet row not active, the charge returns `wallet_inactive` and posts nothing, and a deliberately forced posting (a test-only direct call) is shown to be the case that would break the sum.
+
+**Sufficiency (Q5, Q6, G2)**
+- Balance exactly N pays and leaves zero. N minus one kobo takes nothing, suspends, and reports the shortfall.
+- Two months owed, a wallet covering one: neither is taken, the state is `suspended`. Covering both: both, together, oldest first.
+- A held month and a new month, the wallet covering only the new one: the new one is taken, the held one is not, the business is not suspended and not kept suspended. The wallet covering both takes both and ends the hold.
+- **Inside the locks.** A concurrent debit of business 1100 and a concurrent deposit credit, each racing the charge, are serialized by the projection lock: the check never sees a stale balance and the balance never goes negative (the ledger's own refusal is exercised separately by forcing the aggregate check to agree with a ledger that disagrees: a fault, never a suspension).
+- A balance made large by a confirmed deposit not yet settled at Paystack is charged (decision P10-38), and the reconciler test above still holds.
+
+**Triggers.** The run charges a business it just invoiced. The sweep selects a business only when its balance covers N, and not before. "Pay now" charges inside the request, restores in it, and returns the shortfall when short; a repeated `Idempotency-Key` returns the first answer; a held `reversed` invoice is untouched by the sweep and taken by "pay now".
+
+**Faults.** A fault changes no state. Three in a row hold the invoice; a held invoice never suspends and never keeps a suspended business suspended; an hourly retry clears it when the cause is gone. `busy` (55P03 and 40P01) counts nothing.
+
+**State transitions.** Every row of §5.1's table, each by its own test, including a suspended business accruing a second invoice, a business with no wallet that owes and is not suspended, and the first charge after its wallet appears.
+
+**Lock order (the guard).** Every footprint of §7 pinned in `lock-plan.ts` and checked by the guard; the coverage and writer matrices and the transaction-class inventory extended; and these races (db, in `test:concurrency`): a charge against a switch-off; against an exemption; against a deactivation; two charges for one business; a charge against a deposit to the same wallet; **50 businesses charged at once through the platform's two hot rows with no deadlock and a final platform balance equal to the sum of the prices**; a charge against `verify_email`'s and the lifecycle function's new billing locks.
+
+**Suspension and restore (BR-10.4, BR-10.5).** Insufficient suspends from `trial`'s first invoice as from `current`. Owner and staff get 402 with the amount and can still sign in and read the wallet; an agent gets 403; every registry operation has a declaration and it matches its permission's database flag; a blocked call is refused by the database even if the API's check is bypassed. A charge that pays the last non-held invoice restores, and the next request succeeds; a deposit alone does not restore; the sweep restores after a deposit that covers what is owed.
+
+**Dates, prices, agents, trial** (rev 8 §5, carried): the decision moment (switched on at 14:00 on a first date is invoiced, Q12, F6); billing off for the whole of D is `billing_off`; a missed date invoiced late for its own window; exempt or deactivated at m(D) is not invoiced even if lifted before processing; one history processed at different times gives the same rows; the anchors 28 to 31 through a leap February never drift; the price at 0, 1, 3, 4, 6, 7, 10, 11, 20 and 21 agents; 21 or more with no price is unbilled and is billed from the first date after it is set (F3); a new version applies from its start date and the 30-day notice is enforced; the trial ends 90 days after the confirmation day; activity exactly 15 days before D is not counted; the first switch-on bills nothing backdated; the billing row is created by `verify_email` and by a reactivation that first makes a business active, and the migration's rows are listed. **The guard tests of §5.3** (no deletions; only the agent sign-in creates an agent session).
+
+**The switch and exemptions.** Switching on is refused without the VAT treatment, either approval, or an active platform wallet. With `enabled` set directly in the database, `BILLING_TASKS` off and no platform wallet: no invoice posted, no charge. Switching off restores suspended businesses; exempting waives open invoices; lifting resumes at the next date without suspending.
+
+**Reversal.** `reverse_charge` reverses both entries, once; the invoice is `open` and held `reversed`; the sweep does not retake it; nothing suspends; for an exempt business the invoice is `waived`; a second reversal of the same entry is refused.
+
+**The consistency check.** `verify_charges` returns nothing on clean data and one finding for each seeded disagreement (a missing entry, a wrong amount, an orphan key, an unreversed pair, a sum that disagrees).
+
+**Isolation and grants.** A business sees only its own subscription and entries; the worker's functions are executable by `alphakolect_worker` alone; the application role has no privilege on any billing table; only the switch function writes `billing.release_approvals`.
+
+**The payout charge's templates (§11.2, if kept in P10).** Each posts balanced entries, the business's 1100 falls by A + F + D, a reversal restores it, and the reconciler's sum is equal before and after.
+
+**P9 is untouched.** A guard check confirms no file under `apps/api/src/integrations/payments` and no payments migration is modified by P10's commits (§15.2).

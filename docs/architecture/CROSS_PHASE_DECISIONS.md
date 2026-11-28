@@ -104,3 +104,9 @@ A phase that needs a change to something it does not own **submits it to the own
 | Validation strategy | P14 | P5 to P15 | planning and validation | consolidated evidence |
 
 Two items were gaps in the lanes' own reports and are now registered: **suspension policy ownership** and **money-primitive ownership**.
+
+## 4. Order (proposal; the reviewer is asked to confirm)
+
+Integration and migration order, only where a real dependency exists: P9 (payments, worker, role bootstrap) first; P6 chart and template additions next (D-06), so P10 and P11 post against an approved foundation; then P10 and P11 (independent of each other once the chart is fixed); then P12 (its step 12 waits for the P9 hook); then P13 (consumes only contracts on `main` after each owner merges); P14 and P15 validate and run the result. A migration written out of this order is a defect, not a conflict to resolve at merge time.
+
+P11, P12 and P13 are cut from `main` (`031e4db`) and lack P9-Paystack. They keep planning on `main`; steps that need the reshaped worker or Paystack-era contracts wait, as their own plans state.

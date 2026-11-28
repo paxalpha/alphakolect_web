@@ -341,3 +341,52 @@ sequence of repayments and newest-first reversals returns every account to its e
 `loans.verify_balances()` (operator, read-only, returns the differences) checks L-1 to L-6 in the same way as P6's
 `ledger.verify_projections()`; running it nightly and alerting is **P12's obligation** (passed on, §13).
 
+## 6. Permissions and tenant isolation
+
+### 6.1 Permissions (D P11-13; the grants and the wording are Q7, Q14 — **not decided by this plan**)
+
+New catalog entries, all `merchant` audience. Following P5/P6/P8, the owner approves each permission's wording in a form
+**before** the migration is written (P6/P8 forms are the precedent), and every one is grantable by the business owner to
+staff. **None is grantable to agents or to the platform** (BR 3: agents record collections only; platform staff see a
+business's money records only on a separate grant, and P11 adds no platform endpoint).
+
+| Permission | Allows | Scope | Needed by |
+|---|---|---|---|
+| `merchant.loans.read` | List and read loans, applications, schedules, repayments, products | branch (customer's branch, P8-11) for customer-bound reads; products business-wide | all reads |
+| `merchant.loans.manage` | Create, rename and archive **loan products** | business-wide | §7 products |
+| `merchant.loans.apply` | Record or cancel an application for a customer | branch | applications |
+| `merchant.loans.approve` | Approve or reject an application; mark a loan defaulted | branch | decisions |
+| `merchant.loans.disburse` | Record that the loan money was handed over (the disbursement); reverse a disbursement | branch | disbursement |
+| `merchant.loans.repay` | Record a repayment (cash, or from savings); reverse a repayment | branch | repayments |
+| `merchant.loans.writeoff` | Write a loan off — **only if Q10 is answered yes** | branch | write-off |
+| `merchant.investments.read` | List and read investments, applications, products | branch / business-wide for products | reads |
+| `merchant.investments.manage` | Create, rename and archive investment products | business-wide | products |
+| `merchant.investments.approve` | Apply for, approve (fund) or reject an investment; reverse a funding | branch | funding |
+| `merchant.investments.withdraw` | Withdraw a matured investment into the Collection wallet | branch | withdrawal |
+
+Why separate *approve* from *disburse* from *repay*: the owner's rule 3 lets each business owner decide staff levels
+("record-only, or record and approve", Q7c); keeping the money-handing step on its own permission lets a business
+choose to separate duties, and Q7 asks whether any business needs them **always** separate (a database-enforced
+"approver ≠ person who hands over the money" rule is available as a one-line check and is **not** applied unless the owner answers Q7's second
+option). Reading a loan never needs a money permission, and a session that may repay but not read gets a repayment's
+answer without reading the books (the P6-8 posture).
+
+### 6.2 Tenant isolation (E: BR 3.1, P4/P5 matrices)
+
+- **The business comes from the session** in every function (R19); never from a body, a path or a parameter (the legacy
+  `merchantId = body.merchantId || 1` hole). A foreign loan, application, product or investment id answers `404`, the
+  same as a missing one (the tenant isolation matrix).
+- **RLS on every new table** with the app policy, **no app privilege** on any of them; every read and write is a definer
+  function that checks the permission in the database (`tenancy.assert_authority`) and the branch scope.
+- **Composite foreign keys** `(merchant_id, customer_id)`, `(merchant_id, product_id)`, `(merchant_id, loan_id)` so a
+  child row can never reference another business's parent; the RLS catalog guard and the grants inventory list the new
+  tables.
+- **Branch scope** exactly as customers and savings (P7, P8-11): a restricted staff member sees and acts on their branch's
+  customers' loans and investments only; products are business-wide.
+- **The customer audience** reads only its own loans, schedule, repayments and investments (`self_*` functions keyed by
+  the session's customer; a customer of another business is invisible). A customer has **no write** in P11 (Q7, Q13).
+- **Agents and platform:** no loan or investment endpoint (the matrix asserts `403`/`404` per audience).
+- **Suspension (P10):** the central middleware already makes a suspended business's customers read-only and blocks
+  agents; P11 inherits it by registering its endpoints in the same matrix (A7, §14).
+- **Activity record (TA-14):** identifiers and amounts only, never a name or a free-text note's content (§7.3).
+

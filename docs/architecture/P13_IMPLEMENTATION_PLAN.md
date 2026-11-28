@@ -262,3 +262,62 @@ Rule (lane document): a screen is never built against an assumed API. "Ready" me
 | G3 | Public pricing tiers (BR-10.2) | P10 | `/pricing` stays out of the build |
 | G4 | How the web learns a merchant is suspended (BR-10.4) and the amount owed | P10 | No suspension screen or redirect |
 | G5 | Verify on module start: "last activity" for agents (BR-10.6a) and activate/deactivate (exists: `deactivateMember`) | P4/P10 | Column omitted until present |
+
+## 7. Authentication, session handling and security
+
+The authority is the API. The web holds no credential it can read, makes no authorization decision the server does not repeat, and shows the server's refusals faithfully.
+
+### 7.1 Sign-in flows (what the screens do)
+
+| Flow | Screens and calls |
+|---|---|
+| Merchant signup | `signup` (identity, merchant, owner membership); "check your email" page; `verifyEmail` from the link's token; `resendVerification` (generic response). No token or code is ever displayed from a response |
+| Merchant and staff sign in | `login` (JSON only); on `MEMBERSHIP_SELECTION_REQUIRED` the page calls `listLoginMemberships` and shows `MembershipChoice` (business name, kind), then `selectLoginMembership`; **no merchant session exists before the choice** (T4). Switching business is a new sign-in (T3), not a client switch |
+| Platform sign in | `login` returns `mfa_required` (go to TOTP) or `mfa_enrollment_required` (a session limited to enrolment: `beginTotpEnrollment`, show the secret/QR once, `confirmTotpEnrollment`, recovery codes shown once); `verifyMfa` |
+| Invitation (staff, platform staff) | `acceptInvitation` and `completeAccountSetup` pages reached from the emailed single-use link; the token is read from the URL fragment or query, posted, and removed from the address bar before anything else renders |
+| Reset | `forgotPassword` (always the same message), `resetPassword` (single use, revokes all sessions) |
+| Change password | `changePassword`; the server revokes sessions, so the page signs the user out and says so |
+| Sign out | `logout` |
+
+Login CSRF is handled by the API (JSON-only login, D-notes). The web never posts a login form natively.
+
+### 7.2 Session handling
+
+1. **Credentials are HttpOnly cookies set by the API** (`__Secure-ak_at`, `__Secure-ak_rt`; the CSRF cookie `__Secure-ak_csrf` is the only one script can read, by design). The web stores nothing.
+2. The session query (`getSession`) is the single source for audience, membership, merchant and effective permissions. It is refetched on window focus and after any 403, so a role change or deactivation shows within one request (A2, T5). It is not persisted.
+3. Refresh and logout as §5.3. Audience mixing is refused: a merchant cookie on a platform page yields `WRONG_AUDIENCE`, rendered as a plain "this area is for another account type" page with a way to sign out.
+4. No session cookie value, token or `Set-Cookie` header is ever logged, placed in an error report, or sent to analytics.
+
+### 7.3 CSRF and cross-origin
+
+- Cookie-authenticated state-changing requests carry `X-CSRF-Token` equal to the CSRF cookie (double submit, §5.2). `CSRF_FAILED` is shown as "reload the page and try again" and triggers one session refetch; it is never retried silently.
+- Cookies are `SameSite=Lax`, `Secure`, `__Secure-` prefixed. The web and the API must be **same-site** (shared registrable domain in production, `.alphakolect.com`). Locally the browser talks to the API through a Next.js rewrite on the web's own origin, so cookies are host-only and no CORS is involved; in production the infrastructure decides between a same-origin reverse proxy and an `api.` sub-domain (the API already has `WEB_ORIGINS` and `COOKIE_DOMAIN`). This is a P15 decision the web code is indifferent to, and question Q4 asks the lead to confirm which is intended.
+
+### 7.4 Browser hardening
+
+- **CSP** per request with a nonce: `default-src 'self'`; `script-src 'self' 'nonce-…'` (no `unsafe-inline`, no `unsafe-eval` in production); `connect-src` the API origin only; `frame-ancestors 'none'`; `base-uri 'none'`; `form-action 'self'`. Third-party scripts (analytics, chat) are not part of P13; adding one is a decision (question Q9).
+- Headers: `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` (and `no-referrer` on pages that carry a token in the URL), `Permissions-Policy` denying camera/microphone/geolocation, `Cross-Origin-Opener-Policy: same-origin`.
+- Token pages (verify, reset, setup, invitation) set `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, and strip the token from the URL on load.
+- No `dangerouslySetInnerHTML`; user-supplied text is rendered as text (customer names, business names, ledger narratives, audit details). Help articles are static content in the repo.
+- Downloads and uploads: none in P13 until P12 (documents, signed URLs). Reports are shown on screen; CSV export, if the owner wants it, is a later decision (Q10).
+- Dependencies: exact pins, `pnpm install --frozen-lockfile`, the existing allow-list for install scripts; a dependency audit step is part of the web job (§8).
+
+### 7.5 What the web refuses to do by design
+
+| Principle | In the web |
+|---|---|
+| No request chooses its tenant, actor or permissions (principle 2) | No tenant id in URLs or bodies, except ids of resources the API itself listed; the UI never sends a role to prove authority |
+| 404 for another business's resource (A8) | One neutral "not found" page; no hint whether it exists |
+| Permissions are hints | Hidden/disabled controls never replace a server check; every mutation handles 403 `FORBIDDEN` |
+| Money is exact | `BigInt` kobo strings only; no `Number` in money paths; a lint rule forbids `parseFloat` and `Number(` in modules that touch `Money` |
+| Immutable ledger | No delete or edit of journal entries or balances in the UI; reversal only, with a reason |
+| One idempotency key per intent | Double-click and retry produce one posting |
+| No secret in the repository | Only test values in CI; gitleaks stays a required job |
+
+### 7.6 Privacy
+
+Customer personal data appears only where the API returned it for the caller's permission. It is never put in a URL, a query string, an analytics event, a client-side log or an error report. Anonymised customers are rendered as the API returns them. Table exports, copy-to-clipboard of personal data and "print" views are out until the owner decides (Q10).
+
+### 7.7 Gated switches
+
+The deny-list test (§5.4), the absence of any route for a gated module, and the bundle scan are the three controls. A reviewer can check that no file under `apps/web/src` mentions `createPlatformWallet`, a customer-wallet operation or a payout.

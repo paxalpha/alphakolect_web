@@ -337,3 +337,52 @@ Conventions (TARGET_ARCHITECTURE §19, as P9 follows): snake_case, UUIDv7 keys, 
 **Indexes** that the plan commits to because queries depend on them: `outbox_events (state, due_at)` partial on `pending`; `deliveries (state, due_at)` partial; `notifications (recipient, read_at, created_at desc)`; `documents (merchant_id, purpose, state)`; `usage (merchant_id, window_kind, window_start)` unique; `reservations (order_ref)` unique; `tickets (merchant_id, state, updated_at desc)`; `tickets (assignee, state)`. Each is justified in its migration's header.
 
 **Reversal.** Migrations are forward-only (as the repository's). A rollback is the previous release tag with the new tables unused, which is safe because every new route is additive and every table is new; one exception is `create_order`, which gains a call (§11.2) and is therefore gated behind a switch (`KYC_LIMITS=off|enforce`, default **off** until the owner supplies real tier figures).
+
+## 6. Interfaces
+
+### 6.1 Permissions and audit events (through the P5 catalog; no side doors)
+
+New permissions (D12), each added to the closed catalog with a description the owner can read and to the matrix tests:
+
+| Permission | Audience | Gives |
+|---|---|---|
+| `merchant.support.create` / `merchant.support.read` | owner, staff | open a ticket and reply / read the business's tickets |
+| `merchant.kyc.read` / `merchant.kyc.request` | owner, staff | see tier, limits, use / start, edit and submit a request (the owner by default) |
+| `platform.support.read` / `platform.support.manage` | platform staff | read tickets / assign, reply, set priority, publish announcements and FAQs |
+| `platform.kyc.read` / `platform.kyc.review` / `platform.kyc.tiers.manage` | platform staff | list requests and tiers / claim, decide, clear a flag / edit tiers and limits |
+| `platform.documents.read_private` | platform staff | read a document **in the context of a ticket or a request they may already read** (never a bare document list) |
+| `platform.notifications.operate` | platform staff | see delivery health, re-queue a dead delivery |
+
+The super admin holds the platform ones; other staff only as the super admin grants them, person by person (BR 3, as P5 built).
+
+New audit events (closed catalog, per-event field allowlists, ids and codes only): `support.ticket_opened`, `support.ticket_status_changed`, `support.message_added` (atomic); `kyc.request_submitted`, `kyc.request_decided`, `kyc.tier_assigned`, `kyc.tier_changed`, `kyc.limit_exceeded`, `kyc.flag_cleared` (atomic); `document.access_issued` (best effort); `platform.document_read` (**sensitive read**, atomic with the issue); `document.rejected`; `platform.delivery_requeued`; `platform.announcement_published`. Refusals (`LIMIT_EXCEEDED`, a disabled purpose) are best-effort failure events.
+
+### 6.2 Routes (contracts in `packages/contracts`, OpenAPI regenerated, the breaking-change check applies)
+
+All under `/v1`, grouped by audience (§17); error codes are stable; money routes keep `Idempotency-Key` (none of these move money).
+
+| Route | Audience | Purpose |
+|---|---|---|
+| `GET /merchant/notifications`, `GET …/unread-count`, `POST …/{id}/read`, `POST …/read-all` | merchant (all roles), agent, customer, platform (own namespace) | in-app notifications |
+| `POST /merchant/documents`, `POST …/{id}/complete`, `POST …/{id}/access`, `GET …/{id}` | merchant; platform for platform-owned | upload request, completion, signed read, status |
+| `GET /merchant/kyc`, `POST /merchant/kyc/requests`, `PATCH …/{id}`, `POST …/{id}/submit`, `POST …/{id}/withdraw` | merchant | tier, limits and use; requests |
+| `GET /platform/kyc/requests`, `POST …/{id}/claim`, `…/approve`, `…/reject`, `…/request-info`, `GET /platform/kyc/tiers`, `PUT …/{code}`, `POST /platform/kyc/subjects/{id}/clear-flag` | platform | review and tiers |
+| `GET/POST /merchant/support/tickets`, `GET …/{id}`, `POST …/{id}/messages` | merchant | support |
+| `GET /platform/support/tickets`, `POST …/{id}/messages`, `…/assign`, `…/status`, `…/notes` | platform | support |
+| `GET /merchant/announcements`, `GET /merchant/faqs`; `POST/PUT /platform/announcements`, `…/faqs` | merchant read; platform write | announcements, FAQs |
+| `GET /platform/notifications/health`, `POST …/deliveries/{id}/requeue` | platform | operations |
+| `POST /webhooks/<email-provider>` | none (signature) | delivery events |
+
+Every new route is declared in the route registry and so enters the **route-parity**, **authorization-matrix** and **tenant-isolation** tests automatically; a route without a declaration fails the build (the existing `authorization-declarations.test.ts`).
+
+### 6.3 Internal interfaces (the ones other lanes meet; each reviewed before integration, E12)
+
+1. `Outbox.enqueueWithin(tx, { eventType, merchantId?, payload, dedupeKey })` and the closed `jobs.event_types` catalog (P10, P11, P7 add events through it).
+2. `EmailSender` with the richer result, and the template contract (§4.2, §4.3).
+3. `kyc.reserve_limit` and `kyc.settle_limit` (§4.5.4) called by `payments.create_order` and the order-completion path.
+4. The documents service's `requestUpload`, `registerSystemDocument` (for P10's invoice PDFs, no client route) and `issueAccess`, and the purpose registry (P11 enables its purpose here).
+5. The scheduler's `jobs.schedules` rows and `runDueTasks()` (P10's billing run and P9's reconciler stay in their own passes in P12; moving them under the scheduler is a later cleanup, not a requirement).
+
+### 6.4 Configuration (validated at startup with zod; a missing secret refuses to boot, §22)
+
+`MAIL_PROVIDER` (`smtp` | the chosen provider's name | `memory` for tests), its credentials and webhook secret; `MAIL_FROM`; `STORAGE_*` as in §4.4; `DOCUMENTS` (`off` | `on`); `KYC_LIMITS` (`off` | `enforce`); `OUTBOX_POLL_MS`, `OUTBOX_BATCH`, per-recipient email cap. In production `MAIL_PROVIDER=smtp` pointing at anything but a provider is refused, `DOCUMENTS=on` without storage is refused, and **`KYC_LIMITS=off` is refused whenever a non-exempt outflow switch (`PAYSTACK_PAYOUTS`) is on**. The worker needs the same mail and storage settings, and still **never** shares the API's database credentials (P9 ruling 4).

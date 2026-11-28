@@ -731,3 +731,54 @@ New decisions of this revision, numbered after rev 8's 34. The "Whose" column sa
 | P10-34 | Declaring a provider capability only in a reviewed adapter release | V | No capability exists |
 
 **Also void from rev 8:** §9.1 ("when TransactPay answers"), the document `P10_TRANSACTPAY_QUESTIONS.md` (never sent), the status table and capabilities, the `cancelled` and `reversed` order states, `payments.order_findings`, `billing.guard_history`, the reasons `charges_held` and the claim's cancellation, `waiver_pending`, the reservation, the request-to-pay's one-an-hour limit, and rev 8's baseline gate figures (history). **Still true from rev 8, and carried:** §3.1 (the transitions, minus the void rows), §3.2 to §3.4, §3.6 and §3.7 in substance, and the owner's answers in full.
+
+## 21. Cross-phase architecture statement (for the parent's cross-phase review)
+
+Added at the reviewer's request. A pin records which version P10 relies on; it does not put that code on P10's branch. Branch fact **[V]**: `feat/p10-billing-paystack` already contains the whole P9 line, since P9's head `7a80448` is the merge-base, so every (b) dependency below is physically present today.
+
+### 21.1 Every dependency, classified
+
+**(a) Planning-only** (cited, not called):
+
+| What | At | Use |
+|---|---|---|
+| P9 plan §16 (P9-14, P9-22, P9-23, P9-34, P9-35, §16.4 conditions) | `7a80448` | Release approval A, H1, decision P10-38, the payout design (§11.2) |
+| `BUSINESS_RULES.md`, owner forms, ADR-11 and ADR-16, TARGET_ARCHITECTURE §11 | this branch | Rules and conventions |
+| Paystack facts (one pooled balance, no transfer between accounts) | P9 §16.2 | The reason the charge is a book entry |
+
+**(b) Implementation-required** (P10 code needs the object):
+
+| Needed | From (SHA) | Exactly what | Integration strategy proposed |
+|---|---|---|---|
+| Ledger posting core, charts, seeded templates | P6/P8 migrations, in `7a80448` | `lock_projections`, `post_template_locked`, `post_reversal_locked`, templates `subscription.paid`, `platform.subscription_received`, non-negative 1100 | Already on the branch. No action |
+| `payments.live_wallets`, `reconcile_wallets()`, `GET /v1/merchant/wallet` | `7a80448` | Read-only: wallet status per owner; the wallet read route stays callable while suspended | Already on the branch (base `feat/p9-paystack`). Keep PR #14's base on P9 until P9 merges to main, then retarget to main; rebase if P9 is rewritten |
+| Worker harness (`apps/api/src/worker.ts`, `worker-loop.ts`), role `alphakolect_worker` | `7a80448` | Where P10's tasks run; execute grants on P10 functions | Same |
+| P3 `identity.verify_email`, P4 `tenancy.set_merchant_status`, P5 `tenancy.assert_authority`, permission catalog, contract registry | on `main` at `031e4db`, in the line | P10 **modifies** these (billing row, history, `suspended` outcome, flag, declaration) | Forward-only migrations by P10. Any other lane editing the same functions or the registry must be merged in order, not in parallel (§21.4) |
+
+No (b) dependency needs a merge or a wait that the branch structure does not already give. I propose no branch change; I note PR #14 will need retargeting when P9 merges.
+
+### 21.2 What P10 owns
+
+- **Schema `billing` (new, wholly P10's):** tables `settings`, `switch_history`, `merchant_billing`, `periods` (view `invoices`), `charge_attempts`, `price_lists`, `price_tiers`, `custom_prices`, `exemption_history`, `lifecycle_history`, `release_approvals`; functions `run_business`, `settle_merchant`, `pay_now`, `record_fault`, `reverse_charge`, `release_hold`, `set_enabled`, the exemption, price and approval functions, `verify_charges`, and the reads. Lock category 19.
+- **Shared objects P10 extends:** the permission catalog (flag `allowed_while_suspended`), the platform chart (a VAT-payable account and a template, unused until a treatment is recorded) and, if §11.2 stays, a merchant chart account and templates for payout charges. **Chart and template rows belong to the ledger's owner (P6); P10 adds rows by forward migration and asks that other lanes' chart migrations be ordered with it.**
+- **Modified functions (P3, P4, P5):** listed in §15.2.
+- **Not owned and not touched:** everything in `payments` and the Paystack adapter.
+
+### 21.3 Shared services used, duplicates avoided
+
+Uses: the ledger posting core and idempotency keys, the lock helpers and guard, `payments.live_wallets` (read), the worker harness, the activity record, the permission and registry machinery, the existing rate limiter. **Duplicates nothing:** no second ledger, no second job runner (rev 8's own leases are gone), no provider code, no notification system (P12 owns emails; P10 emits activity events only).
+
+### 21.4 Contracts, wallet and ledger duties, worker and deployment
+
+- **API contracts added:** the routes of §12 under `/v1/merchant/subscription*` and `/v1/platform/billing*`, the error codes `SUBSCRIPTION_SUSPENDED` (402), `MERCHANT_SUSPENDED` (403) and `BILLING_UNAVAILABLE` (503), and the extension `x-while-suspended` **on every operation of every lane**. Conflict to resolve: any route another lane adds (P11, P12, P13) must declare it, or the registry will not build. P13 consumes the Subscription page's contracts and the "no wallet" and synchronous "pay now" answers.
+- **Wallet and ledger responsibilities:** P10 creates no wallet and calls no provider. It posts only to business 1100 and 5100 and platform 1100 and 4100 (and VAT payable if recorded), in one transaction, and reverses them by a Super Admin function. It relies on P9 for wallet existence, deposits and reconciliation. Its payout-fee postings are design-only and payouts stay off.
+- **Worker and deployment assumptions:** the existing worker process runs P10's tasks (the run, a 60-second sweep, hold retries, an hourly `verify_charges`) only when `BILLING_TASKS=on` (off by default); `alphakolect_worker` gets execute on the worker-only billing functions and nothing else; several worker processes are safe (no lease needed; locks serialize); no new service, queue or port; the database holds the WAT date logic, so server clocks need only be sane. Billing stays switched off in every environment until the Super Admin switches it on after both approvals.
+
+### 21.5 Conflict watch for the cross-phase review
+
+1. **Registry and `assert_authority`:** every lane adding routes collides with P10's declaration requirement.
+2. **Ledger chart and templates:** P11 (loans) and P10 may both add rows; order the migrations.
+3. **Debits of business 1100** by P11 or later: safe (same lock) but must use the `_locked` core with 14 taken first.
+4. **P12:** billing emails read P10's events and tables; agree the event names (§12) before P12 builds them.
+5. **P15:** deploys the worker with `BILLING_TASKS` and the extra function grants; P9's role-bootstrap check (`worker-role.sql`) should be re-run after P10's grants.
+6. **P9 settlement-aware reconciliation** may change what 1100 means (§15.3).

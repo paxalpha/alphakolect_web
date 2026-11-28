@@ -549,6 +549,7 @@ Three kinds of stage, in the lane's own terms: **R** (repository only, proved in
 | **P15-R11** | Migration-compatibility job (§11.4) | **I8** green once a previous release exists | first release |
 | **P15-R12** | The runbooks of §11.6, and **I9** to lint them | I9 green; each runbook has steps, expected output, stop condition and contacts | all above for content |
 | **P15-R13** | Documentation corrections the lane owns: `TARGET_ARCHITECTURE` §22 (rotation list), §23 (as built), and a note listing §12/§20/§21/§24/§29 to P9 (F5) | the commits; a reviewer reads them | none |
+| **P15-R14** | The hostile suite of §21 (jobs I11–I13 and the extensions to I2–I7), written to be **green on the exact head** or recorded as a finding in §21.9, never weakened | Every §21 scenario owned by P15 has a CI job; the run id and head SHA are entered in §21.8; failures are findings with an owner | R1–R7 |
 
 ### Stage S: non-production environments
 

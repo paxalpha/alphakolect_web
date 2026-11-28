@@ -648,3 +648,100 @@ notifications for due and overdue instalments; loan documents. P10/P9 — the wa
 paths above, and the fee and stamp-duty posting. P13 — the screens, with the legacy page/API naming confusion fixed. P14 —
 the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
+## 14. The registry: decisions, assumptions and owner questions
+
+### 14.1 Decisions proposed by this plan (D) — the project lead's standing instruction: take the recommended option and record it; the reviewer may overrule any
+
+| # | Decision | Taken | Why |
+|---|---|---|---|
+| P11-1 | Where the code lives | The `loans` and `investments` schemas (they exist, empty); definer functions only, RLS with no app privilege, composite FKs, UUIDv7 | The P8 pattern; the app can reach nothing directly (B1) |
+| P11-2 | Approval | Approving an application **fixes the terms and creates the loan** as a snapshot (principal, interest, charge, frequency, instalments); a later change to a product never touches a loan | The legacy loan could drift; P8-7 for terms |
+| P11-3 | Interest | Computed once, at approval, as `floor(principal × rate_bps / 10000)`, stored, never recomputed | The legacy detail view recomputed it differently from creation (§2.3) |
+| P11-4 | Interest recognition | `earned_to_date(paid) = floor(paid × interest / total)`, in `numeric`; each repayment recognises the difference | Matches P6 Q3 ("income as it is repaid"); no remainder rule; Q3 here confirms the proportional allocation |
+| P11-5 | Schedule | Equal instalments by the product's frequency and count; instalment parts floored, the last takes the remainder; created at disbursement | Q5 suggestion; the legacy had one due date |
+| P11-6 | Disbursement | **Cash only.** Wallet and bank are refused `PAYOUTS_OFF`; no payment order, no provider, no `payments` import | P9-22; the lane brief |
+| P11-7 | Live-wallet repayment | Not built in P11; designed as a gated forward migration after P9 Paystack and OPEN-12 | §5.4 |
+| P11-8 | The loan charge | Taken from the customer's Collection wallet at disbursement, in the same transaction; refused if it cannot be taken | The legacy behaviour made safe; Q4 suggestion |
+| P11-9 | Savings interface | **No change to any P8 table or function.** A repayment from savings is a loan command posting through the P6 template; it shows in the loan's repayments and in the wallet's ledger statement, not in P8's `savings.movements` list | Avoids a change to a closed phase; the reviewer is asked (G-8) |
+| P11-10 | Investments | Fixed term, flat rate for the term; funded from Collection at approval; interest posted as an expense at maturity by the worker; withdrawn into Collection when matured; no top-up, no early withdrawal | The smallest model matching the owner's three templates; Q11–Q13 suggestions |
+| P11-11 | One pending application | One pending loan application per customer; one pending investment application per customer and product | Prevents duplicate approvals |
+| P11-12 | Reversal | Newest repayment first; a disbursement only with no posted repayment; generic reversal refuses these entries | No rounding residue (§5.8) |
+| P11-13 | Permissions | Eleven new, all grantable to staff, none to agents or platform; wording approved by the owner first | §6.1; Q7, Q14 |
+| P11-14 | Endpoints | §7's set; no free status write | the legacy `updateLoanStatus` |
+| P11-15 | Gate | The plan is reviewed before code; one review of the build at the end, by the independent reviewer; the project lead closes | P6 to P8 |
+
+### 14.2 Assumptions (A) — relied on, not established
+
+| # | Assumption | How it will be checked |
+|---|---|---|
+| A1 | *(Resolved: customer sub-accounts `1300`, `2100`, `2110`, `2120` exist for every customer, opened at onboarding and backfilled by the savings migration — verified in the migrations; kept here so the numbering stays stable)* | — |
+| A2 | Lock categories 20 (loans) and 21 (investments) are free | The lock-order guard run against the tips of the P9, P10 and P12 branches before step 4 |
+| A3 | A due date is a calendar date in the business's day (Africa/Lagos); the ledger's effective date is the date of the command | **Not verified against P8's cycle-day handling**; read it before step 4 and record the answer |
+| A4 | No legacy loan or investment data is carried over (all test data, F-A1) | Confirmed by the inventory (0 rows); the owner confirms once in the form's sign-off |
+| A5 | Investment interest is an expense when due (maturity), not accrued daily | Q11; the accountant (OPEN-8) |
+| A6 | One running loan per customer (Q6) | Q6 |
+| A7 | The central suspension middleware covers any registered endpoint without per-module code | Read `apps/api` suspension handling at step 8 (P10 may not have merged) |
+| A8 | The amount range 10^13 kobo and `numeric` arithmetic cover every product | The overflow test (§9.1) |
+| A9 | The P12 documents module's contract will exist before loan forms are wanted | P12 plan; not needed for P11 |
+| A10 | Customers' bank details are not held anywhere (P7), so a bank disbursement could not be addressed even if payouts were on | Read the P7 plan and the customers schema (no bank column was seen) |
+
+### 14.3 Owner questions (Q) — in `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **all unanswered**
+
+| Q | Subject | Plan's dependence |
+|---|---|---|
+| Q1 | The disbursement method | P11-6 stands whatever the answer: nothing can be a payout |
+| Q2 | The interest basis | P11-3 |
+| Q3 | The allocation of a repayment to interest | P11-4 (one function) |
+| Q4 | The loan charge | P11-8 |
+| Q5 | The schedule | P11-5 |
+| Q6 | One loan or several | the unique index |
+| Q7 | Apply, approve, hand over: separate people? | §6.1; an optional DB rule |
+| Q8 | Who records a cash repayment | `loans.repay` staff-only |
+| Q9 | Early settlement and overpayment | §5.2 |
+| Q10 | Default, penalties, write-off | step 12 only if yes |
+| Q11 | What an investment is | P11-10 |
+| Q12 | Early withdrawal | P11-10 |
+| Q13 | Who funds and approves an investment | `investments.approve` |
+| Q14 | The permissions | §6.1; AC-7 |
+
+**No build step that depends on an unanswered Q may start.** The owner's earlier answers that already bind P11 are in §2.2.
+
+## 15. Findings the lane recorded while planning (contradictions, gaps, stale assumptions, cross-lane points)
+
+| # | Finding | Where it lands |
+|---|---|---|
+| G-1 | **Cash cannot reach `1200` except by approved remittances.** No template moves bank cash (`1000`) to office cash, so a loan to be handed over in cash is refused when the office holds too little. A real business may lend from bank cash | Question to the reviewer: add `cash.drawn_from_bank` (a P6 template version) or accept (§5.1) |
+| G-2 | **The chart has no bad-debt expense account** and no write-off templates; a write-off cannot be posted today | Q10; one forward migration if yes (§5.6) |
+| G-3 | **BR 3 says customers pay loan repayments from their Live wallet and BR 8.2 describes it; P11 cannot deliver it** (customer Live wallets are feature-gated, OPEN-12, and the P9 Paystack branch is unmerged). The owner and the project lead must see this, so the traceability report (P14) does not mark 8.2 covered | §5.4, §13 |
+| G-4 | **`TARGET_ARCHITECTURE` §10/§12 and the owner's later answer differ.** §10 says "flat interest recognised over term" (OPEN-9's recommendation) and lists no `2300`; the owner's P6 Q3 answer says unearned at disbursement and income as repaid, and the P6 chart has `2300`. **The owner's later, signed answer governs**; §10 of the target architecture is stale on this point and should be amended when the plan is accepted | §5.3 |
+| G-5 | **The target architecture says the Loan wallet is "a sub-account per customer/loan"; P6 built it per customer.** With one running loan (Q6) they coincide; if several are allowed, `1300` is the customer's total and the per-loan balance lives in `loans.loans` (L-1 sums) | §5.9 |
+| G-6 | **`RESTRUCTURING_MAP` and the lane document say P11 is "parallelisable after P8 + P9"; `main`'s P9 is the TransactPay build, since replaced by Paystack on an unmerged branch.** P11 is deliberately independent of the provider so the build is unaffected; the dependence is only for the gated paths | §12 |
+| G-7 | **P8's `savings.movements` kinds are a closed CHECK**, so a repayment from savings is not in the savings movements list (P11-9). Is that acceptable, or should a forward P8 migration add `savings_to_loan` and `target_to_loan`? | Reviewer ruling |
+| G-8 | **Platform staff have no read of loans or investments** (BR 3: "only if you give that permission"). A support or finance staff member cannot see a business's loans in P11 | Later, with the platform grants; flagged to the owner in the form's Q14 |
+| G-9 | **The secret scan reads every branch's history**; the first head of this lane (`96181e6`) failed it for two P9 fingerprints, fixed by `63a8b79`. Any further lane cut from a branch carrying them needs the same two entries | recorded; no action in P11 |
+| G-10 | **Legacy defects the new design closes by construction:** a loan found by customer *name*; the interest recomputed differently in the detail view; a loan charge taken with the journal "skipped"; a repayment deleted with no reversing entry; a free status write; the applications model that could not work; `merchantId` from the body with a fallback to `1` | §2.3, §4.3, §6.2 |
+| G-11 | **Time zone of "due" and "matures" is not established** (A3) | read before step 4 |
+| G-12 | **The `charge.loan_application` template is named for an application but the legacy charged at creation**; the owner's Q4 decides the timing, and P11-8 puts it at disbursement | Q4 |
+
+### Risks
+
+| # | Risk | Mitigation |
+|---|---|---|
+| R-1 | `paid × interest` overflows a 64-bit integer | `numeric` arithmetic and a test at the range's top (§9.1) |
+| R-2 | Lock-category collision with P9/P10/P12 | A2 and the guard; renumber before step 4 |
+| R-3 | Newest-first reversal is awkward for a mistake in an old repayment | Deliberate (§5.8); the cost is re-recording the newer ones; the owner can be asked if it matters |
+| R-4 | Owner answers arrive late and block steps | §11 puts the owner-dependent steps last; the loans' core (4–8) needs Q1–Q9 only |
+| R-5 | Reliance on unmerged branches | P11 uses none at build time; pins in §12 |
+| R-6 | Flat interest on a long loan is expensive to the customer | A business rule (Q2), not a defect; the rate and term are the business's |
+| R-7 | An approved loan sits a long time before disbursement while the customer's state changes | Re-checks at disbursement (`CUSTOMER_INACTIVE`) and a cancel command |
+| R-8 | A reviewer's overruling of a **D** after the build starts | The plan is amended and re-reviewed first (§11 note) |
+
+## 16. Revision log
+
+| Rev | Date | Change |
+|---|---|---|
+| 1 | 2026-11-28 | First plan, for the independent reviewer. The owner's form (`P11_OWNER_LOANS_INVESTMENTS.md`) is written and unanswered; no code |
+
+## 17. Build record
+
+*Empty until implementation is authorized and begins.*

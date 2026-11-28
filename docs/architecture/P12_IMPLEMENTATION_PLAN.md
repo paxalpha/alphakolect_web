@@ -306,3 +306,34 @@ The plan therefore does **only what fits the built design**, and records the res
 2. **Not in P12:** an unattended purge run. It would need either a host-bound scheduled task on the operator's machine (an operations choice, not API code) or a P5 redesign allowing a service identity to write the report copy to storage the owner reads. That redesign, if wanted, is a separate reviewed change (map §7.2 item 6 amended, the P5 interface change goes to the reviewer first, §11.2) and the documents service could be its storage.
 
 "First working day" needs a calendar rule: the plan uses Monday to Friday in WAT and treats a public holiday as a working day, so a due notice can arrive on a holiday and nothing else follows from it (Q9 asks whether that is acceptable).
+
+## 5. Data model
+
+Conventions (TARGET_ARCHITECTURE §19, as P9 follows): snake_case, UUIDv7 keys, `timestamptz`, `bigint` minor units with `char(3)` currency where money appears, `CHECK`s for every enum and for amounts, **composite tenant foreign keys**, RLS enabled with an app policy on every tenant table, the app role holding **no table privilege** (functions only), forward-only migrations generated from the Prisma schema with the policies, grants and functions as hand-written SQL. Six migrations, each reviewed with its tests, in the order of §12.
+
+| Schema | Table | Holds | Tenant | Written by |
+|---|---|---|---|---|
+| `jobs` | `event_types` | the closed catalog: type, payload allow-list, owning module | — | migration only |
+| `jobs` | `outbox_events` | `id`, `event_type`, `merchant_id` (null for platform), `payload` (allow-listed), `dedupe_key`, `state` (`pending`, `dispatched`, `dead`), `attempts`, `lease_until`, `due_at`, `error_code`, timestamps; unique `(event_type, dedupe_key)` | RLS | `enqueue_event` (app); worker functions |
+| `jobs` | `schedules` | task, cadence, `next_run_at`, `lease_until`, `last_result`, `last_run_at` | — | migration seeds; worker functions |
+| `notifications` | `deliveries` | `id`, `event_id`, `rule_id`, `recipient` (identity id, or an address for pre-account mail), `channel` (`in_app`, `email`), `template_id`, `template_version`, `params` (allow-listed), `state` (`pending`, `sending`, `sent`, `delivered`, `rejected`, `unknown`, `bounced`, `dead`), `attempts`, `lease_until`, `provider_message_id`, `error_code`, `max_age_at`; unique `(event_id, rule_id, recipient)` | RLS | dispatcher function; worker functions; the webhook function |
+| `notifications` | `notifications` | the in-app row: recipient identity, audience, `merchant_id` (null for platform), type, title, body, `read_at` | RLS | dispatcher; read and mark-read functions |
+| `notifications` | `suppressions` | address hash, domain, reason, `created_at`, cleared by the person | — | webhook function |
+| `notifications` | `provider_events` | raw signed provider events, kept 30 days, with `orphan` | — | webhook function |
+| `documents` | `documents` | owner identity, `merchant_id` (null for platform), `purpose`, `state` (`pending_upload`, `uploaded`, `available`, `rejected`, `expired`, `erasing`, `erased`), `declared_size`, `size`, `declared_type`, `content_type`, `sha256`, `scan_status`, `object_key`, `file_name` (sanitised), `reason_code`, timestamps | RLS | document functions; worker validation functions |
+| `documents` | `purposes` | the registry: purpose, allowed types, max size, `enabled`, retention class | — | migration only |
+| `kyc` | `tiers`, `tier_versions` | tier, rank, name; per version: the six limits in minor units, `valid_from` | — | `platform.kyc.tiers.manage` function |
+| `kyc` | `subject_tiers` | the business's current tier version, `over_limit`, `restricted_outflow_minor`, history in `subject_tier_history` | RLS | `assign_tier`, flag functions |
+| `kyc` | `tier_requirements` | tier, code, kind (`document`, `attestation`), `purpose` (nullable), `enabled` | — | migration only |
+| `kyc` | `requests`, `request_items` | the request, its state and lease, requirements satisfied, document ids, decision, reason code, reviewer | RLS | transition functions |
+| `kyc` | `usage`, `reservations` | per business and window (day, month; WAT) `used` and `reserved`; one reservation per order, with state | RLS | `reserve_limit`, `settle_limit` |
+| `support` | `tickets`, `messages` | as §4.6; `message_attachments` link to documents | RLS | ticket functions |
+| `support` | `announcements`, `faqs` | as §4.6; targeting in `announcement_targets` | announcements: audience-scoped | staff functions |
+
+**Not stored anywhere in P12:** a BVN, NIN, date of birth, ID number, selfie, a person's photo, an account number of a customer, a message body in an outbox or delivery row, a signed URL, a raw token (R1 option a), a provider's error text.
+
+**RLS and roles.** `alphakolect_app` reads and writes only through functions; each tenant table's policy compares `merchant_id` to the session's business. `alphakolect_worker` is granted EXECUTE on the worker functions of §4.1, §4.3, §4.4, §4.5 and §4.7 and no table privilege; the functions that act on a tenant row take the business **from the row**, never from an argument (TA-11, P9-R1). `alphakolect_readonly` gets no access to `notifications.deliveries`, `documents.documents.file_name`, `support.messages`, or `kyc.requests` notes, as it is denied the audit record's IP columns today.
+
+**Indexes** that the plan commits to because queries depend on them: `outbox_events (state, due_at)` partial on `pending`; `deliveries (state, due_at)` partial; `notifications (recipient, read_at, created_at desc)`; `documents (merchant_id, purpose, state)`; `usage (merchant_id, window_kind, window_start)` unique; `reservations (order_ref)` unique; `tickets (merchant_id, state, updated_at desc)`; `tickets (assignee, state)`. Each is justified in its migration's header.
+
+**Reversal.** Migrations are forward-only (as the repository's). A rollback is the previous release tag with the new tables unused, which is safe because every new route is additive and every table is new; one exception is `create_order`, which gains a call (§11.2) and is therefore gated behind a switch (`KYC_LIMITS=off|enforce`, default **off** until the owner supplies real tier figures).

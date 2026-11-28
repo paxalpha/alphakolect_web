@@ -76,3 +76,32 @@ Paystack's reply. **Consequence for others:** P10 postings that post to, rely on
 | Failure behaviour | Refused with a typed reason (`insufficient`, `limit`, `suspended`, `policy_unavailable`, `duplicate`); no partial order. |
 | Tests P9 owns (CI) | Same key twice, concurrently; interrupted creation; insufficient share; the limit double returning allow, deny and unavailable; a refusal never leaves an order; tenant isolation; lock-order footprint. |
 | Not in the contract | P10's billing schedule, P12's policy rules, any payout while off. |
+
+## 5. Contribution to the role and privilege matrix (D-02, D-07; document owned by P15)
+
+P9 supplies its rows; P15 owns the matrix; no lane grants execute to `alphakolect_worker` until it exists. **What P9 states today [V at `7a80448`]:**
+
+| Role | What it has today | Intended for P9 |
+|---|---|---|
+| `alphakolect_app` (API) | Ten payments functions: the business's and the platform's reads and resolutions, `request_platform_wallet`, `store_event`. No table privilege | Unchanged. It must hold **no** worker function |
+| `alphakolect_worker` | Ten payments functions (wallets, events, orders, reconciliation, findings). No table privilege, no membership, no create right | Unchanged for P9. P9's functions are for the **payments runtime** only |
+| Payments runtime (D-02) | The Paystack key, the webhook signing secret, `WORKER_DATABASE_URL` | One credential set; never reaches the API (production refuses) |
+| Platform runtime (P12: mail and storage) | Not a P9 matter | Must hold **no** payments function and no Paystack secret; the payments runtime holds no mail or storage credential |
+| `alphakolect_jobs` (P15's proposal) | Does not exist | **Not approved** (D-02) until the matrix exists. If the two runtimes become two roles, P9's worker functions are granted to the payments role only |
+
+Rows P9 asks the matrix to settle: (a) which functions each role may execute, per function, not per schema; (b) whether the two runtimes use two database roles or one role with different secrets (P9 recommends two: a job that sends mail has no business crediting wallets); (c) how a role is provisioned and its membership stripped in every environment (P9-27 is the pattern); (d) rotation and revocation; (e) which role the integration branch's tests use. P9 does not decide any of these alone.
+
+## 6. The worker-role check, planned to validate per-role privileges (D-07)
+
+**Status: `planned`; no code.** Today `worker-role.sql` confirms the role's attributes, memberships, absence of table, view and sequence privileges, no create right, and that it can connect. **It does not check function privilege at all**: it would pass if the worker or the API's role could execute a function it should not, or lacked one it needs. That is the gap D-07 names ("reject excess privilege, not only confirm sufficiency").
+
+The revised check, once the matrix exists:
+
+1. For **each role in the matrix**, the exact functions it may execute. The check reads `pg_proc` and the ACLs (effective privilege, including through `PUBLIC` and role membership) and fails on **any function not listed** and on **any listed function it lacks**, naming both, never a value or a password.
+2. Cross-role: no function is executable by both `alphakolect_app` and a worker role unless the matrix lists it (today `store_event` is the API's alone among the worker's set).
+3. No role has table, sequence or schema-create rights beyond the matrix; `PUBLIC` holds no execute on a payments function.
+4. It stays read-only, prints no secret, and runs per environment; a second mode compares the deployed role names and the existence of their secrets with the matrix, which P14 verifies and P15 provisions.
+5. **Tests** (CI, on a throwaway database): grant one extra function to each role and require the check to fail; revoke a needed one and require it to fail; add a membership; grant `PUBLIC` execute. A check that cannot fail is not a check.
+6. The existing `function-grants.test.ts` inventory is the starting list; the matrix replaces it as the source, and the two must agree.
+
+**Owner split.** Matrix and runtime mapping: P15. The grants for P9's own functions and the check's P9 rows: P9. Verification of deployed identities against actual grants: P14. P12's relay grants: P12.

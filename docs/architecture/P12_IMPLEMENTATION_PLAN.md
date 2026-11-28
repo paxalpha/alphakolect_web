@@ -66,7 +66,7 @@ The lane's gate holds: no BVN or other identity collection until Paystack answer
 | G5 | P7's plan says SMS sign-in belongs to P12; `TARGET_ARCHITECTURE` §14 says SMS is "later". | Out of P12 (D3); Q8 asks whether the owner wants it before launch. |
 | G6 | `TARGET_ARCHITECTURE` §13 lists **KYC documents (IDs)** as the point of the documents service; the lane's gate forbids identity collection. | Documents are built generically; identity purposes are registered disabled (§1.1). |
 | G7 | The limit model has **inflow** limits and a **maximum balance**, but money arriving by bank transfer cannot be refused by AlphaKolect. | A real design gap: §4.5.4, Q3. |
-| G8 | Three lanes edit `payments.create_order`: P9 on Paystack (PR #13), P10 (the subscription reservation, plan P10-14), and P12 (the limit check). | A shared-interface review before any lane integrates (§11.2). |
+| G8 | ~~Three lanes edit `payments.create_order`~~ **Superseded by D-04 (rev 3):** P9 alone owns `create_order`, the credit path and order state. P12 owns the KYC and limits **policy** and a contract (§18); P9 publishes the hook that calls it. | §18; no P12 edit to any `payments` object. |
 | G9 | `identity` emails carry raw single-use tokens; an outbox row holding one in clear text would put a credential at rest in a table that is retained and readable by a worker role. | §4.1 R1: encrypt or defer; the identity emails move last. |
 
 ## 3. Decisions: established, recommended, assumed, asked
@@ -479,7 +479,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 | AC8 | The production purpose registry enables no identity purpose; no route, field or table in P12 can hold a BVN, NIN, ID image or selfie | the registry test and a schema scan test over column names |
 | AC9 | Tier versions are immutable; a request moves only through legal transitions; approval changes the tier atomically with its audit event; a reviewer cannot review their own business | KYC tests |
 | AC10 | `reserve_limit` refuses an outflow past a limit with `LIMIT_EXCEEDED`, never refuses an inflow, is exact under concurrency, honours WAT windows, holds for `unknown`, and exempts the subscription kind | the limit-enforcement tests (the map's exit: limit enforcement) |
-| AC11 | `payments.create_order` calls `reserve_limit` behind `KYC_LIMITS`, and production refuses `off` with payouts on | integration test **on a head that contains the merged P9 and P10 interfaces** (§11.2); until then AC11 is open and named so in the closure |
+| AC11 | **Revised (D-04):** P12's side of the limits contract (§18) is built and proved against a **contract double** that behaves as P9's hook will; the real call is P9's. AC11 names the open item "P9 hook published and wired" in the closure, with the P9 SHA and the evidence P9 provides | the contract-double suite; §18; P9's own test of its hook |
 | AC12 | A ticket is visible only to its business and the platform staff granted it; internal notes never reach the business | support tests |
 | AC13 | The scheduler runs each due task once across workers; `audit.purge_due` reminds and alerts and deletes nothing | scheduler tests |
 | AC14 | Every new route and permission is in the registries and passes route-parity, authorization-matrix, permission-catalog and tenant-isolation tests, with a worker-role case | the extended suites |
@@ -504,7 +504,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 
 | Interface | Owner of the change | Other lanes affected | Rule |
 |---|---|---|---|
-| `payments.create_order` gains the `reserve_limit` call, the completion path calls `settle_limit`, and the worker's credit path calls `record_inflow` | the P9/P10 side holds the function, P12 owns the two KYC functions | P9 (Paystack, #13), P10 (reservation) | **G8:** three lanes edit one function. P12 does not edit `create_order` on its branch until P9's Paystack change and P10's reservation are merged, or the parent rules a merge order. P12 ships and tests the two KYC functions and a **contract test double** for the call. The integration is its own small reviewed change |
+| ~~`payments.create_order` gains `reserve_limit`~~ **Superseded (D-04):** P9 publishes a hook in `create_order` and the credit path that calls P12's policy functions (§18) | **P9** owns the hook and every edit to `payments`; P12 owns the policy functions and `kyc.*` | P9, P10 (billing asks P9 for a charge) | P12 edits **nothing** in `payments`. P12 ships the policy side and a **contract double**; the wiring is P9's change, reviewed by both. Re-pin to a head the reviewer has seen once P9 publishes the hook |
 | `jobs.event_types` and `notifications/rules.ts` | P12 owns; P10 and P11 add rows | P10, P11, P7 | additions by reviewed change; the P12 guard tests apply to them |
 | Documents purpose registry | P12 owns; P10 writes invoices, P11 enables a purpose | P10, P11 | a purpose is enabled only by a reviewed change with its retention class |
 | `worker.ts` | shared entry | P9 (`PaymentsWorker`), P10 (billing run) | P12 adds passes without changing P9's; a test starts the loop with each pass failing in turn to prove one pass's failure does not stop another |
@@ -512,7 +512,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 | `.github/workflows/ci.yml` | shared | all lanes | the MinIO service and env additions are one small change, reviewed with the first documents commit |
 | `packages/contracts` | shared | all | additions only; breaking-change check |
 
-**What P12 does not assume of P9 on `7a80448`:** the shape of `create_order` after the Paystack change. The plan pins the *current* merged signature and re-reads it when P9's Paystack branch is merged; any difference is a revision of §4.5.4 before code.
+**What P12 does not assume of P9:** the shape of the hook or of `create_order` after the Paystack change. §18 states what P12 needs from the hook; P9's published contract decides how it is called.
 
 ## 12. Sequence and commits
 
@@ -531,14 +531,14 @@ The order is dependency-first, each step a migration with its tests, or a small 
 | 9 | Limits: `reserve_limit`, `settle_limit`, usage, reservations, nightly recheck, the contract double | needs 8; **no `create_order` edit** |
 | 10 | Announcements and FAQs | last; can be cut |
 | 11 | Purge reminder task and its two alerts | needs 2 and 4 |
-| 12 | Integration of the limit check into `create_order` | needs P9 Paystack and P10 merged and the reviewer's ruling on the interface |
+| 12 | **Removed from P12 (D-04).** The wiring of the limits policy into payments is P9's, as a hook P9 publishes; P12's side is step 9 (policy functions and the contract double) | P9's published hook; reviewer ruling on the contract (§18) |
 | 13 | Runbook entries, `.env.example`, the closure record | last |
 
 Each step's own plan note (files, migration name, tests) goes in its first commit, and every step ends with its CI run read. Steps 1 to 5 can be reviewed as one batch, 6 alone, 7 to 11 as another, since a reviewer's time is a cost too; the reviewer may say otherwise.
 
 ## 13. Closure and release
 
-**Closure of the build** is AC1 to AC16 on a head, the CI run read, and the independent reviewer's gate verdict recorded; AC11 may stay named open if step 12 waits on other lanes. As in P5 to P9, the project lead records the closure; the lane never signs off its own work.
+**Closure of the build** is AC1 to AC17 on a head, the CI run read, and the independent reviewer's gate verdict recorded; AC11's open item (P9's hook wired) may stay named open. As in P5 to P9, the project lead records the closure; the lane never signs off its own work.
 
 **A phase can be complete while its release is blocked.** The release blockers, none of which the lane can lift:
 
@@ -549,7 +549,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | No scanner | Q2; until then `scan_status` stays visibly `not_scanned` |
 | No real limit figures | Q3; `KYC_LIMITS=enforce` only with owner-approved tier values |
 | Identity collection | Paystack's written answer, the owner's privacy form, a retention rule (Q4), the reviewer's ruling, then a separate change enabling a purpose and its requirements |
-| `create_order` integration | step 12 |
+| The limits hook in payments | P9 publishes and wires it (D-04); until then limit enforcement is off and production refuses `KYC_LIMITS=off` with payouts on |
 | An unattended purge | not planned (Q-R2) |
 | Alert rules and paging | P15 consumes the lines and counts P12 emits |
 
@@ -565,7 +565,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 |---|---|---|
 | Q-R1 | Raw single-use tokens and the outbox (R1) | (a): the six identity emails stay on `Mailer.dispatch` in P12; new notifications use the outbox. (b), encrypted bodies erased within the hour, only by a later reviewed change |
 | Q-R2 | The scheduled audit purge cannot run in a worker (§4.7) | P12 reminds and alerts only; an unattended purge is a separate P5 interface change if the owner wants it |
-| Q-R3 | `create_order` is edited by three lanes (G8) | P12 does not edit it; the parent rules the merge order; the integration is step 12 |
+| Q-R3 | ~~`create_order` is edited by three lanes~~ | **Resolved by D-04:** P9 owns it; P12 builds the policy side against a contract double |
 | Q-R4 | Notes on `TARGET_ARCHITECTURE` §14 and §20 (G2): pg-boss is not used | a dated note under both, in the first implementation commit |
 | Q-R5 | Event and notification catalog ownership across lanes | P12 owns the catalog and the guard tests; other lanes add rows by reviewed change |
 | Q-R6 | Whether announcements and FAQs are P12 (G3) | yes, last, cuttable; the owner decides in Q5 |
@@ -613,15 +613,15 @@ A pinned SHA records which version P12 relies on; it does **not** put that code 
 |---|---|---|---|
 | P5 audit and authorization | **(b)** | On `main` `031e4db`: the closed permission catalog and its tests, `assert_authority`, the closed audit-event catalog and writer guard, the sensitive-read class, the route registry and the authorization-matrix, route-parity, declarations and tenant-isolation tests; the purge's request and handover rows (read-only, §4.7) | Nothing to wait for. Additive migrations through the same catalogs |
 | P3, P4 identity and tenancy | **(b)** | On `main`: identities, merchants, memberships and roles, session context, the rate-limit helper (`identity/rate-limits.ts`), `secret-box`; the `Mailer` and its six call sites | Nothing to wait for |
-| P9 TransactPay (merged) | **(b)** | On `main`: `worker.ts`, role `alphakolect_worker`, `WORKER_DATABASE_URL`, the lease pattern (P9-1, P9-R3), the `payments` schema, order states, `payments.create_order(...)` and `payments.record_event(...)` as built | Steps 1 to 11 need only the worker entry point, the role and the lease pattern. Step 12 (the limit call in `create_order`, `record_inflow` in the credit path) edits these functions |
-| P9 Paystack (PR #13, `7a80448`) | **(b) for step 12 only; otherwise (a)** | (a) the signed-webhook pattern (P9-15), the `PAYSTACK_PAYOUTS` and `PAYSTACK_WALLET_CREATION` switches, the identity gate (P9-23, condition 3). (b) whatever `create_order` and the credit path look like after the Paystack change | Step 12 is written **after** PR #13 merges; P12 rebases step 12 on the new `main` and re-reads the signatures (§11.2). Until then P12 builds the two KYC functions against a contract double |
-| P10 billing (`ee42e1d`) | **(b) for step 12 only; otherwise (a)** | (a) which notifications P10 needs and who owns their wording (P10 plan: the warning, suspension, restore, held invoice; invoice PDFs). (b) its reservation change to `create_order` (P10-14) and the order kind that marks a subscription charge, which `reserve_limit` must exempt | Step 12 after P10 merges. P12 provides `Outbox.enqueueWithin`, the event catalog, the templates module and the invoice document purpose; **P10 adds its own events and templates by reviewed change** |
+| P9 TransactPay (merged) | **(b)** | On `main`: `worker.ts`, the lease pattern (P9-1, P9-R3), the `payments` schema and order states as *context*. P12 reads nothing in `payments` and edits nothing in it | Steps 1 to 11 need only the worker entry point and the lease pattern. **Database roles for P12's passes wait for the role matrix (D-02, D-07, §20)** |
+| P9 Paystack (PR #13, `7a80448`) | **(a)**, until P9 publishes the hook | the signed-webhook pattern (P9-15), the `PAYSTACK_PAYOUTS` and `PAYSTACK_WALLET_CREATION` switches, the identity gate (P9-23, condition 3). **(b) later:** the published hook and dependency contract (D-04, P9 work order) | P12 builds against a contract double; re-pins to the hook's SHA once the reviewer has seen it |
+| P10 billing (`ee42e1d`; head since moved, re-pin pending) | **(a)** | which notifications P10 needs; billing meaning, event names and language are P10's (D-03); the event registry (§19) is written with P10. The order kind marking a subscription charge reaches P12 only through P9's hook contract (§18) | P12 provides `Outbox.enqueueWithin`, the registry, the templates engine and the invoice document purpose; P10 adds its events by reviewed change |
 | P11 loans and investments (`63a8b79`) | **(a)** | P11 has no plan yet. Needs P12 will serve: a loan-paper documents purpose and loan-decision notifications | P11 enables its purpose and adds its events by reviewed change after its plan exists |
 | P7 customers | **(a)** | The SMS sign-in remark and customer KYC (OPEN-13) are cited, built by nobody in P12 | none |
 | P13 frontend, P15 infrastructure | **(a)** | P13 consumes the contracts and must escape support text. P15 provides the bucket, DNS, secrets, alert rules and deploys the worker | contracts from P12; runbook entries from P12 |
 | Paystack's written answer on identity | gate | arrives after 28 Nov; only gates enabling an identity purpose | none for P12's build |
 
-**Consequence for sequencing.** Steps 1 to 11 of §12 depend only on `main` as it is. They can be built and tested with nothing from P9 Paystack, P10 or P11. Step 12 is the one place P12 needs code that does not exist on its branch, and it waits.
+**Consequence for sequencing.** Steps 1 to 11 of §12 depend only on `main` as it is, apart from the role matrix for their database identity (§20). They can be built and tested with nothing from P9 Paystack, P10 or P11. P12 has no step that edits another phase's objects.
 
 ### 16.2 What P12 owns
 
@@ -644,7 +644,7 @@ A pinned SHA records which version P12 relies on; it does **not** put that code 
 
 ### 16.4 Worker and deployment assumptions
 
-- The worker is **one process** running passes in turn; it connects as `alphakolect_worker` only, never with the API's credentials, and the API refuses `WORKER_DATABASE_URL` in production (P9 ruling 4). P15 must run the worker as a separate service identity.
+- The worker image is shared; **P12's passes run under the platform runtime's identity** (mail and storage credentials), distinct from the payments runtime (Paystack key), per D-02. The role's name and grants are set by P15's role matrix; until it exists P12 names none and grants none. The API never holds worker credentials (P9 ruling 4).
 - P12's passes add **mail, storage and (later) scanner credentials** to the worker's environment. The worker therefore holds the storage key, which the API also needs; they are separate keys with separate rotation.
 - Multiple worker replicas are safe by design (leases, unique keys). Zero replicas stops delivery, validation, expiry and the scheduler; P15 alerts on the lag counts P12 emits.
 - Clock: tasks use database time and WAT for calendar rules (E11).

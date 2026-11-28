@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 1 (2026-11-28), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 2 (2026-11-28), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and

@@ -171,3 +171,55 @@ Rules for routes:
 - Deep links survive sign-in: a `next` parameter holds a same-origin path only (validated against an allow-list pattern; anything else is dropped), never a full URL.
 - 401, 403 (`WRONG_AUDIENCE`, `FORBIDDEN`), 404 and 5xx have their own pages and are the same for a missing resource and a foreign one (A8: no existence leak).
 - `error.tsx` and `not-found.tsx` per group; every page has a `<title>`; no page sets a request id the server did not return.
+
+## 5. Generated API hooks and middleware
+
+### 5.1 Layers
+
+```text
+openapi/v1.json  ──(openapi-typescript, existing client:generate)──►  generated paths/types
+   @alphakolect/contracts/client  createApiClient()      (existing, openapi-fetch)
+   apps/web/src/api/client.ts     one configured instance: base URL, credentials, middleware (below)
+   apps/web/src/api/hooks.ts      openapi-react-query: typed useQuery / useMutation / useInfiniteQuery per operation
+   apps/web/src/modules/*         screens call hooks only
+```
+
+Nothing is hand-typed on the wire: a path, a method, a body, a query or a response that the spec does not have is a compile error. When the spec changes (CI regenerates and checks it), the web's typecheck fails exactly where a screen depends on what changed. **Contract changes reach the web through the generated types, not through a message from another lane.**
+
+### 5.2 Client middleware (openapi-fetch middleware, one file each, each unit-tested)
+
+| Middleware | Does | Does not |
+|---|---|---|
+| `credentials` | `credentials: 'include'` for every call; the base URL comes from `env.ts` | send an `Authorization` header (web is cookie-only, D7) |
+| `csrf` | For POST, PUT, PATCH and DELETE reads the `__Secure-ak_csrf` cookie and sets `X-CSRF-Token` (names from `AUTH_COOKIES`, `CSRF_HEADER`) | touch GET; send the header to any other origin |
+| `idempotency` | Mutations declared as money-moving in the contract get an `Idempotency-Key` supplied by the caller's intent object | invent a new key on a retry of the same intent |
+| `requestId` | Reads `x-request-id` from every response and attaches it to the error object for display ("quote this reference to support") | generate request ids |
+| `errors` | Parses the `{ error: { code, message, details?, requestId } }` envelope into one `ApiError` class; unknown shapes become `UNKNOWN` with the status | match on `message` text |
+| `refresh` | See §5.3 | retry anything that is not safe to repeat (see below) |
+
+### 5.3 Session refresh (cookie web audiences)
+
+- Access token lives 15 minutes; refresh is a rotating, path-scoped HttpOnly cookie sent only to `POST /v1/auth/refresh` (D5, D7). The browser cannot read either.
+- On `401 UNAUTHENTICATED` from any call except the auth operations themselves, the `refresh` middleware runs **one** refresh at a time (single-flight; concurrent calls wait on it), then repeats the original request **once**. Safe to repeat: every GET, and any mutation carrying an idempotency key (the server dedupes). A mutation without a key is **not** repeated; the user sees "your session expired, sign in again and retry".
+- If refresh itself fails (`INVALID_OR_EXPIRED_TOKEN`: expired, reused or revoked), the session is cleared (query cache emptied, session provider reset) and the user is sent to their audience's sign-in with the `next` path. Reuse detection revokes the family server-side; the client does nothing clever.
+- Idle and absolute timeouts are the server's (platform idle 1 h / absolute 12 h; merchant idle 24 h / absolute 14 d). The client shows no timers of its own; it only reacts to the 401.
+- Logout calls `POST /v1/auth/logout`, then empties the query cache and navigates to sign-in, whether or not the call succeeded.
+- Server-side rendering never refreshes (a render cannot set cookies). A server guard that finds an expired access token redirects to a small route handler (`/session/refresh?next=…`) that performs the refresh and forwards the `Set-Cookie` headers. This is the one place the web handles cookies on the server and it is covered by an end-to-end test. **To be confirmed in the P13.2 spike (question Q4).**
+
+### 5.4 Operation manifest: the allow-list and the deny-list
+
+The 109 operations are not all the web's. `src/api/operations.ts` is a checked-in manifest of every operation the web uses: `operationId`, audience, module, and the **gate** that must be open. Hooks are produced only from the manifest. Three tests keep it honest:
+
+1. **Parity:** every manifest entry exists in the spec with the same method and path; every operation the web calls exists in the manifest; a spec change that removes or retypes an entry fails the typecheck.
+2. **Deny-list:** the manifest can never contain `createPlatformWallet`, `receive*Event` (webhooks), any `/v1/agent/*` or `/v1/customer/*` operation, or any operation of a closed gate. The test also scans the production bundle for the denied paths (`/v1/platform/wallet`, `/v1/webhooks/`, `/v1/agent/`, `/v1/customer/`) and fails if any appears. This is what "never expose a switch P9 keeps off" means in code.
+3. **Gate:** a module's gate opens by a commit that records the upstream SHA it was built against in `docs/architecture/P13_PORT_LEDGER.md` (§10), after the owning lane's approval; the manifest test refuses an entry whose gate has no recorded SHA.
+
+### 5.5 `middleware.ts` (the map's "guards")
+
+The Next.js middleware is a **coarse, fast** guard and never the authority:
+
+- For `(merchant)` and `(platform)` paths it checks that the access or refresh cookie is present. Absent: redirect to the audience's sign-in with a validated `next`. Present: continue. It cannot verify a token (the server is the authority: sessions, membership and merchant status are re-read on every request, ADR-15 T5) and does not try to.
+- For `(auth)` paths with a session cookie it does **not** redirect on cookie presence alone (a stale cookie would loop); the sign-in page asks the API.
+- It sets the security headers (§7.4) on every response and a per-request CSP nonce.
+- **The real checks** are (1) the group layout's server call to `GET /v1/auth/session`, which returns the audience and the effective permissions; a wrong audience renders the `WRONG_AUDIENCE` page, an unauthenticated caller is redirected; (2) every API call, which the server authorizes; (3) UI hints: a control the permissions do not grant is hidden or disabled, but the server's 403 still renders correctly (A2: permissions are resolved from the database on each request, never cached or carried in tokens; the client's copy is a hint refreshed with the session query).
+- **Suspension (BR-10.4)** is a server fact. The middleware does not decide it. How the web learns of it is a P10 contract question (§6.3, G4); until it is answered, no suspension code is written.

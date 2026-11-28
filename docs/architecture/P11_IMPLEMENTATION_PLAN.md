@@ -507,3 +507,70 @@ categories 20 and 21 are added to it — the guard is the reviewer's evidence, n
 own role (which needs execute on this one function and nothing else: a grants-inventory entry and a worker-role test,
 as P9 did). Loans have **no worker task**: "overdue" is a read, and nothing posts on the passage of time (§5.6).
 
+## 9. Tests
+
+**Every test runs in GitHub Actions on PR #15** (format, lint, typecheck, the OpenAPI check, `pnpm test`, `pnpm test:concurrency`,
+build, the API contract check, gitleaks) — the CI workflow already runs all of these (`.github/workflows/ci.yml`). A
+local run is only a minor check, and **no result is claimed until it is read from the run on the exact head**. No test
+calls a provider; no test switches a payout or wallet flag on; the FakeProvider is not needed.
+
+### 9.1 Database tests (`packages/db/test/loans.test.ts`, `investments.test.ts`)
+
+| Suite | Proves |
+|---|---|
+| Products and terms | one active name per business; terms never change once written (trigger); archive and rename only; bounds CHECKs |
+| Application → approval | state machine edges; approval fixes terms and creates exactly one loan; a lower amount may be approved, never higher; the one-pending and the running-loan (Q6) unique indexes; a foreign product or customer is refused (composite FKs) |
+| Disbursement | the three entries and their accounts (§5.1) for a loan with a charge and without; the schedule's instalments sum to the total, parts sum to principal and interest, last takes the odd kobo; refused with cash too low or Collection too low **with nothing written**; refused for `wallet` and `bank` with `PAYOUTS_OFF`; refused for an inactive customer |
+| Repayment | cash and from each savings wallet: entries, allocation oldest-instalment-first, `paid`, status `completed` on the last; **overpayment refused**; BR 7.4 (the savings wallet cannot go negative) and 7.3 (it falls at once) |
+| Interest recognition (P6 Q3) | the worked example of §5.3; cumulative-floor edges (₦0.01 loans, interest smaller than the instalment count, amounts at the 10^13 range limit **for the `numeric` overflow**); sum recognised = interest exactly at completion for 500 random loans |
+| Reversal (BR 11.1) | a repayment reversed newest-first restores the schedule, `paid`, the earned interest and every balance to the exact earlier values; an older one is refused `NOT_REVERSIBLE`; nothing updated or deleted — both entries stay visible; a disbursement reverses only with no posted repayment; the generic reversal endpoint refuses these entries |
+| Invariants L-1 to L-6 | a **randomised property run** (several seeded runs, many operations of disburse / repay from each source / reverse / default / fund / mature / withdraw), checked **after every operation**, with `loans.verify_balances()` and P6's `verify_projections()` returning no difference |
+| Investments | funding refused above the Collection balance; maturity posts the interest once however often the worker runs; withdrawal only when matured; no early withdrawal; the funding reversal while active only |
+| Anonymisation (BR 11.3) | a customer with an outstanding loan, or an investment, is refused `balance_not_zero`; after both are settled it succeeds and the money rows remain with no name in any narrative (a scan of the narratives) |
+| Static guards | no direct `INSERT` into `ledger.*` from a P11 function (templates only); no P11 function references `payments.*`; no `DELETE`/`UPDATE` of a posted money row; no payout or provider flag appears in any P11 file or fixture |
+
+### 9.2 Concurrency tests (`loans-races.test.ts`, in `test:concurrency`, **50 staged runs each**, as P6 to P8)
+
+1. Two repayments of one loan at once, together exceeding what is owed: one lands, the other `OVERPAYMENT`.
+2. A repayment from savings against a P8 withdrawal of the same wallet: neither overdraws.
+3. A disbursement retried at once under the same key and under two keys: one set of entries.
+4. Approval against rejection and against cancellation of one application.
+5. A repayment reversal against a newer repayment: either order leaves the books balanced and the rule intact.
+6. Two maturity runs at once: the interest posts once.
+7. A second application approved for one customer at once (Q6): one loan only.
+
+### 9.3 API and guard tests
+
+- `apps/api/test/loans/*.test.ts` for every endpoint: success shapes, errors (§7.3), the idempotent retry, validation of
+  the `Idempotency-Key`, kobo-string amounts.
+- **The authorization matrix** (each endpoint × each audience and permission), **the policy matrix** and **the tenant
+  isolation matrix** (every endpoint × a foreign business ⇒ `404`) extended with the new resources, **branch-scope** cases (a
+  restricted staff member sees only their branch), the customer's own-data-only reads, agents `403`.
+- The lock-order guard's categories 20 and 21 and every function's footprint; the grants inventory; the RLS catalog guard;
+  R19 (the business only from the session); the contested keys; TA-14 (activity events carry no name); the permission
+  catalog and its wording guard; the contracts registry-parity test; the OpenAPI check and the breaking-change check.
+- A **worker-role test** for the one function the worker may execute (as P9 did).
+
+### 9.4 What is deliberately not tested here
+
+Real money, a provider, a payout and a Live-wallet repayment (§5.4, §5.5): P11 has no path to them. The refusal tests above
+are the evidence that they cannot happen.
+
+## 10. Acceptance criteria
+
+P11 may be proposed for closure only when **all** of these hold, each by a result read on the exact head of PR #15:
+
+| # | Criterion | Evidence |
+|---|---|---|
+| AC-1 | BR-8.1 and 8.3 behave as §5 says; BR-8.2 is **not delivered** and the record says so; BR-4.4, 11.1, 11.3, 11.4, 3 and 3.1 hold | the suites of §9.1 and the matrices, in the CI run |
+| AC-2 | OPEN-9 is applied exactly as the owner answered Q1–Q10 (the suggestions are not an answer) | the answered form in the repository and the plan's registry (§14) updated to cite it |
+| AC-3 | Every posting uses a P6 template; every entry balances; L-1 to L-6 hold after every operation of the property run | the property and invariants suites |
+| AC-4 | No path creates a payment order, calls a provider or moves money out of a wallet; `PAYOUTS_OFF` refuses wallet and bank disbursement; no flag was switched | the static guards and the refusal tests |
+| AC-5 | The concurrency suite's seven races pass 50 runs each | `test:concurrency` in CI |
+| AC-6 | Every endpoint is in the authorization, policy and isolation matrices; the contracts and OpenAPI are current; no breaking change against `main` | CI: `openapi:check`, the contract job |
+| AC-7 | The new permissions' wording is approved by the owner in a signed form; none is grantable to agents | the form; the catalog guard |
+| AC-8 | The lock-order guard classifies every new function; the grants inventory and RLS catalog list every new table | the guard tests |
+| AC-9 | The secret scan is green and no credential is in any file | the gitleaks job |
+| AC-10 | The independent reviewer's verdict is recorded; the project lead's approval is recorded | the plan's §13 |
+| AC-11 | The release record names what stays blocked: wallet and bank disbursement (P9-22), Live-wallet repayment (OPEN-12, P9 Paystack), write-off if Q10 is no | §13 |
+

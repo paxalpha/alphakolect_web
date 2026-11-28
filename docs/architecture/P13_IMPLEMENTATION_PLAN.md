@@ -471,3 +471,18 @@ Order is dependency order. P13.1 to P13.5 need nothing another lane has not alre
 Parallelism: P13.3 and P13.4 touch different modules and could be built by two sessions if the lead wishes, as long as they never edit the same files and the design-system kit is already merged into the branch (P13.1). The default is one session in sequence, to keep one reader for every review.
 
 Order inside a module: types and hooks first (from the manifest), then the read screens, then the mutating screens, then the Playwright path. Read-only before mutating, so a defect in a screen never moves money.
+
+## 12. Closure
+
+P13 is closed in this order, and this lane signs off nothing of its own:
+
+1. **Technical completion.** The §9.4 items hold on the final head, with CI read on that exact SHA: all three existing checks plus `web-e2e`, quoted by run id. Every module is built and accepted, or recorded "deferred, not done" with its blocker.
+2. **Evidence pack** for the reviewer, in `docs/architecture/evidence/`: the port ledger, the operation manifest, the CI run ids, the security self-review, the accessibility results, and a list of every deviation from this plan with the reason.
+3. **The independent reviewer** gives a verdict on the final head. The lane never approves its own work (standing rule); the reviewer's approval is recorded here with date and head.
+4. **The project lead** records closure. Owner-visible changes (§4.1, Q8) have been shown to the owner.
+5. **Technical completion is not release.** A phase can be technically complete while its release stays blocked by an external approval; the record says which. For P13 the blockers outside this lane are: P9's live-money gates (provider contract confirmations, OPEN-12 for customer Live wallets), P10's go-live decisions, and P15's hosting. None of them is a reason to hold P13's technical closure, and none is bypassed by it: with those gates shut, the corresponding screens are not shipped.
+6. **Interim closure of the ready modules** (P13.1 to P13.5) is allowed only if the lead decides to split the phase (Q1); otherwise P13 stays open until P13.6 to P13.9 are built, so the map's "complete user journeys" is not claimed early.
+
+Nothing in P13 merges to `main` without the owner's merge: the lane never merges and never pushes anywhere except `feat/p13-frontend`.
+
+Status log (filled in as the phase moves): _plan revision 1 drafted 2026-11-28; no verdict yet._

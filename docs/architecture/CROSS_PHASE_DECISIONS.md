@@ -124,3 +124,16 @@ A pin is a **reviewed, intentional baseline**, never merely the newest SHA. Each
 - **P13:** presentation-only money (D-09); document stale-contract behaviour and the mapping of UI states to backend states (pending, failed, suspended, completed); never treat a screen as the source of truth for a ledger credit.
 - **P14:** cover P5 to P15; verify the matrix of boundaries the reviewer listed; inventory money primitives (D-09); verify deployed identities against grants (D-07); assign findings to owners, fix none.
 - **P15:** write the role and runtime matrix (D-02, D-07); billing precaution (D-01); restore and replay procedure (D-10); keep cutover and production gated.
+
+## 7. Blockers are not all the same kind
+
+| Kind | Item | Effect |
+|---|---|---|
+| Architectural | the conflicts above | block approval of the affected plans |
+| Technical | P9-35 | blocks P10 postings to 1100 only |
+| Compliance | Paystack's written reply (condition 3) | blocks identity collection and wallet creation only |
+| Operational authorization | D2a, D2b, D2c | block the named operational tests; none is authorized |
+| Security | TransactPay key revocation | outstanding remediation by the owner |
+| Release | custody confirmation | blocks live-money readiness only |
+
+P12's email and document design, and P11's loan accounting and lifecycle, proceed without waiting for Paystack. **P9 is a financial-integration dependency, not a development lock.** The hostile-validation rows have not all been read by the parent; completeness is for the reviewer, who judges each high-risk row on trigger, path, invariant, evidence tied to the exact SHA, and whether the test would fail if the control were removed.

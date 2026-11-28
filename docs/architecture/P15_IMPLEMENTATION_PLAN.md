@@ -460,3 +460,19 @@ Every proof in this plan that can run without a real host runs here, on the pull
 ### 13.3 Where local checks are allowed
 
 Minor checks only, in a container, while writing: `docker compose config`, `caddy validate`, `shellcheck`, a Markdown link check. Nothing a reviewer relies on is established on a laptop [E: lane rule 3].
+
+## 14. Decommissioning TransactPay (P9 condition 12; owner Q7)
+
+**Nothing in this section is done by the lane unaided.** Revoking a key and closing an account are actions at TransactPay and in secret stores the lane has no access to, and several are the owner's. The lane writes the checklist, checks the repository half, and records the evidence people bring back. Status today: the code path is removed (P9 revision 8); **no live TransactPay key is known to have been revoked and none is known to be live** [V: the P9 plan lists condition 12 as open].
+
+| Step | Who | Evidence kept |
+|---|---|---|
+| 1. **Inventory every place a TransactPay credential could be**: the legacy server's environment files and PM2 settings, `apps/api/.env.prod` and any other local environment file on the project lead's or the owner's machine, GitHub repository and organisation secrets, CI variables, the old VPS's shell history and backups, password managers, anyone's notes, and **the git history of both repositories** (the quarantined legacy tree was imported with a "clean" history, ADR-12/13, but the original `mayowae/Alphaweb` history contained keys: RECOVERY_BASELINE) | project lead and owner | the list, with "checked / not present / present, to revoke" per place; **no value is copied into any document** |
+| 2. **Look inside the unread local file**: whether `apps/api/.env.prod` holds a TransactPay key (P9 condition 12 says it may). The lane did not and will not read it; the person who owns the file answers yes or no | project lead | the answer, not the key |
+| 3. **Revoke** each key at TransactPay's dashboard or by their support, and record the time | owner (holds the account) | TransactPay's confirmation, redacted |
+| 4. **Close the old virtual accounts** (owner Q7: ask TransactPay to close all before the relationship ends). Recorded elsewhere: about 197 fake-signup accounts (BR-2.4) and the 4 verified test merchants' accounts (OPEN-14) | owner with TransactPay | their written confirmation |
+| 5. **Confirm nothing still calls TransactPay**: the legacy server stays frozen (no outbound calls expected); a final search of outbound traffic logs, if any exist, for `transactpay`, and the proxy and firewall's egress rules do not allow it from the new hosts | project lead | the result |
+| 6. **Repository half (the lane's):** no `apps/api/src` file names it; the remaining mentions are the accepted contract exception, one test and the two payments migrations (F11) and are left as history; the rotation list in `TARGET_ARCHITECTURE` §22 is corrected; a CI check (inside I9) fails if a new file outside `legacy/` and `docs/` mentions a TransactPay credential variable name | lane | the commit and the CI result |
+| 7. **Close condition 12** in the P9 plan only when steps 1–5 are done; the lane sends the evidence list to the P9 lane and the project lead; **P15 does not mark P9's condition closed** | project lead | the P9 plan's own entry |
+
+Closing the accounts must not precede step 3, since a closed account's key might still authenticate for other calls; revocation first. The dates of both steps are recorded against the cutover (§15) because **the legacy system, frozen, would fail at TransactPay once its keys are revoked, which is the intended end state** [E: TARGET_ARCHITECTURE §27, "harmless while frozen"].

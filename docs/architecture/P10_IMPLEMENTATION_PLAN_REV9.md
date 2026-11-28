@@ -596,3 +596,23 @@ P10 is pinned at the P9 commit above, and nothing in P10 is written until the pl
 6. **The ledger or lock plan,** if P9 adds categories, footprints or `payments` functions whose locks overlap §7's.
 
 **Not a P10 concern:** anything P9 changes in its adapter, webhook, claims or payouts, since a subscription touches none of them.
+
+## 16. The build sequence, once approved
+
+**Nothing here starts until the reviewer approves this plan and the project lead authorizes the build.** Each step is its own run of small commits (a function, a test block, a document line each; none padded), pushed to PR #14, with CI read on the exact head before the next step relies on it. Migrations are forward-only; earlier migrations are untouched. Local runs are limited to small checks while writing.
+
+| Step | What | Depends on | Proven by (in CI) |
+|---|---|---|---|
+| 0 | The reviewer approves this plan; the lead authorizes; the owner's H1 to H7 are answered or their recommended options confirmed as working assumptions | | the written approval |
+| 1 | **Migration `billing_core`:** the `billing` schema; the tables of §5 and their constraints, triggers, row-level security and grants; the price seed; the permission flag; the rows for existing businesses; the VAT account and template (unused); histories; `billing.settings` and `release_approvals` | 0 | schema, constraint, trigger, grant and RLS tests; the migration test with its listing of created rows |
+| 2 | **Prices, agents, dates and the run:** the functions of §5.2 to §5.4 and `run_business`; the guard test of §5.3; the preview | 1 | the date, price, agent, trial and history tests of §13 |
+| 3 | **Lifecycle and `verify_email`:** the billing row on first activation, the history and the mirror | 1 | the existing P3 and P4 suites extended; the race with the first switch-on |
+| 4 | **The charge:** `settle_merchant`, `record_fault`, `reverse_charge`, `verify_charges`. **First, a spike:** one and two invoices through the loop and its footprint, to see how the lock analyser tokenizes it (§7); pin the result in `lock-plan.ts` before anything else relies on it | 1, 2 | the charge, sufficiency, idempotency, fault, reversal and consistency tests; the lock-order guard; the 50-business and the race tests in `test:concurrency` |
+| 5 | **Suspension:** the permission flag's use in `assert_authority`, the registry's `x-while-suspended` on every operation, the 402 and 403 envelopes | 1, 4 | the enforcement, session-authority and containment suites extended; the declaration guard |
+| 6 | **The switch, exemptions, approvals and the sweep:** `set_enabled`, the exemption functions, the approvals, the worker tasks (run, sweep, hold retries, `verify_charges`), `BILLING_TASKS` | 2, 4 | the switch and exemption tests; the worker tests against the in-process database |
+| 7 | **API and contract:** `modules/billing`, the routes of §12, "pay now" and the platform's routes, the regenerated OpenAPI | 4, 5, 6 | the API suites; `openapi:check`; the breaking-change check |
+| 8 | **The payout charge's templates** (§11.2), if the lead keeps them in P10 | 1 | the ledger tests; the reconciler-sum test |
+| 9 | **The gate:** the full gate in CI on the final head, the counts recorded (AC-17); the evidence written; the plan's closing section filled in | all | the CI run on the exact head, read |
+| 10 | The independent reviewer's build review; the lead's closure (§20) | 9 | their written verdicts |
+
+Steps 2, 3 and 8 are independent of each other after step 1, and can proceed in parallel by different sessions if the reviewer wants speed, each touching its own files; steps 4 to 7 follow in order.

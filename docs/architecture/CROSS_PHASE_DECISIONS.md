@@ -51,3 +51,9 @@ A phase that needs a change to something it does not own **submits it to the own
 **Policy checks.** P12 may own the KYC and limits policy. Enforcement stays in the backend payment operation, never in the client. The P9/P12 contract must state: what is evaluated, for which business and operation, which limits apply, whether a result can go stale, how a changed policy affects an in-progress operation, and what happens when the policy is unavailable (fail closed).
 **P10.** Billing asks P9's interface for a charge and owns only billing eligibility. The reservation change P10 proposed (its P10-14) becomes a contract request to P9.
 **P12.** Its step 12 (the limit call inside `create_order`, `record_inflow`) becomes a P9-owned hook defined in the contract; P12 builds the policy side only, against a contract double, until P9 publishes the hook.
+
+### D-05 The suspension extension (`x-while-suspended`)
+
+**Decision.** The extension's mechanical requirement stays (the registry will not build without a classification), but it is **not approved as written** until its meaning is fixed: **explicit classification per operation, fail closed when absent, and the extension never implies "permitted while suspended".**
+**Owner.** P10 owns subscription-driven suspension and writes the semantics; the authoritative suspension state is the tenancy status P4 already owns. P10's plan must settle: whether suspension is business-wide, subscription-wide or per operation; whether it applies to API requests, jobs or both; the default when the extension is absent; what a suspended business may still read; what happens to a job queued before suspension; whether it applies at once or at the next operation boundary; how in-flight operations end.
+**Work.** P10 publishes a classification table by operation category. P11, P12 and P13 then classify their own operations against it. Until then no lane adds the extension to its operations.

@@ -462,3 +462,27 @@ Every test runs in GitHub Actions on PR #16, and every claim in a report is made
 | **BR traceability** | each business rule P12 touches (3.1, 9.1, 11.2, 11.3, 11.4) has a named test |
 
 **CI changes the plan needs (workflow edits, reviewed like code):** a MinIO service container with CI-only credentials; the new env variables; nothing else. The concurrency suite (`pnpm test:concurrency`) gains the claim, reservation and limit cases and must keep its current runtime budget (P9 recorded a 29-second suite and a memory limit on the local machine: the cases are kept few and small).
+
+## 10. Acceptance criteria
+
+P12 is **technically complete** when every item below is true on one head of PR #16, with the CI run for that exact head read and quoted. Each item names its evidence.
+
+| # | Criterion | Evidence |
+|---|---|---|
+| AC1 | An event enqueued with a change survives a crash of the API and is delivered once; one rolled back is never delivered | outbox and dispatcher tests (§9) |
+| AC2 | A delivery that cannot succeed ends `dead` with a code and an alert line, and only an audited operator action re-queues it | delivery state-machine tests |
+| AC3 | No outbox, delivery, log or audit row holds a message body, a raw token, a signed URL or a provider's free text | the guard, redaction and log-capture tests |
+| AC4 | The email port has a tested SMTP adapter, an in-memory adapter, and a stand-in provider with signed delivery events; a forged or unsigned event changes nothing | webhook tests. **The production provider adapter is not an AC**: it waits for Q1 |
+| AC5 | In-app notifications are listed, counted and marked read only by their recipient | isolation matrix |
+| AC6 | An upload cannot become `available` unless its bytes pass the sniff, size and dimension checks; an oversized, mistyped, bomb or script-bearing fixture is rejected; the store itself refuses an over-length or wrong-type upload | upload tests against MinIO (the map's exit: type, size) |
+| AC7 | A signed read lives at most the configured seconds, is refused after expiry by the store, and every issue leaves exactly one audit event, a sensitive-read event for platform staff | expiry and audit tests (the map's exit: signed URL expiry) |
+| AC8 | The production purpose registry enables no identity purpose; no route, field or table in P12 can hold a BVN, NIN, ID image or selfie | the registry test and a schema scan test over column names |
+| AC9 | Tier versions are immutable; a request moves only through legal transitions; approval changes the tier atomically with its audit event; a reviewer cannot review their own business | KYC tests |
+| AC10 | `reserve_limit` refuses an outflow past a limit with `LIMIT_EXCEEDED`, never refuses an inflow, is exact under concurrency, honours WAT windows, holds for `unknown`, and exempts the subscription kind | the limit-enforcement tests (the map's exit: limit enforcement) |
+| AC11 | `payments.create_order` calls `reserve_limit` behind `KYC_LIMITS`, and production refuses `off` with payouts on | integration test **on a head that contains the merged P9 and P10 interfaces** (§11.2); until then AC11 is open and named so in the closure |
+| AC12 | A ticket is visible only to its business and the platform staff granted it; internal notes never reach the business | support tests |
+| AC13 | The scheduler runs each due task once across workers; `audit.purge_due` reminds and alerts and deletes nothing | scheduler tests |
+| AC14 | Every new route and permission is in the registries and passes route-parity, authorization-matrix, permission-catalog and tenant-isolation tests, with a worker-role case | the extended suites |
+| AC15 | OpenAPI is regenerated; the contract breaking-change check passes; gitleaks passes; format, lint, typecheck, test, concurrency and build pass | CI on the head |
+| AC16 | The plan's decisions (§3), the runbook entries (rotation, provider switch, dead-letter handling, storage lifecycle rules) and the closure record are written | documents in the PR |
+

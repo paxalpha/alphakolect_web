@@ -782,3 +782,75 @@ Uses: the ledger posting core and idempotency keys, the lock helpers and guard, 
 4. **P12:** billing emails read P10's events and tables; agree the event names (§12) before P12 builds them.
 5. **P15:** deploys the worker with `BILLING_TASKS` and the extra function grants; P9's role-bootstrap check (`worker-role.sql`) should be re-run after P10's grants.
 6. **P9 settlement-aware reconciliation** may change what 1100 means (§15.3).
+
+## 22. Hostile validation
+
+Added at the reviewer's request. Each row names an asset, who attacks it, the control, what happens when the control fails, and the test that must prove it. **Rules:** the tests run in GitHub Actions on PR #14 (docker only for small checks while writing); data is synthetic and the database isolated; no real money, production system, live credential or deployment is involved. **A failed hostile test is a finding, never weakened or skipped.** **Evidence** for every row is the CI run on the exact head at which the build closes, recorded in the closing section with the pinned baselines (P9 `7a80448`; P10 plan head `47fbdf6` at the time of writing); nothing below has been run yet, because nothing is built. Severity/likelihood are **H**igh, **M**edium, **L**ow, with the reason in the scenario. "Owner" is the phase that owns the control; a shared control has one owner.
+
+Categories: **A** input hostility; **B** identity, authorization, tenant isolation; **C** concurrency, duplicates, idempotency, restarts; **D** financial integrity; **E** provider hostility where P9 state is touched; **F** worker hostility; **G** privacy; **H** abuse.
+
+### 22.1 The charge (settle, pay now, reversal)
+
+| ID | Cat | Asset | Actor | Entry | Preconditions | Scenario | Expected control | Failure behaviour | Test | Sev/Lik | Owner |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| X1 | C | One period's books | Our run, sweep and "pay now"; a malicious owner hammering pay now | `settle_merchant` | Funded business, one open invoice | 50 concurrent settles for one business and period | Business row lock; invoice state re-read under lock; ledger key; unique entry ids (§6.3) | Extras find it paid and post nothing | Concurrency test: exactly two entries, one paid invoice | H/M (double charge is the worst outcome) | P10 |
+| X2 | C | Books after a crash | Infrastructure | worker or DB connection | Charge mid-flight | Backend terminated between the two postings, then restart | One transaction | Rollback: no entry, invoice open, state unchanged; next trigger takes it | `pg_terminate_backend` test, then retry | H/M | P10 |
+| X3 | C | A posted charge | Super Admin, sweep | `reverse_charge` vs sweep | Paid invoice | Reversal races a retake | Same footprint as a charge; reversed invoice is held `reversed` | Sweep never retakes; a second reversal refused (`already_reversed`) | Race test; double-reversal test | M/L | P10 |
+| X4 | C | Access state | Business, P9's deposit, our run | restore vs new invoice vs deposit | Suspended business | A deposit, a pay-now and a newly issued invoice at once | State changes only inside billing functions holding the business row | Final state equals one serial order; never `current` with a non-held open invoice taken | Three-way race test; invariant query | H/M | P10 (the deposit is P9's) |
+| X5 | D | Amounts | Anyone with DB access, a buggy migration | `periods` | Issued invoice | Change price, version or VAT after issue | Immutability trigger; check constraint | Update refused | Update-refusal tests | H/L | P10 |
+| X6 | D | Books | Bug or hostile edit | ledger | Paid invoices | A missing or extra entry, a wrong amount, an orphan key, an unreversed pair, 5100 vs 4100 mismatch | `billing.verify_charges`; ledger refuses unbalanced entries | Finding listed for a person, never auto-fixed | Seed each disagreement; clean data returns none | H/L | P10 (balance rule: P6) |
+| X7 | D | Wallet share | Concurrent debit or deposit | business 1100 | Balance near N | A debit races the charge | One exclusive projection lock; aggregate check under it; ledger non-negative as second wall | Never negative; a ledger refusal after a passing check is a fault, never a suspension | Race test; N, N−1 kobo | H/M | P10 (ledger rule: P6) |
+| X8 | D | Reconciler's sum | Platform misconfiguration | platform wallet | Platform wallet closed | Charge posts while the platform wallet row is not active | Precondition under lock (§6.1) | `wallet_inactive`; no posting | Sum-before-equals-after test; inactive-wallet test | M/L | P10 check; P9 reconciler |
+| X9 | E | Share backing a charge | Provider or payer | P9 deposit reversal / unsettled money | A charge used the deposit | Deposit reversed or unsettled after charge | Charge stands; P9 sends the contradiction to a person (E1); the ledger refuses a reversal that would go negative; `reverse_charge` is the person's tool | Nothing automatic; platform status shows it | Test: reversal entry refused when share spent; charge unchanged | M/L | P9 detects; P10 supplies the tool |
+| X10 | E | Wallet status | Provider/P9 | `live_wallets` | Charging | Wallet closes mid-charge | `18:S` on both wallet rows in the footprint | Closing waits, or the charge sees it closed | Race test | M/L | P10 |
+| X11 | D | Duplicate key | Hostile or buggy poster | ledger | Open invoice | An entry with this period's key already exists | `replayed` / `key_reused` is an integrity fault | Held at once, listed, nothing posted | Seeded-key test | M/L | P10 |
+
+### 22.2 Identity, authorization, tenant isolation (B) and input (A)
+
+| ID | Cat | Asset | Actor | Entry point | Scenario | Expected control | Failure behaviour | Test | Sev/Lik | Owner |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Y1 | B | Another business's invoices | Business A's owner | `GET/POST /v1/merchant/subscription*` | Guess business B's ids, edit the path or body | Session-scoped functions, row-level security | 404/empty, no leak | Cross-tenant tests on every read and on pay-now | H/M | P10 with P5 |
+| Y2 | B | Switch, exemption, reversal, release approval | Platform staff, a business owner | `platform.billing.switch` routes | Call without the non-grantable permission, or grant it | Permission is not grantable; checked in the database too | Refused, `authz_denied` event | Permission and grant tests, including a direct DB call under the app role | H/M | P10 with P5 |
+| Y3 | B | Billing tables | A compromised API process | direct SQL | Update `merchant_billing`, `periods`, `settings` | No privilege for the app role; only SECURITY DEFINER functions | Permission denied | Privilege tests | H/L | P10 |
+| Y4 | B | "Pay now" | A suspended or low-permission user | the route | Staff without `merchant.subscription.pay`, an agent, a suspended agent | Registry declaration plus database flag; fail closed | 403/402 | Declaration and bypass tests | M/M | P10 with P5 |
+| Y5 | B,C | Idempotency | Attacker | `Idempotency-Key` | Reuse a key across businesses or with a different body | Keys scoped to session and fingerprint | Conflict, no cross-replay | Reuse tests | M/L | P5's idempotency; P10 uses it |
+| Y6 | A | Prices, custom prices, dates | Hostile or careless platform user | price routes | Negative, zero, huge (beyond bigint), gaps and overlaps in bands, start date under 30 days, 21+ band edited | Contract validation and database checks | 422, nothing stored | Boundary and fuzz tests | M/M | P10 |
+| Y7 | A | Path and body inputs | Anyone | `billingOn`, ids, reasons, notes | Malformed dates and UUIDs, 1 MB reasons, control characters, script text | Strict schemas, length limits; reasons stored as data and escaped on display | 422; nothing executed | Schema tests | M/M | P10 (rendering: P13) |
+
+### 22.3 Abuse (H), privacy (G)
+
+| ID | Cat | Asset | Actor | Scenario | Expected control | Failure behaviour | Test | Sev/Lik | Owner |
+|---|---|---|---|---|---|---|---|---|---|
+| Z1 | H | Price band | A business | Deactivate agents or stop activity just before the date; or create many fake agents | The count is taken from sessions and collections in the 15 days before the date, never "now"; only real agent sign-ins create agent sessions; guard test pins the evidence | Count fixed on the invoice | Window-edge and guard tests. **Accepted residual risk (owner, N2):** a business may legitimately have fewer active agents; one recorded collection counts as activity. Reported to the owner, not hidden | M/M | P10 |
+| Z2 | H | State transitions | Anyone | Force `current` from `suspended` without paying | Transitions only inside billing functions; app role has no write | Refused | Transition tests per row; privilege tests | H/L | P10 |
+| Z3 | H | Billing dates | Super Admin only, or compromise | Switch billing off and on to skip a charge | Decision moment from recorded history; every change in `switch_history` and the activity record; only the Super Admin | Visible, audited. **Accepted by the owner (Q12, F4, F6)**: a day off is not billed | History test | M/L | P10 |
+| Z4 | H | Gaps between frontend, API, worker | A client that hides the page | Call a blocked API while suspended; call worker functions as the app role | Enforcement in the API registry and the database; worker functions executable by the worker role only | 402/403; permission denied | Bypass and grant tests | H/M | P10 |
+| Z5 | G | Balances, other tenants | Anyone reading logs, errors, 402 bodies | A fault message or log line carrying a balance, an id of another tenant or SQL text | Fault codes only, never exception text with data; 402 shows only the caller's own amount; activity events carry ids and amounts only; attempts visible to that business and the platform team only | Redacted | Response-body and log-capture tests | M/M | P10; log redaction at the edge: P15 |
+
+### 22.4 Worker hostility (F) and notification duplicates
+
+| ID | Cat | Asset | Scenario | Expected control | Failure behaviour | Test | Sev/Lik | Owner |
+|---|---|---|---|---|---|---|---|---|
+| W1 | F | The month's charges | Worker crashes mid-run or mid-sweep | One transaction per business; no lease | Rollback; next pass | Kill test; run restart test | M/M | P10 |
+| W2 | F | Duplicate execution | Two or more workers, or a restart overlapping | Row locks; skip locked in the run; idempotent settle | One result | Two-worker concurrency test | H/M | P10 |
+| W3 | F | A poison invoice | One business's invoice always faults | Third fault holds it (first, for an integrity fault); the loop raises naming the invoice; other businesses and other invoices continue | Never blocks the sweep, never suspends | Ten businesses, one poisoned: nine paid | H/M | P10 |
+| W4 | F | Worker liveness | A lock held for a long time | `lock_timeout` 5 s, `statement_timeout` 30 s; `busy` counts nothing | Next trigger tries again | Held-lock test | M/M | P10 |
+| W5 | F | Dates | Clock or zone skew; midnight WAT | Explicit WAT date from the database, never `current_date` | Correct day | Tests at 23:30 and 00:30 WAT | M/L | P10 (P9's `current_date`: P9) |
+| W6 | C | Notifications (P12) | An operation retried | Each event is written in the same transaction as the state it describes, so exactly once per `(merchant, billing_on, charge_seq, type)`; a retried or replayed charge emits nothing | P12's consumer must also dedupe on that key | P10: retry emits one event. P12: its own duplicate test | M/M | **Shared:** emission exactly-once is P10's; consumption dedupe is P12's |
+| W7 | F | Worker's privileges | Compromised worker role | Execute on worker functions only; no table privileges beyond them; P9's role check re-run after P10's grants | Denied | Privilege tests; `worker-role.sql` | H/L | P10 grants; P9/P15 role bootstrap |
+
+### 22.5 Dependencies of these controls
+
+- **P9:** deposit reversal detection (X9), wallet status (X10), the reconciler (X8), role bootstrap (W7), `current_date` (W5). P10 consumes these and tests its side; it does not reimplement them.
+- **P6 (ledger):** the balance rule and the non-negative check (X6, X7); one owner, P6, tested again from P10's side.
+- **P5:** authority, idempotency records, the registry (Y1 to Y5, Z4).
+- **P12:** notification dedupe (W6). **P13:** escaping and the suspended screens (Y7). **P15:** log redaction and the deployed role grants (Z5, W7).
+
+### 22.6 Acceptance criteria added
+
+| # | Criterion |
+|---|---|
+| AC-19 | **Every row X1 to W7 has a named test that runs in CI on the exact head and passes.** The closing section lists each test, the head SHA and the run. A row with no test, or a weakened or skipped one, blocks closure |
+| AC-20 | **A failed hostile test is recorded as a finding** in the closing section with its fix commit; no test is loosened to pass |
+| AC-21 | **Only synthetic data, an isolated database and no provider** are used; no real money, production system, live credential or deployment appears in any test or step |
+| AC-22 | **The accepted residual risks** (Z1, Z3) are listed to the owner in the closing report, not silently carried |

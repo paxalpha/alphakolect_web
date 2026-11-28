@@ -275,3 +275,37 @@ A fault (step 7's exception) is recorded by a second, separate transaction, `bil
 - **Edges that have tests:** a balance of exactly N pays and leaves zero; a balance of N minus one kobo takes nothing; two months owed with a balance covering one takes neither.
 
 **Settled or not (P9-35, decision 2 of the review).** The balance is the books' 1100, which P9 credits when it confirms a deposit, before Paystack settles it. A charge between two books' shares moves no Paystack money, so it may use a confirmed, unsettled share **[R]** (§17, P10-38; the owner is told in H6). The platform's share, once credited, is AlphaKolect's revenue sitting in the pooled balance; sending it to a bank is a payout, which is off.
+
+### 6.5 What triggers a charge
+
+There is no order to claim and no lease to hold (review decision 5), so three callers invoke the same function, none of which can post twice (§6.3):
+
+1. **The run, after it issues an invoice.** The billing task calls `settle_merchant(m, 'run')` for each business it just invoiced, so a business whose wallet already covers the month is charged on its billing date (Q3) with no delay.
+2. **The sweep.** A worker task, every `BILLING_SWEEP_SECONDS` (60 by default), finds businesses that owe something and whose business 1100 now covers N, using a join of the open invoices to the balance projections (an unlocked read; step 2 of §6.2 rechecks everything) and calls `settle_merchant(m, 'sweep')`. This is what restores a suspended business after a confirmed deposit: **a deposit alone never restores** (TA-12), but a deposit that makes the wallet cover what is owed is followed, within one sweep, by the charge that does. A business whose wallet still does not cover N is not selected, so the sweep costs nothing for it.
+3. **"Pay now."** `POST /v1/merchant/subscription/payment` (owner, or staff with `merchant.subscription.pay`; allowed while suspended) calls a session-checked wrapper that, after the authority check, calls `settle_merchant(m, 'self')` **inside the request** and answers with the outcome. If the wallet covers what is owed, access returns in that request. It carries an `Idempotency-Key`; a repeat returns the first answer. Because a charge is cheap and calls nothing outside the database, rev 8's limit of one acted-on request an hour is dropped; the ordinary rate limiter applies.
+
+**What "immediately" means (BR-10.5) [R].** Access returns **in the same request** when the business presses "pay now", and **within one sweep (about a minute)** when money arrives by deposit and nobody presses anything. Making the deposit path instant would mean P9's worker calling `settle_merchant` right after it credits a business wallet: no P9 SQL changes, but P9's worker code does. That is P9's lane to decide and is not assumed. The owner is asked whether a minute is acceptable (H3).
+
+**The trigger decides what may be taken, never whether it is safe.** `'run'` and `'sweep'` take non-held invoices, and held invoices whose `faults` retry is due; `'self'` also takes held invoices of either reason if the wallet covers everything (§6.4). A held invoice with the reason `reversed` is taken only by `'self'` or by the `'run'` at the business's next billing date, so a staff reversal is never undone by the sweep (§11).
+
+### 6.6 Outcomes, faults and holds
+
+**Every call returns one outcome and records at most one attempt.**
+
+| Outcome | When | State change | Recorded |
+|---|---|---|---|
+| `paid` | the wallet covered what the plan says to take | per §5.1 | attempt `paid`; `billing.invoice_paid`, and `billing.restored` if access returned |
+| `insufficient` | balance < N | `current` becomes `suspended`; `suspended` stays | attempt `insufficient` with the owed amount, the balance and the shortfall |
+| `wallet_inactive` | the business or the platform has no active wallet | none (H1) | attempt `wallet_inactive`, listed on the platform status when the platform's wallet is the cause |
+| `not_enabled`, `exempt`, `deactivated`, `nothing_due` | a gate fails | none | nothing (no attempt row), so the sweep leaves no noise |
+| `busy` | a lock could not be had at once (`55P03`), or a deadlock was reported (`40P01`) | none | nothing; the next trigger tries again. **It is not a fault** and does not count |
+| `fault` | the function raised: the ledger refused a posting it should accept, a key was `replayed`, an account is missing, or the amounts disagree | none: the transaction rolled back | `billing.record_fault`, below |
+
+**Faults, held invoices and G2.** A fault is a deterministic defect in our own books or code, not a business's doing and not a provider's doubt. The caller records it after the rollback, in its own transaction, which takes the business's billing row and the invoice named in the exception:
+
+- `fault_count` rises, `next_try_at` is set one hour ahead, and the attempt `fault` is written with the fault code (never the exception text with data in it);
+- **at the third fault in a row** the invoice becomes **held** with the reason `faults`, and the platform status lists it with the faults' codes. This is G2's "put on hold": it no longer counts towards N, so the business's other months can be taken, and **a held invoice never suspends and never keeps a business suspended** (§5.1);
+- a held invoice with the reason `faults` is retried once an hour by the sweep, only when the wallet covers N + H; a success clears the hold and the count;
+- **a fault changes no state, ever.** Suspension is written only on the `insufficient` outcome.
+
+**A crash needs no recovery.** If the worker dies, loses its connection, or hits a timeout between steps 2 and 8 of §6.2, PostgreSQL rolls the transaction back: no entry, no paid invoice, no state change. The next trigger re-evaluates from the committed state. There is no `unknown`. The function sets `lock_timeout` (5 seconds) and `statement_timeout` (30 seconds), so a stuck lock or a runaway statement ends as `busy` or a fault rather than holding the worker.

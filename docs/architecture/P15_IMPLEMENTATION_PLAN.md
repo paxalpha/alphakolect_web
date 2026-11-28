@@ -241,3 +241,46 @@ Staging and production each have **their own** four passwords, their own signing
 | SMTP, registry, backup, monitoring tokens | provider-specific; each in the runbook | | |
 
 **A rotation is also triggered by a suspected leak.** The runbook's first page is the emergency path: who is called, which secret is rotated first (the worker's role can fabricate a confirmed credit to any wallet, per P9's own description of condition 10, so it is first), and how to check the books afterwards (reconciliation run; ledger projection check).
+
+## 8. Backups and restore testing
+
+### 8.1 What is protected, and the targets
+
+- **Targets [E]:** at most **5 minutes** of activity lost (RPO) and service back within **1 hour** (RTO) if the main database fails (E12e). Backups keep deleted activity entries **no longer than 35 days** (E12a).
+- **What the database holds that cannot be recreated:** the ledger and its projections, payments (`payments.provider_events`, `provider_transactions`, `live_wallets`, receipts), identity and tenancy, the activity record, documents' metadata. Money records are subject to BR-11.1 / 11.2 retention, not the 35-day cap, so **35 days is the cap on how long a backup *copy* survives, not on the data's own retention** [E20; the distinction is stated in the runbook so no one deletes a record's only copy by reading the number wrongly].
+
+### 8.2 The three layers [R, on E9]
+
+| Layer | What | Frequency | Kept |
+|---|---|---|---|
+| **Continuous** | WAL archiving to storage in a **different failure domain** from the database (another provider account or another region), for point-in-time recovery | continuous; archive timeout ≤ 60 seconds, so the 5-minute RPO has margin | **35 days** of WAL and base backups, then expired automatically |
+| **Base backups** | Physical base backup that PITR starts from | daily | 35 days |
+| **Logical dump** | `pg_dump` of the application database, schema and data, without role passwords (a safety net against a corrupt physical backup and a way to restore one table) | daily | 35 days |
+
+Rules:
+1. **Encrypted** at rest and in transit, with a key that is not on the database host and is rotated by the runbook (§7.4).
+2. The backup writer holds **write-only** credentials to the storage; it cannot delete or read old backups. Deletion happens only by the storage's own lifecycle rule (35 days) so a compromised database host cannot erase its own backups. [R]
+3. Backups of **staging** contain no production data (§8.6).
+4. A **role dump is not part of the backups**: passwords are rebuilt by the bootstrap after a restore (§8.5), so a leaked backup never contains a usable password.
+
+### 8.3 What the 35-day rule means for the purge [F3]
+
+The monthly activity-record purge (D9: entries kept two years, then deleted in full) deletes in the live database. A purged entry stays recoverable in a backup for up to 35 days, which is the owner's decided limit (O10). The privacy notice must therefore say "deleted from live data at once and from backups within 35 days"; that wording is a [Q-O3] for the owner's policy owner to confirm against `ACTIVITY_RECORD_PRIVACY_POLICY_DRAFT.md`.
+
+### 8.4 Restore tests: two kinds, because only one can run in CI
+
+**(a) The procedure, proved in GitHub Actions on synthetic data [R] (job I5, §13).** A job starts a PostgreSQL 16, bootstraps and migrates it, loads a small synthetic dataset, takes a base backup with WAL archiving, makes changes, records a timestamp, makes more changes, then **restores to the recorded timestamp** into a second instance and checks: the data match the state at that timestamp, the bootstrap and `worker-role.sql` pass after the restore, the migrations table is intact, and the ledger's own integrity checks pass (the projection check and the journal's balance property the P6 tests already encode, run through their existing queries). It fails if restoration takes longer than a recorded budget (so a slowdown is noticed), but the budget is for the synthetic size and is **not** a proof of RTO on real data.
+
+**(b) The drill in a real, non-production environment [gated].** Monthly (E9), from the first staging environment: restore the latest backup to a fresh instance, point a staging worker and API at it, run the checks of (a) plus the provider reconciliation in test mode, and record: start time, time to usable service, the newest transaction present (the RPO actually achieved), and who did it. **Only this measures the 5-minute and 1-hour targets**; (a) cannot. A failed or skipped monthly drill raises an alert (§9). The first drill must pass before the first real money flows; that is a gate in §16.
+
+### 8.5 After any restore [F3, condition 9]
+
+In order: run the role bootstrap with **new** passwords, apply any migrations the restored database lacks (the restored `_prisma_migrations` says which), run `worker-role.sql`, **check, from the operator machine and by the audit purge's own runbook, whether the backup resurrected entries past retention**, and delete them by that runbook before the system takes traffic, run the provider reconciliation, rotate every runtime secret if the restore was an incident response (§7.4), and only then switch the proxy to the restored database's users.
+
+### 8.6 Staging data
+
+Staging uses fixtures (the P1 fixtures) and the provider's test mode; it receives no production backup. If a production-shaped dataset is ever needed, an anonymisation step is built and reviewed first, because customer names, phone numbers and payer details are personal data. [R; no such step is planned in P15]
+
+### 8.7 Failover (the standby)
+
+Depends on Q-L1. With Option A the vendor's standby provides it, and the drill (b) triggers a failover in staging and measures the interruption. With Options B or C the lane writes the failover procedure and the drill proves it. In every case the application's connection handling must survive a failover (reconnect with back-off); that is tested in the I-jobs by stopping the database container mid-run and checking the API's readiness and the worker's recovery. [R; the worker's reconnect behaviour is **not yet verified** and is part of that test]

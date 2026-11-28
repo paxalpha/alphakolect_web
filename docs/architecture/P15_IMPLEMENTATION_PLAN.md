@@ -70,3 +70,28 @@ Noticed while reading, recorded so none is lost. Each says who must act.
 | **F11** | **Tracked TransactPay remains outside the legacy folder.** `git grep` finds the name in `apps/api/test/scripts/webhook-proxy.test.ts`, `packages/contracts/openapi/oasdiff-ignore.txt` (the accepted removal) and the two payments migrations. These are history (an accepted exception and migration text that cannot be edited), not live use. No source file under `apps/api/src` mentions it | `git grep -il transactpay -- ':!legacy' ':!docs'` [V] | P15 §14 records them so decommissioning is not reported as "no mentions left" |
 | **F12** | **Only one tracked file is named like a production environment file, and it is an example** (`legacy/current-system/env.production.example`). P9 condition 12 names `apps/api/.env.prod` as holding a TransactPay key; that file is not tracked and was **not read** in this session (a standing rule: never print environment files). Its contents are checked by the person who owns it at §14 step 2, never copied into a document | `git ls-files` [V]; the P9 plan, cond. 12 [V] | Owner/project lead at §14 |
 | **F13** | **Docker is installed on this machine, but the lane does not use it for tests.** The lane's rule is that tests run in GitHub Actions; the plan's CI jobs (§13) are the proof, and a laptop is used only for minor checks such as `caddy validate` or `docker compose config` | `which docker` [V]; lane file rule 3 [E] | none |
+
+## 4. Decisions already taken (not reopened here)
+
+| # | Decision | Source |
+|---|---|---|
+| E1 | One modular-monolith API with a worker process from the same codebase; no microservices | ADR-1 |
+| E2 | **Immutable, containerised deploys from CI** to infrastructure dedicated to AlphaKolect; production is never a git working copy; deploy is "pull tagged images, run migrations as a release step, health-checked switch"; **rollback is the previous tag** | ADR-10; `TARGET_ARCHITECTURE` §23 |
+| E3 | Dedicated infrastructure, not the shared Webuzo host that serves other clients' sites and mail | §23 |
+| E4 | Three environments: local (compose), staging (sandbox provider, anonymised or fixture data), production | §23 |
+| E5 | A reverse proxy with TLS (Caddy or nginx); web on `alphakolect.com`, API on `api.alphakolect.com` (OPEN-17 default) | §23, §30 |
+| E6 | Named SSH keys per person, no root login, no passwords; the owner holds admin and the son has an account | §23, BR-1.4 |
+| E7 | Config only from the environment, validated at start; **missing secret = refuse to boot**; distinct secrets per environment; provider sandbox keys outside production; secrets only in the deployment secret store or server files outside the repository | §22 |
+| E8 | A rotation runbook for signing keys (key ids, overlapping validity), DB passwords, provider keys, email provider keys and storage keys | §22 |
+| E9 | Backups: PITR (WAL archiving or managed Postgres), a daily logical dump, restore **tested monthly** | §19 |
+| E10 | Role split: `alphakolect_migrator` owns objects and applies migrations; `alphakolect_app` NOBYPASSRLS, never an owner; `alphakolect_worker` executes only the worker's functions; `alphakolect_readonly` reads | ADR-6; `roles.sql`; P9-10 |
+| E11 | The worker has its own role and its own connection string; the API refuses to start in production with it set | P9-10, P9-R1, ruling 4; `config.ts` |
+| E12 | **P5 obligations to P15** (a) backups keep deleted activity entries no longer than **35 days**; (b) alerts on `audit_write_failure` and on sign-in failures caused by audit unavailability; (c) error tracking sends **no IP and no user agent**; (d) the proxy records **no client IP or user agent** and logs the API's `x-request-id`; (e) a standby database that takes over automatically, continuous backups, **RPO ≤ 5 minutes, RTO ≤ 1 hour**; (f) the monthly purge runs on the first working day and alerts when a copy is awaited or unreceived for 7 days | `RESTRUCTURING_MAP` §7.2 |
+| E13 | P9 §16.4 **condition 9** (bootstrap and `worker-role.sql` in every real environment, zero memberships) and **condition 10** (the worker's credentials reach its runtime alone: a separate process and service identity, no worker credentials in the API's container, database access limited to its endpoint, independent rotation) | P9 §16.4, §10 cond. 10 |
+| E14 | The proxy allows Paystack's three documented addresses (52.31.139.75, 52.49.173.169, 52.214.14.220) as a second wall; the signature is the first | P9 §16.4 cond. 7, P9-15 |
+| E15 | P15 decides a retention rule for stored events | P9 §16.6 |
+| E16 | TransactPay's keys are revoked wherever kept and the old accounts closed (owner asked TransactPay to close all of them before the relationship ends) | P9 §16.4 cond. 12, §16.11 Q7 |
+| E17 | Payouts are **off** and refused in production; wallet creation is **off** until Paystack's requirements are met; nothing in P15 changes either switch | P9-22, P9-23 |
+| E18 | Cutover is: new infrastructure live, DNS switched, old app decommissioned, the old server's AlphaKolect components removed; other clients' sites are a separate decision; no data migration (nothing is live) | `TARGET_ARCHITECTURE` §25; BR-1.1, 1.2 |
+| E19 | No production deployment, no production credential and no DNS cutover without separate approval; preparation is not deployment | lane file; brief |
+| E20 | Money records keep their own retention (BR-11.1, BR-11.2) and are not covered by the D9 two-year rule for activity entries | `TARGET_ARCHITECTURE` §16 |

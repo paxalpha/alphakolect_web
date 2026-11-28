@@ -90,7 +90,7 @@ Everything below was read at the pinned commits (§0). **[V]** unless marked.
 | The projection lock | `ledger.lock_projections(share[], nku[])` | One sorted acquisition of any set of accounts, across ledgers |
 | Wallets | `payments.live_wallets` (`owner_kind`, `merchant_id`, `status` provisioning, active, failed or closed) | Whether a business or the platform has an active wallet |
 | The reconciler | `payments.reconcile_wallets`, `worker-tasks.ts` | A pooled provider's one balance against the sum of active wallets' 1100 (§1, C3) |
-| The worker | `apps/api/src/modules/payments/worker.ts`, `worker-tasks.ts`; role `alphakolect_worker` | Where P10's periodic tasks run, as P9's do |
+| The worker | `apps/api/src/worker.ts`, `modules/payments/worker-loop.ts`, `worker-tasks.ts`; role `alphakolect_worker` | Where P10's periodic tasks run, as P9's do |
 | Authority | P5's `tenancy.assert_authority`, the permission catalog, the contract registry | Where the suspension gate lands (§8) |
 | Lock guard | `packages/db/test/support/lock-plan.ts` (1,089 lines), `lock-analysis.ts`; categories 2 to 10 identity and tenancy, 12 to 15 ledger (12 idempotency, 13 ledgers and accounts, 14 projections, 15 entries), 16 customers, 17 savings, 18 payments | The footprints P10's functions must be added to; **19 is free** |
 
@@ -100,3 +100,36 @@ Everything below was read at the pinned commits (§0). **[V]** unless marked.
 2. **The reconciler's sum covers only active wallet rows** (C3), so the platform's wallet must be active before any charge.
 3. **Books credit at confirmation, not at settlement** (P9-35). A business's 1100 may hold money Paystack has not yet settled. Charging it moves no Paystack money, so it is allowed (§9, decision 2), but a settlement-aware reconciliation is P9's gate before live money.
 4. **P9 itself is open** (PR #13). Its live-money conditions (§16.4, 13 items) are unmet or provisional: custody, identity, the live account, the first real deposit.
+
+## 4. Business rules and the owner's answers, mapped to the new design
+
+Rule 10.3 says the subscription is taken "from the business's Live wallet and moved to the Platform Live wallet". With one pooled Paystack balance, "moved" is a book entry in both wallets' ledgers (§1). `BUSINESS_RULES.md` carries no note saying so **[V]** (its dated notes under 1.4, 2.4 and 4.1 name only the provider). A dated note under 10.3 needs the owner's approval, as N1 and N2 had (H7).
+
+| Source | Answer or rule | Under this plan |
+|---|---|---|
+| BR-1.3 | Billing is paused for everyone until the new system is ready | **Stands.** `billing.settings.enabled` false by default; only the Super Admin changes it (§9) |
+| BR-2.5, Q1, N1 | The 90-day trial starts when the business confirms its email | **Stands** (§5.1) |
+| BR-10.1, Q4, Q9 | Prices by agent band; no agents pays the lowest band; 21 or more is custom, not charged until set | **Stands** (§5.2) |
+| BR-10.2, 12.2, Q8 | Prices edited in the platform admin; a new version starts at least 30 days away; the business sees the coming price | **Stands** (§5.2) |
+| BR-10.3 | Taken monthly from the business's wallet into the platform wallet | **Changes in mechanism only:** a two-ledger book entry, no provider call (§6). H7 asks for the dated note |
+| BR-10.4, Q7, Q13 | No grace; a warning from 7 days before; suspended owners and staff can sign in and see the subscription and the wallet's details; agents blocked | **Stands** (§8) |
+| BR-10.5, F-B3b | Access returns automatically and immediately when paid | **Stands, with a defined meaning of "immediately"** (§6.5, §8, H3) |
+| BR-10.6a, Q2, N2 | An agent with no activity in the 15 days before the billing date is not billed; activity is a sign-in or a collection | **Stands** (§5.3) |
+| Q3 | Each business on its own day, the trial's end day each month, the month's last day when shorter | **Stands** (§5.4) |
+| Q5 | Several unpaid months: access returns only when everything owed is paid | **Stands**, and is now structural: one transaction takes every month owed or none (§6.4) |
+| Q6 | Not enough money for the whole amount: take nothing | **Stands,** and cannot be violated: there is no half-taken state to leave (§6.4) |
+| Q10 | The prices include any tax; the accountant confirms VAT | **Stands.** A release approval and a recorded treatment (§9) |
+| Q11 | Only the Super Admin switches billing and marks a business "not billed" | **Stands** (§9) |
+| Q12, F6 | Nothing backdated; the first date is the later of trial end and switch-on day; a date that is the switch-on day is charged that day | **Stands** (§5.4) |
+| Q14 | The owner and any staff given the subscription permissions | **Stands** (§12) |
+| F1 | A business marked "not billed" has its unpaid months waived, with the reason; access returns at once | **Stands.** `waiver_pending` is void: an exemption and a charge each hold the business's billing row, so one commits first and the other sees it (§9) |
+| F2 | Lifting "not billed" bills from the next date; never suspends by itself | **Stands** |
+| F3 | A 21-plus business is billed from the first date after its price is set | **Stands** |
+| F4 | Switching billing off restores suspended businesses; what is owed stays owed; "a payment already sent is finished" | **Stands.** The last clause has nothing left to describe: a charge is either committed or absent |
+| F5 | AlphaKolect pays the provider's fee; the business pays exactly the price | **Stands, and is trivially true:** a book entry has no fee. Paystack's fees fall only on deposits (P9-14, owner Q2 of the Paystack form) and payouts (§11) |
+| G1 | A deactivated business keeps its debt, is not charged for the deactivated time, and resumes at its next date | **Stands** (§5.4, §9) |
+| G2 | A month on hold for a failure that is not the business's never suspends it; access returns once everything else is paid | **The principle stands.** Its cause changes from "the provider is down" to "our own posting faulted" (§6.6). H2 asks for one confirmation |
+| Paystack Q5 | A subscription is a book entry between two wallets, no provider call | **The basis of this plan** |
+| Paystack Q9 | The business bears the transfer fee and the stamp duty on a payout | **Designed here, not enabled** (§11) |
+| Paystack Q2 | A deposit is credited net of Paystack's fee, borne by the business | Unchanged; the balance a charge checks is that net balance |
+| New | A business with no Live wallet; what "immediately" means; a deposit reversed after a charge; charging an unsettled share; the note under 10.3 | **Not answered by any form.** Owner form `P10_OWNER_BILLING_PAYSTACK.md` (H1 to H7, §18). Until answered, the recommended option is the working assumption and nothing builds on a different one |

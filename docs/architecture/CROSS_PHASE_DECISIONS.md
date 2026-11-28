@@ -110,3 +110,7 @@ Two items were gaps in the lanes' own reports and are now registered: **suspensi
 Integration and migration order, only where a real dependency exists: P9 (payments, worker, role bootstrap) first; P6 chart and template additions next (D-06), so P10 and P11 post against an approved foundation; then P10 and P11 (independent of each other once the chart is fixed); then P12 (its step 12 waits for the P9 hook); then P13 (consumes only contracts on `main` after each owner merges); P14 and P15 validate and run the result. A migration written out of this order is a defect, not a conflict to resolve at merge time.
 
 P11, P12 and P13 are cut from `main` (`031e4db`) and lack P9-Paystack. They keep planning on `main`; steps that need the reshaped worker or Paystack-era contracts wait, as their own plans state.
+
+## 5. Dependency pin policy
+
+A pin is a **reviewed, intentional baseline**, never merely the newest SHA. Each pin records: upstream phase; exact commit; the document, contract or path relied on; planning-only or implementation-required; what would invalidate it; how a downstream lane is told of a change. Stale pins found: P10 cites `ee42e1d` while its head is `a87efbf`; other lanes cite older heads of each other. Each lane re-pins in a commit saying so, after the decisions above, and **only to a head the reviewer has seen**.

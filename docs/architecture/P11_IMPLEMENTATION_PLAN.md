@@ -197,3 +197,147 @@ investment:        active ──maturity (the worker, on or after matures_on)─
 Every transition is its own command with its own permission, its own row lock and its own activity event; **no
 command sets a status from a request body** (the legacy `updateLoanStatus` defect).
 
+## 5. Ledger accounting and posting templates
+
+Everything posts through P6's templates, in the command's own transaction, using the `…_locked` posting core (P8-10) after
+the command has taken **every projection it will post to in one sorted acquisition** (L3, L6). Nothing in P11 inserts an
+entry, a line or an account directly (static guard, §9). Entry keys derive from the command: `loan:{loanId}:disburse:principal`,
+`…:interest`, `…:charge`; `repayment:{repaymentId}:cash`, `…:interest`; `investment:{id}:fund`, `…:interest`, `…:withdraw`.
+A retry reaches the same keys and returns the first answer (§8). **Narratives carry the loan or investment number and the
+date, never a name** (BR 11.3: anonymisation removes names; money records stay).
+
+### 5.1 Disbursing a loan in cash (E templates; the method is Q1; D P11-6)
+
+One command, one database transaction, up to three entries:
+
+| Entry | Template | Debit | Credit | Amount |
+|---|---|---|---|---|
+| Principal handed over | `loan.disbursed_cash` | `1300` customer | `1200` Cash at office | principal |
+| Interest charged, unearned (P6 Q3) | `loan.interest_charged` | `1300` customer | `2300` Unearned loan interest | interest |
+| Loan charge (Q4, only if > 0) | `charge.loan_application` | `2100` customer | `4300` Loan application charges | the product's charge |
+
+After it, the customer's Loan wallet (`1300`) holds principal + interest, the books show the interest as unearned, and
+the charge has left the customer's Collection wallet as revenue. `1200` is non-negative: **if the office cash is less than the principal the
+command is refused (`INSUFFICIENT_BALANCE`) and nothing is written** — the ledger's rule, not a separate check. The cash
+actually handed over is recorded by the person who hands it over (the permission of §6); the system never moves it.
+
+**Gap G-1 (recorded, §15):** `1200` grows only by approved remittances. A business that lends from its bank cash has no
+template moving `1000` to `1200`, so such a loan cannot be disbursed. This plan does **not** invent a template; it
+asks the reviewer whether to add `cash.drawn_from_bank` (Dr 1200 / Cr 1000) as a P6 template version (data, versioned; a
+P6 interface addition that needs P6-lane review — lane rule 5) or to accept the limit.
+
+### 5.2 Repayments (E templates; sources are BR 8.2/8.3 and Q8)
+
+| Source | Entry | Template | Debit | Credit |
+|---|---|---|---|---|
+| Cash at the office (staff-recorded, Q8) | the repayment | `loan.repaid_cash` | `1200` | `1300` customer |
+| Collection wallet (BR 8.3, 7.2) | the repayment | `withdrawal.savings_to_loan` | `2100` customer | `1300` customer |
+| Target Savings wallet (BR 8.3, 7.2) | the repayment | `withdrawal.target_to_loan` | `2110` customer | `1300` customer |
+| Customer Live wallet (BR 8.2) | — | `loan.repaid_wallet` (`1100` / `1300`) | **not built in P11** (§5.4) | |
+| Any of the above | interest recognised (P6 Q3) | `loan.interest_earned` | `2300` | `4200` Loan interest income (only if the amount recognised is > 0) |
+
+A repayment from savings is **one command with two ledger effects and no cash**: the savings wallet falls at once (BR
+7.3) by the ledger's non-negative rule on its locked projection, so a repayment above the balance is refused (BR 7.4),
+and the Loan wallet falls by the same amount. **P11 does not change P8's tables** (P11-9, §14): P8's `savings.movements`
+kinds are a closed CHECK; the repayment is read in the loan's repayments and in the ledger statement of `2100`/`2110`.
+
+The amount of a repayment is limited to what is still owed on the loan (`total − paid`): above it the command is refused
+(`OVERPAYMENT`, Q9); the ledger's non-negative rule on `1300` is the second line of defence.
+
+### 5.3 Recognising interest (P6 Q3 answered; the allocation rule is Q3 here; D P11-4)
+
+Interest is earned as the loan is repaid, **in proportion**, by one function:
+
+```
+earned_to_date(paid) = floor( paid × interest_total / total )          -- numeric arithmetic, never bigint
+recognised_now       = earned_to_date(paid_after) − earned_to_date(paid_before)
+```
+
+`paid × interest_total` can reach 10^26 kobo² (the amount range is 10^13), beyond a 64-bit integer: **the SQL uses
+`numeric`** and the test suite carries an overflow case. The cumulative floor makes the sum of what is recognised equal
+the interest exactly when the loan is fully paid (`earned_to_date(total) = interest_total`), with no rounding left over
+and no "last payment takes the remainder" special case.
+
+Worked example (kobo shown as naira for reading): principal ₦100,000, flat 10% → interest ₦10,000, total ₦110,000; four weekly
+instalments of ₦27,500 (principal part ₦25,000, interest part ₦2,500 — each instalment's parts are floored and the last
+takes the remainder so they sum to the whole). A repayment of ₦27,500: `earned_to_date(27,500) = floor(27,500 × 10,000 /
+110,000) = ₦2,500` → entries Dr 1200 / Cr 1300 ₦27,500 and Dr 2300 / Cr 4200 ₦2,500. The Loan wallet is ₦82,500, unearned
+interest ₦7,500 (₦10,000 − ₦2,500), income ₦2,500.
+
+If the owner answers Q3 differently (interest first, or principal first) only `earned_to_date` changes (a forward
+migration of one function); the tables, templates and invariants are unaffected.
+
+### 5.4 Repayment from the customer's Live wallet (BR 8.2): gated, not built in P11 (D P11-7)
+
+`loan.repaid_wallet` exists. It would be posted when P9's verified payment event confirms a transfer customer VA →
+business VA, never before (`TARGET_ARCHITECTURE` §6: the ledger never records real-money movement the provider has not
+confirmed). It depends on customer Live wallets (feature-gated until OPEN-12), on P9's payment orders, on the Paystack
+adapter (on `feat/p9-paystack`, not in `main`), and on KYC limits (P12). **P11 builds none of it**: `loans.repayments.source`
+excludes `live_wallet` by CHECK; adding it is a forward migration after the P9 Paystack branch merges, with the order
+reference and an event idempotency key `(provider, provider_tx_id)` as P9 defines. P11 documents the interface (§12) so
+the reviewer can see exactly what the later change needs. The owner's BR 3 ("customers pay loan repayments from their
+Live wallet") is therefore **not delivered by P11** and the release record says so.
+
+### 5.5 A disbursement by wallet or bank transfer is a payout — and payouts are off (E; D P11-6)
+
+P9-22: payouts are off unless `PAYSTACK_PAYOUTS=on`, and `on` is refused in production; the owner's explicit approval and
+P10's posting of the transfer fee and stamp duty (owner Q9: the business bears both) come first (payout dependency record,
+conditions 8 and 13). Therefore in P11:
+
+- `loans.loans.disbursement_method` accepts **`cash` only** (CHECK). A request naming `wallet` or `bank` is refused
+  `422 PAYOUTS_OFF` before any lock is taken; **no payment order is created, no provider is called, no `payments` table is
+  read or written** (static import guard: the `loans` module may not import `payments`).
+- The books for it are designed, not built: `loan.disbursed_wallet` (Dr 1300 / Cr 1100) would post **after** a confirmed
+  payout, together with P10's fee and stamp-duty entries, in a two-phase flow (order `pending` → provider confirms → post).
+  P9-R6 (the payout lacks `accountName` and a name enquiry) and P7's lack of customer bank details (A10) are prerequisites.
+- A later phase that turns it on needs the owner's explicit approval (P9 dependency record) and its own review; nothing
+  in P11's tests, fixtures or configuration switches any payout switch on.
+
+### 5.6 Interest, charges and write-off: what is not covered by an existing template
+
+| Event | Treatment |
+|---|---|
+| **Write-off (Q10)** | The chart has no bad-debt account. A write-off needs `5400 Bad debts` (expense) and two templates, because a template takes one amount: `loan.written_off_interest` (Dr 2300 / Cr 1300, the unearned remainder `interest − earned`) and `loan.written_off_principal` (Dr 5400 / Cr 1300, the rest of the outstanding). Account and templates arrive in **one forward migration** of `ledger.chart_template` and the existing ledgers (the P6 posture for an owner's answer), versioned. **Not built unless the owner answers Q10 yes**; the final account wording is also OPEN-8 (accountant) |
+| **Defaulting** | A status only (`defaulted`); **no entry** — a default is not a ledger event (the receivable stays an asset until written off) |
+| **Late penalties, rebates on early settlement** | None (Q9, Q10 suggestions). No template |
+| **Repayment reversal** | `ledger.post_reversal` of both entries, newest repayment first only (§5.8) |
+| **Disbursement reversal** | `ledger.post_reversal` of its entries; allowed only while no posted repayment exists; loan → `reversed` |
+
+### 5.7 Investments (E templates; the model is Q11, D P11-10)
+
+| Command | Template | Debit | Credit | When |
+|---|---|---|---|---|
+| Fund (the approval of the application) | `investment.created` | `2100` customer | `2120` customer | on approval, atomically, principal; refused above the Collection balance (BR 7.4's rule) |
+| Mature | `investment.interest` | `5300` Interest on investments | `2120` customer | at or after `matures_on`, by the worker, idempotent by `investment:{id}:interest`; the interest is the stored `interest_minor` |
+| Withdraw | `investment.withdrawn` | `2120` customer | `2100` customer | principal + interest, in one entry, by staff with the permission, only when `matured`; the customer then withdraws cash through P8 as usual |
+| Reverse the funding (a mistake) | `ledger.post_reversal` | — | — | only while `active`, with a reason |
+
+Interest is recognised as an expense **when it is due** (maturity), not accrued daily: the simplest rule that matches the
+owner's templates (A5, §14). The investment is a record, not money: **no Live wallet is involved** (BR 4.5), no payout, and
+nothing in this section depends on P9.
+
+### 5.8 Reversals (BR 11.1, TA-4; D P11-12)
+
+A repayment or a disbursement is reversed **only by its own command**, which reverses each of its entries with
+`ledger.post_reversal` (each at most once, the unique index deciding under concurrency) and restores the loan and the
+schedule from the stored allocations; the generic `POST …/ledger/entries/{id}/reversal` still refuses these entries (P6-9).
+A repayment can be reversed **only if it is the newest posted repayment of the loan**: interest recognition is a
+function of the cumulative amount paid, so reversing an older repayment while a newer stands would leave a rounding
+residue of up to one kobo in `4200`; reversing newest-first leaves none. To correct an older one, reverse the newer ones
+first and record them again. This is a deliberate restriction (§15 R-3), and the property test checks that any
+sequence of repayments and newest-first reversals returns every account to its earlier balance.
+
+### 5.9 The invariants (checked by tests and by an operator function)
+
+| # | Invariant |
+|---|---|
+| L-1 | For every customer: the `1300` projection = Σ over their loans in `active` or `defaulted` of `total − paid − written_off` (a loan that is `completed`, `reversed`, `written_off` or `cancelled` contributes zero) |
+| L-2 | For every business: the `2300` projection = Σ over its loans of `interest − earned − interest_written_off` |
+| L-3 | Each loan: `paid_minor` = Σ posted repayments; = Σ `installments.paid_minor` = Σ `repayment_allocations`; Σ instalment `due_minor` = `total_minor`; Σ parts = principal and interest |
+| L-4 | Every entry posted for a loan or investment carries its template version and a source reference naming the loan, repayment or investment |
+| L-5 | For every customer: the `2120` projection = Σ of their investments' `principal` (+ `interest` once matured) not yet withdrawn or reversed |
+| L-6 | A loan is `completed` exactly when `paid_minor = total_minor`; a `completed` loan's `earned` = `interest_minor` |
+
+`loans.verify_balances()` (operator, read-only, returns the differences) checks L-1 to L-6 in the same way as P6's
+`ledger.verify_projections()`; running it nightly and alerting is **P12's obligation** (passed on, §13).
+

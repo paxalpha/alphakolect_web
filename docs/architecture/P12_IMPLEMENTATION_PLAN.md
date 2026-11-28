@@ -551,3 +551,22 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | `create_order` integration | step 12 |
 | An unattended purge | not planned (Q-R2) |
 | Alert rules and paging | P15 consumes the lines and counts P12 emits |
+
+## 14. Questions
+
+### 14.1 For the owner
+
+`docs/business/P12_OWNER_PLATFORM_SERVICES.md`, Q1 to Q10: the email service and sending domain; storage, region and scanning; **tier names and every limit figure**, how an over-limit deposit is treated and the subscription exemption; retention; announcements and FAQs; who approves a tier move; who may open tickets; the speed of messages and SMS; the purge reminder; data protection. **Unanswered; none inferred.** Until Q3 is answered the tiers are seeded at zero and `KYC_LIMITS` stays off.
+
+### 14.2 For the reviewer and the project lead (the standing instruction takes the recommended option unless the reviewer rules otherwise)
+
+| # | Question | Recommended |
+|---|---|---|
+| Q-R1 | Raw single-use tokens and the outbox (R1) | (a): the six identity emails stay on `Mailer.dispatch` in P12; new notifications use the outbox. (b), encrypted bodies erased within the hour, only by a later reviewed change |
+| Q-R2 | The scheduled audit purge cannot run in a worker (§4.7) | P12 reminds and alerts only; an unattended purge is a separate P5 interface change if the owner wants it |
+| Q-R3 | `create_order` is edited by three lanes (G8) | P12 does not edit it; the parent rules the merge order; the integration is step 12 |
+| Q-R4 | Notes on `TARGET_ARCHITECTURE` §14 and §20 (G2): pg-boss is not used | a dated note under both, in the first implementation commit |
+| Q-R5 | Event and notification catalog ownership across lanes | P12 owns the catalog and the guard tests; other lanes add rows by reviewed change |
+| Q-R6 | Whether announcements and FAQs are P12 (G3) | yes, last, cuttable; the owner decides in Q5 |
+| Q-R7 | Where the platform's operational alerts go before P15 | structured log lines and a read function only |
+

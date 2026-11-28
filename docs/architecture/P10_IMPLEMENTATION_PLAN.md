@@ -1,5 +1,10 @@
 # P10 implementation plan — billing
 
+> **SUPERSEDED on 28 November 2026 by revision 9, `P10_IMPLEMENTATION_PLAN_REV9.md`.** This document was written around TransactPay and a
+> provider-called charge. The provider is now Paystack and a subscription is a book entry (owner, 19 November 2026), so its charge
+> (§3.5), release guard (§3.8, §9), provider decisions and TransactPay questions are **void**. It stays as history. Revision 9's Appendix A says
+> what happened to each of its decisions. Do not read a rule here as live without finding it in revision 9.
+
 **Status: revision 8 (2026-11-13), a draft for the independent reviewer's plan review. Nothing is built.**
 
 - **The reviews:**

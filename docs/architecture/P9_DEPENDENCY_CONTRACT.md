@@ -51,3 +51,9 @@ answer not yet given; `not-authorized` = must not be used or switched on without
 
 **Open question for the reviewer.** I recommend 1100 stays a single account (credited on confirmation) with settlement tracked in P9's payments tables, so the chart (P6's, D-06) is unchanged. The alternative, a second "received, pending settlement" account moving to 1100 at settlement, is
 cleaner for statements but needs a P6 chart addition and a second posting per deposit. I did not choose it for the reviewer.
+
+## 3. P9-35, settlement-aware reconciliation: **unresolved**
+
+**Status: `unresolved`.** Not designed to a decision, not built, not authorized to build. What is known **[V in code at `7a80448`]**: the reconciler reads one Paystack balance and compares it with the sum of every wallet's 1100 (`worker-tasks.ts`, `perAccountBalance` false), so a credited-but-unsettled deposit
+reads as a difference. What is not known **[A]**: whether Paystack's balance lags, which field names settlement, and whether the fee is taken at deposit (condition 4; item 6 of the sent email). What blocks it: the reviewer's choice of the settlement source (`P9_STATUS_AND_CLOSING_PLAN.md` §6, §11), D2c for the real behaviour, and
+Paystack's reply. **Consequence for others:** P10 postings that post to, rely on or change 1100 wait; P10 billing design that does not depend on settlement continues (D-08). No phase may treat the reconciler's silence as proof that a balance is available.

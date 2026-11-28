@@ -16,6 +16,10 @@ be switched on in production until a separate approval of yours (the payments pl
 "handing over the loan" is therefore **the record and the books of it**; in this stage the money is handed over in
 cash, and the system records that it was.
 
+**Repaying from a customer's Live wallet (rule 8.2) is not part of this stage.** Customer Live wallets stay switched off
+until the custody and regulation question (OPEN-12) is settled in writing, so this stage records repayments in cash and from
+the Collection or Target Savings wallet. The Live-wallet repayment is built after that, and the books for it are ready.
+
 **Answered by:** ______________________ **Date:** ______________________
 
 ---

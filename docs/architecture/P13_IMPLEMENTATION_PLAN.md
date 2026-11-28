@@ -418,6 +418,7 @@ All must be shown by a CI run on the exact head, read and quoted. "Per module" c
 | M4 | Money screens: values are the API's strings formatted by the `Money` helper; no `Number` on money; idempotent submission proven by a double-submit test |
 | M5 | Every permission-bound control is tested hidden/disabled without the permission **and** the server's 403 renders correctly when the control is forced |
 | M6 | The module's journey is covered by a Playwright test where §8.2 names one |
+| M8 | The hostile rows of §16 that apply to the module (input, session and guard, duplicate submission, money display, contract drift, privacy, abuse) have named tests that passed; a failure is a finding, not a weakened test |
 | M7 | The upstream SHA the module was built against is recorded (§10) and still the one on `main` or the owning lane's approved tip when the module is reported complete |
 
 ### 9.4 Phase exit (P13)
@@ -427,7 +428,8 @@ All must be shown by a CI run on the exact head, read and quoted. "Per module" c
 3. The port ledger is complete: all 67 legacy pages accounted for.
 4. No file under `apps/web/src` mentions a denied operation; the bundle scan passes.
 5. A security self-review against §7 and the OWASP ASVS L2 areas that concern a web client (session management, access control, CSP, input and output handling, error handling) is written and attached for P14.
-6. The independent reviewer's verdict and the project lead's closure are recorded in this document (§12).
+6. **Hostile validation (§16).** Every scenario row of §16.2 to §16.8 that applies to a built module has a test named with its ID (for example `hostile.B4.forced-call-refused`) that passed in CI, and the port ledger lists, per row, the Actions run id and the head SHA it passed on. Rows whose module is not built are listed as "not yet testable" with the gate. A failed hostile test is recorded as a finding and fixed; it is never weakened, skipped or retried until green. All data is synthetic and nothing runs against production.
+7. The independent reviewer's verdict and the project lead's closure are recorded in this document (§12).
 
 ## 10. Dependencies and pinned commits
 

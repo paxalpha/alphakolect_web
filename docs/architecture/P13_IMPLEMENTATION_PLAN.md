@@ -381,3 +381,50 @@ Mocks are typed from the generated `paths`, so a spec change that matters breaks
 ### 8.6 Reading CI honestly
 
 After every push: `gh pr view 17 --json headRefOid,statusCheckRollup`; the report quotes the head SHA, each check's name, conclusion and run id. A check that is queued, in progress, cancelled or skipped is reported as exactly that. A commit that is documentation only is not reported as evidence for code. The concurrency group in `ci.yml` cancels an older run when a newer commit lands: a "cancelled" run is not a pass.
+
+## 9. Acceptance criteria
+
+All must be shown by a CI run on the exact head, read and quoted. "Per module" criteria apply to each module when its gate opens.
+
+### 9.1 Foundation (P13.1)
+
+| # | Criterion |
+|---|---|
+| F1 | `apps/web` is in the workspace; `pnpm install --frozen-lockfile`, `format:check`, `lint`, `typecheck`, `test`, `build` pass in the existing `checks` job; the contracts consumer typecheck still passes |
+| F2 | The build fails without the required environment values and has no `localhost` fallback anywhere in `src/` |
+| F3 | The lint rules of §3.3 exist and a test file proves each rule fires |
+| F4 | One global stylesheet, one Tailwind configuration, one provider tree, no nested `<html>`; design tokens documented in the port ledger |
+| F5 | The marketing pages that need no API are ported and pass axe; `/pricing` is absent |
+| F6 | The security headers and CSP of §7.4 are present and tested |
+| F7 | The `web-e2e` workflow runs a smoke test against the real API's `/v1/health` through the web's rewrite |
+
+### 9.2 API layer and auth (P13.2)
+
+| # | Criterion |
+|---|---|
+| A1 | Hooks are generated from the spec for exactly the manifest's operations; parity and deny-list tests pass; removing a spec operation the web uses fails typecheck |
+| A2 | Middleware unit tests: CSRF header added on mutations only, never to other origins; refresh single-flight; no repeat of a mutation without an idempotency key; session cleared when refresh fails; error envelope parsed, unknown shapes safe |
+| A3 | Playwright: sign-in works for the merchant owner, a merchant staff member (including choosing between two memberships) and a platform super admin with TOTP; wrong-audience, wrong-password, unverified email and rate-limited states render the server's message; sign-out ends the session |
+| A4 | Security tests 1 to 6 of §8.4 pass |
+| A5 | No token, code or secret is visible in any response the page renders, in storage, or in the URL after load |
+
+### 9.3 Per module (P13.3 onwards)
+
+| # | Criterion |
+|---|---|
+| M1 | Every legacy page of the module is either ported (a ledger row: legacy file → route → operations → changes) or listed as not ported with the reason |
+| M2 | Every ported screen has loading, empty, error, forbidden and success tests, and passes axe |
+| M3 | No operation outside the manifest is called; every manifest entry for the module has a screen or a recorded reason |
+| M4 | Money screens: values are the API's strings formatted by the `Money` helper; no `Number` on money; idempotent submission proven by a double-submit test |
+| M5 | Every permission-bound control is tested hidden/disabled without the permission **and** the server's 403 renders correctly when the control is forced |
+| M6 | The module's journey is covered by a Playwright test where §8.2 names one |
+| M7 | The upstream SHA the module was built against is recorded (§10) and still the one on `main` or the owning lane's approved tip when the module is reported complete |
+
+### 9.4 Phase exit (P13)
+
+1. The map's four exit items (§8.2) pass in CI, the suspension item after P10.
+2. Every gated module is either built and accepted, or recorded as **deferred, not done**, with its blocker.
+3. The port ledger is complete: all 67 legacy pages accounted for.
+4. No file under `apps/web/src` mentions a denied operation; the bundle scan passes.
+5. A security self-review against §7 and the OWASP ASVS L2 areas that concern a web client (session management, access control, CSP, input and output handling, error handling) is written and attached for P14.
+6. The independent reviewer's verdict and the project lead's closure are recorded in this document (§12).

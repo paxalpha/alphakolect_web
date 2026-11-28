@@ -282,3 +282,27 @@ A reservation row per order makes the totals **rebuildable**: a nightly check (t
 
 **Announcements and FAQs (G3, Q5).** `support.announcements` (title, body, audience filter of all merchants or a list, `publish_at`, `expires_at`, author) and `support.faqs` (question, answer, order, published). Authors need `platform.support.manage`. Merchants read published, unexpired announcements and FAQs; publishing an announcement emits `announcement.published`, which fans out an in-app notification per business owner **by a bounded, batched dispatcher task**, never one transaction for all. Announcements carry no personal data. This is the smallest reading of BR 9.1 and is built last in the sequence so it can be cut without touching the rest.
 
+### 4.7 The scheduler, and the audit purge it runs (G4)
+
+**A scheduler is a table, not a daemon.** `jobs.schedules(task, cron_like, next_run_at, lease_until, last_result)`: a few fixed rows, claimed by the worker with the same lease pattern as everything else (E3), so two workers never run the same task and a missed run is picked up late rather than lost. The worker loop gains `runDueTasks()` beside the outbox and the payments passes.
+
+**Tasks P12 registers:**
+
+| Task | Cadence | Does |
+|---|---|---|
+| `outbox.purge` | daily | deletes terminal outbox, delivery and expired in-app rows past retention (D11), in batches |
+| `documents.expire_uploads` | every 15 min | expires stale `pending_upload` and `uploaded` rows and deletes quarantine objects |
+| `documents.erase` | every 15 min | deletes the objects of `erasing` rows, retrying |
+| `support.close_resolved` | daily | closes tickets 14 days after `resolved` |
+| `kyc.release_stale_reviews` | hourly | returns a review idle over 24 h to the queue |
+| `kyc.recheck_usage` | nightly | recomputes limit totals from reservations and alerts on a mismatch (§4.5.4) |
+| `audit.purge_due` | the first working day of each month | notifies that the purge is due and raises the two alerts of map §7.2 item 6; **does not run the purge** (see below) |
+
+**The audit purge, precisely (G4, and a contradiction found).** The map says `audit:purge` "runs on the owner's chosen frequency once a job runner exists" (§7.2 item 6). **The built command cannot be started by the worker.** `apps/api/src/modules/audit/purge-host.ts` binds every purge command to the operator's own machine and account (a per-account kernel lock, a named pipe or abstract socket) and **refuses on another platform and inside a container**, because the report copy is written to the operator's machine (P5 plan §8.6 item 1). A containerised worker is exactly what it refuses. So the scheduler cannot "run the purge" without redesigning a reviewed, closed P5 interface.
+
+The plan therefore does **only what fits the built design**, and records the rest as a decision for the reviewer and the project lead (Q-R2):
+
+1. **Scheduled, in P12:** `audit.purge_due` (monthly, first working day): a notification to the super admin and the operator that the purge is due, with the command to run; and the two alerts the map names, derived from the purge's own request and handover rows through one narrow worker-readable function: a requested copy is awaited (so the run **must not** delete meanwhile, which the purge already enforces) and a copy has waited 7 days for the owner's receipt (O21). The scheduler only reads state and notifies; it deletes nothing.
+2. **Not in P12:** an unattended purge run. It would need either a host-bound scheduled task on the operator's machine (an operations choice, not API code) or a P5 redesign allowing a service identity to write the report copy to storage the owner reads. That redesign, if wanted, is a separate reviewed change (map §7.2 item 6 amended, the P5 interface change goes to the reviewer first, §11.2) and the documents service could be its storage.
+
+"First working day" needs a calendar rule: the plan uses Monday to Friday in WAT and treats a public holiday as a working day, so a due notice can arrive on a holiday and nothing else follows from it (Q9 asks whether that is acceptable).

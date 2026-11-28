@@ -97,5 +97,5 @@ moves; the matrix cites the commit beside every provider-specific row.
 | Integration | 16 journeys; J-01 to J-10 can run on `main` with the fake provider; J-11 to J-16 wait |
 | UAT | 17 scripts designed; S-01 to S-11 and S-17 can be dry-run now; nothing can be signed until features and a staging environment exist |
 | Problems found | 20 recorded (`PROBLEMS_LOG.md`): 6 contradictions between documents, 4 stale assumptions, 7 gaps, 3 risks |
-| Owner questions | 10 on `docs/business/P14_OWNER_UAT.md`, each with a suggestion; none answered |
+| Owner questions | 11 on `docs/business/P14_OWNER_UAT.md`, each with a suggestion; none answered |
 

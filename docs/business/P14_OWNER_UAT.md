@@ -4,7 +4,7 @@
 **Prepared:** 28 November 2026
 **Why:** Before AlphaKolect can be used for real, we check it against the rules you signed, and you test it yourself and
 sign that it behaves as you expect. Nothing here moves real money or touches the live system: it is all done on test data.
-These ten questions are the choices that are yours. Please tick one box for each. Where we made a suggestion, it is marked.
+These eleven questions are the choices that are yours. Please tick one box for each. Where we made a suggestion, it is marked.
 Nothing is built from your answers until you give them; until then we use the suggestion.
 
 **Answered by:** ______ **Date:** ______
@@ -101,6 +101,16 @@ system does not have it.
 
 - ☐ **Not needed now** *(Our suggestion.)*
 - ☐ I want periods to be closed (say how often): ______
+- ☐ Not sure
+
+## Q11. An outside security test before real money
+
+Our own review looks at the system from the inside. A specialist company that has no part in building it can try to break in
+from the outside, on a test copy and with your written permission, before any real money is involved. It costs money; the
+price depends on the company, and we would bring you quotes before anything is agreed.
+
+- ☐ **Yes: plan for one before real money, and bring me quotes** *(Our suggestion.)*
+- ☐ No, our own review is enough
 - ☐ Not sure
 
 ---

@@ -616,3 +616,38 @@ P10 is pinned at the P9 commit above, and nothing in P10 is written until the pl
 | 10 | The independent reviewer's build review; the lead's closure (§20) | 9 | their written verdicts |
 
 Steps 2, 3 and 8 are independent of each other after step 1, and can proceed in parallel by different sessions if the reviewer wants speed, each touching its own files; steps 4 to 7 follow in order.
+
+## 17. Decisions (recommended options, the project lead's standing instruction)
+
+New decisions of this revision, numbered after rev 8's 34. The "Whose" column says who may overrule; the lead's standing instruction means the recommended option is taken and recorded, but **owner decisions are still asked** (§18) and the reviewer's judgment is never inferred.
+
+| # | Decision | Taken | Whose |
+|---|---|---|---|
+| P10-35 | How a subscription is paid | One database transaction posting `subscription.paid` and `platform.subscription_received` (already seeded), no provider call. Reverses rev 8's P10-10 | Owner, answered (Paystack form Q5, 19 Nov 2026) |
+| P10-36 | What runs a charge | One `settle_merchant` function with three callers (the run, a 60-second sweep, "pay now"); no claim, no lease, no order. Review decision 5 | Reviewer to confirm |
+| P10-37 | The locks | All four accounts of both ledgers in one sorted `lock_projections` call, then the two wallet rows (18, share), then category 19 (settings, the business, its invoices); the `_locked` posting functions. Reverses nothing; corrects the review's §4.4 | Reviewer |
+| P10-38 | May billing charge a share that is credited but not yet settled | **Yes.** It moves no Paystack money; payout of the platform's share is the gated step. Review decision 2. To be revisited if P9's settlement-aware reconciliation changes what 1100 holds (§15.3) | Project lead; the owner is told (H6) |
+| P10-39 | The payout fee and stamp-duty posting | Designed here (§11.2); built last in P10 with payouts staying off, **or moved whole to the payouts phase** | Lead and reviewer |
+| P10-40 | A fault in our own posting | Rolls back; counted separately; the third in a row holds the invoice; never suspends; an hour's retry; replaces rev 8's 1 h / 6 h / 24 h schedule and its four-failure hold (P10-21). G2's principle kept | Reviewer; the owner is asked to confirm G2's principle (H2) |
+| P10-41 | A business with no active wallet | Owed, not suspended, and charged once it has one. **A working assumption pending H1** | Owner (H1) |
+| P10-42 | What "immediately" means for restore | In the same request on "pay now"; within one sweep (about a minute) after a deposit. **A working assumption pending H3.** An instant deposit path would be P9's worker calling the function, which is P9's lane to decide | Owner (H3); P9's lane for the optional hook |
+| P10-43 | Undoing a posted charge | One Super Admin function reversing both entries with a reason; the invoice reopens held `reversed`; never automatic. Replaces rev 8's reversal watch (P10-27) | Lead and owner (H4 asks the owner) |
+| P10-44 | The release guard | Two recorded approvals (P9's live-money conditions closed; the accountant's VAT treatment), a recorded VAT treatment, an active platform wallet, and the Super Admin's switch. `BILLING_TASKS` is operational and not part of any date's history. Replaces rev 8's P10-18 | Lead |
+| P10-45 | The date of a posting | The WAT calendar day on which the charge is taken, never `current_date` | Reviewer |
+| P10-46 | P9 | **No P9 object is changed.** Replaces rev 8's P10-14's six changes. P10 still does not close before P9 closes | Lead |
+
+**Rev 8's decisions** (P10-1 to P10-34) are each kept, changed or void, with the reason, in Appendix A.
+
+**What the lead and the reviewer are asked to decide now:** P10-38 and P10-39 (lead); P10-36, P10-37, P10-40, P10-45 (reviewer). Everything else is recorded as taken.
+
+## 18. Questions out
+
+| To | Document or channel | State |
+|---|---|---|
+| The owner | **`docs/business/P10_OWNER_BILLING_PAYSTACK.md`**: H1 a business with no wallet; H2 a posting fault never suspends; H3 what "immediately" means; H4 a deposit reversed after a charge; H5 the older answers (F4, F5, G2) as the Paystack design now works; H6 charging a confirmed, unsettled share; H7 the dated note under rule 10.3 | **Written, not answered.** The suggested option of each is this plan's working assumption; none is inferred as an answer |
+| The owner | `P10_OWNER_BILLING*.md` (Q1 to Q14, F1 to F6, G1, G2, N1, N2) | answered and carried (§4) |
+| Paystack | none for billing, which calls Paystack for nothing | P9's questions (identity, settlement, custody, the DVA fee) are open in P9's lane and gate going live |
+| TransactPay | `P10_TRANSACTPAY_QUESTIONS.md` | **Void. It was never sent.** Kept as history |
+| The accountant | VAT treatment (Q10) | open; release approval B |
+| The project lead | P10-38, P10-39 and the lane's gating | in this plan, §17 |
+| The independent reviewer | this plan | the next step |

@@ -33,3 +33,21 @@ answer not yet given; `not-authorized` = must not be used or switched on without
 | 17 | Live money, custody, production migrations | none | not-authorized | Conditions 8 to 13 of plan §16.4 | all |
 
 **What would invalidate a pin:** a code change to anything in rows 1 to 8 (the reviewer's findings on PR #13 may cause one); Paystack's reply (items 3, 11); the P9-35 design (rows 4, 9, 10).
+
+## 2. Account 1100 defined (D-08)
+
+**Status: proposed definition, for the reviewer's confirmation. P10 must not infer the account's meaning from its number, and only P10 work that posts to, relies on or changes 1100 waits for this and for section 3.**
+
+| Question (D-08) | Definition |
+|---|---|
+| What 1100 represents | In a business's ledger: **what AlphaKolect has confirmed Paystack received for that business, net of Paystack's fee, less what has since left it** (by payout or by a book transfer to the platform). It is a **claim on AlphaKolect's single Paystack balance**, recorded in software. It is not a bank account, and not the money being available to withdraw. In the platform's ledger: AlphaKolect's own share of that balance (subscription income received, P10). Both are asset accounts. |
+| What raises it | One event today: a deposit **confirmed by Paystack's API and posted once** (Dr 1100 / Cr 2290 for the amount less the fee, P9-14). Later, by P10: the platform side of a subscription (`platform.subscription_received`, Dr 1100 / Cr 4100). |
+| What lowers it | None built in P9. P10's: the business side of a subscription (`subscription.paid`, Dr 5100 / Cr 1100, a book entry with no provider call, owner Q5); a payout's amount, fee and stamp duty (condition 8, owner Q9). A customer's money is not in 1100 (customer wallets are `not-authorized`). |
+| Before settlement | **1100 already includes the deposit**: the books credit on confirmation, Paystack's available balance may move only at settlement (T+1 per the DVA research). The delay is **not** hidden by delaying the entry and **not** corrected by adjusting the ledger. It is shown by a separate settlement state on the provider transaction (section 3). |
+| How a delay is shown | `settlement pending` on each transaction and as a total next to the wallet. The reconciler reports a pending amount, and a difference only when the pending amount does not explain it. **Unbuilt; unresolved (item 9).** |
+| How differences are detected and resolved | The reconciler compares Paystack's one balance (plus pending settlement) with the sum of every wallet's 1100, and records a finding. **It changes nothing automatically** (Q5): a person resolves a finding, and a correction is a person's manual ledger entry with a reason. The ledger is never adjusted merely to match a balance. |
+| Reversals and refunds | A reversal or a changed status after confirmation is a **contradiction**: the wallet and entry stay, the transaction goes to `review` (plan §3.3, E1), and nothing is posted or reversed automatically. How a late reversal is posted is P10's (condition 13) and **unresolved**. No refund flow exists. |
+| Which component is authoritative | Three records, never conflated (P9-38): **what was received**: Paystack's transaction, as stored in `provider_transactions` after confirmation; **who owns it**: the ledger (books), per business; **what can be withdrawn**: Paystack's settled, available balance. A webhook notification is a lead, not proof of any of these. |
+
+**Open question for the reviewer.** I recommend 1100 stays a single account (credited on confirmation) with settlement tracked in P9's payments tables, so the chart (P6's, D-06) is unchanged. The alternative, a second "received, pending settlement" account moving to 1100 at settlement, is
+cleaner for statements but needs a P6 chart addition and a second posting per deposit. I did not choose it for the reviewer.

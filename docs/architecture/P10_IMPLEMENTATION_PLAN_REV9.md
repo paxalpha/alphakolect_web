@@ -343,3 +343,27 @@ There is no order to claim and no lease to hold (review decision 5), so three ca
 **Platform throughput.** Every charge holds the platform's 1100 and 4100 projections for the length of its transaction (a few statements, no network call). Charges therefore run one after another through those two rows. At one charge per business per month that is negligible, and a test with 50 concurrent businesses shows it (§13). If the number of businesses ever made this a bottleneck, the answer is batching, which keeps the same footprint.
 
 **Pinned in the lock-order guard.** Each row above is added to `lock-plan.ts` with its writes, and the guard's coverage and writer checks (the matrices, the transaction-class inventory) are extended in the same change. A loop that posts several invoices in one function is a case the analyser's static tokens may report once or repeatedly; the first build step is a spike that settles one and two invoices and pins whatever the analyser reports, before anything else is built on it (§16, step 3).
+
+## 8. Suspension and restore (BR-10.4, BR-10.5; TA-12, TA-25; P10-3, P10-4, P10-5)
+
+**What suspends.** Only the `insufficient` outcome of a charge (§6.6): the wallet does not cover what is owed for months not held. No grace period (Q7); the 7-day warning is on the Subscription page (§5.4). A fault, a missing wallet, a held month, a deactivation and a switch-off never suspend.
+
+**In the API (TA-25).** Every operation in the contract registry gains a required `whileSuspended` declaration, published as the OpenAPI extension `x-while-suspended`: `allowed` or `blocked`. The registry will not build without it, and a guard test checks every operation. Missing means blocked, as ADR-16's fail-closed rule says; there is no separate middleware with an exception list. **Allowed** (Q13): signing in and out, refreshing, the session and its membership; the subscription reads and invoices; "pay now"; the Live wallet's details (`GET /v1/merchant/wallet`), so a business can load it. Everything else is blocked.
+
+**In the database.** The permission catalog gains `allowed_while_suspended` (default false). `tenancy.assert_authority` returns `suspended` when the session's business is suspended and the permission is not allowed. A guard test checks each endpoint's declaration agrees with its permission's flag, and a blocked call is refused by the database even if the API's check is bypassed. This changes a P5 function; its tests (enforcement, session authority, containment) are extended, not loosened. The state is read **without a row lock**, so the check adds nothing to any lock footprint (P10-4).
+
+| Audience | While suspended |
+|---|---|
+| Business owner and staff | `402 SUBSCRIPTION_SUSPENDED` with **the amount owed** (everything owed, N and the held months, the held ones shown separately) and the Live wallet's account details, on every blocked call. Signing in still works, so the web app (P13) can go straight to the Subscription page |
+| Agent | `403 MERCHANT_SUSPENDED` on everything but signing in and out and the session |
+| Platform | Unaffected |
+| Customer | Not in P10 (P10-16). Customers have no sessions yet; the phase that builds customer sign-in implements BR-10.4's view-only rule with `423 MERCHANT_SUSPENDED` and "Please contact the company." |
+
+**Restore (BR-10.5; TA-12).**
+- Access returns **in the same transaction that pays the last non-held open invoice**: the state moves from `suspended` to `current` in step 8 of §6.2. There is no later step that could fail between "paid" and "restored".
+- **A deposit alone never restores.** A deposit makes the wallet able to pay; the charge (the sweep, or "pay now") takes the money and restores. Within one sweep, or at once on "pay now" (§6.5, H3).
+- **Sessions are not revoked or reissued.** The state is read on each call, so the next request after the commit succeeds. A request that has already passed the check completes (TA-12).
+- **Several unpaid months** are taken together or not at all (Q5, Q6). A month on hold does not keep the business suspended (G2).
+- Rev 8's `unknown` charge, which "changes no state until resolved", has no counterpart: a charge is committed or absent.
+
+**A suspended business with no usable wallet** (its wallet closed or never made) cannot be shown account details. It is suspended only if it was suspended while it had one; the Subscription page says the wallet is unavailable, and the platform status lists the business for the team. A business that never had a wallet is never suspended (H1).

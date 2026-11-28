@@ -570,3 +570,30 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | Q-R6 | Whether announcements and FAQs are P12 (G3) | yes, last, cuttable; the owner decides in Q5 |
 | Q-R7 | Where the platform's operational alerts go before P15 | structured log lines and a read function only |
 
+## 15. Self-review, risks and revision log
+
+### 15.1 Risks
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| The provider's capabilities differ from A1 and A2 | idempotency, signed events, POST policies | the port and the validator do not rely on them; the contract tests are rerun against the real sandbox when chosen |
+| The lanes' interfaces move under P12 (G8) | rework of §4.5.4 | pinned SHAs, the contract double, step 12 last |
+| A scanner is never chosen | a validated format is not a safe file | the plan says so; `attachment`, `nosniff`, no rendering; `not_scanned` is visible |
+| Limits default to zero and block the wrong thing | a business cannot withdraw | `KYC_LIMITS=off` until Q3; the subscription is exempt |
+| The worker loop becomes a bottleneck | slow mail | one pass failing never stops another; the interval is a constant; a pass is bounded by its batch |
+| Support text holds sensitive data | privacy exposure | plain text, no body in notifications or audit, retention by the owner (Q4), the privacy form before documents |
+| The plan is large | review fatigue | batches in §12; sections 4.6 (announcements) and step 10 are cuttable |
+
+### 15.2 What this revision has *not* verified
+
+- The behaviour of `create_order` after P9's Paystack change and P10's reservation (read-only knowledge of the merged signature only; the branches' code was not read for this plan).
+- Any provider's or storage's actual features (A1, A2).
+- Whether P5's Part 2 retention design touches the notification or document tables (nothing in P5's plan names them; to be confirmed at the first migration review).
+- The P11 branch carries no plan yet, so loan documents and loan notifications are listed as needs, not read requirements.
+- Local test runs: none. Nothing in this plan has been run; CI on this PR covers format, lint, typecheck, the existing tests, build, the contract check and the secret scan against these documents only.
+
+### 15.3 Revision log
+
+| Rev | Date | Change |
+|---|---|---|
+| 1 | 2026-11-28 | First complete draft for the independent reviewer |

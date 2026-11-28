@@ -304,7 +304,7 @@ There is no order to claim and no lease to hold (review decision 5), so three ca
 **Faults, held invoices and G2.** A fault is a deterministic defect in our own books or code, not a business's doing and not a provider's doubt. The caller records it after the rollback, in its own transaction, which takes the business's billing row and the invoice named in the exception:
 
 - `fault_count` rises, `next_try_at` is set one hour ahead, and the attempt `fault` is written with the fault code (never the exception text with data in it);
-- **at the third fault in a row** the invoice becomes **held** with the reason `faults`, and the platform status lists it with the faults' codes. This is G2's "put on hold": it no longer counts towards N, so the business's other months can be taken, and **a held invoice never suspends and never keeps a business suspended** (§5.1);
+- **at the third fault in a row** (at the first, for an integrity fault: a `replayed` or `key_reused` answer on an open invoice, which is never transient) the invoice becomes **held** with the reason `faults`, and the platform status lists it with the faults' codes. This is G2's "put on hold": it no longer counts towards N, so the business's other months can be taken, and **a held invoice never suspends and never keeps a business suspended** (§5.1);
 - a held invoice with the reason `faults` is retried once an hour by the sweep, only when the wallet covers N + H; a success clears the hold and the count;
 - **a fault changes no state, ever.** Suspension is written only on the `insufficient` outcome.
 

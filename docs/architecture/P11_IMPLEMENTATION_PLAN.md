@@ -926,3 +926,43 @@ if the reviewer accepts G-1) and S-1 to S-3 before its step 12 (only if the owne
 them**, edits no ledger object in any of its migrations, and its build steps wait for the accepted submission. If P6's owner
 declines S-4, G-1 stands as a documented limit (a cash loan is refused when office cash is too low).
 
+### 20.2 (D-01) A maturity or lifecycle event processed twice never posts twice
+
+There is no "exactly one worker" assumption anywhere in P11. Safety is a property of **each operation**, established in
+the database, so a worker restart, two overlapping runs or a duplicate delivery change nothing.
+
+**The specification, for every P11 operation that can be delivered or retried (maturity; and, equally, funding,
+disbursement, repayment, reversals, application decisions):**
+
+1. **Atomic claim by state.** The operation reads its subject `FOR NO KEY UPDATE`, and `SKIP LOCKED` for the maturity batch,
+   and proceeds only if the subject is in the one status the operation requires (`investments.investments.status = 'active'
+   AND matures_on <= current_date` for maturity). A subject in any other status is a **no-op that returns the recorded
+   result**, never an error that a retry loop would repeat and never a second posting.
+2. **One transaction.** The status change, the ledger entry and the activity event commit together or not at all; a crash
+   at any point leaves the subject still claimable and **nothing posted**.
+3. **A unique logical key.** The entry key is derived from the subject and the event (`investment:{id}:interest`,
+   `loan:{id}:disburse:principal`, `repayment:{id}:cash`, …); the ledger returns the existing entry for a repeated key (P6
+   §3.3), and a database unique constraint on the subject's event record (one `matured_at` per investment, one
+   disbursement per loan) is the last line of defence, independent of the ledger.
+4. **No lease needed.** Operations are short single transactions; no row is held across a call to anything outside the
+   database, so there is nothing to expire. (If a later phase adds an external call, it adds its own lease; P11 has none.)
+5. **No result depends on how often it is called.** `mature_due(limit)` called any number of times, in any overlap, yields
+   the same books as one call.
+
+**Tests (CI, against database state, not process exit codes; the P6 to P8 staged-race style, 50 runs each where concurrent):**
+
+| # | Scenario | Assertion |
+|---|---|---|
+| T-1 | `mature_due` called twice in sequence | one `investment.interest` entry per investment; `5300` and `2120` change once; second call returns zero rows processed |
+| T-2 | Two connections call `mature_due` at once, **different** batches | each investment matured exactly once, none skipped, none twice (`SKIP LOCKED`) |
+| T-3 | Two connections race for the **same** investment | one posts, the other no-ops; one entry |
+| T-4 | **Termination mid-process:** an injected failure after the posting and before the commit, then a rerun | nothing posted after the failure; the rerun posts once; status and entry agree |
+| T-5 | **Duplicate delivery** of each command (the same request body and key, then a different key for the same subject) | the first answer / `409 LOAN_STATE`; one set of entries; every derived key present exactly once |
+| T-6 | A **late run** (investment overdue by weeks) and a run on the maturity date | the same single entry, the same amount (the stored `interest_minor`) |
+| T-7 | A restart between claim and posting (the same fault injected at each of the operation's statements in turn) | after any single fault the state is "not done" and the retry completes it once |
+| T-8 | Loan lifecycle replay: disburse, repay, reverse, each delivered twice and in the opposite overlap | L-1 to L-6 hold after every step; the entry count equals the number of distinct logical events |
+| T-9 | The ledger's own uniqueness removed in a test copy | the subject's unique constraint (point 3) alone still prevents a second posting — **the test would fail if the control were removed**, the reviewer's standard |
+
+A failed test here is a finding, never weakened (§19). These are added to §9.2 as races 8 to 10 (T-2/T-3, T-4/T-7, T-5) and
+to **AC-5/AC-12**: acceptance requires T-1 to T-9 green on the exact head.
+

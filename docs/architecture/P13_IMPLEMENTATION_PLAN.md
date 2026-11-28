@@ -580,3 +580,79 @@ Found while reading; none was waiting to be told. Each has an owner and what hap
 3. Is a separate `web-e2e` workflow acceptable (§8.3), given three lanes edit `ci.yml`?
 4. Are the assumptions in §14.2 acceptable, in particular A1 to A5?
 5. May implementation begin with P13.1 and P13.2 once authorised in writing, with the checkpoint structure of §11?
+
+## 15. Cross-phase architecture review: dependency classes, contracts, artefacts, shared services, deployment
+
+Added at the reviewer's request (via the parent, 2026-11-28). A pin (§10) records which version this plan relies on; it does **not** put that code on this branch. `feat/p13-frontend` branches from `main` (`031e4db`) and has no P9-Paystack, P10, P11 or P12 commit. This section does not change the branch structure.
+
+### 15.1 Every dependency, classified
+
+(a) planning-only: this plan reads it, the code does not need it. (b) implementation-required: the web's code needs its contracts, types or endpoints.
+
+| Dependency | Class | What exactly is needed, from which SHA | Already on this branch? | Integration strategy |
+|---|---|---|---|---|
+| P2 contracts package | (b) | `packages/contracts` (spec, generated client, `AUTH_COOKIES`, `CSRF_HEADER`, error codes, permission identifiers) at `031e4db` | Yes | None |
+| P3 identity, P4 tenancy, P5 authorization and audit, P6 ledger, P7 customers, P8 savings | (b) | Their operations in `openapi/v1.json` at `031e4db`; the API at `031e4db` as the e2e target (bootstrap CLI, SMTP adapter, public agent sign-in for test setup) | Yes | None. The CI breaking-change check against the base guards them |
+| P9 payments (Paystack) | (b) for P13.6 only; (a) for P13.1 to P13.5 | The operations `getMerchantWallet`, `listWalletReceipts`, `classifyWalletReceipt`, `listPlatformWallets`, `listPlatformUnmatched`, `listPlatformFindings`, `resolveUnmatchedTransaction`, `resolveReconciliationFinding` **in their final Paystack shape**: `packages/contracts/openapi/v1.json` and `src` at P9's closing SHA (reading: `7a80448`; `PlatformWalletRequested`, `ReconciliationFinding` and `/v1/platform/payments/findings` differ from `main`). Also the API with the Paystack adapter and the FakeProvider as the e2e target | No (only the TransactPay-era shape is on `main`) | **Wait for P9 to be merged to `main`, then merge `main` into this branch.** No cherry-pick, no copy of P9 files, no import from the P9 branch. P13.6 does not start before. Until then the web has no payments code |
+| P10 billing | (a) now; (b) for P13.7 | Billing, tier, invoice and suspension operations (G3, G4) in the spec on `main` after P10's contract is approved. Nothing exists at `ee42e1d`. The API for the e2e suspension path | No | Same: after P10's merge to `main`, merge `main` here |
+| P11 loans, investments | (a) now; (b) for P13.8 | Loan and investment operations (none exist at `63a8b79`) | No | Same |
+| P12 platform services | (a) now; (b) for P13.9 | KYC, support, document, notification operations (none at `f933cb8`) | No | Same |
+| Gap G1 (P8), gap G2 (P6/P8) | (b) only if the lead wants those screens | A merchant-side recording operation; aggregate dashboard figures | No | A request to the owning lane; if added to `main`, merged here the same way; otherwise the screens are not built |
+| P14 validation | (a) | Consumes this lane's port ledger and tests | n/a | The ledger is the hand-off |
+| P15 infrastructure | (a) for code; input to §15.5 | Web/API same-site topology, TLS, proxy | n/a | A written confirmation, not code |
+| `ci.yml` changes on P9/P10/P15 branches | (a) | None; the web does not need them | n/a | `web-e2e` is a separate workflow file to avoid conflicts |
+
+**Merge-order consequence for the parent:** P13.1 to P13.5 touch `apps/web`, one new workflow file and docs, plus `pnpm-lock.yaml` and possibly the root `package.json`; they depend on nothing outside `main`. P13.6 to P13.9 are added only after the corresponding phase is on `main`. If P13 stays one long branch, the same rule holds: merge `main` in; never pull from another lane's branch.
+
+### 15.2 Contracts consumed, per phase, and how stable they are
+
+| Phase | Operations consumed | Stability today | Why |
+|---|---|---|---|
+| P3 | 14 | Stable | Closed; guarded by the breaking-change job |
+| P4 | 23 | Stable | Closed |
+| P5 | 13 | Stable | Closed |
+| P6 | 10 | Stable | Closed |
+| P7 | 10 | Stable | Closed |
+| P8 | 13 (plus 3 mobile agent operations as e2e setup only) | Stable, with gaps G1, G2 | Closed |
+| P9 | 8 (never `createPlatformWallet`, webhooks, customer wallets, payouts) | **Unstable** | Open; two schemas and one path already differ on the Paystack branch; re-review pending |
+| P10, P11, P12 | 0 today | **No contract** | Nothing to consume |
+
+Counts are the operation ids listed in §6.1 and were counted by hand from that list; the P13.1 manifest test replaces the hand count. Request and response bodies were not diffed beyond the P9 schemas; each module re-reads its schemas at its start.
+
+### 15.3 Generated artefacts this lane owns
+
+| Artefact | Owned by P13? | Notes |
+|---|---|---|
+| `openapi/v1.json`, `src/generated/v1.ts`, the typed client | **No** (P2 and the owning lanes) | P13 only consumes; it never edits the spec |
+| Typed hooks | Yes, but **not as committed files** | Produced at compile time by `openapi-react-query` from the generated types; nothing to go stale |
+| `src/api/operations.ts` (operation manifest) | Yes, hand-maintained, checked by tests | The one list of what the web may call |
+| `docs/architecture/P13_PORT_LEDGER.md` | Yes | Legacy page, route, operations, changes |
+| Playwright reports and traces, bundle-size report | Yes, CI artefacts only | Not committed |
+| Next.js build output | Yes, not committed | What P15 packages |
+
+### 15.4 Shared services this lane could duplicate (and the rule against it)
+
+| Concern | Lives in | P13 rule |
+|---|---|---|
+| Cookie names, CSRF header name, auth error codes | `@alphakolect/contracts` | Import; never retype the strings |
+| Permission identifiers and the catalog | `@alphakolect/contracts` (mirror of the database catalog) and `listPermissionCatalog` at runtime | Import the identifiers; render the catalog from the API; no second list |
+| Request and response shapes, zod request schemas | `@alphakolect/contracts` | Reuse as form resolvers; no web-local copies |
+| Error envelope parsing | Shape in contracts | One `ApiError` in `src/api` |
+| Money arithmetic and formatting | The contract defines the wire shape only (no behaviour allowed there); the API has its own `money.ts` | **A real duplication risk**: the web has a small `Money` helper and the mobile apps will have another. Flagged for the parent: accept one helper per client, or agree a behaviour-free shared package. Not decided here |
+| Authorization decisions | The API and the database | The web only hides controls |
+| Session, refresh, revocation | The API | The web only reacts to 401 and 403 |
+| Email delivery | The API `EmailSender` port | The web sends no email; e2e reads Mailpit |
+| Pagination and idempotency | Contract conventions | One cursor hook and one idempotency helper in `src/api` |
+| Refusal wording | `docs/business/P5_OWNER_REFUSAL_MESSAGES.md`, returned by the API | Show what the API returns; no second catalog |
+| Provider names | The API and P9 | Not in UI copy |
+
+### 15.5 Deployment assumptions
+
+1. The web runs as a **Node 24 server** (server rendering, middleware, per-request CSP nonce); not a static export. P15 packages and runs it.
+2. The browser reaches the API **same-site**: preferably a reverse proxy on the web's own origin (`/v1/*`), or an `api.` sub-domain under the same registrable domain with `COOKIE_DOMAIN` and `WEB_ORIGINS` set. Cross-site is unsupported (D7).
+3. TLS everywhere in production; `__Secure-` cookies require it; HSTS set by the web.
+4. Runtime configuration: `API_ORIGIN` (server-side, required) and a few public values; **no secret in the web**. No database, queue, worker or provider credential, and no network path to them.
+5. A health route for the platform's checks; the CSP `connect-src` equals the API origin; P15 supplies it.
+6. No dependency on any switch P9 keeps off: the web is correct whether `payments.customer_live_wallets` is on or off, because it has no screen for it.
+7. The e2e target is the API at the same commit as the web, built in CI with disposable PostgreSQL and Mailpit; no shared or persistent environment.
+8. No third-party runtime (analytics, chat, CDN fonts) is assumed; fonts are self-hosted.

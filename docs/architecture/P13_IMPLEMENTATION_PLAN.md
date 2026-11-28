@@ -511,3 +511,72 @@ Found while reading; none was waiting to be told. Each has an owner and what hap
 | N16 | **The reviewer's P9 approval was for the TransactPay adapter**, and P9 revision 8 switches the provider; the P9 full re-review is pending | P9 plan header on `feat/p9-paystack` | Every payment-related assumption here is pinned (§10) and conditional |
 | N17 | **Legacy had no `middleware.ts` and kept tokens in `localStorage`** (22 files): the guards in the map are new work, not a port | legacy tree | Treated as new design (§5.5, §7) with its own tests |
 | N18 | **A 2,375-line `api.tsx` and per-page `fetch` in the legacy** hide which endpoints the old UI really used; some are known to be non-existent | map §2.3 | The port ledger lists, per legacy page, the operations now used, which feeds P14's parity checklist |
+
+## 14. Established decisions, assumptions, and questions
+
+### 14.1 Established (already decided; this plan follows them)
+
+| Id | Decision | Source |
+|---|---|---|
+| E1 | Rebuild the backend, **port the frontend screens**; the legacy app is a reference, copied from, never edited or built | ADR-2, ADR-13, map §0 |
+| E2 | TypeScript end to end; zod; shared contracts used by web and mobile | ADR-3 |
+| E3 | `apps/web` was deliberately deferred to P13; P2 proved the contract through an independent typecheck consumer and a real round-trip | map P2 amendment (2026-10-03) |
+| E4 | Screens are ported as UI; every data call goes to generated hooks; tenant ids and permission logic leave the client | map §2 |
+| E5 | Web audiences are platform and merchant (owner and staff), **cookie-only**; agents and customers are bearer-only mobile | ADR-14 D7 |
+| E6 | httpOnly, Secure, SameSite=Lax cookies; CSRF double-submit with `X-CSRF-Token`; 15-minute access, rotating refresh; platform idle 1 h / absolute 12 h; merchant idle 24 h / absolute 14 d; MFA mandatory for platform | TARGET_ARCHITECTURE §3.2, ADR-14 D5, D7, D8 |
+| E7 | No request chooses its tenant, actor or permissions; effective permissions resolved server-side on every request; 404 for another business's resource; 403 for a known resource without permission | principle 2, ADR-6, A2, A8 |
+| E8 | Membership choice is a separate step; no merchant session before it; changing business is a new session | ADR-15 T3, T4 |
+| E9 | P13 exit: Playwright login per audience, collection → remittance → approval, withdrawal, suspension redirect | map §7.2 |
+| E10 | Lane rules: own branch and PR; plan first; all tests in GitHub Actions; smallest real commits; shared interfaces reviewed before integration; technical completion is not release | `P13_LANE.md` |
+| E11 | No screen against an unsettled API; nothing that exposes a switch P9 keeps off (wallet creation, payouts) | `P13_LANE.md`, parent brief |
+| E12 | Money: kobo as decimal string, NGN only; cursor pagination; `Idempotency-Key` on money-moving POSTs; error envelope with `requestId` | contract conventions |
+| E13 | The lane never merges, never signs off its own work, never takes a production or real-money action | standing rules |
+
+### 14.2 Assumptions (made here; the reviewer may overturn them)
+
+| Id | Assumption | If wrong |
+|---|---|---|
+| A1 | Next.js App Router on Node 24 and React 19 is acceptable for `apps/web` (the legacy already uses Next 15 and React 19) | A Vite SPA changes §3.1 and §5.5 (no middleware) |
+| A2 | Tailwind v4 with tokens as CSS variables | Stay on v3.4: a small change to the first commit of P13.1 |
+| A3 | `openapi-react-query` provides the "generated hooks" (types generated, hooks typed from them) | An orval/hey-api generator would add a second pipeline; the manifest and tests are unchanged |
+| A4 | Same-site topology (reverse proxy or `api.` sub-domain) is delivered by P15; locally a Next rewrite is used | Cross-site cookies would break D7; the API's CORS and cookie settings would need a decision |
+| A5 | Playwright reads email from Mailpit through the API's existing SMTP adapter; no API change is needed | A test-only mailbox endpoint would be an API change and needs P3's owner |
+| A6 | Chromium alone is enough for the exit criteria | WebKit and Firefox runs are added (Q11); `__Secure-` handling on localhost differs in WebKit |
+| A7 | The operations and schemas on this branch equal `main` at `031e4db` for P3 to P8 | The CI breaking-change check would already have flagged a difference |
+| A8 | Closed phases P3 to P8 are contained in `031e4db` as the map and the lead's notes say; this lane did not re-verify closure dates | A module's gate would be re-opened |
+| A9 | Legacy screen visuals are the baseline and only deliberate, listed changes are made | Q8 |
+| A10 | UI copy is English only (Nigerian English); no i18n framework in P13 | Adding i18n later touches every string |
+| A11 | Merchant dashboard must work from 360 px; platform console from 768 px | Q7 |
+
+### 14.3 Questions and decisions
+
+**Decisions the standing instruction lets this lane take (recommended option recorded; the reviewer may overrule):**
+
+| Id | Question | Recorded choice |
+|---|---|---|
+| Q1 | Close P13 when the ready modules are done, or only when every module is? | Only when every module is (§12.6); the lead may split the phase |
+| Q2 | One pull request for the lane or one per sub-phase? | One (PR #17), as the lane rules say, with reviewer checkpoints per module (§11) so the PR does not arrive as a single review |
+| Q4 | Same-origin proxy or `api.` sub-domain; and is the refresh route handler of §5.3 acceptable? | Same-origin proxy is the web's default and development setup; the sub-domain stays possible. Refresh handler to be proven in a P13.2 spike, with P15 told |
+| Q6 | Tailwind v4, `openapi-react-query`, Radix-based owned components, TanStack Table, Vitest and Playwright | As §3.2 |
+| Q9 | Third-party scripts (analytics, chat widgets) | None in P13; CSP stays strict |
+| Q11 | Cross-browser end-to-end | Chromium only for the exit criteria; others after P13.5 if the owner's users need them |
+
+**Questions only the owner can answer** (the form is `docs/business/P13_OWNER_FRONTEND.md`; form items F1 to F5 are Q3, Q5, Q7, Q8 and Q10 below, and F6 is free text; no answer is assumed):
+
+| Id | Question |
+|---|---|
+| Q3 | The legacy "Charges" page: what is it for, and does it become anything beyond package fee rules? |
+| Q5 | Merchant-side collection recording on the web (G1): keep it for staff with a permission, which needs a new P8 endpoint, or let agents record on mobile and the web only approve? |
+| Q7 | Which devices and browsers must the web support, and does the owner use the dashboard on a phone? |
+| Q8 | May the interface be visually modernised, or must it look like today's? Does the owner want to see each module before it ships? |
+| Q10 | Are CSV or PDF exports, printing and copy of customer data wanted in the first release? |
+
+**For other lanes** (sent only after approval of this plan): G1 (P8 and the lead), G2 (P6 and P8), G3 and G4 (P10), schema confirmation (P9), topology (P15).
+
+### 14.4 What the reviewer is asked to decide
+
+1. Does this plan's scope, gating rule and sequence match the intent of the lane (§1, §6, §11)?
+2. Is the operation manifest with a deny-list an acceptable control for "never expose a switch P9 keeps off" (§5.4)?
+3. Is a separate `web-e2e` workflow acceptable (§8.3), given three lanes edit `ci.yml`?
+4. Are the assumptions in §14.2 acceptable, in particular A1 to A5?
+5. May implementation begin with P13.1 and P13.2 once authorised in writing, with the checkpoint structure of §11?

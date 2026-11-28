@@ -25,3 +25,12 @@
 | Cross-phase validation | P14 |
 
 A phase that needs a change to something it does not own **submits it to the owner as a reviewed contract change**. It does not edit the owner's object in its own migration.
+
+## 2. Decisions
+
+### D-01 Worker concurrency
+
+**Decision.** There is no universal "exactly one worker" rule. Concurrency safety is established at the level of the job and of the business operation: atomic claim, defined lease and expiry where needed, idempotent handling of duplicate delivery, one logical result per billing period and subscription, atomic financial posting, safe retry after an interrupted or uncertain run.
+**Temporary precaution.** Until P10 demonstrates its own overlap safety, P15 may deploy the **billing workload** as one instance with stop-then-start releases. This is an operational limit on one workload, not the architecture.
+**P10 must demonstrate** (in CI, against database state, not process exit codes): different workers claiming different jobs; two workers competing for one job; duplicate delivery; retry after an interrupted run; termination mid-process; two attempts on the same subscription and period; rollback and recovery.
+**Owners.** P9 the claim and payment-processing guarantees. P10 billing idempotency. P15 runtime concurrency settings and deploy order. P14 the cross-phase concurrency scenarios.

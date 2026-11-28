@@ -476,3 +476,52 @@ Minor checks only, in a container, while writing: `docker compose config`, `cadd
 | 7. **Close condition 12** in the P9 plan only when steps 1–5 are done; the lane sends the evidence list to the P9 lane and the project lead; **P15 does not mark P9's condition closed** | project lead | the P9 plan's own entry |
 
 Closing the accounts must not precede step 3, since a closed account's key might still authenticate for other calls; revocation first. The dates of both steps are recorded against the cutover (§15) because **the legacy system, frozen, would fail at TransactPay once its keys are revoked, which is the intended end state** [E: TARGET_ARCHITECTURE §27, "harmless while frozen"].
+
+## 15. DNS cutover and legacy decommissioning (gated)
+
+**Every step in this section is a production or third-party action and is gated: none is taken without a separate, written approval for that step (E19).** The lane writes the plan and the runbooks (`CUTOVER.md`, `LEGACY_DECOMMISSION.md`) and rehearses what can be rehearsed on staging. The people who act are the project lead and the owner, who holds the registrar (Namecheap, TARGET_ARCHITECTURE §29).
+
+### 15.1 Preconditions for the cutover (all must be true and recorded)
+
+1. P14 closed: the BR traceability report complete, the security review done (it must include this lane's infrastructure) and **the owner has signed UAT** [E: RESTRUCTURING_MAP P14].
+2. Production exists and has been proved by the lane's rehearsals: the release pipeline (§11), a **rollback rehearsal** passed, the **restore drill** passed with measured RPO and RTO within the owner's 5 minutes and 1 hour (§8.4b), every alert fired once (§9.4), the key-rotation drill done (§7.4).
+3. Conditions 9 and 10 of P9 are met in production: the bootstrap and `worker-role.sql` outputs recorded, the separation test of §5 passed in the production topology.
+4. **Paystack:** the live account approved, custody confirmed in writing with Paystack and a lawyer (P9 cond. 11), Paystack's category and customer requirements settled (cond. 3), the webhook URL and signing secret set, the allowlist re-read against Paystack's current documentation (§10.2). **Wallet creation and payouts remain off until their own gates** (E17): the cutover does not switch them on.
+5. TransactPay keys revoked (§14 step 3).
+6. The first-use obligations of earlier phases: the audit-purge operator machine and the hardware rehearsal of the report handover done (P5 closure note: required before the first real handover).
+7. **Go/no-go meeting recorded** with the owner and the project lead, naming the cutover window and the person who runs each step.
+
+### 15.2 What the cutover is [E18, R]
+
+Because nothing is live (BR-1.1, 1.2) and there is **no data migration** (§25), the cutover is the switch of names and the end of the old system, not a data move.
+
+1. **A week or more before:** lower the TTL on the records to be changed to a short value (for example 300 seconds), so a switch and a switch back are fast. Done by the owner at the registrar's DNS panel; the lane supplies the exact records.
+2. **Window:** announce to the (very few, since nothing is live) users; place the old site in its frozen/maintenance state.
+3. **Point `alphakolect.com` and `api.alphakolect.com`** (OPEN-17) at the new proxy's address; **do not touch** the records that belong to mail and to the other clients' sites (§15.3).
+4. Wait for certificate issue on the new proxy (it needs the DNS to resolve to it; staging proves the process, but a first issue in production is a real event); verify with the smoke checks of §11.3.
+5. **Hold** for a stated period with the old system still intact but unused.
+6. **Rollback until step 7:** put the old records back (fast, because of the short TTL). The old system's state is unchanged, since it was frozen, not modified. **After real customer money has entered the new system, rolling the names back would hide that money from the people who hold it**; so the plan says, in the runbook, that after the first real deposit a rollback is an incident decision by the project lead and the owner, not a switch. [R]
+7. After the hold, **end of cutover**: raise the TTL back to normal; the legacy decommission (below) becomes possible.
+
+### 15.3 Email and the other tenants of the old host
+
+The owner's sender domain `paxalphaltd.com` and the platform's own mail (verification and reset messages, ADR-14 D1) depend on the SMTP provider and on **SPF, DKIM and DMARC records** that must be correct before the first real message. The old host also serves **other clients' websites and mail** (OPEN-18, "out of scope; not migrated"). Therefore:
+
+- No DNS record outside AlphaKolect's own names is changed by the lane. An inventory of the zone (every record, who uses it) is made **first**, by the owner at the registrar, and the cutover changes only named records.
+- The old VPS **is not switched off** by this plan, since other clients use it. Only AlphaKolect's components are removed from it, and only when the owner has settled OPEN-18's scope [Q-O7].
+- Whether the new system's mail is sent from a new domain or the owner's existing one, and who sets up the DNS records for it, is a [Q-O8]; this plan assumes the SMTP provider's own records are added to the AlphaKolect domain and not to `paxalphaltd.com`'s zone. [A]
+
+### 15.4 Decommissioning the legacy system
+
+Order, each step separately approved and recorded:
+
+1. **Before touching anything:** a final **backup of the legacy database and application files**, stored encrypted with the owner, and a written list of what it contains. It is expected to hold the records behind the roughly 197 fake-signup virtual accounts and the four verified test merchants (§25 step 5; BR-2.4, OPEN-14) [A: not inspected], and the old checkout has a `backups/` directory that may hold database or mailbox archives and whose web exposure was an open item in the recovery baseline (`RECOVERY_BASELINE.md`, open item 2) [V that the item is open]. **How long that backup is kept, and who may read it, is a [Q-O9]**; no deletion before the owner answers.
+2. Stop and disable the PM2 processes `alphaweb-backend` and `alphaweb-frontend` (RECOVERY_BASELINE) [V], keeping them stoppable and restorable until the hold ends.
+3. Remove AlphaKolect's Nginx sites and any scheduled jobs; leave other clients' sites untouched [Q-O7].
+4. Revoke every remaining credential the legacy system held: database passwords, JWT secret, mail credentials, GitHub deploy keys, SSH keys of people who no longer need access; confirm the security track's SEC items are closed.
+5. **Legacy code:** `legacy/` stays in this repository as the behavioural reference until the new system "has run in production for an agreed period" (§26 step 5); that period is a [Q-L9]. **The git-history purge** of secrets and PII (§26 step 4) is **its own owner-coordinated step**: it rewrites history and force-pushes, which the lane does not do, and which would invalidate every open pull request, including this one. It is listed here so it is not forgotten and is **not** part of P15's technical completion.
+6. Record the date, the person, the evidence and the state of each item in `LEGACY_DECOMMISSION.md`.
+
+### 15.5 What is in the lane's hands and what is not
+
+The lane can finish: the runbooks, the rehearsed steps on staging and the checklists. It cannot: change a DNS record, stop a process on the old host, revoke a key at a third party or delete anything there. P15 is **technically complete** when the runbooks and rehearsals are accepted by the reviewer; the **release** (cutover and decommission) is complete only when each approved step above has its recorded evidence.

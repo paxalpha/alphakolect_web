@@ -412,3 +412,28 @@ Every new route is declared in the route registry and so enters the **route-pari
 **Privacy position.** P12 stores: recipients' email addresses for up to 30 days in delivery rows (and permanently as a hash in suppressions); notification text without personal detail; ticket text, which is whatever a person writes; documents of the three enabled purposes; tiers and limits, which are business data. It stores **no identity-document or biometric data**. The plan treats NDPA 2023 (the Nigeria Data Protection Act) as the governing law for the privacy form that must precede any identity collection: lawful basis, minimisation, retention, cross-border storage (the storage region, Q2), and the data subject's rights are the headings that form must cover. This is a planning note, not legal advice; whether a data-protection officer or a registration with the regulator is needed is a question for the owner and counsel (Q10).
 
 **Secrets.** Email provider keys, the webhook secret, storage keys and the encryption key for R1 option (b), if ever adopted, live only in the deployment secret store; `.env.example` lists names; startup validation refuses to boot without them where the feature is on; rotation steps go in the §22 runbook as part of the P12 closure; gitleaks keeps scanning, and the stand-in keys in CI are visibly CI-only strings (the existing pattern).
+
+## 8. Failure and retry, in one place
+
+Detail is in §4; this table is the reviewer's checklist. "Lease" means the P9-R3 rule: one row at a time, a lease shorter than the work, a call with an effect starts only if it can end within the lease.
+
+| Failure | Result | Recovery |
+|---|---|---|
+| The API crashes after the business transaction, before any mail | none lost: the event is in the same transaction (E1) | the relay claims it |
+| The API rolls back | no event exists | nothing to send |
+| A worker dies holding a lease | the row is unclaimed after `lease_until` | another worker claims; the unique delivery key makes a repeat harmless |
+| The provider times out | delivery `unknown` | retried once with the provider's idempotency key (A1), else once and marked `possibly_duplicated` per template policy |
+| The provider rejects permanently (invalid, suppressed) | `rejected` with a code | no retry; a hard bounce suppresses |
+| The provider is down for hours | deliveries stay `pending` with backoff | retried until `max_age`; then `dead` and an alert; a time-sensitive template (a reset link) is dropped as expired, not sent late |
+| Rendering throws (a template bug) | the delivery is `dead` at once | alert; a fix and an audited re-queue |
+| A webhook is lost | a delivery stays `sent` rather than `delivered` | harmless; a nightly task marks `sent` rows older than 7 days `delivered_unconfirmed` |
+| Storage is down during an upload | the client's upload fails, the row expires in an hour | the client asks again |
+| The validator crashes mid-file | the row stays `uploaded` | the lease expires; another validates; validation is idempotent (copy then delete, in that order) |
+| The copy succeeds and the delete of quarantine fails | an orphan quarantine object | the 24-hour lifecycle rule and the orphan sweep |
+| A signed URL is requested for a row being erased | refused: the state is not `available` | none |
+| `reserve_limit` fails (a lock timeout) | the order is not created and the caller gets a retryable error | the client retries with the same idempotency key |
+| An order's outcome is lost | its reservation stays | the order's own `unknown` resolution (TA-8) settles it; the nightly recheck alerts on drift |
+| The scheduler is down | tasks run late, not twice | the first pass after recovery runs each due task once |
+
+**Poison handling summary:** an item that cannot succeed is parked `dead` with a code, counted, alerted, never retried automatically, and re-queued only by an audited human action.
+

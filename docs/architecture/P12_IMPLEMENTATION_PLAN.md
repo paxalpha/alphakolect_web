@@ -486,3 +486,30 @@ P12 is **technically complete** when every item below is true on one head of PR 
 | AC15 | OpenAPI is regenerated; the contract breaking-change check passes; gitleaks passes; format, lint, typecheck, test, concurrency and build pass | CI on the head |
 | AC16 | The plan's decisions (§3), the runbook entries (rotation, provider switch, dead-letter handling, storage lifecycle rules) and the closure record are written | documents in the PR |
 
+## 11. Dependencies, pinned commits and cross-lane interfaces
+
+### 11.1 Dependencies
+
+| Depends on | State at 2026-11-28 | Pinned |
+|---|---|---|
+| P5 audit and authorization foundation | closed; `feat/p5-authorization-audit` is an ancestor of `main` (verified) | on `main`, base `031e4db` |
+| P9 payments (the worker pattern, `payments.create_order`, the order states, the webhook pattern) | TransactPay version **merged** in `main`; the **Paystack switch is PR #13, a draft**, head `7a80448` (`feat/p9-paystack`); P9 itself is not formally closed by the project lead | `031e4db` for the merged code; `7a80448` for Paystack assumptions |
+| P10 billing (changes `create_order` for the subscription reservation, P10-14; owns billing notification wording) | plan and work in `feat/p10-billing-paystack`, head `ee42e1d`; unmerged | `ee42e1d` |
+| P11 loans and investments (a documents purpose for loan papers; loan-decision notifications) | branch `feat/p11-loans-investments` at `63a8b79` carries **no P11 plan yet** (the tree holds P5 to P9 plans only) | `63a8b79` |
+| Email provider and storage provider (E9) | **not chosen** | Q1, Q2 |
+| Paystack's written answer on identity | requested 2026-11-28, **reply awaited** (`docs/business/P9_PAYSTACK_REQUIREMENTS_REQUEST.md` on the Paystack branch) | gates identity collection only |
+
+### 11.2 Interfaces shared with other lanes (reviewed before anyone integrates, E12)
+
+| Interface | Owner of the change | Other lanes affected | Rule |
+|---|---|---|---|
+| `payments.create_order` gains the `reserve_limit` call and the completion path calls `settle_limit` | the P9/P10 side holds the function, P12 owns the two KYC functions | P9 (Paystack, #13), P10 (reservation) | **G8:** three lanes edit one function. P12 does not edit `create_order` on its branch until P9's Paystack change and P10's reservation are merged, or the parent rules a merge order. P12 ships and tests the two KYC functions and a **contract test double** for the call. The integration is its own small reviewed change |
+| `jobs.event_types` and `notifications/rules.ts` | P12 owns; P10 and P11 add rows | P10, P11, P7 | additions by reviewed change; the P12 guard tests apply to them |
+| Documents purpose registry | P12 owns; P10 writes invoices, P11 enables a purpose | P10, P11 | a purpose is enabled only by a reviewed change with its retention class |
+| `worker.ts` | shared entry | P9 (`PaymentsWorker`), P10 (billing run) | P12 adds passes without changing P9's; a test starts the loop with each pass failing in turn to prove one pass's failure does not stop another |
+| The audit purge's entry point | P5 | none | unchanged (§4.7); a change is a reviewed P5 interface change |
+| `.github/workflows/ci.yml` | shared | all lanes | the MinIO service and env additions are one small change, reviewed with the first documents commit |
+| `packages/contracts` | shared | all | additions only; breaking-change check |
+
+**What P12 does not assume of P9 on `7a80448`:** the shape of `create_order` after the Paystack change. The plan pins the *current* merged signature and re-reads it when P9's Paystack branch is merged; any difference is a revision of §4.5.4 before code.
+

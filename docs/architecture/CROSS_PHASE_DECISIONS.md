@@ -71,3 +71,15 @@ A phase that needs a change to something it does not own **submits it to the own
 **Decision (critical).** P9 owns P9-35 and the definition of business account 1100. Three records must not be conflated: the provider's transaction record, AlphaKolect's ledger, and the provider's settled or available balance. A payment notification is not proof of availability, and the ledger is never adjusted merely to match a balance.
 **P9 documents before P10 builds on it:** what 1100 represents; which events raise and lower it; what happens before settlement and how a delay is shown; how provider differences are detected and resolved; how reversals and refunds appear; which component is authoritative for each balance.
 **Scope of the gate.** Only P10 work that **posts to, relies on or changes 1100** is gated. Billing design and implementation that does not depend on settlement semantics continues. P10 must name this dependency and must not infer the account's meaning from its number.
+
+### D-09 Money primitives
+
+**Decision.** One canonical backend implementation of financial arithmetic: integer minor units for NGN, rounding and validation centralised, currency and precision explicit. The client formats for display only and never supplies an amount the API trusts for posting. P14's inventory confirms whether a shared package already exists before any lane adds another; **owner: the existing owner found by that inventory, otherwise P6 (ADR-11 is the ledger's)**. P13 uses presentation-only formatting.
+
+### D-10 Outbox restore and replay
+
+**Decision.** Safe at-least-once with durable deduplication, not a promise of exactly-once. P12 owns durable event and delivery deduplication and states where it happens and how long its state lives. P15 owns the restore and replay procedure and never blindly replays pending rows. P14 validates duplicate-delivery after a restore. Purge reminders: P12 owns the logic and policy, P15 only the transport.
+
+### D-11 Integration strategy
+
+**Decision.** A **parent-owned temporary integration branch**, created only when the first implementation units are ready, from `main`, merging reviewed phase heads in the dependency order of section 4, recording every integrated SHA. Phase branches and PR bases are not changed. It is for integration testing only and **authorizes no merge, deploy or provider action**. Not needed to approve documents; not created now.

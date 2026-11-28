@@ -535,3 +535,19 @@ The order is dependency-first, each step a migration with its tests, or a small 
 
 Each step's own plan note (files, migration name, tests) goes in its first commit, and every step ends with its CI run read. Steps 1 to 5 can be reviewed as one batch, 6 alone, 7 to 11 as another, since a reviewer's time is a cost too; the reviewer may say otherwise.
 
+## 13. Closure and release
+
+**Closure of the build** is AC1 to AC16 on a head, the CI run read, and the independent reviewer's gate verdict recorded; AC11 may stay named open if step 12 waits on other lanes. As in P5 to P9, the project lead records the closure; the lane never signs off its own work.
+
+**A phase can be complete while its release is blocked.** The release blockers, none of which the lane can lift:
+
+| Blocker | What lifts it |
+|---|---|
+| No production email provider | Q1 answered; the adapter built and its stand-in contract run against the provider's sandbox; SPF, DKIM, DMARC published (P15) |
+| No production storage | Q2 answered; the bucket, policy, lifecycle rules and credentials (P15) |
+| No scanner | Q2; until then `scan_status` stays visibly `not_scanned` |
+| No real limit figures | Q3; `KYC_LIMITS=enforce` only with owner-approved tier values |
+| Identity collection | Paystack's written answer, the owner's privacy form, a retention rule (Q4), the reviewer's ruling, then a separate change enabling a purpose and its requirements |
+| `create_order` integration | step 12 |
+| An unattended purge | not planned (Q-R2) |
+| Alert rules and paging | P15 consumes the lines and counts P12 emits |

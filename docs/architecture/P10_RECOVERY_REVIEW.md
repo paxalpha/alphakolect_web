@@ -6,6 +6,8 @@ document, and it goes to the independent reviewer before any code.
 **Why a review first.** The plan on `feat/p10-billing` (revision 8, 1,283 lines, six plan reviews and the owner's answers) was written around **TransactPay**. It assumed a provider call to charge a subscription, with its own finality rules, status table and reversal window. The owner has since decided
 (Paystack form Q5, 19 November 2026) that **a subscription payment is a book entry between two wallets, with no provider call**. That does not delete a section of the plan; it changes what the charge *is*, and everything built on the charge's lifecycle with it.
 
+> **Answered by revision 9 (`P10_IMPLEMENTATION_PLAN_REV9.md`, 28 November 2026).** Revision 9 adopts this review's direction and **corrects or adds eleven points** after reading the code (its §1, C1 to C11): the lock acquisition must be one sorted call over both ledgers (§4.4); the ledger's own non-negative rule already backs the sufficiency check (§4.3); the reconciler's sum needs both wallets active (§2.1); a trigger for restore is needed (§4.5); a business may have no wallet; and P10 changes no P9 object at all. This review stays as written.
+
 ## 1. The baseline, as it stands
 
 | | |

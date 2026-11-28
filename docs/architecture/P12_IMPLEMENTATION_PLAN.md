@@ -105,7 +105,7 @@ Four kinds, kept apart so the reviewer can see what is binding.
 | D9 | Template engine | Code-defined templates, one module each, with a zod schema for their parameters, plain text first (HTML arrives with the provider), the version stored in the delivery row; no third-party templating engine. | Smallest surface; typed parameters; snapshot-testable. |
 | D10 | Outbox payloads | Ids and a small allow-listed parameter set only. No personal details beyond the recipient's address, no amounts beyond what the template needs. A guard test over the event catalog, as P7 did for audit summaries (TA-14). | E8; keeps the outbox out of the personal-data retention problem. |
 | D11 | Retention | In-app notifications 90 days after read (180 unread); delivery and outbox rows 30 days after a terminal state; poison rows 90 days. | Bounded growth; none of this is a money record. Q4 confirms with the owner. |
-| D12 | Permissions added | `merchant.support.create`, `merchant.support.read`, `platform.support.read`, `platform.support.manage`, `platform.kyc.read`, `platform.kyc.review`, `platform.kyc.tiers.manage`, `platform.documents.read_private`, `platform.notifications.operate`. | §6.1. Each goes through the P5 catalog and the matrix tests. |
+| D12 | Permissions added | `merchant.support.create`, `merchant.support.read`, `merchant.kyc.read`, `merchant.kyc.request`, `platform.support.read`, `platform.support.manage`, `platform.kyc.read`, `platform.kyc.review`, `platform.kyc.tiers.manage`, `platform.documents.read_private`, `platform.notifications.operate`. | §6.1. Each goes through the P5 catalog and the matrix tests. |
 
 ### 3.3 Assumptions (stated, unverified; each has a way to be checked)
 

@@ -1,6 +1,6 @@
 # P12 lane: Platform services
 
-**Opened:** 29 November 2026. **Branch:** `feat/p12-platform-services`, from `main`. **Pull request:** a draft, based on `main`, so it shows only this phase's work. **Status:** not started; the plan comes first and goes to the independent reviewer before any code.
+**Opened:** 29 November 2026. **Branch:** `feat/p12-platform-services`, from `main`. **Pull request:** a draft, based on `main`, so it shows only this phase's work. **Status:** the plan is drafted (`docs/architecture/P12_IMPLEMENTATION_PLAN.md`, revision 1, 2026-11-28) and awaits the independent reviewer; no code exists. The owner's questions are in `docs/business/P12_OWNER_PLATFORM_SERVICES.md`. Where the lane note and the plan differ, the plan governs: it adds the audit-purge reminder and announcements and FAQs (plan §1, §2.1).
 
 **The scope, from the restructuring map:** Notifications, the transactional outbox, the email provider behind a port, private documents (signed, expiring access, file validation), KYC tiers and limits, and support.
 

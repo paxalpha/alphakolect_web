@@ -174,3 +174,37 @@ All dates are WAT (Africa/Lagos, UTC+1, no daylight saving; ADR-11). A "day" is 
 | `exempt` | the same, for a paid invoice | `exempt` | `waived` |
 
 **Nothing else changes a state.** Rev 8's `waiver_pending` and its transitions are void (Appendix A): an exemption and a charge each hold the business's billing row for update, so one commits first and the other sees it; there is no money past a point of no return.
+
+### 5.2 Prices (BR-10.1, 10.2, 12.2; Q8, Q9, F3)
+
+- **`billing.price_lists`** (a version, a start date, its author) and **`billing.price_tiers`** (each band and its price in kobo), seeded from BR-10.1: 1 to 3 agents ₦5,000; 4 to 6 ₦10,000; 7 to 10 ₦15,000; 11 to 20 ₦40,000; 21 or more custom.
+- **A price change is a new version,** never an edit to one in force. Its start date is at least 30 days away (Q8); a version that has not started can be withdrawn. A database check makes the bands cover 1 to 20 with no gap or overlap.
+- **A business is charged the version in force on its billing date** (Q8). The version in force 30 days ahead is always known, so the 7-day warning can always state it.
+- **The custom price** for 21 or more agents is `billing.custom_prices`, per business, versioned. On a date with 21 or more agents and no price, no invoice is issued; the date is recorded unbilled with the reason `awaiting_price`; the business is listed for the platform team (Q9); billing starts at the first date after the price is set (F3). A custom price applies only on a date with 21 or more agents.
+- **An invoice records the version, band, price and agents it used,** so a later price change never alters it.
+
+### 5.3 Billable agents (BR-10.6a; Q2, Q4, N2; P10-7)
+
+- **An agent is active** if, in the window, an agent-audience session was created for its membership (a sign-in to the mobile app), or it recorded a collection (`savings.collections.agent_membership_id` at `created_at`, whatever the collection's later status). Both come from rows that exist already; nothing is added to the sign-in or collection paths, and no `tenancy.agent_activity` table is kept (a departure from TARGET_ARCHITECTURE §11, recorded in rev 8 and unchanged).
+- **The window** for billing date D is activity strictly after D 00:00 minus 15 days and before D 00:00. Activity exactly 15 days before D does not count; activity on D belongs to the next date.
+- **A guard test pins the evidence** (rev 8 §3.3): no function or migration deletes from `identity.sessions`, `tenancy.merchant_memberships` or `savings.collections`, and only the agent sign-in creates an agent-audience session.
+- **A deactivated agent** cannot sign in (BR-10.6b, since P4) and is billed by the activity rule alone. **With no active agents** the business pays the lowest band (Q4). **An invoice stores the count and the agents counted.**
+
+### 5.4 Billing dates, the run and the upcoming charge (Q3, Q7, Q12, F2, F4, F6, G1; P10-19, P10-26)
+
+**Dates.**
+- **No date exists before billing is first switched on.** Switching on for the first time sets each business's first date to the later of `trial_ends_on` and the switch-on day (Q12), in the switch-on's own transaction, holding the settings row for update. A business confirmed after the first switch-on gets `trial_ends_on` as its first date when its row is created.
+- **Later dates come from the anchor.** The first date's day of the month is `anchor_day`; each later date is that day of the following month, or that month's last day if shorter (Q3). Every date is computed from `anchor_day`, never from the previous date, so the day never drifts (anchor 31: 31 January, 28 or 29 February, 31 March). The anchor survives exemptions, deactivations and switch-offs.
+
+**When a date is decided.** Each date D has one **decision moment** m(D): the first moment of day D at which billing is on (D 00:00 if it was on when the day began; the switch-on moment if it was switched on during D; none if it was off for all of D, F6 and Q12). D is invoiced only if, at m(D):
+1. the business is not deactivated, by `billing.lifecycle_history` (G1);
+2. the business is not exempt, by `billing.exemption_history`;
+3. a price exists (with 21 or more agents, a custom price set before m(D), F3).
+
+Otherwise D is unbilled with the first reason that applies: `billing_off`, `deactivated`, `exempt`, `awaiting_price`. **Rev 8's fourth input, the worker's runtime guard (`billing.guard_history`) and its reason `charges_held`, are void** (§9): a charge no longer depends on a worker's environment or a provider's capabilities, so nothing about the worker's state can change what a date means. **Every input is recorded history** written in the same transaction as its change (`billing.switch_history`, `lifecycle_history`, `exemption_history`, custom-price versions), so D's outcome depends only on what was true at m(D), never on when the run happens to process it. The same history processed at different times gives the same rows (a test).
+
+**The run decides D only once m(D) has come,** or once D has ended with billing off. A date on a day still in progress with billing off waits, since billing may be switched on that day. The cases rev 8 settled all hold: a delayed run invoices late for the date's own window and version; an intentional pause (billing off, deactivated, exempt at m(D)) is never invoiced, even if the state changes before the run gets to it; an exemption after m(D) waives the invoice (issued `waived` if processed after).
+
+**The run** is one database function per business, with no lease and no claim (review decision 5). A worker task finds businesses with a date ready (`next_billing_on` reached) and calls the function for each, one transaction each, skipping a business whose row another run holds (`FOR NO KEY UPDATE SKIP LOCKED`). In one transaction, holding the business's `merchant_billing` row: decide the date; if invoiced, count agents for D's window (never "now"), pick the band and the version in force on D; insert the period row; move `next_billing_on`. The row lock serializes runs for a business and the primary key refuses a second row for a date, so a repeated run, or two at once, produce one row per business and date (a test). A business several dates behind gets one row per date; more than one late invoice at once is listed for the platform team. A business with no date yet (billing never switched on) is not touched; the preview computes without writing.
+
+**The upcoming charge (Q7).** From 7 days before `next_billing_on`, `GET /v1/merchant/subscription` returns `upcoming`: `billingOn`; `agentsSoFar` (the count for the window ending now, marked an estimate); the band and version in force on that date; the amount, or `awaitingPrice: true`; and `walletShort`, whether the Live wallet's balance is below what is owed for months not held plus the upcoming amount (the shortfall that would suspend, G2). A held month is shown separately as owed. It is not shown while billing is off or the business is exempt. With no wallet, it says so (H1).

@@ -68,3 +68,55 @@ The lane's gate holds: no BVN or other identity collection until Paystack answer
 | G7 | The limit model has **inflow** limits and a **maximum balance**, but money arriving by bank transfer cannot be refused by AlphaKolect. | A real design gap: §4.5.4, Q3. |
 | G8 | Three lanes edit `payments.create_order`: P9 on Paystack (PR #13), P10 (the subscription reservation, plan P10-14), and P12 (the limit check). | A shared-interface review before any lane integrates (§11.2). |
 | G9 | `identity` emails carry raw single-use tokens; an outbox row holding one in clear text would put a credential at rest in a table that is retained and readable by a worker role. | §4.1 R1: encrypt or defer; the identity emails move last. |
+
+## 3. Decisions: established, recommended, assumed, asked
+
+Four kinds, kept apart so the reviewer can see what is binding.
+
+### 3.1 Established (already decided in an approved document; P12 follows)
+
+| # | Decision | Source |
+|---|---|---|
+| E1 | Outbox pattern: the domain event is written in the **same transaction** as the change; a worker delivers. | TARGET_ARCHITECTURE §14; TA-10 ("audit and outbox writes join the transaction"; no network call while a transaction is open) |
+| E2 | Email through a **transactional provider** on a sending subdomain with SPF, DKIM and DMARC, not the shared VPS Exim. Templates versioned; no secrets or OTPs in logs. | §14, §22, §27 |
+| E3 | The worker is a second entry point of the API, connects as `alphakolect_worker`, claims work with leases (`FOR NO KEY UPDATE SKIP LOCKED`), one row at a time, and calls only narrow functions. **No pg-boss.** | P9-1, P9-R1, P9-R3 (on `main`); TA-11 |
+| E4 | Private object storage, upload by pre-signed request with a size and MIME allow-list, a `documents` row (owner, tenant, purpose, checksum), access by a **short-lived signed GET after an authorisation check**, never served from the API filesystem; an optional malware scan job. | §15, S7 |
+| E5 | Merchant tiers with limits (daily and monthly inflow and outflow, maximum balance) **as data**; `kyc_requests` with documents reviewed by **verification** platform staff; approval changes the tier; **limits are enforced in payments before a payment order is created.** | §13 |
+| E6 | Platform staff see a business's customer or money records only with a granted permission; every platform-staff read of private data is a **sensitive read** with its own audit event. | BR 3; BR-3 in P5; ADR-16 |
+| E7 | No identity data: no BVN, NIN, ID image, selfie or similar until Paystack answers in writing and the owner approves a privacy form. | the lane gate; P9 condition 3, P9-23 |
+| E8 | The activity record keeps 2 years (D9) and is purged by `audit:purge`; money records are never deleted (BR 11.1, 11.2); a customer's personal details are removed on request but money records stay (BR 11.3). | BR 11; §16 |
+| E9 | The provider choices for email and storage are the son's, with the owner's approval. | map §8 |
+| E10 | Anti-enumeration: a request for an unknown and a known account take the same time and give the same answer (D12). | ADR-14 D12 |
+| E11 | NGN only; WAT for dates and for the day and month boundaries of limits (ADR-11). | §18 |
+| E12 | Every shared interface, database change, ledger rule and security boundary is reviewed before another lane integrates it; every test runs in CI on the PR. | lane note |
+
+### 3.2 Recommended and recorded (choices that would go to the project lead; the standing instruction takes the recommended option, and the reviewer may overrule)
+
+| # | Decision | Recommended | Why |
+|---|---|---|---|
+| D1 | The relay's engine | Rows with leases in `jobs.outbox_events` and a `claim` function, polled by `worker.ts`; the loop gains a second task beside `PaymentsWorker`. | E3; one pattern, no new rights for any role. |
+| D2 | Events and deliveries are separate | An outbox event says *what happened* (a closed event type plus ids). A **dispatcher** turns an event into zero or more **deliveries** (an in-app row, an email) by rules in code. | A new channel or a template fix does not need a new event; retry and poison handling are per delivery, not per event. |
+| D3 | SMS and push | Not built; the channel column and the port shape allow them later. | §14 "later"; each needs a provider, consent and a privacy form. |
+| D4 | Storage API | S3-compatible: an object-store port over the S3 API (AWS SDK v3, pinned), with **MinIO in local compose and in CI** as the stand-in. | E4; keeps the provider choice open (Q2) without a rewrite. |
+| D5 | Upload path | Two keys. The client uploads to a **quarantine** key through a pre-signed POST policy (`content-length-range`, `Content-Type`, the key fixed by the server). A validation job reads the object, checks size, sniffs the type from the bytes, computes SHA-256, and only then copies it to its final key and marks the row `available`. | A MIME header and a file name are chosen by the client; only the bytes are evidence. |
+| D6 | Signed GET lifetime | 60 seconds by default, never over 300; issued per request after the policy check; `Content-Disposition: attachment`; the signature binds the key and the response headers. | A leaked link is useless almost at once. |
+| D7 | Limit counting | A per-subject, per-window **usage row locked `FOR UPDATE`** inside `create_order`'s transaction; reserve at creation, settle or release when the order ends. | Two concurrent orders must not each pass a limit the pair exceeds. |
+| D8 | Outflow versus inflow | **Outflow limits block** (payouts, transfers between wallets) at order creation. **Inflow limits and the maximum balance cannot refuse money** AlphaKolect does not control; they **flag**: the credit is recorded, the business is marked over-limit, verification staff are notified and may restrict outflows until review. The subscription charge (business to platform, P10) is **exempt** from outflow limits. | G7: refusing a bank transfer is not available to us. Q3 asks the owner. |
+| D9 | Template engine | Code-defined templates, one module each, with a zod schema for their parameters, plain text first (HTML arrives with the provider), the version stored in the delivery row; no third-party templating engine. | Smallest surface; typed parameters; snapshot-testable. |
+| D10 | Outbox payloads | Ids and a small allow-listed parameter set only. No personal details beyond the recipient's address, no amounts beyond what the template needs. A guard test over the event catalog, as P7 did for audit summaries (TA-14). | E8; keeps the outbox out of the personal-data retention problem. |
+| D11 | Retention | In-app notifications 90 days after read (180 unread); delivery and outbox rows 30 days after a terminal state; poison rows 90 days. | Bounded growth; none of this is a money record. Q4 confirms with the owner. |
+| D12 | Permissions added | `merchant.support.create`, `merchant.support.read`, `platform.support.read`, `platform.support.manage`, `platform.kyc.read`, `platform.kyc.review`, `platform.kyc.tiers.manage`, `platform.documents.read_private`, `platform.notifications.operate`. | §6.1. Each goes through the P5 catalog and the matrix tests. |
+
+### 3.3 Assumptions (stated, unverified; each has a way to be checked)
+
+| # | Assumption | Checked by |
+|---|---|---|
+| A1 | The email provider offers a signed delivery webhook (delivered, bounced, complained) and an idempotency key on send. | its documentation once chosen. Until then the port treats a send as `accepted`, `rejected` or `unknown`, as P9 does for money. |
+| A2 | The chosen storage supports POST-policy uploads with `content-length-range` and a presigned GET with response-header overrides. | Q2. MinIO and S3 do; others differ. If not, validation after upload (D5) still holds and the size is enforced by the validator. |
+| A3 | `main` merges P9 (Paystack) and P10 before P12's limit check meets `create_order`. | the parent's merge order; §11.2. |
+| A4 | A limit check needs only the business, the direction, the order kind, the amount and the window's totals. | `create_order`'s signature at the pinned commit; Paystack's own account limits are separate and unknown (Q3). |
+| A5 | An upgrade request needs no second reviewer (no maker-checker, as OPEN-6's default). | Q6. |
+| A6 | Order volume is small enough that a locked usage row per subject is no contention problem. | the concurrency suite in CI (§9). |
+| A7 | A 30-second poll is acceptable latency for email and notifications. | Q8; the interval is a constant. |
+
+The questions for the owner are in `docs/business/P12_OWNER_PLATFORM_SERVICES.md` (§14).

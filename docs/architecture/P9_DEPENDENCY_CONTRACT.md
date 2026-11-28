@@ -1,0 +1,35 @@
+# P9 dependency contract (what downstream phases may rely on)
+
+**Prepared:** 28 November 2026, P9 lane session, answering the work order of `CROSS_PHASE_DECISIONS.md` section 6 (decisions D-01 to D-11, `3965061`). **Plan and documents only: no code,
+no migration, no provider call.** It supersedes the list in `P9_CROSS_PHASE_CONTRACT.md` section 1 where they differ, and keeps that file's inventory of objects. Nothing here is approved by the
+reviewer; every pin is **a proposal for the reviewer to confirm** (`CROSS_PHASE_DECISIONS.md` section 5: a pin is a reviewed baseline, not the newest head).
+
+**Pin.** Code at `7a80448022bd88d4c34d99645b4066f0b18aaf9d` (CI green: run 46092610365). Documents at the head of PR #13 when a downstream lane reads them. Commits after `7a80448` on this branch touch only
+`docs/`. **A downstream lane pins the commit the reviewer has seen**, and is told of a change by a note in the PR #13 description and a revision-log row in the plan.
+
+**Status words.** `available` = built, tested in CI on the pin, in test mode; `available-with-constraints` = built, with a stated limit; `planned` = designed here, not built; `unresolved` = depends on a decision or an
+answer not yet given; `not-authorized` = must not be used or switched on without an authorization that does not exist.
+
+## 1. The contract table
+
+| # | Item | SHA | Status | Constraint, or what is missing | Consumers (class) |
+|---|---|---|---|---|---|
+| 1 | `PaymentProvider` port, `ProviderError` kinds, `Money` (integer minor units), types | `7a80448` | available | Paystack's answers are documentation-based; no live deposit seen | P10 (implementation-required) |
+| 2 | `PaystackProvider` and `FakeProvider` | `7a80448` | available-with-constraints | Paystack unproven by a deposit (conditions 1, 4); no transfer between accounts (`vaTransfer` false) | P10 |
+| 3 | Signed webhook `POST /v1/webhooks/paystack`; stored raw, confirmed with Paystack, never trusted alone | `7a80448` | available-with-constraints | Real tunnel header unproven (D2a); raw bytes must reach the API unchanged | P15 (implementation-required), P13 (contract only) |
+| 4 | Deposit credit path: `record_event`, once per `(provider, provider_tx_id)`, net of fee, Dr 1100 / Cr 2290 | `7a80448` | available-with-constraints | Balance and fee timing unproven (condition 4); **settlement semantics unresolved (item 9)** | P10 (for postings to or reliance on 1100) |
+| 5 | Payment orders: `payments.payment_orders`, `create_order`, `claim_orders`, `record_order`, state machine with `unknown` | `7a80448` | available-with-constraints | Built and tested with the Fake; **no caller exists**; payouts are off and `not-authorized` (item 13); the hook P10 and P12 integrate through is **planned** (section 4) | P10, P12 (implementation-required) |
+| 6 | The worker: `worker.ts`, claim, lease and claim-token pattern, provider-scoped claims, role `alphakolect_worker` | `7a80448` | available-with-constraints | One role today; the role matrix (D-07) is not written, so no lane may grant execute to it | P10, P11, P12, P15 |
+| 7 | Role bootstrap and `packages/db/sql/checks/worker-role.sql` | `7a80448` | available-with-constraints | The check confirms absence of table privileges and memberships; **it does not yet reject excess function privilege** (section 6) | P15, P14 |
+| 8 | Chart account 2290 and templates `wallet.received`, `platform.wallet_received` | `7a80448` | available | P6 owns the chart (D-06); P9's additions stand as built | P6, P10 |
+| 9 | **Settlement-aware reconciliation (P9-35)** | none | **unresolved** | Not designed to a decision, not built. Source of settlement information is a question for the reviewer and Paystack (item 6 of the sent email). Section 3 | P10 (only work that posts to, relies on or changes 1100) |
+| 10 | Definition of business account 1100 | none | planned | Defined in section 2 of this file, for the reviewer's confirmation; **gates P10 postings to 1100 only** | P10 |
+| 11 | Wallet creation | `7a80448` | not-authorized | Off; held until Paystack's written reply (condition 3) and D2b's authorization | P10, P12, P13 |
+| 12 | Customer Live wallets (`request_customer_wallets`) | `7a80448` | not-authorized | Executable by no running process; needs OPEN-12 and a migration | P11 |
+| 13 | Payouts and any order that sends money out | `7a80448` | not-authorized | `PAYSTACK_PAYOUTS` off and refused in production; fee, stamp duty and late reversal posting are P10's and do not exist | P10, P11 |
+| 14 | KYC and limits hook in the payment operation | none | planned | Defined in section 4; P12 builds the policy side against a double until P9 publishes it | P12 |
+| 15 | Merchant and platform HTTP operations for wallets, receipts, findings; `openapi/v1.json` | `7a80448` | available-with-constraints | Wallet shows "being set up" while creation is off; no `x-while-suspended` classification yet (D-05) | P13 |
+| 16 | Hostile-validation record | `47a0532` | available | Rows marked Gap are not yet tests | P14 |
+| 17 | Live money, custody, production migrations | none | not-authorized | Conditions 8 to 13 of plan §16.4 | all |
+
+**What would invalidate a pin:** a code change to anything in rows 1 to 8 (the reviewer's findings on PR #13 may cause one); Paystack's reply (items 3, 11); the P9-35 design (rows 4, 9, 10).

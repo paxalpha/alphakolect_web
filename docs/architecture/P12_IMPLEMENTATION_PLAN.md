@@ -649,3 +649,111 @@ A pinned SHA records which version P12 relies on; it does **not** put that code 
 - The outbound network: the worker needs egress to the email provider and the object store only.
 - Storage: one private bucket, a quarantine prefix with a 24-hour lifecycle rule, server-side encryption; owner-held DNS records for mail. All P15.
 - CI: one MinIO service container; no provider account, no third-party call.
+
+
+## 17. Hostile validation (added in revision 2, at the reviewer's request)
+
+**Rules.** Every test here runs in GitHub Actions on PR #16 against synthetic data, with MinIO and a stand-in provider as the only services: no production, no third-party system, no real provider or storage account, no deployment. Docker is used only for minor local checks. **A failed hostile test is a finding, recorded and fixed in the control; the test is never weakened, skipped or loosened to pass.** The same rule applies to every row of §9.
+
+**Evidence rule.** No test exists yet. Each row's *Evidence* column therefore says two things. *Now:* the fact at `031e4db` that makes the risk real (or the absence that makes it open). *At closure:* the named test, read from the CI run of the exact head SHA that is quoted in the closure record. A row is "evidenced" only by that run, never by this plan.
+
+**Reading the severity.** *Sev* is the harm if the control fails (H: money, credentials or another business's data; M: a business's own data or service; L: nuisance). *Lik* is how likely an attacker or a fault reaches it given the entry point (H: any signed-in user or any network caller; M: needs a role, a race or a fault; L: needs an insider or a provider failure). Each row gives its reason in a few words.
+
+Owner column: the phase that owns the control. "P12" means built and tested here; "P12 + Pn" means P12 provides the control and Pn must call it correctly.
+
+### 17.1 A. Input hostility: uploads and payloads
+
+| ID | Asset | Actor | Entry | Preconditions | Scenario | Control | On failure | Test | Evidence | Owner | Sev / Lik, why |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A1 | Storage and reviewers' machines | Signed-in business user | `POST /merchant/documents` then the store | an enabled purpose | upload an HTML or executable renamed `.png`, or a PDF with `/JS` or `/Launch` | POST policy fixes type; validator sniffs bytes; PDF token scan; `attachment` + `nosniff` | row `rejected` with a code; quarantine object deleted; nothing reaches `available` | fixtures in the documents suite against MinIO | Now: legacy took any file to a public directory (inventory §1.17). At closure: documents suite | P12 | H / H: any user, trivial to try |
+| A2 | Storage cost, validator | Same | the store | an open upload | exceed the size by lying in the request, or by uploading past the policy | `content-length-range` in the policy; `HEAD` size check against row and purpose | store refuses, or row `rejected` | oversize fixtures through a policy-bypassing client | as A1 | P12 | M / H |
+| A3 | Validator memory | Same | image or PDF body | none | decompression bomb, 20,000 × 20,000 PNG; a PDF with a huge page count | dimension and page caps read from headers before decode; streaming | `rejected`; validator bounded; worker survives | bomb fixtures with a memory-capped child | At closure | P12 | M / M |
+| A4 | Object keys, headers, other files | Same | file name field | none | `../../x`, CR/LF, RTL override, 10 KB name | name stored as sanitised metadata only; keys are UUIDs; name never in a header | name normalised or refused | name fixtures | At closure | P12 | H / M: traversal would be severe, but keys never carry the name |
+| A5 | Another purpose's rules | Same | purpose field | a disabled identity purpose exists | request `kyc_government_id` or an unknown purpose | closed registry; disabled purposes refused before a row exists | 4xx with a code, no row | registry test; enumeration test | Now: no registry exists. At closure: registry test | P12 | H / M: the gate itself |
+| A6 | Identity data gate | Developer or user | any field or column | none | a column, route field or purpose that can hold BVN, NIN, ID or selfie data | schema scan over column and field names; registry test; no such requirement seeded | the build fails | scan test over Prisma schema, contracts and registry | At closure | P12 | H / L |
+| A7 | Notification and email text | Another user, or an upstream bug | event payload, template params | an event type exists | an unknown key, a script or newline in a parameter, an oversized value, a malformed JSON | `enqueue_event` allow-list and type check; zod per template; subject and text built from typed params; header injection impossible because params never enter headers | enqueue raises (the caller's transaction fails visibly); dispatcher marks the delivery `dead` with a code | payload fuzz fixtures; header-injection fixtures | Now: `EmailMessage.subject` is a free string at six call sites. At closure: dispatcher and template suites | P12 | M / M |
+| A8 | Support ticket display | Business user | ticket body and subject | `merchant.support.create` | stored XSS or oversized text | plain text, length caps, control characters refused; web escapes (P13 obligation) | 4xx | contract test; P13 obligation recorded in §11 | At closure; P13 to prove escaping | P12 + P13 | M / H |
+| A9 | Provider webhook | Network attacker | `/webhooks/<provider>` | the URL is known | oversized, malformed, replayed or forged bodies | body cap, signature on exact bytes, 401 and nothing stored on failure | refused | forged, unsigned, replayed, oversized cases | Now: P9's webhook pattern is the model (P9-15). At closure: webhook suite | P12 | H / H: public, unauthenticated |
+
+### 17.2 B. Identity, authorization, tenant isolation
+
+| ID | Asset | Actor | Entry | Preconditions | Scenario | Control | On failure | Test | Evidence | Owner | Sev / Lik |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| B1 | A document | Business B's user | `POST …/access` or `GET …/{id}` | knows or guesses A's document id | read A's document | RLS plus the function's authority check; the answer is 404, not 403 | 404 | the generated tenant-isolation matrix over every new route, plus a direct case | Now: no documents. At closure: matrix | P12 | H / M: ids are UUIDv7, not secret, so the check must hold alone |
+| B2 | A signed URL | Anyone who sees a URL | the store | a URL was issued to A | reuse after expiry; reuse by another person; alter the key or a header | 60 s life; signature binds key and response headers; per-request issue; not logged or stored | store refuses | expiry against real MinIO signatures; altered-key and altered-header cases; log-capture | At closure | P12 | H / M: a URL in a browser history or a log is the realistic leak |
+| B3 | Platform-staff reads | A staff member | `access` on a business's document | without `platform.documents.read_private`, or outside a ticket or request they may read | read a business's papers directly | permission plus context rule; sensitive-read audit atomic with the issue | 404; no URL | with and without the permission; exactly one audit event per issue; the issue fails if the audit write fails | At closure | P12 on P5's class | H / L |
+| B4 | A ticket | Business B | ticket routes | none | list, read or reply to A's ticket; learn that it exists | RLS; 404 for another business's id; counts and lists scoped | 404 | the matrix, plus a count-leak check | At closure | P12 | H / M |
+| B5 | Internal notes | The requester | ticket read | internal notes exist | read platform-only notes | audience filter in SQL | none returned | requester read asserts zero internal rows, including via a message list and an attachment link | At closure | P12 | M / M |
+| B6 | KYC request and tier | Business user | request and review routes | a request exists | approve their own request; a platform person who is also a member reviews their own business; edit tier figures | permission checks; reviewer ≠ requester's identity; `platform.kyc.tiers.manage` only | refused with a code | role matrix; self-review case | At closure | P12 | H / L |
+| B7 | In-app notifications | Another user | list and read routes | none | read or mark another person's notification; a stale membership reads after removal | recipient is the identity; audience and tenant re-checked on read | 404 | matrix; removed-member case | At closure | P12 | M / M |
+| B8 | The worker's reach | A compromised worker | database | the worker role's credentials | read tenant tables or call an API function | no table privilege; functions act on the claimed row | permission denied | role-privilege test (as P9's) | Now: roles as built in P9 (`roles.sql`). At closure: P12 role test | P12 + P9 | H / L |
+| B9 | Authorization drift | A developer | new route | none | add a route without a declaration or permission | declarations and route-parity tests fail the build | CI red | the existing tests extended | Now: `authorization-declarations.test.ts` on `main`. At closure: CI | P12 on P5 | M / M |
+
+### 17.3 C. Concurrency and idempotency
+
+| ID | Asset | Actor | Entry | Preconditions | Scenario | Control | On failure | Test | Evidence | Owner | Sev / Lik |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| C1 | No duplicate notification when an **upstream operation is retried** (e.g. P10 retries a billing step that produces a notice) | A retry, a double click, a crashed-then-restarted job | `Outbox.enqueueWithin` | the upstream step is not idempotent in itself | the same business fact enqueues twice | `dedupe_key` is **required** and must be **derived from the business fact** (invoice id and template, ticket id and message id), never random or time-based; unique `(event_type, dedupe_key)`; a second enqueue returns the first event | one event, one delivery | replay the producer twice, with the first run committed, and again with the first rolled back; a **lint-style guard** that every `enqueueWithin` call passes a key built from ids | Now: `Mailer.dispatch` has no key, so a retried step sends twice. At closure: outbox suite; **P10 must prove its own producer's key** in its tests | P12 + P10, P11 | M / H: retries are normal |
+| C2 | Exactly-once-or-safe-duplicate semantics | A crash between provider accepting and the row updating | the relay | none | the provider sent the mail, the worker died before recording | delivery states `unknown`; retried with the provider idempotency key when available; per-template `duplicate_policy` of `retry` (resets, verification: a duplicate is safe) or `hold` (anything stating money: never auto-retried, a person looks) | no silent loss; at worst one duplicate of a safe template | crash injection between send and record, for each policy | At closure | P12 | M / M |
+| C3 | Two workers | Normal operation | the claim | two replicas | both claim the same row | `FOR NO KEY UPDATE SKIP LOCKED`, lease, unique delivery key | one wins | concurrency suite with N claimers | Now: P9's pattern on `main`. At closure | P12 | M / M |
+| C4 | Limit totals | A user with many parallel requests | `reserve_limit` | a limit of L | N parallel orders each below L whose sum exceeds it | locked usage row, fixed lock order | exactly the allowed number pass; a lock timeout is retryable | N parallel at limit N−1 | At closure; **needs step 12** | P12 + P9, P10 | H / M |
+| C5 | Limit totals under `unknown` | A timeout | order end | an order is `unknown` | resubmit to use the headroom | reservation held until the provider answers | refused | timeout case | At closure; step 12 | P12 + P9 | H / M |
+| C6 | Tier changes | Two reviewers | `claim`, `approve` | one request | both decide | lease and state checks | second gets a conflict | concurrent decide case | At closure | P12 | M / L |
+| C7 | Document state | Two validators, or a client calling `complete` twice | validation | none | double copy, delete before copy | idempotent order: copy, then delete; state compare-and-set | one result | double-validate and crash-between cases | At closure | P12 | M / M |
+
+### 17.4 E. Provider hostility
+
+| ID | Asset | Actor | Entry | Preconditions | Scenario | Control | On failure | Test | Evidence | Owner | Sev / Lik |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| E1 | Delivery | Provider outage or rate limit | the adapter | none | hours-long outage | backoff with jitter; `max_age`; bounded batches | pending, then `dead` with an alert; a reset link is dropped as expired, not sent late | stand-in provider with outage and 429 | At closure | P12 | M / M |
+| E2 | Sender reputation, recipients | Bounces, complaints, typos | provider events | a hard bounce arrives | keep mailing a dead or complaining address | suppression, with a person-initiated clear for transactional mail | `rejected` `SUPPRESSED`, no provider call | bounce and complaint cases | At closure | P12 | M / H |
+| E3 | Delivery state | Provider (or an attacker) | webhook | duplicate or out-of-order events | `delivered` after `bounced`; the same event twice | state ordering rules; idempotent on provider message id; orphans counted, not applied | no regression of state | duplicate and reordered events | At closure | P12 | L / M |
+| E4 | Provider answer is wrong | Provider | send result | none | accepts but never delivers; replies with 200 and an error body | the port treats only an unambiguous accept as `accepted`; anything else `unknown` | not marked `sent` | ambiguous answer fixtures | At closure | P12 | M / M |
+| E5 | Provider echoes personal data in errors | Provider | error text | none | an error string holding an address or link | only a code is stored and logged | no echo | log-capture and row-content test | Now: `smtp-email-sender.ts` errors are caught by name only in `Mailer`. At closure | P12 | M / M |
+| E6 | Storage outage or wrong answer | Storage | validator, reads | none | store down, partial object, a delete that fails | states `erasing`/`uploaded` retried; no row says deleted while the object remains | retry and alert | store-down and delete-fails cases | At closure | P12 | M / M |
+
+### 17.5 F. Worker hostility
+
+| ID | Asset | Actor | Entry | Preconditions | Scenario | Control | On failure | Test | Evidence | Owner | Sev / Lik |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| F1 | Relay | A poison event or delivery | the claim | one item always throws | blocks the queue | per-row claim; attempts cap; `dead` with a code; a poison row never blocks later rows | parked, alert | a throwing template and a throwing rule | At closure | P12 | M / M |
+| F2 | Relay | Crash mid-send | the process | none | killed after claim, before or after the call | lease expiry; C2 | reclaimed | kill-and-restart in a child process (as P9's suite does) | Now: `payments-worker-child.ts` exists on `main`. At closure | P12 | M / M |
+| F3 | Worker loop | One failing pass | `worker.ts` | P9's pass throws | stops P12's passes, or the reverse | each pass in its own try/catch (as today's loop for payments) | the other passes still run | each pass failing in turn | Now: the loop has one try/catch around two payments calls. At closure | P12 + P9 | M / M |
+| F4 | Backlog | A flood of events, a long outage | the relay | many pending | starves urgent mail; exhausts the provider's quota | batch size; per-recipient cap with coalescing; priority for security templates over announcements | oldest-first within priority; lag counted | backlog fixture; priority test | At closure | P12 | M / M |
+| F5 | Scheduler | Worker down or clock skew | schedules | none | tasks run twice or never | database time; lease; first pass after recovery runs once | late, not duplicated | two workers; missed run | At closure | P12 | L / M |
+| F6 | Retention tasks | A bug | purge tasks | none | delete a live row | state-qualified deletes only, bounded batches, counts recorded | stops on an anomaly | clock-advanced tests; a live-row-untouched test | At closure | P12 | H / L |
+
+### 17.6 G. Privacy
+
+| ID | Asset | Actor | Entry | Preconditions | Scenario | Control | On failure | Test | Evidence | Owner | Sev / Lik |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| G1 | Logs and errors | Anyone with log access | pino, error envelopes | none | an address, body, link, signed URL or provider text in a log or response | template id, version, ids and codes only; redaction list extended; error envelope carries a code | no leak | log-capture across every new path, including failures | Now: `email.test.ts` proves it for `Mailer` only. At closure | P12 | H / M |
+| G2 | The outbox and deliveries | A reader of the tables | rows | none | credentials or personal data at rest | allow-listed payloads; no body; R1 option (a); 30-day retention; no read grant to the readonly role | none stored | catalog guard; row-content scan | At closure | P12 | H / M |
+| G3 | Emails | The recipient or a forwarder | the message | none | a reply body, an amount or an account number in mail | notification and email text carry ids and generic words; support replies say "you have a reply" | none | snapshot and pattern scan of every template | At closure | P12 | M / M |
+| G4 | KYC data | The system | any KYC field | none | collect more than needed, keep it forever | no identity fields exist; tier data is business data; documents of enabled purposes only; retention class per purpose | none | A5, A6; retention clock tests | At closure | P12 | H / L |
+| G5 | **Identity collection before Paystack answers** | A developer or a requirement row | purposes, requirements, forms | none | enable an identity purpose, seed an identity requirement, or add a BVN field "for later" | closed registry disabled; no requirement seeded; schema scan; a change that enables one needs the reviewer and an approved privacy form | CI red | A5, A6; a test that fails if any enabled purpose or seeded requirement matches the identity list | Now: nothing exists, so the gate holds. At closure: those tests. Paystack's written answer is still awaited (P9 plan, sent 28 Nov) | P12 | H / L |
+| G6 | Erasure (BR 11.3) | A customer's request | anonymisation | documents or tickets exist | personal data kept after erasure | `erasing` then `erased`; objects deleted first | retry and alert | erasure suite; object-gone check | At closure; customer erasure is P7's rule, P12 supplies the document side | P12 + P7 | M / L |
+| G7 | Retention | Time | tasks | none | tables grow unbounded | D11 tasks; the owner's Q4 | alert on table age | clock-advanced tests | At closure | P12 | L / M |
+
+### 17.7 H. Abuse
+
+| ID | Asset | Actor | Entry | Preconditions | Scenario | Control | On failure | Test | Evidence | Owner | Sev / Lik |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| H1 | Recipients and sender reputation | An attacker | any route that causes mail | none | trigger mail to a victim in a loop (resend, support reply, invitations) | existing resend limits (3 per hour, D12) kept; per-recipient hourly cap with coalescing; per-template caps | excess held and coalesced, not sent | loop test | Now: the six call sites rely on route rate limits only. At closure | P12 | M / H |
+| H2 | Support desk | A business or script | ticket routes | none | thousands of tickets or messages; huge attachments | 5 open tickets, 20 tickets and 60 messages a day per business; per-identity rate limit; attachment caps | 429 with a code | caps tests | At closure | P12 | M / H |
+| H3 | Storage | A user | upload requests | none | open thousands of uploads and never finish | 5 open uploads per identity; 1-hour expiry; sweep; lifecycle rule | refused or expired | cap and sweep tests | At closure | P12 | M / H |
+| H4 | Notifications | A producer bug or announcement | fan-out | a large audience | one transaction for every business; a flood in the inbox | bounded batched fan-out; one notification per owner per announcement | batches resume | fan-out test | At closure | P12 | L / M |
+| H5 | The relay | A burst of legitimate events | queue | none | starves security mail | priority classes | security mail first | priority test | At closure | P12 | M / M |
+| H6 | The database | A heavy list route | list routes | none | unbounded list or count | cursor pagination, filter allow-lists (§17 of the architecture) | capped page | pagination tests | At closure | P12 | L / M |
+
+### 17.8 Who owns the shared controls
+
+- **The outbox, its idempotency rule and the event catalog: P12.** Producers (P10, P11, P7, P9) own the correctness of the key they pass and must test it (C1).
+- **The job runner:** `worker.ts` is P9's file and P9's loop. P12 owns `jobs.*`, its own passes and the scheduler; neither phase owns the other's passes, and F3 is tested by both.
+- **Signed access, validation and the purpose registry: P12.** Callers pick a purpose and never touch storage.
+- **Limit checks: P12 owns the functions and their tests; P9 and P10 own calling them** (C4, C5 are open until step 12).
+- **Authorization and audit classes: P5.** P12 uses them and adds events and permissions only through the catalogs.
+
+### 17.9 Acceptance addition
+
+**AC17.** Every row of §17.1 to §17.7 marked "P12" or "P12 + Pn" has a named test in CI, and the test is shown to fail against a deliberately broken control (a test-local broken stand-in for the control, run in CI; no throwaway commits, and no test is ever weakened), and the closure record lists each row with the head SHA and the CI run that evidenced it. Rows that depend on step 12 (C4, C5) are listed as open until it is built. A hostile test that fails is a recorded finding and the control is fixed.

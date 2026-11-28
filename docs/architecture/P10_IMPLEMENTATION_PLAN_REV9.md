@@ -309,3 +309,37 @@ There is no order to claim and no lease to hold (review decision 5), so three ca
 - **a fault changes no state, ever.** Suspension is written only on the `insufficient` outcome.
 
 **A crash needs no recovery.** If the worker dies, loses its connection, or hits a timeout between steps 2 and 8 of §6.2, PostgreSQL rolls the transaction back: no entry, no paid invoice, no state change. The next trigger re-evaluates from the committed state. There is no `unknown`. The function sets `lock_timeout` (5 seconds) and `statement_timeout` (30 seconds), so a stuck lock or a runaway statement ends as `busy` or a fault rather than holding the worker.
+
+## 7. Lock footprints (P10-12)
+
+`billing` takes **lock category 19, after payments (18)**; categories 1 to 18 are as they stand **[V]** (`lock-plan.ts`, P6 plan §TA-7: 12 idempotency records, 13 ledgers and accounts, 14 balance projections, 15 journal entries, 16 customers, 17 savings, 18 payments). Within category 19 the order is: **settings, then the business's `merchant_billing` row, then its invoice (`periods`) rows, then histories and attempts.** Every function acquires every row of a category in one sorted acquisition (L5), and contested inserts last (L3). The tokens are `<category>:<mode>` as `lock-plan.ts` writes them (`S` for share, `NKU` for no key update, `A` the authority lock, `+` a contested insert).
+
+| Function | Planned footprint | Why it is in this order |
+|---|---|---|
+| `billing.settle_merchant` | `14:NKU`, `18:S`, `19:S`, `19:NKU`, `19:NKU`, `+15` | The four accounts of **both** ledgers in one `lock_projections` call (C1); the two wallet rows; the settings; the business's row; its invoices; then the journal entries |
+| `billing.pay_now` (the request wrapper) | `2:S`, `A3:NKU`, `7:S`, `12:NKU`, `14:NKU`, `18:S`, `19:S`, `19:NKU`, `19:NKU`, `+15` | The authority checks every request takes, the idempotency record (12), then `settle_merchant`'s footprint |
+| `billing.record_fault` | `19:NKU`, `19:NKU` | The business's row, then the invoice. No ledger lock: it writes only counters and an attempt |
+| `billing.run_business` | `19:NKU`, `+19` | The business's row; the period insert is contested (the primary key) and last. Reads the append-only histories and the price lists without locks |
+| `billing.set_enabled` (switch on or off) | `A1:S`, `19:NKU`, `19:NKU`, `+19` | The Super Admin's membership; the settings row; then **every** business row it must touch, in one sorted acquisition (L5); the history row last |
+| `billing.set_exemption`, `billing.lift_exemption` | `A1:S`, `19:NKU`, `19:NKU`, `+19` | The business's row, its open invoices, the history row |
+| `tenancy.set_merchant_status` (P4, extended) | `A1:S`, `2:NKU`, `6:S`, `19:NKU`, `+19` | Its current footprint, then the business's billing row and the lifecycle history |
+| `identity.verify_email` (P3, extended) and the reactivation path | its current footprint, then `19:S`, `+19` | The settings for share, then the new billing row (P10-31) |
+| `billing.reverse_charge` | `A1:S`, `12:NKU`, `14:NKU`, `18:S`, `19:NKU`, `19:NKU`, `+15` | As `settle_merchant`, with the Super Admin as the actor (§11) |
+| `tenancy.assert_authority` (P5, extended) | unchanged | Reads the business's billing state **without a row lock** (P10-4), so the check adds nothing to any request's footprint; TA-12 accepts that a request already admitted completes |
+
+**Why there is no cycle.** Taken together, every function above acquires categories in strictly ascending order, and nothing takes a lower category after a higher one:
+
+- A charge holds 14, 18, 19. Nothing in billing takes 14 or 18 *after* 19; the switch, the exemptions, the lifecycle and `verify_email` take 19 and never 14 or 18, so a charge waiting for one of them waits for a function that is not waiting for the charge.
+- The platform's projections (the hot rows) are taken by `settle_merchant` and `reverse_charge` in the same sorted call as the business's, and by P9's `record_event`, `classify_receipt` and `resolve_unmatched` in sorted calls of their own. Sorted acquisition of any set of ids is deadlock-free against any other sorted acquisition (L5), so the platform row's contention is **waiting, never a deadlock**.
+- `ledger.post_template_locked` re-asserts the held projections with NOWAIT: an unheld one is an error, never a wait. A caller that forgot a lock fails loudly in a test.
+
+**Serialization the footprints give, each with a race test (§13):**
+
+- **A charge and a switch-off:** the charge holds the settings for share, the switch-off needs it for update. The switch-off waits for in-flight charges and blocks new ones until it commits. Either a charge commits before billing goes off, or it finds billing off and posts nothing.
+- **A charge and an exemption, or a deactivation:** both need the business's row, the charge holds it. Either the charge commits first (its invoices are paid; the exemption then waives nothing) or the exemption commits first (the charge finds `exempt` and posts nothing). **No charge is ever past a point of no return**, so rev 8's `waiver_pending` and claim-time cancellation are void.
+- **Two charges for one business** (the run, the sweep, "pay now" at once): the second waits on the projections, then finds the invoices paid.
+- **A charge and a deposit to the same wallet:** both take 1100's projection; one waits for the other; the later one sees the earlier one's result (§6.4).
+
+**Platform throughput.** Every charge holds the platform's 1100 and 4100 projections for the length of its transaction (a few statements, no network call). Charges therefore run one after another through those two rows. At one charge per business per month that is negligible, and a test with 50 concurrent businesses shows it (§13). If the number of businesses ever made this a bottleneck, the answer is batching, which keeps the same footprint.
+
+**Pinned in the lock-order guard.** Each row above is added to `lock-plan.ts` with its writes, and the guard's coverage and writer checks (the matrices, the transaction-class inventory) are extended in the same change. A loop that posts several invoices in one function is a case the analyser's static tokens may report once or repeatedly; the first build step is a spike that settles one and two invoices and pins whatever the analyser reports, before anything else is built on it (§16, step 3).

@@ -118,3 +118,106 @@ the reviewer approves this plan and the project lead authorizes implementation**
 
 **Order.** WP-3, WP-1, WP-2 and WP-4 are read-only and can start the moment the plan is approved. WP-6's drafting can start
 beside them; its dry run and WP-5 need code authorization. WP-7 runs from the first upstream merge to the end. WP-8 is last.
+
+## 6. Dependencies and pinned commits
+
+Pins are the commits this plan was written against (28 November 2026). A pin is not an approval of that commit. "State read"
+says what the lane holds as read; nothing from a branch other than `main` is counted as built.
+
+| What | Ref | Exact SHA | State read |
+|---|---|---|---|
+| Base, and the tree P14 validates | `origin/main` | `031e4db138c6955d16a17b27998c5dc54a26eb10` | P0 to P9 (TransactPay) merged, with P6 to P8; CI green, run `42924417161` |
+| This lane's head at the brief | `origin/feat/p14-validation` | `d51574f4cf025192e30f386e048bf46f3a262a8d` | CI green, run `46095681421`; this plan's commits follow it |
+| P9 Paystack revision | `origin/feat/p9-paystack` (PR #13, draft) | `7a80448022bd88d4c34d99645b4066f0b18aaf9d` | Provider switched; 68 files changed against `main`; D1 accepted, D2 not authorized, closure pending |
+| P10 billing (recovery on the Paystack line) | `origin/feat/p10-billing-paystack` (PR #14, draft) | `ee42e1d7b7ac629bde6c13a0d86dae0339645a2b` | Recovery review documents; 76 files changed against `main` (it carries the P9 revision too) |
+| P11 loans and investments | `origin/feat/p11-loans-investments` (PR #15) | `63a8b798496bf0f8544474c3984d551e8180e2bf` | Lane documents only |
+| P12 platform services | `origin/feat/p12-platform-services` (PR #16) | `f933cb8249f7bb4b8c7a711eab4c08bee66b9930` | Lane documents only |
+| P13 frontend | `origin/feat/p13-frontend` (PR #17) | `61cf7fd812c1ce79c4de4b3c88e143e50ddc19d2` | Lane documents only |
+| P15 infrastructure | `origin/feat/p15-infrastructure` (PR #19) | `3957d989919ba0dba7c95faf2d38d00f519f1b7c` | Lane documents plus the P9 revision (69 files changed against `main`) |
+| The earlier P10 plan | `origin/feat/p10-billing` (PR #12) | not pinned | Superseded by PR #14 (P9 plan §16.6: "must be revised before it is built") |
+
+**What P14 depends on, and for what:**
+
+| Needs | From | For |
+|---|---|---|
+| Billing, suspension, trial, activity roll-up | P10 | Rules 1.3, 2.5, 10.1 to 10.6a; journey J-12; UAT S-12 to S-14 |
+| Loans and investments; the loan destination of a withdrawal | P11 | Rules 8.x, 7.2, 9.1; J-13; S-15 |
+| Notifications, documents, KYC, support | P12 | Rule 9.1; security finding S7; J-14; S-16 |
+| Screens and guards | P13 | Rule 10.4's redirect; J-15; the UI half of parity; the web part of the security review |
+| Staging environment, backups, monitoring, worker separation | P15 | UAT environment; the production half of the security review; J-16 |
+| The provider's identity requirements; custody; live approval | Paystack, a lawyer, the owner | Rules 4.1 and 4.2; the release gates |
+| The owner's answers | The owner | UAT (Q4, Q6), scope (Q9, Q10), amendments (Q8) |
+
+P14 has **no dependency on any lane for the read-only work** (WP-1 to WP-4); it depends on them only to finish.
+
+## 7. What stays gated, and why
+
+| Gated item | Gate | Why it cannot be done earlier |
+|---|---|---|
+| Full integration across billing, loans, services, screens | P10 to P13 merged | The journeys would test features that do not exist |
+| UAT sign-off | Complete features, a staging environment, the owner's answers | An owner cannot accept what cannot be shown (UAT plan §2) |
+| Final security acceptance | P10 to P13 and P15 | The riskiest money logic (billing, repayments) and the production environment are not built |
+| Any run against a real provider account, any real deposit, wallet creation switched on | The reviewer's and the owner's separate authorizations (P9 D2) | P14 never authorizes these |
+| "Production ready" as a statement | Records from Paystack (identity and live approval), a lawyer (custody), P15 (backups, restore, monitoring), the owner (privacy, the old provider's closure) | Not a property any test can supply (plan §1) |
+| Performance testing | The owner's expected volumes (Q5) | The numbers would be invented |
+
+**Technically complete, release blocked.** When P14's engineering is complete (WP-1 to WP-7 done on the merged lanes), the
+report says so *and* lists the open release gates beside it. P14 closing never implies release.
+
+## 8. Decisions
+
+Two kinds, as the standing rules require: those the project lead takes (each with the recommended option, **taken here and
+recorded**, to be overruled in review if the reviewer disagrees), and those that are the owner's (asked on
+`docs/business/P14_OWNER_UAT.md`; nothing inferred).
+
+| # | Decision | Recommended and taken | Why | Alternative |
+|---|---|---|---|---|
+| D-1 | What "every BR-x.y covered" means for rules no software can test (1.1, 1.2, 1.4, 12.1 to 12.3) and for unbuilt ones | Three coverage kinds (SW, PROC, EXT); a rule is covered when it has its kind's evidence; the report counts each separately and never says "every rule is tested" | The map's literal wording cannot be met (P-04) | Keep the literal wording and fail the exit |
+| D-2 | Where journey and invariant tests live | `apps/api/test/journeys/`, run by the existing `pnpm test`; no new package | The map's three-package rule; no workflow change | A separate CI job (needs a `ci.yml` change) |
+| D-3 | The UNPLACED groups: legacy "charges" (7 routes); fiscal periods and transaction mappings (4) | Treat as DROPPED **if** the owner confirms (form Q9, Q10); until then UNPLACED and visible | They are product scope, the owner's call | Assign them to P12 or P6 |
+| D-4 | Collections `bulk`, `by status`, `overdue` | Bulk: a UI need for P13 to decide; status and overdue: DROPPED, addable later without breaking the contract | Additive reads do not break the spec; bulk atomicity is a design question | Build them in P8 |
+| D-5 | The journal "post" step | Confirm DROPPED: an entry is balanced and posted at creation | No business rule needs a draft state | Reintroduce drafts |
+| D-6 | Security checklist and an outside penetration test | OWASP ASVS level 2 as the skeleton for omissions; recommend an outside test before real money (owner form Q11 asks) | An independent view; the cost is the owner's | Internal review only |
+| D-7 | Stability standard for the journey suite | Ten consecutive green CI runs on the final head | P3 used twenty for the whole suite (a larger surface) | Twenty |
+| D-8 | P9 pin policy | Validate `main` now; track `feat/p9-paystack` `7a80448` for deltas; re-verify when it merges | Paystack is not merged | Wait for the merge |
+| D-9 | Write the owner's later answers back into `BUSINESS_RULES.md` | Recommend yes, as a dated amendments section (owner form Q8) | One document should be the specification (P-20) | Keep the register in the matrix only |
+
+## 9. Risks
+
+| # | Risk | Likelihood and effect | Mitigation |
+|---|---|---|---|
+| R-1 | A passing validation is read as "ready for production" | High if unchecked; serious | Evidence classes; the sign-off wording; release gates beside every report |
+| R-2 | The first-pass matrix is title-deep; a COVERED row may not assert its rule | Medium; the exit would be overstated | WP-2 reads each body; only depth-B rows are cited as proven |
+| R-3 | Lanes merge and move files, names and contracts under the matrix | High (seven lanes) | Pins; WP-7 at each merge; citations by file, title and commit |
+| R-4 | Untestable rules make the literal exit unreachable | Certain unless D-1 | D-1 |
+| R-5 | No agent or customer client exists, so those journeys are tested through the contract only | Medium; the real interface is unvalidated | Owner Q6; run again on a device before signing those parts |
+| R-6 | The provider's behaviour is documented, not observed: no real deposit has been seen (P9 §16.4) | High for the first real deposit | SANDBOX evidence is recorded as such; the D2 gates stay with P9 and the reviewer |
+| R-7 | The cross-lane secret-scan coupling turns this lane red for another's fixture | Seen once (`c0114a4`) | Recorded (P-14); a fingerprint is added only after the reviewer reads the line |
+| R-8 | Test environment memory and clock issues (P3's incidents) | Low now, rises with journeys | Adopted lessons (integration plan §2, item 6) |
+| R-9 | Undefined "activity" (10.6a) and the loan rules (7.2) leave rows unprovable | Certain until P10 and P11 | Rows stay NOT BUILT; the definition is P10's decision |
+
+## 10. Assumptions (not verified; each can be wrong)
+
+| # | Assumption | If wrong |
+|---|---|---|
+| A-1 | The 109 operations in the committed spec on `main` are the whole API; no route exists outside the registry (route parity enforces it) | The parity count would be low |
+| A-2 | The legacy `server.js` routes are the whole legacy surface (no mounted router adds more); 197 `app.get/post/put/patch/delete/use` lines exist, of which 190 are routes, and the other 7 were not individually inspected | The 190 would be low |
+| A-3 | The four skipped API tests are the on-demand sandbox and one platform-conditional test | Another test is silently skipped |
+| A-4 | A title that matches a rule asserts it | Some COVERED rows may be PARTIAL (R-2) |
+| A-5 | The owner's later answers in `docs/business/` are final and not superseded | The amendment register would carry a stale entry |
+| A-6 | PR #13 will merge in a form close to `7a80448` | The provider-specific rows are redone |
+| A-7 | The legacy behaviour was read from code and documents, never run; its runtime behaviour was not observed | A parity row may rest on a document's description |
+| A-8 | ASVS level 2 is an acceptable skeleton (D-6) | The reviewer names another |
+
+## 11. What the reviewer is asked
+
+1. **Is the evidence discipline right?** (§1: IMPL, SANDBOX, UAT, PROD; "validated" never means "production ready".)
+2. **Is the first pass honest?** Please test the matrix: pick rows, open the cited tests, and tell me where a title does not
+   assert its rule. Rows marked depth B were read to the body; the others are titles.
+3. **Are the dispositions in the parity inventory and appendix right**, especially the DROPPED rows (the "confirm" notes mark
+   my reading) and the 14 UNPLACED?
+4. **Rule on D-1 to D-9** (§8), and on the problems in `PROBLEMS_LOG.md` that need a ruling (P-04, P-05, P-11, P-17, P-18, P-20).
+5. **Authorize, or not, the read-only packages (WP-1 to WP-4)** and, separately, the code-bearing packages (WP-5, WP-6).
+
+**Next action.** Stop here for the independent review. No code has been written and no test has been run locally. CI on the
+lane is read at the head recorded in the report.

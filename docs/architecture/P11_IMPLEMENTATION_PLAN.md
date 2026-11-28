@@ -745,3 +745,33 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 ## 17. Build record
 
 *Empty until implementation is authorized and begins.*
+
+## 18. Cross-phase architecture sheet (for the parent's review; added after the reviewer's request, rev 2)
+
+A pin records which version a statement rests on; **it does not put that code on this branch**, which is cut from `main`
+`031e4db`. Every dependency is therefore classified: **(a) planning-only** — P11 cites its decisions or contracts at an
+exact SHA and its build needs nothing from it; **(b) implementation-required** — P11's code needs its interfaces,
+migrations, types or services. This plan does not change the branch structure.
+
+| Dependency | Class | What exactly is needed, and from which SHA | Integration strategy |
+|---|---|---|---|
+| P1 roles, RLS, util, UUIDv7; P3/P4 identity and tenancy (sessions, memberships, branches); P5 `tenancy.assert_authority`, permission catalog, audit | **(b)** | All in `main` `031e4db`: `tenancy.assert_authority`, the catalog tables, `audit.audit_events`, the guards | None needed: already on the branch |
+| P6 ledger | **(b)** | `ledger.post_template[_locked]`, `post_reversal[_locked]`, `open_subaccount`, `verify_projections`, template v1 rows, chart rows (`main` `031e4db`) | None. Additions G-1 and Q10 would be **P6-interface changes**: a forward migration on this lane's PR, reviewed against P6's rules first |
+| P7 customers | **(b)** | `customers.customers` (composite FK target), branch scope, the four sub-accounts opened at onboarding, anonymisation's all-sub-accounts check (`main`) | None |
+| P8 savings | **(b)** | The `2100`/`2110` wallets and the non-negative rule through the ledger; the P8-9/P8-10 patterns. No P8 table or function is called or changed | None |
+| P9 payments, payout switch, fee and stamp-duty posting (`feat/p9-paystack` `7a80448`) | **(a)** | Planning-only: P9-22 (payouts off, refused in production) and the payout dependency record. **P11 imports no `payments` code, reads no `payments` table and has no FK to one** (static guard) | None for the build. A later wallet disbursement or repayment is a separate change **after P9 merges** |
+| P10 billing (`feat/p10-billing-paystack` `ee42e1d`) | **(a)** | Planning-only: it owns posting the payout fee and stamp duty and the lock category 19 | None; categories 20/21 are checked against it (A2) |
+| **Worker process and its database role** (the maturity task, plan §8.4) | **(b), one item** | `main` already holds `apps/api/src/worker.ts`, `modules/payments/worker-tasks.ts` and the worker role in `bootstrap.psql` (**TransactPay-era**). The reshaped worker (`worker-loop.ts`, `packages/db/sql/checks/worker-role.sql`, `worker-role.test.ts`) exists **only** on `feat/p9-paystack` `7a80448` | **Recommendation: wait for the P9 Paystack merge, then rebase P11 onto the new `main` before step 9** (investments' maturity). Steps 1–8 (all loans) need no worker and are not delayed. **Fallback if P9 is slow:** ship investments with maturity as a staff command (no worker) and add the task later. Neither is done by this lane without the parent's say |
+| P12 notifications, documents, KYC | **(a)** | Planning-only: overdue read, loan forms, nightly checks | None |
+| P13 / P14 | **(a)** | Consumers of §7's contracts and the parity report | None |
+
+**What P11 owns.**
+
+| Kind | Owned |
+|---|---|
+| Database | Schemas `loans` (`products`, `applications`, `loans`, `installments`, `repayments`, `repayment_allocations`) and `investments` (`products`, `applications`, `investments`); their definer functions, triggers, partial unique indexes and RLS policies; permission rows `merchant.loans.*`, `merchant.investments.*`; lock categories 20 and 21 (A2). Nothing is created in `ledger`, `savings`, `customers` or `payments` (except G-1/Q10 template or account rows if approved, owned by P6's review) |
+| API contracts added | The endpoints of §7: 31 merchant operations and 4 customer reads, grouped under `loan-products`, `loan-applications`, `loans`, `investment-products`, `investment-applications`, `investments`; no change to an existing contract |
+| Wallet and ledger responsibilities | **Record wallets only.** P11 posts to `1300`, `2100`, `2110`, `2120`, `1200`, `2300`, `4200`, `4300`, `5300` through P6 templates. It **never touches a Live wallet** (`1100`) and holds no provider state. Wallet disbursement and repayment are not built (§5.4–5.5) |
+| Shared services used | The ledger's posting and reversal, the idempotency pattern (own-row keys, P8-9), the permission catalog, the audit catalog, the lock-order and grants guards, the contracts registry. **Nothing is duplicated**: no second posting path, no second idempotency store, no second payment adapter |
+| Worker and deployment assumptions | One periodic task (`investments.mature_due`), idempotent, run by the existing worker process under a role granted execute on that one function. Loans need no worker. No new service, queue, secret, environment variable, flag or infrastructure; migrations apply in order with the others (timestamps after the latest on the merged `main`). No deployment is part of P11 |
+

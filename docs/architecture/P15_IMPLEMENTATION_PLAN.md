@@ -323,3 +323,34 @@ The purge runs from the designated operator machine with the migrator credential
 ### 9.4 What is proved before launch
 
 Each alert is **fired once on purpose** in staging (stop the worker, fill a quota, make the audit write fail with a revoked privilege, make the backup lag) and the page is received by the named people. The evidence is a record per alert in the environment's evidence folder. A CI job can only prove the **rules parse** and fire against a synthetic log stream (job I6, §13), not that a human is reached.
+
+## 10. The reverse proxy and Paystack's addresses
+
+### 10.1 Choice [R]
+
+Caddy, because it obtains and renews certificates itself, has a short readable file, and its `remote_ip` matcher and log filtering cover the two rules this lane has to meet. [E5 allows Caddy or nginx; the reviewer may prefer nginx, in which case §10.2–10.3 translate directly.] The proxy runs as its own container and is the **only** container with a public port (80 and 443).
+
+### 10.2 The webhook route and the allowlist (condition 7, E14)
+
+- The route `POST /v1/webhooks/paystack` is matched **by method and exact path**. A request to it is passed to the API **only if its source address is one of Paystack's three** (52.31.139.75, 52.49.173.169, 52.214.14.220); any other source gets a bare 404 with no body, as the development door does (P9-28), so the route does not reveal itself to a scanner. [V: the three addresses and the 404 behaviour are in `webhook-proxy.ts`]
+- The route has its own **64 KiB body limit** (the database check also caps a stored body at 65,536 characters), a short timeout and a small concurrency limit. Other routes keep the API's own limits.
+- The allowlist is a **second wall**: the signature check at the API is the first (P9-15), and the API still confirms every event with Paystack's own API (P9-2). An address that is on the list proves nothing about the notification.
+- **The list is configuration, not code**, stored in one file under `infrastructure/`, with a test that fails when the production list differs from the three addresses in this plan (so a change is a reviewed change). The test for the *behaviour* uses test addresses on a private Docker network and asserts that an unlisted source gets 404 and a listed one reaches a stub API (job I7).
+- **Paystack's list can change.** Before the first live use and then at an agreed interval, the three addresses are re-read from Paystack's webhook documentation (read on 19 November 2026 [V: P9 §16.4 cond. 7]) and compared. If Paystack's IPv6 or additional addresses are published, the list is extended by a reviewed change. [A: no change is detected automatically; the interval is Q-L5]
+- **If a CDN or another proxy ever sits in front** of `api.alphakolect.com`, the proxy would see that front's address, not Paystack's, and the allowlist would block every genuine notification. The plan assumes **no CDN in front of the API** [A], and the runbook states the consequence of adding one. The web application may use a CDN; the API host does not.
+- **`TRUST_PROXY`** (the API's client-IP rule) is set to the proxy's address on the private network, **never a hop count** (the code rejects a hop count by design: `config.ts` comment at line 74–76). [V]
+
+### 10.3 Logging without addresses (F7, E12d)
+
+- The proxy's access log is a **structured log with an explicit field list**: time, method, the matched route name (not the full path with identifiers), status, duration, response size and the API's **`x-request-id` from the response**. The client address, the `User-Agent`, cookies and the `Authorization` header are **not** in the format.
+- The same applies to the proxy's **error** log and to the denied-webhook case: a refused request logs "webhook refused: source not listed" and the status, never the address. This means the team cannot see *who* probed the route; that is the owner's rule and is accepted. [E12d]
+- A CI job (I7) sends requests carrying a distinctive User-Agent and a distinctive `X-Forwarded-For` through the proxy to a stub and then searches the proxy's log output for those strings; a match fails the build.
+- Rate limiting and blocking by address (for example fail2ban) are **not** used at the proxy, since they need the address; abuse limits stay in the API (its rate limits use the client IP in memory or in the database, within the P3 rules, which the P5 obligation 3 and the audit policy already govern). Whether DDoS protection is needed is a [Q-L6] for after launch.
+
+### 10.4 Everything else the proxy does
+
+TLS 1.2+ with a modern cipher set, HSTS after the first successful issue, HTTP to HTTPS redirect, `api.alphakolect.com` to the API, `alphakolect.com` to the web container, security headers (S8/S9 call for helmet-style headers; **a search of `apps/api` finds no helmet use and no header middleware, so the proxy sets the baseline headers for the API as well, and whether the API should set its own is noted for the P9/P3 lane** [V: grep]), a refusal of any `/docs` or explorer path (no public Swagger, §27; none exists in the API today [V: grep]), maximum header size, and `Server` header removed. WebSocket and long-lived connections are not used, so none is enabled.
+
+### 10.5 What this plan does not decide
+
+The domain layout beyond the OPEN-17 default, and any use of `app.` or `www.` subdomains, is the owner's (OPEN-17). Email DNS records (§15.3) are separate from the proxy.

@@ -367,3 +367,41 @@ There is no order to claim and no lease to hold (review decision 5), so three ca
 - Rev 8's `unknown` charge, which "changes no state until resolved", has no counterpart: a charge is committed or absent.
 
 **A suspended business with no usable wallet** (its wallet closed or never made) cannot be shown account details. It is suspended only if it was suspended while it had one; the Subscription page says the wallet is unavailable, and the platform status lists the business for the team. A business that never had a wallet is never suspended (H1).
+
+## 9. The switch, exemptions, deactivation and the release guard (BR-1.3; Q11, Q12; F1, F2, F4, F6; G1; P10-9, P10-18, P10-25)
+
+**The switch.** `billing.settings` is one row: `enabled` false by default, plus the recorded VAT treatment. Only the non-grantable `platform.billing.switch` permission (the Super Admin's, like P5's reserved actions) changes it, only through `billing.set_enabled`; the application role has no privilege on the table. Every change is appended to `billing.switch_history`.
+
+**Turning it on is refused** by that function unless **all** of these are recorded or true:
+
+1. the VAT treatment is recorded (§6.3);
+2. both release approvals below are recorded;
+3. **the platform's Live wallet is `active`** (C3). This is a system check made at the switch, and made again by every charge (§6.1), so a platform wallet closed later turns each charge into `wallet_inactive` and a line on the platform status, not a reconciler difference.
+
+**Release approvals (P10-25).** Two conditions are a person's judgment, which the system cannot check; it enforces only that each is **recorded with its evidence** before billing can be switched on. `billing.release_approvals` records the condition, who recorded it, when, and a reference to the written evidence, written only by the Super Admin's function.
+
+| # | Condition | Kind | Evidence the approval cites |
+|---|---|---|---|
+| A | **P9's conditions for live money are closed** (P9 plan §16.4, items 1 to 13: a real test deposit, custody confirmed in writing with Paystack and a lawyer, the live account, wallet creation resolved, settlement-aware reconciliation (P9-35), the worker's isolation, and the rest) | approval | the independent reviewer's closure of P9's live-money gate |
+| B | **The accountant confirms in writing how subscription income is accounted for VAT** (Q10) | approval, and a system check that a treatment is recorded | the accountant's letter |
+
+**The conditions, all in one place** (replacing rev 8 §9, whose conditions 1 to 5 were TransactPay's answers and are void):
+
+| # | Condition | Kind | Enforced by |
+|---|---|---|---|
+| 1 | The owner's answers, and the signed rules agreeing with them, including `P10_OWNER_BILLING_PAYSTACK.md` (H1 to H7) | approval | Checked by the plan review and the project lead. Q1 to Q14, F1 to F6, G1, G2, N1, N2 are answered and in `BUSINESS_RULES.md`; **H1 to H7 are not yet answered** |
+| 2 | P9's live-money conditions closed | approval A | the recorded approval |
+| 3 | VAT treatment confirmed | approval B + system | the recorded approval and treatment |
+| 4 | The platform wallet is active | system | `set_enabled` and every charge |
+| 5 | P10's own build reviewed and closed | gate | the independent reviewer (§20) |
+| 6 | The owner switches billing on, as Super Admin, from the platform admin, last | system | `enabled` false by default; only `platform.billing.switch` changes it |
+
+**What the release guard no longer has.** Rev 8's guard had four conditions, two of them the worker's runtime: `BILLING_CHARGES=on` and four provider capabilities (`walletTransfer`, `finalFailureIsFinal`, `notFoundFinal`, `reversalWindow`), with `billing.guard_history` recording the worker's state so a date's outcome could be decided from history. All of that guarded a provider call. **Void** (Appendix A): `BILLING_CHARGES`, the capabilities, the fee model, `billing.guard_history` and the reason `charges_held`. The worker's billing tasks are started by one operational setting, `BILLING_TASKS` (off by default), that decides only whether this process runs them. It is not a guard condition and not part of any date's history: a date missed while it was off is decided late, from its own moment, exactly as for a stopped worker (§5.4). Tests set `enabled` directly in the database with the setting off, and with no active platform wallet, and see no posting.
+
+**Switching off (F4).** In one transaction holding `billing.settings` for update: every `suspended` business becomes `current`; open invoices stay open and visible; nothing is taken while off. Charges in flight cannot exist apart from a transaction that holds the settings for share: the switch-off waits for them to commit (their money moved, as F4 wanted) and every later charge finds billing off.
+
+**Exempting a business (F1).** In one transaction holding its `merchant_billing` row for update: its open invoices become `waived` with the reason; while it is exempt, its dates are unbilled. A charge for it either committed first (the invoices are paid and stay paid) or finds `exempt` and posts nothing (§7). **Lifting an exemption (F2)** follows §5.1.
+
+**Deactivation (G1).** P4's lifecycle function appends each deactivation and reactivation to `billing.lifecycle_history` and sets the row's `deactivated` mirror, holding the business's billing row for update. A date whose decision moment falls while deactivated is unbilled (`deactivated`); what the business owes stays owed; no charge is taken while it is deactivated; once reactivated it is billed from its next date and what it owes is taken as usual.
+
+**Visibility.** The platform view shows whether billing is on, the approvals, the platform wallet's status, the switch history, the businesses owing, held and suspended, any business with no active wallet, and any fault. "Billing switched on but something wrong" is visible, never silent.

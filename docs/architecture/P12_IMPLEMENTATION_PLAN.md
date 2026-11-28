@@ -233,3 +233,35 @@ Registered **disabled**: `kyc_government_id`, `kyc_selfie`, `kyc_proof_of_addres
 **Storage layout and keys.** One bucket, **private**, no public ACL, versioning off in P12 (so deletion deletes), server-side encryption on, access only through the service identity. Keys are random UUIDs under a tenant prefix; the prefix is for the operator's convenience, **not** an authorisation boundary (authorisation is the row and the function). Bucket policy, region and the service credentials are P15's; the config is `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` (validated at startup, secrets never logged, rotation in the §22 runbook). In production the API refuses to boot without them when documents are enabled.
 
 **Local and CI.** MinIO joins `infrastructure/compose.yaml` and the CI job as a service container with CI-only credentials, so the upload tests run the real POST-policy and presigned-GET code against an S3-compatible server, not a mock (expiry is tested against real signatures; §9).
+
+### 4.5 KYC tiers and limits (the framework; no identity data)
+
+**4.5.1 Tiers as data.** `kyc.tiers`: a code, a name, a rank, and the limits: per-transaction outflow maximum, **daily and monthly outflow** totals, **daily and monthly inflow** totals, **maximum balance**; each nullable (null = unlimited), in minor units (`bigint`, NGN). Tiers are versioned: a change creates a new `kyc.tier_versions` row and the old one stays, so a past decision can be explained. Editing is `platform.kyc.tiers.manage` (the super admin by default), audited, takes effect for **new** checks only. **P12 seeds no real numbers**: the migration seeds one tier `unverified` (rank 0) and it is seeded **blocked** (every outflow limit 0), because null means unlimited and an unfinished tier must not be unlimited. The owner supplies the real figures and tier names (Q3). A system whose tiers are all at 0 is safe and visibly unfinished; one that defaults to unlimited is not.
+
+**4.5.2 Subjects and assignment.** In P12 the only subject is a **business** (`kyc.subject_tiers`: merchant, current tier version, since, by whom, why). Customers are a later subject (OPEN-13); the column is `subject_type` plus `subject_id`, but a check allows `merchant` only until the customer gate lifts. A new business starts at `unverified`.
+
+**4.5.3 Requests and review.** `kyc.requests`: a business owner asks to move to a higher tier.
+
+- Lifecycle: `draft → submitted → in_review → approved | rejected | needs_info`; `needs_info → submitted`; `draft | submitted | needs_info → withdrawn`. Each transition is a database function that checks the actor, the state and the row, and writes its audit event atomically (the P5 atomic class).
+- **Requirements** are rows (`kyc.tier_requirements`: tier, a code, a kind of `document` or `attestation`, an `enabled` flag). The seed names **no identity item**; an attestation is a statement the owner ticks (for example "the business details on file are correct"), not data about a person. A request lists which requirements it satisfied; a requirement of kind `document` can reference only a document of an **enabled purpose** (§1.1), so with today's registry no document requirement can be satisfied, and the tests use the test-only purpose.
+- **Review:** a person with `platform.kyc.review` claims a submitted request (`in_review`, one reviewer at a time, a lease so an abandoned review returns to the queue after 24 h). They may read the request's documents (a sensitive read, E6), approve, reject with a reason code and optional note, or ask for more information. **The reviewer cannot be the requester's own identity** (a platform person who is also a member of the business). Approval calls `kyc.assign_tier`, which moves the business to the target tier version, writes the audit event, and emits `kyc.request_decided`.
+- A business has at most one open request. A rejected request may be resubmitted as a new request after a cool-down (24 h) so a loop does not flood the queue.
+- The reviewer's note and reason codes are internal; the business sees only the decision, a reason code's plain-language text, and what is missing.
+
+**4.5.4 Enforcement in payments (E5, D7, D8).** This is the interface P9 and P10 meet (§11.2).
+
+`kyc.reserve_limit(merchant_id, order_kind, direction, amount_minor, order_ref)`: called **inside `payments.create_order`'s transaction**, after the order's own checks and before the order is written. It:
+
+1. loads the business's current tier version;
+2. exempts classes the rules name: the **subscription charge** (business to platform, P10) and **refunds of the business's own deposits** are exempt from outflow limits (decision D8; to be confirmed in Q3);
+3. locks the usage rows `(merchant, window)` for the day and the month, in WAT (E11), `FOR UPDATE`, in a fixed order (day then month) so two callers cannot deadlock;
+4. for an **outflow**, checks per-transaction, daily and monthly totals; if any would be exceeded, **refuses** with a stable error code `LIMIT_EXCEEDED` and the *name* of the limit (never the other limits' values) so the order is not created; otherwise adds the amount to `reserved` and records the reservation against `order_ref`;
+5. for an **inflow**, it never refuses: it records the credit against the usage row and, if a limit or the maximum balance is passed, sets the business's `over_limit` flag, writes the audit event and emits `kyc.limit_exceeded` (D8). While `over_limit` is set, outflows beyond the cap `restricted_outflow_minor` (default 0) are refused until a reviewer clears the flag. Clearing is an audited `platform.kyc.review` action.
+
+`kyc.settle_limit(order_ref, outcome)`: when the order ends, a **succeeded** order turns `reserved` into `used`; a **failed or cancelled** order releases the reservation; an `unknown` order (TA-8) keeps its reservation until the provider answers, so a timeout can never open headroom for a second try. Both functions are idempotent on `order_ref`.
+
+A reservation row per order makes the totals **rebuildable**: a nightly check (the scheduler) recomputes each business's day and month totals from the reservations and compares them to the usage rows, as the ledger's projection check does, and alerts on a mismatch.
+
+**What P12 cannot prove alone:** that P9's real payout path calls `reserve_limit`. Payouts are off (`PAYSTACK_PAYOUTS` defaults off on the Paystack branch, PR #13) and the first outflow, the subscription, is exempt. P12 therefore proves the check against `create_order` with the fake provider and a test order kind, and the **integration is a gate item for whichever lane first turns a non-exempt outflow on** (§11.2, §13).
+
+**4.5.5 Reads.** A business's owner and staff with `merchant.kyc.read` (added with the permission list, §6.1) see their tier, the limits that apply, today's and this month's use, and any open request. Platform staff with `platform.kyc.read` list requests and businesses by tier. Limits shown to a business are the business's own only.

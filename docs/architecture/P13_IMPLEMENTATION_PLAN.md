@@ -449,3 +449,25 @@ Rule: a screen is built against a **commit**, not against a branch name. Each pi
 Cross-lane requests (to be sent to the owning session only after the plan is approved, each as a short written note in the shared folder): G1 to P8 and the lead; G2 to P6/P8; G3 and G4 to P10; confirmation to P9 that the schemas in the table are intended for the Paystack close; confirmation to P15 of the web/API topology.
 
 **Shared interfaces are reviewed before integration** (lane rule 5): the only interface P13 shares is the contract. P13 changes none of it. Any change to the spec P13 needs goes through the owning lane, and the CI breaking-change check stays the guard.
+
+## 11. Sequence
+
+Order is dependency order. P13.1 to P13.5 need nothing another lane has not already delivered and can proceed one after another as soon as implementation is authorised. P13.6 to P13.9 start only when their gate opens, in whatever order the gates open. Each sub-phase is a run of small commits on `feat/p13-frontend` (one change each: a component, a page, a test, a workflow, a rule), pushed to PR #17 with CI read after each push.
+
+| Sub-phase | Contents | Gate | Reviewer checkpoint |
+|---|---|---|---|
+| **P13.0** | This plan; reviewer's verdict; written authorisation to implement | Reviewer and lead | Plan review (now) |
+| **P13.1 Foundation** | Pin versions; `apps/web` skeleton; env validation; lint rules; Tailwind v4 and tokens from legacy styles; design-system kit; shells; marketing pages without API; headers and CSP; `web-e2e` workflow with the health smoke; port ledger created | none | Foundation gate with P13.2 |
+| **P13.2 API layer and auth** | Client, middleware, hooks from the manifest, session provider, route guards, error pages; auth screens for the three web audiences; e2e login per audience; security tests 1 to 6 | none (P3, P4 closed) | Foundation and auth gate: **the first code review** |
+| **P13.3 Tenancy and authorization** | Merchant shell with permission-driven navigation; profile, branches, team, invitations, roles and permission designer, agents, audit; platform shell, merchants, staff, audit | none (P4, P5 closed) | Module gate |
+| **P13.4 Ledger and customers** | Chart of accounts, journals (post, reverse), statements, trial balance, balance sheet, P&L; customers and agent assignment; anonymisation | none (P6, P7 closed) | Module gate |
+| **P13.5 Savings** | Packages and the single fee rule, enrolment, customer savings view, collections list and cancel, remittance approval, withdrawals, target transfers and goal; e2e collection → remittance → approval and withdrawal | none, except G1 | Module gate: the first money-moving screens, reviewed with the idempotency tests |
+| **P13.6 Payments views** | Merchant Live wallet, receipts and classification; platform wallets, unmatched money, findings and resolutions | P9 closed on the Paystack contract; pinned SHA recorded | Module gate |
+| **P13.7 Billing and suspension** | Subscription landing, suspension redirect, platform tier editor, public pricing, invoices; e2e suspension redirect | P10 contract approved and merged (G3, G4) | Module gate |
+| **P13.8 Loans and investments** | Applications, loans, repayments, investments, transactions; withdrawal to loan | P11 contract approved and merged | Module gate |
+| **P13.9 Platform services** | Verifications, wallet tiers and limits, support, FAQ and announcements, documents | P12 contracts approved and merged | Module gate |
+| **P13.10 Hardening and closure** | Accessibility sweep, security self-review, ledger completion, evidence for P14, closure record | all above | Closure review (§12) |
+
+Parallelism: P13.3 and P13.4 touch different modules and could be built by two sessions if the lead wishes, as long as they never edit the same files and the design-system kit is already merged into the branch (P13.1). The default is one session in sequence, to keep one reader for every review.
+
+Order inside a module: types and hooks first (from the manifest), then the read screens, then the mutating screens, then the Playwright path. Read-only before mutating, so a defect in a screen never moves money.

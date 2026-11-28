@@ -39,3 +39,32 @@ The lane's gate holds: no BVN or other identity collection until Paystack answer
 - A tier's **requirements** are rows; the rows P12 seeds name no identity item. A KYC request in P12 can carry only *evidence of enabled purposes*, and none is an identity document.
 - The review flow and the limit check are exercised in tests with a **test-only purpose** that the production registry does not contain.
 - Lifting the gate is a later, separately reviewed change: enabling a purpose, a privacy form approved by the owner, the retention rule (Q4), and the reviewer's ruling.
+
+## 2. What exists (verified against the tree at `031e4db`, 2026-11-28)
+
+| Area | State |
+|---|---|
+| Email | `apps/api/src/platform/email.ts`: the `EmailSender` port, `InMemoryEmailSender`, and `Mailer.dispatch`, which sends in `setImmediate` after the caller's commit, logs the template name only, and **does not retry** ("best effort until the P12 outbox"). `smtp-email-sender.ts`: the SMTP adapter (nodemailer; Mailpit locally). `config.ts`: `SMTP_URL`, `MAIL_FROM`. `apps/api/test/email.test.ts` covers the port and the no-body logging. |
+| Callers of `Mailer.dispatch` | Six: `identity/accounts.ts:162` (verification), `identity/password-flows.ts:99` (reset), `platform/staff.ts:139` (account setup), `tenancy/invitations.ts:131,133` (invitation), `customers/service.ts:272` (app invitation). **Every one carries a single-use link with a raw token.** This matters for the outbox (§4.1, R1). |
+| Worker | `apps/api/src/worker.ts` runs `PaymentsWorker` as role `alphakolect_worker`, polling every 30 s with leased claims in the payments rows (P9-1; pg-boss was rejected at the P9 build because it needs rights the app role must not have). The worker role may call only its own SECURITY DEFINER functions. |
+| Database | Schemas `kyc`, `support`, `notifications`, `documents`, `jobs` exist (baseline migration) and are **empty**: no model, table, grant or function. The pattern to follow is P9's: tenant tables with RLS and an app policy, the app role holding no table privilege, narrow SECURITY DEFINER functions, per-role EXECUTE grants. |
+| Authorization | P5's closed permission catalog, `assert_authority`, the closed audit-event catalog with field allowlists, sensitive-read class, authorization-matrix and permission-catalog tests. P12 adds permissions and audit events through these, never around them. |
+| Documents / storage | **Nothing.** No storage config, no object-store client, no MinIO in `infrastructure/compose.yaml`, no upload library in `apps/api/package.json`. |
+| KYC / limits | **Nothing** in the new tree. P9's plan says "KYC limits (P12, enforced in payments when built)". |
+| Support | **Nothing** in the new tree (the `support/` directory under `apps/api/test` is test helpers, not a module). |
+| Legacy | `support_tickets`, `ticket_messages`, `announcements`, `faqs`, `wallet_tiers` (`level, name, dailyLimit, maxBalance, fee, requirements`), `wallet_upgrade_requests`: **0 rows each** (inventory §1.8, §1.17, G9). Uploads were multer to a public static directory with no limits; 16 sample ID and loan files sit in `legacy/current-system/backend/uploads/` (SEC-10: a security-track purge, not P12). Mail was two nodemailer transporters on the shared VPS, SPF `~all`, no DMARC, no queue, no templates, no SMS. |
+| CI | One workflow, `ci.yml`: format, lint, OpenAPI check, typecheck, `pnpm test`, `pnpm test:concurrency`, build, boot check; the contract breaking-change check; gitleaks over history. The Postgres service is the only container. |
+
+### 2.1 Discrepancies and gaps found while recovering (recorded, not resolved by assumption)
+
+| # | Finding | Handling |
+|---|---|---|
+| G1 | The lane note says "Opened: 29 November 2026"; the repository's clock and the P9 documents say 28 November. | Cosmetic; the lane note's date is corrected in a separate commit only if the reviewer wants. |
+| G2 | `TARGET_ARCHITECTURE` §14 and §20 say the outbox relay is a **pg-boss** job. P9-1 (built, on `main`) rejected pg-boss: leases in the domain's own rows, a polled `worker.ts`. TA-11 also says `jobs` belongs to infrastructure. | **Follow P9-1** (E3). `jobs` holds P12's generic lease and schedule tables. §14 and §20 need a dated note on the P12 build. |
+| G3 | BR 9.1 keeps **announcements and FAQs**; the map's P12 row does not name them. Legacy has both tables, empty. | In P12 under support (§4.6), a question (Q5). |
+| G4 | `RESTRUCTURING_MAP` §7.2 item 6 puts the **scheduled audit purge** in P12; the lane note omits it. | Added to scope (§4.7). |
+| G5 | P7's plan says SMS sign-in belongs to P12; `TARGET_ARCHITECTURE` §14 says SMS is "later". | Out of P12 (D3); Q8 asks whether the owner wants it before launch. |
+| G6 | `TARGET_ARCHITECTURE` §13 lists **KYC documents (IDs)** as the point of the documents service; the lane's gate forbids identity collection. | Documents are built generically; identity purposes are registered disabled (§1.1). |
+| G7 | The limit model has **inflow** limits and a **maximum balance**, but money arriving by bank transfer cannot be refused by AlphaKolect. | A real design gap: §4.5.4, Q3. |
+| G8 | Three lanes edit `payments.create_order`: P9 on Paystack (PR #13), P10 (the subscription reservation, plan P10-14), and P12 (the limit check). | A shared-interface review before any lane integrates (§11.2). |
+| G9 | `identity` emails carry raw single-use tokens; an outbox row holding one in clear text would put a credential at rest in a table that is retained and readable by a worker role. | §4.1 R1: encrypt or defer; the identity emails move last. |

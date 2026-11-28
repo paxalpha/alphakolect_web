@@ -87,3 +87,54 @@ The legacy UI is the most valuable carried-over asset (map §2): screens are por
 ### 2.3 How a screen is ported (the unit of work)
 
 For each legacy page: (1) copy the markup and styles into the target route; (2) delete every data call, local token, role check and tenant id; (3) bind the screen to the generated hooks for the operations in §6; (4) add loading, empty, error (envelope codes) and permission-denied states; (5) add the component tests and, where it is a journey, the Playwright path; (6) record in a parity table (`docs/architecture/P13_PORT_LEDGER.md`, created with the first port) the legacy file, the target route, the operations used and the changes made. The ledger is what P14 reads for the parity checklist.
+
+## 3. Architecture
+
+### 3.1 Shape
+
+One package, `apps/web`, in the existing workspace (`apps/*`). It depends on `@alphakolect/contracts` (types and the typed client) and on nothing else in the workspace: no import of `apps/api`, `packages/db` or any server code (a lint rule enforces it, as the contracts package already does for itself).
+
+```text
+apps/web/
+  src/app/
+    (marketing)/…          static, public, no session
+    (auth)/{merchant,staff,platform}/…   sign-in, verification, reset, setup, invitation, MFA
+    (merchant)/…           dashboard, behind the merchant guard
+    (platform)/…           console, behind the platform guard
+  src/api/                 the only place that talks to the API: client, hooks, error mapping, CSRF, refresh
+  src/session/             session provider, permission helpers, audience guards
+  src/components/          design system (ui/), shell, tables, forms, feedback
+  src/modules/<module>/    per-module screens, hooks bindings, copy, tests (tenancy, ledger, customers, savings, …)
+  src/middleware.ts        coarse route guard (§5.5)
+  e2e/                     Playwright
+```
+
+- **Rendering.** Marketing pages are static or server-rendered. Authenticated screens are client-rendered with TanStack Query (cookies are the credential and refresh is a browser call, §5.3); the server renders only the guard (the layout asks the API who the caller is) and the page shell. No authenticated data is cached across users on the server: every server fetch is `no-store`, with the caller's cookies forwarded.
+- **State.** Server state lives in TanStack Query. No global store for it. Local UI state is local. The page persists nothing sensitive: no token, no user object, no permission list, no money figure in `localStorage` or `sessionStorage`. Per-viewer conveniences (theme, table density) may be stored, in a single wrapper with try/catch.
+- **Money and ids.** Money is a decimal string of kobo in transit and in state; one `Money` helper does formatting and arithmetic with `BigInt`, never `Number`. Ids are opaque strings.
+- **Forms.** React Hook Form with the contract's zod request schemas as resolvers, so client validation cannot drift from the API's; the server's `VALIDATION_ERROR` details are mapped back onto fields.
+- **Idempotency.** Every money-moving mutation generates one `Idempotency-Key` per submission intent (kept for retries of that same intent, discarded on success or on a changed form).
+- **Environment.** `API_ORIGIN` (server-side, required, validated with zod at boot, no localhost fallback in code) and `NEXT_PUBLIC_*` only for non-secret values the browser truly needs. The build fails if a required value is missing in production mode.
+
+### 3.2 Choices and why
+
+| Choice | Recommended | Alternatives | Reason |
+|---|---|---|---|
+| Framework | Next.js App Router, Node 24 (as `.nvmrc`), React 19 | Vite SPA | Map §2 and ADR keep Next; route groups, layouts and middleware map one-to-one to the legacy structure and the audiences; marketing pages need server rendering |
+| API hooks | `openapi-react-query` over the existing `createApiClient()` (openapi-fetch) | A second generator (orval, hey-api) | The contracts package already generates types and the fetch client; this adds typed `useQuery`/`useMutation` with no second spec pipeline. The hooks are generated from types, not hand-typed |
+| Styling | Tailwind CSS v4 with design tokens in CSS variables | Stay on v3.4 | Legacy lists v3.4 and the v4 PostCSS plugin at once (a mismatch); v4 gives one config; a port is the cheapest moment to settle it |
+| Components | Radix primitives (the legacy already uses `@radix-ui/react-select`) with CVA/`tailwind-merge`, shadcn-style, owned in `components/ui` | A full component library | Matches `components.json` and the legacy look; owned code, no new runtime dependency tree |
+| Tables | TanStack Table with cursor pagination from the API | Hand-made tables | Server-driven cursors; the legacy tables are hand-made and fetch everything |
+| Charts | recharts (legacy) | — | Kept; fed by API aggregates only |
+| Dialogs, toasts | Radix Dialog and a small toast; remove SweetAlert2 | Keep SweetAlert2 | Accessibility, theming, testability |
+| Unit and component tests | Vitest, Testing Library, jsdom, `vitest-axe` | Jest | Vitest is already the workspace's runner |
+| End-to-end | Playwright (Chromium) | Cypress | The map names Playwright |
+| Package versions | Exact pins, chosen at the start of P13.1 from what is current then, recorded in the PR | — | The workspace pins exactly (Prisma was pinned because `latest` pointed at a release candidate) |
+
+### 3.3 Dependency rules (enforced by lint, not by good intentions)
+
+1. Only `src/api/**` may import `openapi-fetch` or call `fetch`. Elsewhere `fetch`, `XMLHttpRequest`, `axios` and `localStorage`/`sessionStorage` (outside the one preferences wrapper) are lint errors.
+2. No `dangerouslySetInnerHTML` (lint error) and no `eval`/`new Function`.
+3. Modules import the design system and `src/api`/`src/session`, never each other's internals; shared pieces go to `components/` or `src/lib/`.
+4. No import from `legacy/`. Porting copies the file (§2.3).
+5. No reference to a `process.env` value outside `src/env.ts`.

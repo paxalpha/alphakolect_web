@@ -41,3 +41,26 @@ Rules for this document and the reports it leads to:
    parity inventory's job is to show that each *intended* behaviour is kept or consciously changed, and that each *defect* is
    proven not reproduced.
 6. **Unknowns stay unknown.** Where the documents disagree or are silent, the cell says so and names who decides.
+
+## 2. What was recovered (verified facts, with where each was read)
+
+All of this was read from the repository at the pins in §6, on 28 November 2026. "Verified" means read in a file or a CI log
+in this session; nothing here was run locally.
+
+| # | Fact | Source |
+|---|---|---|
+| F1 | PR #18 is open, a draft, base `main` `031e4db`. Its head at the brief was `d51574f`; CI on that head: all three jobs **success** ("Format, lint, typecheck, test, build"; "API contract (breaking-change check)"; "Secret scan (gitleaks)"), run `46095681421`. | `gh pr view 18`, `gh run list` |
+| F2 | CI on the head before it, `c0114a4`, **failed** only in the secret scan (two `generic-api-key` findings in `apps/api/test/config.test.ts`, the Paystack webhook-secret fixtures); the other two jobs passed. `d51574f` adds the two reviewed fingerprints. The scan reads every branch's history, so any lane that fetches the P9 Paystack branch inherits these findings. | run `46095127741` log |
+| F3 | `main` already contains P0 to P9 as first built (P9 with the **TransactPay** adapter, merged 11 November as PR #11) and P6, P7, P8. The Paystack change (P9 revision 8) is **not** on `main`: it is PR #13 on `feat/p9-paystack`. | `git merge-base --is-ancestor`, P9 plan §16.1 |
+| F4 | The committed OpenAPI spec on `main` has **109 operations** (health 1, auth 24, platform 17, merchant 58, agent 5, customer 3, webhooks 1). | `packages/contracts/openapi/v1.json` |
+| F5 | The legacy `server.js` registers **190** routes (47 under `/superadmin`, 19 `/accounting`, 9 each `/collections`, `/merchant` and `/wallet`, and so on). The current-system inventory says "≈35" for `/superadmin`; the count is 47 (problem P-07). | `legacy/current-system/backend/server.js` |
+| F6 | `BUSINESS_RULES.md` has 12 numbered sections with 71 numbered rules (counting 10.6a and 10.6b separately) plus T1 to T3; the owner signed it on 26 September 2026 "subject to the stated adjustments and clarifications". | the file |
+| F7 | Tests that **name** a rule (`BR-x.y`) in their title or header: 19 in `packages/db/test` and 11 in `apps/api/test`, covering 2.2, 2.3, 4.3, 5.1, 5.2, 5.3, 5.5, 5.6, 6.1, 6.2, 7.1, 7.3, 7.4, 9.1, 10.6b, 11.1, 11.3, 11.4 (matrix §3 says which of these assert the rule). Tests that cover rules **without naming them** exist (the tenant isolation matrix, the authorization matrix, the audit coverage test, the retention tests). | `grep` over both test trees |
+| F8 | Nothing on `main` implements rules 10.1 to 10.6a (billing), 2.5 (trial), 8.x (loans), 7.2's loan destination, or the Live-wallet collection and repayment flows (5.4, 8.2). | `grep`; restructuring map §7.2 (P10, P11, P8b) |
+| F9 | The lane branches P10 to P15 hold **documents only** at the pins in §6 (P10: recovery review on the Paystack line; P11, P12, P13, P15: the four lane files and a gitleaks fingerprint commit). No feature P14 would validate exists yet beyond `main`. | `git log origin/main..origin/feat/p1x` |
+| F10 | The owner's sign-off on the rules is conditional: "take note of all approved (please confirm) messages". Rules marked "(please confirm)" at 5.5, 5.6, 7.4, 10.6, 11.3 carry inline approvals. | `BUSINESS_RULES.md` end, rules 5.5 to 11.3 |
+
+**Not verified by this session (stated so the reviewer does not assume it):** the content of the P5 evidence pack beyond its
+headings; that the `main` test suites pass today (CI on `main` was not read, only on the PR head, whose tree equals `main`
+plus the lane's documents); the legacy system's behaviour (it was read, not run); the contents of the 109 operations' tests
+beyond the file and test names read for the matrix.

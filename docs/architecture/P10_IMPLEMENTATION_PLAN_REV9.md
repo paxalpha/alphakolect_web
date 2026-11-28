@@ -45,3 +45,58 @@ This document is complete on its own: it is the plan the reviewer reads. Revisio
 | C11 | §1 and §3: the plan "mentions TransactPay 56 times" | **[V]** 59 (`grep -o TransactPay`). Immaterial, recorded because the redo is sized by it | App. A |
 
 **What does not change.** The business rules, the owner's answers, prices, the trial, agent counting, billing dates and the run's decision moment, the suspension gate in the API and the database, the exemptions and the switch. Those are carried below with their reasons in brief.
+
+## 2. Scope
+
+**In P10:**
+
+- **Prices:** versioned, editable, with a future start date (BR-10.1, 10.2, 12.2), and a custom price for 21 or more agents.
+- **Each business's billing state,** with every transition defined (§5.1), kept apart from the merchant lifecycle.
+- **The 90-day trial,** from email confirmation (Q1; BR-2.5's dated note).
+- **Billing dates** in WAT, each decided at a defined moment from recorded history (§5.4).
+- **The billable-agent count** (BR-10.6a, with its dated note).
+- **Billing periods:** one row per business per billing date, an invoice or an unbilled date with its reason.
+- **The upcoming charge,** shown from 7 days before the billing date (Q7).
+- **The charge:** one atomic posting in the business's ledger and the platform's, idempotent per business and period, the sufficiency check inside the locks (§6).
+- **Suspension and restore,** enforced in the API and the database (BR-10.4, 10.5; TA-12, TA-25) (§8).
+- **The switch, exemptions, deactivation and the release guard** (BR-1.3; Q11, Q12; F1, F2, F4, F6; G1) (§9).
+- **A reversal** of a posted charge by the Super Admin, with a reason (§11).
+- **The design of the payout fee and stamp-duty postings** (owner Q9), design and ledger tests only; payouts stay off (§11).
+- **A preview** of what billing would charge, while it is off.
+
+**Not in P10:**
+
+- **Any call to a payment provider.** A subscription never touches Paystack. P10 adds no adapter code, no webhook, no order and no change to P9.
+- **Moving real money, or enabling payouts** (P9-22 stays; OPEN-7).
+- **Wallet creation** (P9-23) and the identity checks behind it (P9 §16.14). P10 needs a business to *have* a wallet to be charged, and says what happens when it has none (§10, H1).
+- **Settlement-aware reconciliation** (P9-35). It is P9's gate; P10 depends on it for live money (§9, §15).
+- **Emails and reminders** (P12), the Subscription page and its redirect (P13), invoice PDFs (P12), refunds paid out to a bank (OPEN-7).
+- **The customer audience's suspension behaviour.** Customers have no sessions yet. As rev 8's P10-16 settled, BR-10.4's customer rule moves to the phase that builds customer sign-in, by an explicit amendment of the RESTRUCTURING_MAP row when this plan is approved.
+
+## 3. Existing state
+
+Everything below was read at the pinned commits (§0). **[V]** unless marked.
+
+**Billing itself: nothing is built.** No migration, table, function, route or test exists for P10. The `billing` schema, the permission names, and lock category 19 appear only in rev 8's plan. `grep` finds no `billing` token in `lock-plan.ts` or `lock-analysis.ts`.
+
+**What P10 builds on:**
+
+| Piece | Where | What it gives P10 |
+|---|---|---|
+| Two ledgers, one posting core | `ledger.ledgers` (`owner_kind` merchant or platform), `20261023000100_ledger_core` | A business ledger and the platform ledger, each with its own chart |
+| The chart | same, lines 63 to 92 | Business: **1100 Business wallet** (asset, `non_negative`), **5100 Platform subscription** (expense). Platform: **1100 Platform wallet** (asset, `non_negative`), **4100 Subscription income** (revenue). No account for a payout fee (§11) |
+| The templates, already seeded | same, lines 155 to 162 | `subscription.paid` (business: Dr 5100 / Cr 1100) and `platform.subscription_received` (platform: Dr 1100 / Cr 4100). **P10 posts these two; it adds no template for the charge** |
+| Posting | `ledger.post_entry_locked`, `post_template_locked`, `post_reversal_locked` (`20261027000300_savings_review`) | A posting that re-asserts the held projections with NOWAIT and waits for nothing (L6); keyed per ledger by `idempotency_key` (`replayed` for the same lines, `key_reused` otherwise); refuses `insufficient_balance` on a `non_negative` account; the entry and lines and the audit rows in one statement group |
+| The projection lock | `ledger.lock_projections(share[], nku[])` | One sorted acquisition of any set of accounts, across ledgers |
+| Wallets | `payments.live_wallets` (`owner_kind`, `merchant_id`, `status` provisioning, active, failed or closed) | Whether a business or the platform has an active wallet |
+| The reconciler | `payments.reconcile_wallets`, `worker-tasks.ts` | A pooled provider's one balance against the sum of active wallets' 1100 (§1, C3) |
+| The worker | `apps/api/src/modules/payments/worker.ts`, `worker-tasks.ts`; role `alphakolect_worker` | Where P10's periodic tasks run, as P9's do |
+| Authority | P5's `tenancy.assert_authority`, the permission catalog, the contract registry | Where the suspension gate lands (§8) |
+| Lock guard | `packages/db/test/support/lock-plan.ts` (1,089 lines), `lock-analysis.ts`; categories 2 to 10 identity and tenancy, 12 to 15 ledger (12 idempotency, 13 ledgers and accounts, 14 projections, 15 entries), 16 customers, 17 savings, 18 payments | The footprints P10's functions must be added to; **19 is free** |
+
+**Gaps in the existing state that P10 must handle, not assume away:**
+
+1. **Wallet creation is off** (P9-23) and awaits Paystack (§16.4 item 3). Until it is on, no business has a wallet to load or to be charged (§10, H1).
+2. **The reconciler's sum covers only active wallet rows** (C3), so the platform's wallet must be active before any charge.
+3. **Books credit at confirmation, not at settlement** (P9-35). A business's 1100 may hold money Paystack has not yet settled. Charging it moves no Paystack money, so it is allowed (§9, decision 2), but a settlement-aware reconciliation is P9's gate before live money.
+4. **P9 itself is open** (PR #13). Its live-money conditions (§16.4, 13 items) are unmet or provisional: custody, identity, the live account, the first real deposit.

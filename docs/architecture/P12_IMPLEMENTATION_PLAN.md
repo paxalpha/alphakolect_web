@@ -437,3 +437,28 @@ Detail is in §4; this table is the reviewer's checklist. "Lease" means the P9-R
 
 **Poison handling summary:** an item that cannot succeed is parked `dead` with a code, counted, alerted, never retried automatically, and re-queued only by an audited human action.
 
+## 9. Tests
+
+Every test runs in GitHub Actions on PR #16, and every claim in a report is made only from the result on the exact head (lane rules). Local runs are minor checks only. Existing suites stay green. New files follow the repository's layout under `apps/api/test/` and `packages/db/test/`.
+
+| Area | What is proved |
+|---|---|
+| **Outbox (db)** | an event enqueued in a rolled-back transaction does not exist; a duplicate `dedupe_key` makes one; an unknown type or a payload key outside the allow-list raises; the app role cannot select or insert directly; the worker role cannot select any table and cannot call an API function; a claim skips a leased row; two concurrent claimers never get one row (concurrency suite); a lease that expires is reclaimed; an exhausted delivery goes `dead` |
+| **Dispatcher** | each rule resolves its recipients and channels; a repeated dispatch creates no second delivery; the dispatcher writes no personal detail beyond the address (guard over the catalog) |
+| **Email port** | the richer result; the in-memory, SMTP (Mailpit-free: a local SMTP stub in the test) and stand-in provider adapters; no log line contains an address, subject, body, link or provider text (extends `email.test.ts`) |
+| **Delivery state machine** | accepted, rejected, unknown, rate limit, hard bounce, complaint, suppression, backoff schedule, `max_age`, per-recipient cap with coalescing |
+| **Webhook** | valid, forged, unsigned, replayed, oversized, orphan |
+| **Templates** | a snapshot per template; the redaction scan; schema subset of the event allow-list |
+| **In-app** | own-only reads; cursor pagination; mark read; cross-business and cross-audience matrix |
+| **Documents (against MinIO in CI)** | the S2 and S3 fixtures; an expired POST policy and an expired GET both refused by the store; a wrong content type refused at the store; the byte-sniff rejects a renamed file; the registry test (no identity purpose enabled; a test-only purpose is absent from the production registry); an upload cap and rate limit; access audit exactly once per issue; a platform read without the permission is 404; erasure deletes the object before the row says `erased`; an orphan sweep |
+| **KYC** | tier versions immutable; assignment audited; every request transition legal and illegal; a reviewer cannot be the requester; one open request; a stale review returns; the tier seed is blocked, not unlimited |
+| **Limit enforcement (the exit test)** | a business at tier T with outflow limit L: an order below L passes; one that crosses L is refused `LIMIT_EXCEEDED` naming only the limit hit; the day and month windows roll at WAT midnight and month start (tested at 23:59:59 and 00:00:00 WAT); N parallel orders at a limit of N−1 create exactly N−1; a failed order releases; an `unknown` order holds; the subscription kind is exempt; an inflow past a limit is recorded and sets `over_limit`, never refused; `KYC_LIMITS=off` makes no check; production refuses `off` with payouts on; the nightly recheck finds a planted mismatch |
+| **Support** | lifecycle legality; internal notes never reach the requester; caps and rate limits; attachments of the right purpose only; the audit summary carries no body; reply notification carries no body |
+| **Announcements** | publish window; targeting; the bounded fan-out creates one notification per owner once |
+| **Scheduler** | a due task runs once across two workers; a missed run runs once on recovery; `audit.purge_due` notifies and deletes nothing; the two purge alerts fire from the purge's own request and handover rows |
+| **Authorization and isolation** | the existing matrix, route-parity, permission-catalog, declarations and tenant-isolation tests extended by the new routes and permissions, with a **job case** (TA-11's request) |
+| **Contract** | OpenAPI regenerated and checked; the breaking-change check passes (all additions); the typed client round-trip |
+| **Config** | the refuse-to-boot cases of §6.4 |
+| **BR traceability** | each business rule P12 touches (3.1, 9.1, 11.2, 11.3, 11.4) has a named test |
+
+**CI changes the plan needs (workflow edits, reviewed like code):** a MinIO service container with CI-only credentials; the new env variables; nothing else. The concurrency suite (`pnpm test:concurrency`) gains the claim, reservation and limit cases and must keep its current runtime budget (P9 recorded a 29-second suite and a memory limit on the local machine: the cases are kept few and small).

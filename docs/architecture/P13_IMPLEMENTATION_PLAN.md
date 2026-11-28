@@ -23,3 +23,23 @@ How to read this document: §0 is what was verified on the day. §1 to §12 are 
 - **API pieces the web needs already exist:** `WEB_ORIGINS` (CORS allow-list), `WEB_APP_URL`, `COOKIE_DOMAIN` in `apps/api/.env.example`; an `EmailSender` port with an SMTP adapter (Mailpit locally) and an in-memory adapter for tests (`apps/api/src/platform/email.ts`).
 - **The legacy frontend** (`legacy/current-system`, Next 15.4, React 19.1, Tailwind 3.4 with a v4 PostCSS plugin also listed, TanStack Query 5, React Hook Form 7, zod 4, recharts 3, SweetAlert2, framer-motion): 67 `page.tsx` files; about 42,800 lines of TSX in `src/` and `components/`; one 2,375-line `services/api.tsx` holding every call (119 `fetch`/`axios` uses); `context/index.tsx` is empty; **no `middleware.ts`**; tokens and user data in `localStorage` (22 files; keys such as `adminToken`, `collaboratorToken`, `user`, `email`); API base `NEXT_PUBLIC_API_URL` with a `http://localhost:5000` fallback repeated in five files; 117 files under `public/`.
 - **Other lanes at the moment of reading** (branch tips): `feat/p9-paystack` `7a80448` and `feat/p10-billing-paystack` `ee42e1d` change the contract in exactly one way against `main`: the operation `POST /v1/webhooks/transactpay` (`receiveTransactPayEvent`) becomes `POST /v1/webhooks/paystack` (`receivePaystackEvent`). `feat/p11-loans-investments` `63a8b79` and `feat/p12-platform-services` `f933cb8` carry a lane document and no contract change. `main` carries **no** billing, loans, investments, notifications, documents, KYC or support operation.
+
+## 1. Scope
+
+**In P13**
+
+1. `apps/web`: one Next.js application (App Router, TypeScript) with three route groups: marketing, merchant dashboard (owner and staff), platform console. It joins the pnpm workspace and the CI gates.
+2. The design system and shell ported from the legacy UI (§3, §4), consolidated to one Tailwind configuration and one global stylesheet.
+3. The API layer: typed hooks over the generated client, the session layer, CSRF handling, error handling, the route guards (`middleware.ts` and server-side checks) (§5, §7).
+4. Journeys, built **module by module, only when that module's endpoints are in `main` and approved** (§6). A screen is never built against an assumed API.
+5. The contract-consumer discipline for the web: the web typechecks against the generated spec in CI; an operation allow-list and deny-list keep forbidden operations out of the bundle (§5.4).
+6. Tests that run in GitHub Actions: unit and component tests, accessibility checks, and Playwright end-to-end tests against the real API and a disposable PostgreSQL (§8).
+
+**Not in P13**
+
+- **Mobile apps.** Agents (bearer sign-in, `/v1/agent/*`) and customers (bearer, `/v1/customer/*`) are mobile audiences (ADR-14 D7). The web never calls those operations. The marketing "agents" and "customers" pages are marketing copy and stay (map §2.1).
+- **Any API, database, ledger or authorization change.** If a screen needs an endpoint that is missing, that is a request to the owning lane (§6.3, §13), not a workaround in the frontend.
+- **Any screen that exposes a switch P9 keeps off:** customer Live wallets (`payments.customer_live_wallets`, OPEN-12), the Platform Live wallet creation operation (`createPlatformWallet`), and payouts. These stay off the web until their gate is lifted in P9 and the lead says so (§6.2, §7.7).
+- **Billing, loans, investments, KYC, notifications, documents and support screens before their endpoints are settled** (§6.1).
+- **Production deployment, DNS, hosting, cutover** (P15) and the parity checklist and UAT (P14). P13 supplies the evidence P14 needs (§9, §12).
+- **No real money, no production action, no secret.** CI uses the fake provider and test-only values.

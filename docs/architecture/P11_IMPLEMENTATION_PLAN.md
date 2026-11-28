@@ -775,3 +775,115 @@ migrations, types or services. This plan does not change the branch structure.
 | Shared services used | The ledger's posting and reversal, the idempotency pattern (own-row keys, P8-9), the permission catalog, the audit catalog, the lock-order and grants guards, the contracts registry. **Nothing is duplicated**: no second posting path, no second idempotency store, no second payment adapter |
 | Worker and deployment assumptions | One periodic task (`investments.mature_due`), idempotent, run by the existing worker process under a role granted execute on that one function. Loans need no worker. No new service, queue, secret, environment variable, flag or infrastructure; migrations apply in order with the others (timestamps after the latest on the merged `main`). No deployment is part of P11 |
 
+## 19. Hostile validation (added after the reviewer's request, rev 2)
+
+**Rules for this section.** Synthetic data only; no real money, no production, no deployment, no provider. Every test below
+runs **in GitHub Actions on PR #15**; docker is for minor local checks only. **A failed hostile test is a finding and is
+never weakened, skipped or re-tuned to pass**; it goes to the revision log and the reviewer. **Evidence** means the named
+test's result read from the CI run on the exact head recorded in §17; **today there is none (design only; base `main`
+`031e4db`, plan head in the revision log)**, and no row may be marked verified until it exists. Severity: **C** critical
+(money or cross-tenant), **H** high, **M** medium. Likelihood is the chance without the control; the reasoning follows it.
+Owner is the phase that owns the control: **P11** unless stated.
+
+Abbreviations: *actor* S = business staff with a limited permission; O = owner of another business; AG = an agent; CU = a
+customer; PL = platform staff; X = an outside attacker with no session; W = a malicious or faulty worker run.
+
+### 19.1 A. Input hostility (amounts, rates, dates, schedules)
+
+| ID | Asset · actor · entry · preconditions | Adversarial scenario | Expected control | Failure behaviour | Test | Sev / Lik, why | Owner |
+|---|---|---|---|---|---|---|---|
+| A1 | Loan terms · S with `loans.apply` · `POST loan-applications` · valid session | Amount `0`, negative, `1e30`, `"12.5"`, `"١٠٠"`, a number instead of a kobo string, above the product's bound | zod kobo-string contract; DB `CHECK (BETWEEN 1 AND 10^13)`; product min/max | `422 AMOUNT_OUT_OF_RANGE` / `400`; nothing written | contract + DB tests with a table of hostile amounts | H / high: the first field an attacker sends; money-bearing | P11 |
+| A2 | Interest · S creating a product · `POST loan-products` | Rate of `-5%`, `10^9` bps, a fractional rate, a term of `0` or `100000` instalments | CHECK ranges on `interest_rate_bps`, `installments` (bounded, e.g. ≤ 1,000), frequency enum | `422`; no product | DB CHECK tests at and beyond each edge | H / med: a negative rate would pay the customer | P11 |
+| A3 | Schedule · S · approval | Terms asking for 10^6 instalments to make the schedule insert huge (resource exhaustion); a frequency string outside the enum | The instalment cap in A2; enum CHECK; the schedule is built in one bounded insert | `422`; no partial schedule | cap test; timing guard (one disbursement under a fixed row bound) | M / low: needs a product the attacker can create | P11 |
+| A4 | Dates · S · repayment `date received`, investment `matures_on` | A date in year 1900 or 9999, the future, an impossible date, a time-zone string | Date is a calendar date in a bounded window (not before the loan's disbursement, not after today); maturity computed server-side from `term_days`, never taken from the request | `422` | boundary tests | M / med | P11 |
+| A5 | Free text · S/CU · notes, purpose, reasons | 1 MB note, control characters, HTML/SQL, a name inside a narrative | Length CHECK; parameterised functions; narratives built server-side from numbers and dates only (never from text input) | `422`; narratives hold no name | length and injection tests; narrative scan (§9.1) | M / med | P11 |
+| A6 | Idempotency key · S · `Idempotency-Key` | A 10,000-character or non-ASCII key | `^[\x21-\x7e]{1,255}$` (P8's CHECK) | `400` | header validation test | M / med | P11 (pattern from P8) |
+| A7 | Identifiers · O/S · any path id | A malformed UUID or a SQL fragment as `loanId` | UUID validation in the contract | `400`; never reaches SQL as text | matrix of malformed ids | M / med | P11 |
+
+### 19.2 B. Identity, authorization, tenant isolation
+
+| ID | Asset · actor · entry · preconditions | Scenario | Control | Failure behaviour | Test | Sev / Lik, why | Owner |
+|---|---|---|---|---|---|---|---|
+| B1 | Another business's loans · O (own business) · any loan endpoint | Supplies a foreign `loanId`, `customerId` or `productId`, or a foreign `merchantId` in the body | Business from the session only (R19); RLS; composite FKs; every function re-checks | `404`, the same as a missing id | tenant-isolation matrix over every endpoint × a foreign business | **C** / high: the most-sought bug | P11 over P4/P5 |
+| B2 | Loans of a branch · S restricted to branch A · reads and writes | Reads, approves or repays a branch-B customer's loan | Branch scope as P7/P8-11 inside each function | `404` | branch-scope cases | H / high | P11 |
+| B3 | Loan money commands · AG · every merchant and loan endpoint | An agent's session calls apply, approve, disburse, repay | The audience check (BR 3); no loan permission is grantable to agents | `403` | authorization matrix, agent column | **C** / med: agents hold cash in the field | P11 over P5 |
+| B4 | Own loans only · CU · `GET /v1/customer/loans/{id}` | A customer enumerates ids to read another customer's loan, or another business's | `self_*` functions keyed by the session's customer | `404` | customer isolation tests incl. cross-business | H / high | P11 |
+| B5 | Platform data · PL · loan endpoints | Platform staff without an explicit grant read or act on a business's loans | P11 registers no platform endpoint (G-8) | `403`/`404` | audience matrix | H / low | P11 |
+| B6 | Separation of duties · S with approve+disburse · both commands | One person approves and hands over alone | Optional DB rule only if the owner answers Q7's second option; otherwise permitted by owner's grant and **recorded** (approver and discloser on the row) | If the rule is on: `403 SAME_ACTOR` | rule test, both settings | H / med: fraud by a single insider; owner's choice (Q7) | P11 + owner |
+| B7 | Session misuse · X | A request with no session, an expired, a revoked or another audience's token | P3/P5 middleware; functions also require the session | `401` | matrix, no-session column | **C** / med | P3/P5 (P11 tests it) |
+| B8 | Suspended business · CU/AG/S | Acting while the business is suspended | P10's central suspension rules | `402/403/423` | matrix row, **only once P10 is in `main`** (A7) | M / med | P10 |
+
+### 19.3 C. Concurrency, duplicates, idempotency, restarts
+
+| ID | Asset · actor · entry · preconditions | Scenario | Control | Failure behaviour | Test | Sev / Lik, why | Owner |
+|---|---|---|---|---|---|---|---|
+| C1 | Repayment · S/network · `POST repayments` | The same request retried or double-clicked | Own-row key unique per actor; derived entry keys | The first answer; one set of entries | idempotency test, then 50-run race (§9.2 #3 pattern) | **C** / high: mobile and slow networks | P11 |
+| C2 | Repayment · two staff members | Two different repayments racing to overpay one loan | Projection locks in ascending order; `paid` checked after the locks; ledger non-negative on `1300` | One lands, one `OVERPAYMENT` | race #1, 50 runs | **C** / med | P11 |
+| C3 | Disbursement · two staff | Two disbursements of one loan, under one or two keys | Loan row lock + status; derived entry keys | Second `409 LOAN_STATE` | race #3, 50 runs | **C** / med: double handing-over of cash | P11 |
+| C4 | Approval · two approvers | Approve and reject, or approve twice, the same application | Application row lock + status | One wins; the other `409` | race #4 | H / med | P11 |
+| C5 | Savings wallet · S | A repayment from savings racing a withdrawal of the same wallet | Projection lock; non-negative | Second `INSUFFICIENT_BALANCE`; no overdraw | race #2 | **C** / med | P11 over P6/P8 |
+| C6 | Reversal · two staff | Reversing one repayment twice, or reversing an older repayment while a newer one lands | Unique reversal index (TA-4); newest-first check under the loan lock | `ALREADY_REVERSED` / `NOT_REVERSIBLE`; books balanced | race #5 | **C** / med | P11 over P6 |
+| C7 | Running-loan rule · S | Two simultaneous approvals for one customer | The partial unique index decides | Second `409 RUNNING_LOAN_EXISTS` | race #7 | H / med | P11 |
+| C8 | Command in flight · restart | The process dies after some work | One transaction: rollback; stale claim takeover after two minutes (P6-10) | Nothing partial | kill-and-retry test (a staged failure injected after each posting) | **C** / low per run, certain over time | P11 over P6 |
+
+### 19.4 D. Financial integrity
+
+| ID | Asset · actor · entry · preconditions | Scenario | Control | Failure behaviour | Test | Sev / Lik, why | Owner |
+|---|---|---|---|---|---|---|---|
+| D1 | Interest income · S/any | Rounding steals or invents kobo: tiny loans, interest below the instalment count, many tiny repayments | `earned_to_date` cumulative floor; the sum equals the interest exactly at completion | No residue; L-6 | 500 random loans; ₦0.01 cases | H / high: arithmetic edge | P11 |
+| D2 | Interest arithmetic · overflow | `paid × interest` beyond 64 bits at the range limit | `numeric` arithmetic; the amount range CHECK | Never wraps or errors silently | overflow test at 10^13 | H / low–med | P11 |
+| D3 | Loan balance · S | Overpayment, or a repayment greater than the Loan wallet | `paid ≤ total`; ledger non-negative on `1300` | `OVERPAYMENT` / `INSUFFICIENT_BALANCE` | edge tests | **C** / high | P11 |
+| D4 | Ledger · any | Negative, zero or huge amounts reaching the ledger | Positive-amount CHECK in the ledger and the contract | Refused | A1 table repeated at the ledger | **C** / low (defence in depth) | P6/P11 |
+| D5 | Books · bug or attack | A loan or investment command leaves the books unbalanced | Σdebits = Σcredits trigger; one transaction; templates only; static guard | The whole command refused | property run after every operation + `verify_projections` | **C** / low, impact total | P6/P11 |
+| D6 | Repayment reversal | Reversal leaves `paid`, the schedule or earned interest wrong | Stored allocations; newest-first; one function | Restored exactly | reversal property: any sequence returns accounts to the earlier balance | H / med | P11 |
+| D7 | Loan charge · S | A loan handed over while its charge fails, or the charge taken twice | Same-transaction charge posting; derived entry key | Whole disbursement refused / once | tests incl. retry | H / med (the legacy "journal skipped" bug) | P11 |
+| D8 | Office cash · S | A disbursement record when no cash exists | `1200` non-negative | `INSUFFICIENT_BALANCE`, nothing written | edge test | H / med | P11 over P6 (G-1) |
+| D9 | **A disbursement record without a payout** · S with `loans.disburse` | Records a loan as "handed over by wallet or bank" so the customer is owed and the books show a transfer that never happened (payouts are off) | `disbursement_method` accepts `cash` only; `wallet`/`bank` refused before any lock; no payment order exists to point to | `422 PAYOUTS_OFF`; **the loan stays `approved`, no entry, no schedule** | refusal tests; static guard: no P11 file references a payout flag or `payments.*` | **C** / med: the exact false state the reviewer named | P11 (depends on P9-22 staying off) |
+| D10 | **A payout that stays unavailable must not leave a loan false** | An approved loan whose wallet disbursement is unavailable | The only states are `approved` (nothing posted) and `active` (cash handed over, entries posted); there is **no "disbursing" or "pending payout" state**; cancellation of an `approved` loan posts nothing | A loan is never `active` without its entries | state-machine test: no path reaches `active` without all disbursement entries (queried from the ledger) | **C** / low | P11 |
+| D11 | Cash disbursement | The cash-handed-over record is false (staff claims, never gave) | The permission holder is **named on the row** (BR 11.4); reversal available; segregation option B6 | Auditable; reversible | audit tests (actor on every row/event) | H / med: insider fraud; mitigated, not preventable by code | P11 + owner |
+| D12 | Investment funding · S | Funding above the Collection balance, or twice | Non-negative `2100`; row lock; derived keys | `INSUFFICIENT_BALANCE` / once | edge + race | H / med | P11 |
+| D13 | Investment withdrawal | Withdrawing before maturity, or twice | Status check under the row lock | `NOT_MATURED` / `409` | tests | H / med | P11 |
+| D14 | Interest on investments | Maturity posts interest twice or on a reversed funding | Idempotent key; status guard | Once | double-run test (§9.2 #6) | H / med | P11 |
+| D15 | Anonymisation | Anonymising a customer with a loan or an investment | Existing all-sub-accounts check | `balance_not_zero` | extended test | H / med | P7, tested by P11 |
+
+### 19.5 F. Worker hostility (the maturity task only)
+
+| ID | Asset · actor · entry · preconditions | Scenario | Control | Failure behaviour | Test | Sev / Lik, why | Owner |
+|---|---|---|---|---|---|---|---|
+| F1 | Worker role · W | The worker role is used to call more than its one function, or to read loans directly | Grants: execute on `investments.mature_due` only; no table privilege | `42501` | worker-role test (the P9 pattern) and the grants inventory | H / low | P11 (framework from P9) |
+| F2 | Maturity run · W | Run twice, concurrently, late, or after a crash | Idempotent keys; `SKIP LOCKED`; catch-up on `matures_on ≤ today` | Interest posted once | races + restart test | H / med | P11 |
+| F3 | Clock · W/host | A wrong host clock matures investments early | Maturity compares to the **database's** date, never the process clock | No early maturity from the app clock | test with a skewed app clock | H / low | P11 |
+| F4 | Task flood · W | Thousands due at once | A bounded batch per run | Remaining rows next run | batch test | M / low | P11 |
+
+### 19.6 G. Privacy
+
+| ID | Asset · actor · entry · preconditions | Scenario | Control | Failure behaviour | Test | Sev / Lik, why | Owner |
+|---|---|---|---|---|---|---|---|
+| G1 | Personal data in the books | A customer's name in a narrative or activity event, surviving anonymisation (BR 11.3) | Narratives and events carry numbers and ids only | None to leak | narrative and event scan (TA-14) | H / med | P11 |
+| G2 | Reads over-sharing | A customer-audience response containing staff notes, another customer's id or internal ids | Response shapes in the contract; `self_*` functions | Fields absent | contract shape tests | M / med | P11 |
+| G3 | Loan documents (later) | A loan form left publicly reachable | Not in P11; P12's private storage | — | — (recorded dependency) | H / n/a | P12 |
+| G4 | Logs | An amount or name logged | Existing pino redaction; no new logging of bodies | Redacted | log-capture test on one endpoint | M / low | P11 |
+
+### 19.7 H. Abuse and state-transition manipulation
+
+| ID | Asset · actor · entry · preconditions | Scenario | Control | Failure behaviour | Test | Sev / Lik, why | Owner |
+|---|---|---|---|---|---|---|---|
+| H1 | Loan status · S | Forcing a status by a body field, or repaying an `approved` or `reversed` loan | No command takes a status; each command checks the current status under the row lock | `409 LOAN_STATE` | full transition matrix: every command × every status | **C** / high (the legacy `updateLoanStatus`) | P11 |
+| H2 | Approved terms · S | Changing a product's terms after approval, or approving a higher amount than requested | Terms immutable; snapshot on the loan; approval amount ≤ requested | `422` / no effect | tests | H / med | P11 |
+| H3 | Reversal abuse · S | Reversing disbursements or repayments repeatedly to hide cash, or after completion | Reason required; every reversal an event and a visible entry; disbursement reversal only with no posted repayment | Auditable, bounded | reversal tests; events present | H / med | P11 |
+| H4 | Defaulting · S | Marking good loans defaulted, or hiding a default | A status only, an event, no entry; repayment still allowed | Auditable | tests | M / med | P11 |
+| H5 | Generic reversal endpoint · S with `ledger.post` | Reversing a loan entry through the ledger endpoint so the loan row and the books disagree | P6-9: domain entries refused there | `NOT_REVERSIBLE` | test against the P6 endpoint with a P11 entry | **C** / med | P6 (tested by P11) |
+| H6 | Manual journal · S with `ledger.post` | A manual entry directly on `1300` or `2120` to alter balances | Control accounts refuse postings (P6 §3.3); sub-accounts… **GAP:** a manual entry could target a customer's `1300` **sub-account** and break L-1 | If it can: L-1 fails and `verify_balances` reports it | **Test to be written first: attempt it; if it succeeds it is a finding against P6's manual-entry rules, raised to the reviewer** | **C** / low–med: needs `ledger.post` | P6 (finding if it passes) |
+| H7 | Payout switch | Anyone turning a payout on through P11 | No P11 code reads or writes any flag; static guard; `on` is refused in production by P9 | Refused | guard test | **C** / low | P9 (P11 guards its side) |
+| H8 | Enumeration and timing | Probing which loan ids exist | `404` for foreign and missing alike; no timing difference by design (constant-shaped lookup inside the function) | Indistinguishable | identical-response test | M / med | P11 |
+| H9 | Rate-limit/abuse | Hammering money commands | The platform's existing rate limits on authenticated routes | `429` | one test per command class | M / med | P3/P5 |
+
+**H6 is recorded as a possible finding, not a claim:** I have not run it. Reading P6 §3.3 and §3.1 suggests a manual entry may
+post to a customer's sub-account; the plan treats that as a hostile test to be written first, and if it passes, as a finding
+for P6's owner and the reviewer — **never worked around inside P11**.
+
+**What P11 depends on from P9 and P10 for these scenarios:** only that payouts remain off and refused in production (P9-22,
+`7a80448`), which D9, D10 and H7 rely on. Nothing in P11 needs P9 or P10 code. If a payout ever becomes available, a
+**separate** change adds the wallet disbursement, with its own hostile review (fee, stamp duty, late reversal: the payout
+dependency record, rows 1 to 8).
+

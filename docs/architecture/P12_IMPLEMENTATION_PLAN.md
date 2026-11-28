@@ -386,3 +386,29 @@ Every new route is declared in the route registry and so enters the **route-pari
 ### 6.4 Configuration (validated at startup with zod; a missing secret refuses to boot, §22)
 
 `MAIL_PROVIDER` (`smtp` | the chosen provider's name | `memory` for tests), its credentials and webhook secret; `MAIL_FROM`; `STORAGE_*` as in §4.4; `DOCUMENTS` (`off` | `on`); `KYC_LIMITS` (`off` | `enforce`); `OUTBOX_POLL_MS`, `OUTBOX_BATCH`, per-recipient email cap. In production `MAIL_PROVIDER=smtp` pointing at anything but a provider is refused, `DOCUMENTS=on` without storage is refused, and **`KYC_LIMITS=off` is refused whenever a non-exempt outflow switch (`PAYSTACK_PAYOUTS`) is on**. The worker needs the same mail and storage settings, and still **never** shares the API's database credentials (P9 ruling 4).
+
+## 7. Security and privacy
+
+| # | Threat | Control | Proved by |
+|---|---|---|---|
+| S1 | Public or guessable files (audit S7) | private bucket; random keys; no listing; no route returns bytes; reads only by a signed GET after a function-checked authority | a test that the bucket denies an unsigned GET and a GET with a wrong or expired signature |
+| S2 | A hostile upload: wrong type, oversized, a decompression bomb, a script in a PDF, a polyglot | quarantine, byte sniffing, size by `HEAD`, dimension caps, PDF token scan, `attachment` + `nosniff`, never rendered by us; scanner port (Q2) | fixtures: a `.png` that is an HTML file, a 6 MiB file for a 5 MiB purpose, a 20,000-pixel-square PNG, a PDF with `/JS`, a zero-byte file |
+| S3 | A client lies about type or size | the policy fixes both at the store; the validator trusts only bytes and the store's own length | the same fixtures through a policy-bypassing upload |
+| S4 | A signed URL leaks or is replayed | 60-second life; per request; bound to the key and headers; the URL never logged or stored; each issue audited | an expiry test against real signatures; a log-capture test |
+| S5 | Another business reads a document or ticket (IDOR) | RLS plus the function's authority check; the tenant-isolation matrix over every new route with another business's ids returns 404 | the generated matrix |
+| S6 | Platform staff reads private data without grant or trace (BR-3) | `platform.documents.read_private` only in the context of an object they may already read; every read a sensitive-read audit event, atomic with the issue | a test that a staff member without the permission gets 404 and that a read with it leaves exactly one event |
+| S7 | Support or KYC internal notes leak to the business | audience filter in SQL; tested | a read as the requester asserts zero internal rows |
+| S8 | The outbox holds credentials or personal data | allow-listed payloads; no body in any row; R1 keeps raw tokens out; a guard test over the catalog and a redaction test over every template | the guard and the snapshots |
+| S9 | A spoofed delivery webhook marks mail delivered or suppresses an address | signature on the exact bytes before storing; 401 and no row when it fails; orphan events not applied | tests with a valid, a forged, a replayed, and an unsigned request |
+| S10 | Email abuse: the system is used to spam a person, or a loop sends endlessly | per-recipient hourly cap with coalescing; per-template rate; resend limits stay at ADR-14 D12's 3 per hour | a loop test |
+| S11 | Enumeration through timing or content (D12) | enqueue is a same-shape insert whether or not the account exists; delivery is outside the request; the answer is generic | a timing-shape test is not reliable in CI, so: a test that both paths run the same code path and write a same-shape row (R1 option a leaves the existing path untouched) |
+| S12 | A worker role is used to read tenant data | it holds no table privilege; its functions act on the row they claim | a role-privilege test (as P9's) |
+| S13 | A limit is raced (two orders pass together) | the locked usage row (D7) | the concurrency suite: N parallel orders at a limit of N−1 produce exactly N−1 |
+| S14 | A limit is bypassed by an `unknown` order | the reservation holds until resolved | a test with a timeout outcome |
+| S15 | Support text is rendered as HTML (XSS) | plain text only; the web escapes; subject and body length-capped | a contract test refuses markup-bearing control characters; a P13 obligation to escape |
+| S16 | A file name is used for path traversal or header injection | sanitised to metadata; never in a key or header | fixtures with `../`, CR/LF, RTL override characters |
+| S17 | Ticket or KYC data is kept forever by accident | retention classes per purpose and per table; the purge tasks; Q4 | scheduler tests with an advanced clock |
+
+**Privacy position.** P12 stores: recipients' email addresses for up to 30 days in delivery rows (and permanently as a hash in suppressions); notification text without personal detail; ticket text, which is whatever a person writes; documents of the three enabled purposes; tiers and limits, which are business data. It stores **no identity-document or biometric data**. The plan treats NDPA 2023 (the Nigeria Data Protection Act) as the governing law for the privacy form that must precede any identity collection: lawful basis, minimisation, retention, cross-border storage (the storage region, Q2), and the data subject's rights are the headings that form must cover. This is a planning note, not legal advice; whether a data-protection officer or a registration with the regulator is needed is a question for the owner and counsel (Q10).
+
+**Secrets.** Email provider keys, the webhook secret, storage keys and the encryption key for R1 option (b), if ever adopted, live only in the deployment secret store; `.env.example` lists names; startup validation refuses to boot without them where the feature is on; rotation steps go in the §22 runbook as part of the P12 closure; gitleaks keeps scanning, and the stand-in keys in CI are visibly CI-only strings (the existing pattern).

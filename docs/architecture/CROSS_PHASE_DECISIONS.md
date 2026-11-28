@@ -114,3 +114,13 @@ P11, P12 and P13 are cut from `main` (`031e4db`) and lack P9-Paystack. They keep
 ## 5. Dependency pin policy
 
 A pin is a **reviewed, intentional baseline**, never merely the newest SHA. Each pin records: upstream phase; exact commit; the document, contract or path relied on; planning-only or implementation-required; what would invalidate it; how a downstream lane is told of a change. Stale pins found: P10 cites `ee42e1d` while its head is `a87efbf`; other lanes cite older heads of each other. Each lane re-pins in a commit saying so, after the decisions above, and **only to a head the reviewer has seen**.
+
+## 6. Work orders to the lanes (plan revisions only; no code)
+
+- **P9:** publish a dependency contract (what downstream may rely on, each item with a SHA and a status: `available`, `available-with-constraints`, `planned`, `unresolved`, `not-authorized`); mark P9-35 `unresolved`; define account 1100 (D-08); state the payment-order hook for P10 and P12 (D-04); contribute to the role matrix (D-02, D-07).
+- **P10:** reconcile concurrency claims (D-01) and prove them in the plan's tests; own billing event semantics (D-03); stop modifying the credit path (D-04); write the suspension semantics (D-05); route chart and template additions to P6 (D-06); gate postings to 1100 (D-08); define idempotency per subscription and period.
+- **P11:** route chart and template additions through P6 (D-06); idempotent maturity under restart; no disbursement while payouts are off; classify operations after P10 publishes D-05; no grants to `alphakolect_worker` until D-07.
+- **P12:** drop the plan to edit `create_order` (D-04); revise relay grants to the agreed identity (D-02, D-07); own durable deduplication (D-10); event registry with P10 (D-03); do not own other lanes' business rules.
+- **P13:** presentation-only money (D-09); document stale-contract behaviour and the mapping of UI states to backend states (pending, failed, suspended, completed); never treat a screen as the source of truth for a ledger credit.
+- **P14:** cover P5 to P15; verify the matrix of boundaries the reviewer listed; inventory money primitives (D-09); verify deployed identities against grants (D-07); assign findings to owners, fix none.
+- **P15:** write the role and runtime matrix (D-02, D-07); billing precaution (D-01); restore and replay procedure (D-10); keep cutover and production gated.

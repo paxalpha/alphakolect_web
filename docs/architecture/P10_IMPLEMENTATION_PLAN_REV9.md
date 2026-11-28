@@ -535,3 +535,28 @@ The business's 1100 falls by A + F + D, as does Paystack's one balance, so the *
 **The payout charge's templates (§11.2, if kept in P10).** Each posts balanced entries, the business's 1100 falls by A + F + D, a reversal restores it, and the reconciler's sum is equal before and after.
 
 **P9 is untouched.** A guard check confirms no file under `apps/api/src/integrations/payments` and no payments migration is modified by P10's commits (§15.2).
+
+## 14. Acceptance criteria
+
+P10's build is accepted when each of these is shown by a test that ran in CI on the exact head commit, or by the named inspection. Each is checkable; none depends on a provider.
+
+| # | Criterion | Shown by |
+|---|---|---|
+| AC-1 | **Nothing charges while billing is off.** With `enabled` false, with `BILLING_TASKS` off, with `enabled` set directly in the database and no platform wallet: no invoice is posted and no entry is written. Before billing is first switched on, no date exists and nothing is written | §13, the switch tests |
+| AC-2 | **The charge is two exact postings in one transaction.** One `subscription.paid` entry and one `platform.subscription_received` entry, each for exactly the invoice's price (the VAT split on the platform side when so recorded), the invoice `paid` with both entry ids, the business's 1100 down and the platform's up by the same amount | §13, the charge tests |
+| AC-3 | **Idempotent per period.** However many times, and however concurrently, a business's settle runs for a period, exactly one pair of entries exists; a repeated key is an integrity fault, never a second posting; one entry never belongs to two invoices | §13, idempotency and concurrency tests |
+| AC-4 | **All or nothing, and never overdrawn.** Balance N pays; N minus one kobo takes nothing and suspends; several months are taken together or not at all; no concurrent debit or deposit can make the check stale or the balance negative; the ledger's own refusal, if it ever fires, is a fault and never a suspension | §13, sufficiency tests |
+| AC-5 | **Lock order is pinned and holds.** Every billing function's footprint is in `lock-plan.ts` and passes the lock-order guard; the guard's coverage and writer checks pass; the 50-business concurrent test ends with no deadlock and the platform balance equal to the sum of the prices | §7, §13, CI |
+| AC-6 | **Suspension is enforced in both layers, and only for lack of money.** Only `insufficient` suspends; owner and staff get 402 with the amount owed and the wallet's details; an agent gets 403; every registry operation has `x-while-suspended` matching its permission's flag; a blocked call is refused by the database with the API's check bypassed | §8, §13 |
+| AC-7 | **Restore is automatic and in the charge's transaction.** A charge that pays the last non-held invoice restores; a deposit alone does not; the sweep restores after a deposit that covers what is owed, within one sweep; "pay now" restores in the request | §8, §13 |
+| AC-8 | **A fault never suspends and never half-posts.** A forced fault leaves no entry and no state change; three in a row hold an invoice; a held invoice neither suspends nor keeps a business suspended; the hourly retry clears it | §6.6, §13 |
+| AC-9 | **Wallet preconditions.** A business with no active wallet is not suspended and is charged when it has one; with the platform's wallet not active a charge posts nothing; and a charge leaves the reconciler's sum unchanged | §6.1, §10, §13 |
+| AC-10 | **Dates, prices, agents and the trial behave as the owner decided.** Every case in §13 passes: Q1 to Q4, Q8, Q9, Q12, F2, F3, F6, G1, N1, N2, with one history giving the same rows at any processing time | §5, §13 |
+| AC-11 | **Exemption, deactivation and switch-off are serialized with a charge.** Each race ends with the charge either committed before or finding the change; none leaves a charge partly posted | §7, §13 |
+| AC-12 | **A charge can be reversed visibly.** `reverse_charge` reverses both entries once, reopens the invoice held `reversed`, never suspends, and is limited to the Super Admin | §11.1, §13 |
+| AC-13 | **The books agree with the invoices.** `verify_charges` returns nothing on clean data and one finding for each seeded disagreement | §10, §13 |
+| AC-14 | **P9 is untouched.** No file under `apps/api/src/integrations/payments`, no migration of `payments` (`20261028000100`, `20261028000200`, `20261119000100`) and no P9 function is changed by P10's commits; P10 changes only P3's `verify_email`, P4's lifecycle function, P5's `assert_authority` and the contract registry | inspection of the diff, and the guard of §13 |
+| AC-15 | **No provider is called.** The billing module imports no provider code; its tests pass with the payment provider unavailable | §13, an import check |
+| AC-16 | **The contract.** The OpenAPI spec is regenerated, every operation has `x-while-suspended`, and CI's breaking-change check passes | CI |
+| AC-17 | **The gate, in CI, on the exact head.** `format:check`, `lint`, `typecheck`, `build`, `openapi:check`, `test`, `test:concurrency`, and the gitleaks scan all pass, with the counts (contracts, db, API, concurrency) recorded in the plan's closing section against P9's baseline of contracts 105, db 910, API 2126 passed and 3 skipped, concurrency 38 | CI run on the exact head, read |
+| AC-18 | **Nothing is live.** No wallet creation, deposit, payout, tunnel or production action was made or enabled by P10; billing remains off at close | the closure record (§20) |

@@ -1023,3 +1023,38 @@ disbursement the business did not make in cash.** Payment and payout contracts a
 dependency contract** when it exists (its items are `available`, `available-with-constraints`, `planned`, `unresolved` or
 `not-authorized`); P11 builds against none of them, and treats every one not `available` as absent.
 
+### 20.6 Pins (the register's §5 policy) and the other decisions
+
+**Pins.** A pin is a reviewed baseline. **No pin below was changed in rev 3**: the register says to re-pin only to heads the
+reviewer has seen, and this lane does not know which they are.
+
+| Upstream | Commit | Relied on | Class | What would invalidate it | How this lane learns of a change |
+|---|---|---|---|---|---|
+| `main` | `031e4db138c6955d16a17b27998c5dc54a26eb10` | P1 to P9 objects named in §2.1 and §18 | implementation-required (already on the branch) | a commit on `main` touching `ledger`, `savings`, `customers`, `tenancy` or the worker | the parent's notice; and a fetch before every build step |
+| P9 (decision register) | `3965061` | `CROSS_PHASE_DECISIONS.md` D-01 to D-11 only | planning-only | a revision of the register | the parent's message |
+| P9 (payout rules) | `7a80448` | P9-22 and the payout dependency record: payouts off, refused in production | planning-only | any change to P9-22 or the record. **P9's head has moved since (`3965061`); I have not re-read the plan at that head, and have not confirmed the reviewer saw `7a80448`** | re-pin when P9 publishes its dependency contract |
+| P10 | `ee42e1d` | the payout fee and stamp-duty ownership; lock category 19 | planning-only | **stale: the register reports P10's head as `a87efbf`**; not re-read; categories 20/21 stay an assumption (A2) | re-pin only to a head the reviewer has seen, on the parent's word |
+| P9 dependency contract | *not yet published* | nothing: P11 consumes **no** payment or payout item until it exists and an item is `available` | — | — | the parent |
+
+**The other decisions, as they touch P11:**
+
+| Decision | Effect on P11 |
+|---|---|
+| D-02, D-07 | §20.3: no worker role or grant assumed; one function listed |
+| D-03, D-10 | P11 publishes **no outbox event** and builds no transport. Its only outward signals are the activity-record events of §7.3 and the `overdue` read. When P12's event registry is agreed, P11 will name the events it **means** (a loan became overdue; an investment matured), owned by P11, delivered by P12; none is invented now |
+| D-04 | P11 never creates a payment order, never edits `payments.create_order` or the credit path, and has no hook into them. The KYC and limits policy is not consulted: no provider money moves in P11 |
+| D-08 | P11 does not post to, rely on or change account `1100` (the business Live wallet): none of its templates in this plan uses it (`loan.disbursed_wallet` and `loan.repaid_wallet` are the gated ones, §5.4–5.5). It is therefore **outside the gate** and not blocked by P9-35 |
+| D-09 | P11 uses P6's kobo integer arithmetic (ADR-11) and PostgreSQL `numeric` for the one product that exceeds 64 bits (§5.3); it adds no money package. If P14's inventory finds a shared primitive, P11 adopts it |
+| D-11 | No branch change by P11; it does not assume the integration branch exists |
+
+### 20.7 What this revision supersedes in earlier sections
+
+| Earlier text | Now |
+|---|---|
+| §5.1 "asks the reviewer whether to add `cash.drawn_from_bank`", §5.6, §12 point 3, §15 G-1/G-2 | A **submission to P6** with the full classification, direction, purpose and reversal (§20.1); P11 writes no ledger migration |
+| §11 step 12 "one forward migration and its own review" | The write-off waits for the accepted P6 submission (§20.1); Q10 must also be yes |
+| §8.4 and §18 "the worker task … run under a role granted execute on that one function"; §9.3 worker-role test | No grant until the matrix exists; maturity is a staff command meanwhile (§20.3) |
+| §9.2 races 1–7 | Add T-1 to T-9 (§20.2) as races 8 to 10 and as part of AC-5 and AC-12 |
+| §18 "Nothing is created in … `ledger` … (except G-1/Q10 rows owned by P6's review)" | Nothing is created in `ledger`; rows are P6's submission |
+| §12 and §18 pins | Unchanged, flagged unconfirmed (§20.6) |
+

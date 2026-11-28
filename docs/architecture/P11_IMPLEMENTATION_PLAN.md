@@ -109,3 +109,91 @@ and the contract and API for the above.
 The inventory's question (§1.13 item 6: are loans and investments intended features or abandoned?) is answered by
 BR 8.1 and 9.1: **in scope**.
 
+## 3. The rules this phase must satisfy
+
+Each rule has a number the tests cite. **E** = signed by the owner; **D**/**Q** as in the labels above.
+
+| # | Rule | Label | Test (§9) |
+|---|---|---|---|
+| BR-8.1 | Loans, applications, approvals and repayments exist | E | loan lifecycle suite |
+| BR-8.2 | A Live-wallet repayment reduces the customer's wallet, increases the business's, and reduces the Loan wallet | E, **gated** | the gated path's contract and refusal tests (§5.4); real-money tests wait for OPEN-12 (the map's own P8b rule: sandbox, production flag off) |
+| BR-8.3 / 7.2 | A repayment can come from a withdrawal out of Collection or Target Savings, reducing that wallet at once and never above its balance (7.3, 7.4) | E | repayment-from-savings suite |
+| BR-4.4 | The Loan wallet is the balance **still owed** — it equals the customer's outstanding principal **plus** unpaid interest (P6 Q3 puts interest in `1300`) | E | invariant L-1 (§5.6) |
+| BR-4.5 | No Live → record wallet movement | E | nothing in P11 reads or writes a Live wallet (static guard) |
+| BR-3 | Agents record collections only; staff only what the owner grants; customers see their own; nobody sees another business | E | authorization, policy and isolation matrices |
+| BR-3.1 | No cross-tenant read or write | E | tenant isolation matrix + RLS catalog guard |
+| BR-11.1 | Money records are never deleted; a mistake is a visible reversing entry | E | reversal suite; static guard: no `DELETE`/`UPDATE` of money rows by the app role |
+| BR-11.3 | Anonymisation leaves money records; a customer with a loan or an investment balance is refused | E | the existing anonymisation test extended (§9) |
+| BR-11.4 | Every money action records who and when | E | each command row and entry carries the actor; activity events (§7.3) |
+| P6 Q3 | Interest is unearned at disbursement and income as it is repaid | E | interest-recognition suite |
+| P6-9 | A domain reverses its own entries | E | repayment and disbursement reversal commands; the generic reversal endpoint still refuses them |
+| P6 §7 | Post only through templates | E | static guard on the new functions: no direct entry inserts |
+| **Interest rule** | A flat percentage of the principal for the whole loan, fixed at approval | **Q2**, D P11-3 | rounding and no-recompute tests |
+| **Recognition rule** | Cumulative-floor proportional recognition (§5.3) | **Q3**, D P11-4 | recognition edge tests |
+| **One running loan** | One loan not completed or written off per customer | **Q6**, A | the second-loan refusal test |
+| **Schedule** | Equal instalments on the product's frequency | **Q5**, D P11-5 | schedule edge tests |
+| **Early settlement, overpayment** | Early settlement owes the whole interest; overpayment refused | **Q9**, D | refusal tests |
+| **Loan charge** | Taken from Collection at disbursement | **Q4**, D P11-8 | charge tests |
+| **Investment** | Fixed term, flat rate, interest at maturity, no early withdrawal | **Q11, Q12**, D P11-10 | investment suite |
+
+Where a **Q** answer later differs, the design absorbs it as follows: the recognition rule, the schedule rule, the charge
+timing and the interest kind each sit in **one** function (`loans.compute_terms`, `loans.recognise_interest`, the
+disbursement command) so a different answer is a forward migration of that function, never a change of tables (the P6
+posture: "the chart and the templates are data").
+
+## 4. Domain model
+
+All tables in the `loans` and `investments` schemas, which exist and are empty on `main`. Conventions copied from P8
+(E): money is `bigint` kobo with a range CHECK (`BETWEEN 1 AND 10000000000000`, ADR-11); every table carries
+`merchant_id`, a composite foreign key `(merchant_id, customer_id)` to `customers.customers`, and a foreign key to the
+merchant; **RLS enabled with an app policy and no app privilege on the tables** — all access is through definer
+functions, permission-checked in the database (B1, R19), so the app role cannot read or write a row directly (the P8
+pattern); UUIDv7 keys; rows are never deleted; terms never change once written (P8-7).
+
+### 4.1 Loans
+
+| Table | Holds | Notes |
+|---|---|---|
+| `loans.products` | name (one active per merchant), `interest_rate_bps` (flat, for the whole loan), `frequency` (`daily`/`weekly`/`monthly`), `installments` (count), `charge_minor` (the loan charge, 0 allowed), `min_minor`, `max_minor`, status `active`/`archived`, creator | Terms immutable (a new product for new terms; rename and archive only). Interest kind and frequency are Q2/Q5 answers held as data. The legacy "package" for loans |
+| `loans.applications` | customer, product, `requested_minor`, purpose, notes, status `pending` → `approved` / `rejected` / `cancelled`, applied-by and decided-by membership, decided-at, reason, the applicant's idempotency key | Unique per actor on the key. One pending application per customer (D P11-11). Branch is the customer's (P7 branch scope) |
+| `loans.loans` | application (unique: one loan per application), customer, product, **a snapshot of the terms at approval** (`principal_minor`, `interest_minor`, `charge_minor`, `frequency`, `installments`), `total_minor = principal + interest`, status, `approved_*`, `disbursed_*` (method, who, when, the cash-handed-over reference), `paid_minor`, `interest_earned_minor`, `defaulted_*`, `written_off_*`, the ledger entry ids of the disbursement | Status machine in §4.3. `paid_minor` and `interest_earned_minor` are updated only inside the repayment commands, under the loan's lock, and are checked against the ledger by invariant L-1 |
+| `loans.installments` | loan, number, due date, `due_minor`, `principal_part_minor`, `interest_part_minor`, `paid_minor` | Created at disbursement (the schedule starts when the money is handed over); never edited except `paid_minor` by a repayment or its reversal. "Overdue" is a **read** (due date before today and `paid_minor < due_minor`), never a stored flag |
+| `loans.repayments` | loan, customer, `amount_minor`, `source` (`cash`, `collection_savings`, `target_savings`; `live_wallet` is not accepted until §5.4's gate), who recorded it, the date received, status `posted`/`reversed`, the entry ids (the repayment and the interest recognised), the actor's idempotency key (unique per actor), reversal who/when/why | Never deleted (BR 11.1). A repayment from savings also holds the savings movement it came from (one record, two entries — §5.2) |
+| `loans.repayment_allocations` | repayment, installment, `amount_minor` | Exactly what a repayment paid on each instalment, so a reversal restores the schedule without re-deriving it |
+
+### 4.2 Investments
+
+| Table | Holds | Notes |
+|---|---|---|
+| `investments.products` | name (one active), `rate_bps` (flat for the term), `term_days`, `min_minor`, status | Terms immutable (as P8-7). Q11 |
+| `investments.applications` | customer, product, `amount_minor`, status `pending` → `approved` / `rejected` / `cancelled`, applied-by, decided-by, reason, the actor's key | One pending per customer and product (D P11-11) |
+| `investments.investments` | application (unique), customer, product, **terms snapshot** (`principal_minor`, `interest_minor` = `floor(principal × rate_bps / 10000)`, `term_days`), `funded_on`, `matures_on`, status `active` → `matured` → `withdrawn` (or `reversed`), funded-by, matured-at, withdrawn-by/at, the entry ids of funding, interest and withdrawal | Funded only from the customer's Collection savings (Q11), in the same command that approves it (§5.7). The interest is recorded **at maturity** (D P11-10) |
+
+### 4.3 The state machines
+
+```
+loan application:  pending ──approve──► approved (creates the loan, status approved)
+                   pending ──reject───► rejected (terminal, reason)
+                   pending ──cancel───► cancelled (terminal, by applicant staff or approver)
+
+loan:              approved ──disburse──► active          (schedule created, entries posted)
+                   approved ──cancel────► cancelled        (nothing was posted)
+                   active ──last repayment──► completed    (paid_minor = total_minor)
+                   active ──mark defaulted──► defaulted     (by hand; repayments still accepted)
+                   defaulted ──repayment brings paid to total──► completed
+                   active|defaulted ──write off (gated by Q10)──► written_off
+                   active ──reverse disbursement (only if no posted repayment)──► reversed
+                   completed|written_off|reversed|cancelled: terminal
+
+repayment:         posted ──reverse──► reversed (terminal; the loan returns to active or defaulted, installments restored)
+
+investment application: pending ──approve (= fund)──► approved (creates the investment, active)
+                        pending ──reject / cancel──► rejected / cancelled
+investment:        active ──maturity (the worker, on or after matures_on)──► matured
+                   matured ──withdraw──► withdrawn (terminal)
+                   active ──reverse funding (a mistake, before maturity)──► reversed (terminal)
+```
+
+Every transition is its own command with its own permission, its own row lock and its own activity event; **no
+command sets a status from a request body** (the legacy `updateLoanStatus` defect).
+

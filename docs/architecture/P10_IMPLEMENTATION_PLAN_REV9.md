@@ -651,3 +651,39 @@ New decisions of this revision, numbered after rev 8's 34. The "Whose" column sa
 | The accountant | VAT treatment (Q10) | open; release approval B |
 | The project lead | P10-38, P10-39 and the lane's gating | in this plan, §17 |
 | The independent reviewer | this plan | the next step |
+
+## 19. Risks
+
+| # | Risk | Effect | What this plan does |
+|---|---|---|---|
+| R1 | **No business can get a wallet yet** (P9-23; Paystack's identity answer awaited, §16.14) | Nobody can load money, so nobody can pay; a billing switch-on would suspend everyone under BR-10.4 | H1's suggested option (owed, never suspended without a wallet); billing cannot be switched on without P9's live-money approval (A), which includes wallet creation resolved. **A product dependency the owner and lead should see:** billing is worthless until wallets exist |
+| R2 | **The platform's two projections are hot rows** | Charges serialize through them | Waiting, never a deadlock (§7); negligible at one charge per business per month; a 50-business concurrency test; batching if ever needed, same footprint |
+| R3 | **The lock analyser may tokenize a loop of postings unexpectedly** | A footprint that cannot be pinned as written | A spike first (§16, step 4); whatever it reports is pinned before more is built |
+| R4 | **P9's settlement-aware reconciliation (P9-35) may change what 1100 holds** | P10-38 (charge a confirmed, unsettled share) and the balance check would need review | Named in §15.3 as the P9 change that triggers an impact assessment; the reconciler test is rewritten then |
+| R5 | **The owner's H1 to H7 are unanswered** | The working assumptions could differ from his answers | Each assumption is the suggested option; nothing is built on a different one; an answer that differs returns to the reviewer before the step it touches |
+| R6 | **P9 is open and may move** | The pinned baseline goes stale | §15.3's impact assessment on each P9 push; P10 builds only on the pinned commit until told otherwise |
+| R7 | **"Immediately" read as instant for deposits** | A minute's wait may not satisfy BR-10.5 | "Pay now" is instant; the deposit path is a minute, and H3 asks; an instant deposit hook is P9's lane to decide |
+| R8 | **VAT is unconfirmed** | The platform posting might need a split | The design carries both (§6.3); billing cannot be switched on without a recorded treatment and the accountant's approval |
+| R9 | **A deposit reversed after a charge could leave a negative share** | The ledger refuses the correcting entry | A person resolves it (H4); `reverse_charge` is the tool; nothing is automatic |
+| R10 | **Custody and the legal position of holding one pooled balance** | Not P10's to settle, but it gates going live | P9 condition 11; carried in release approval A |
+| R11 | **Rev 8's 1,283 lines of TransactPay text remain in the repository** | A reader may take a void rule for a live one | Rev 8's header is marked superseded (a commit of this revision); Appendix A is the disposition |
+| R12 | **A later phase debits a business's 1100** (loans, P11; any new command) | It could race a charge | It takes the same projection lock (L5), so it serializes; a note in each plan's review |
+| R13 | **Test data only** in existing environments (BR-1.1) | A real business created before the migration would get a trial date from the rule | The migration lists every row it creates; P15 shows the owner trial dates first |
+| R14 | **The fault path is rarely exercised** | A real fault may behave differently from the forced one | Several forced faults of different kinds in the tests (§13); the platform status lists them |
+
+## 20. Closure
+
+**P10 closes when all of these are true, and not before:**
+
+1. the independent reviewer has approved this plan (the gate before any code);
+2. the project lead has authorized the build;
+3. the build (§16) is done in small commits on `feat/p10-billing-paystack`, the gate of AC-17 is green **in CI on the exact head**, and every criterion AC-1 to AC-18 is shown;
+4. the independent reviewer has reviewed the build and said so in writing;
+5. **P9 is closed.** Rev 8's rule stands (P10-14): P10's payment primitives are P9's, and billing's live use depends on P9's live-money conditions (release approval A), so P10 does not close before P9 does;
+6. the lead closes the phase.
+
+**What closure does not do:** billing stays **off**. The owner switches it on, last, from the platform admin, only after both release approvals are recorded and the platform's wallet is active (§9). No deposit, wallet, payout, tunnel or production action is taken by P10 at any point.
+
+**No self-approval.** This session writes the plan and the build; it does not approve either. The reviewer's verdicts and the lead's closure are theirs to give and are recorded as given.
+
+**Evidence kept at closure:** the CI run on the final head with its counts against the baseline in AC-17; the plan's closing section with the commit range; the reviewer's verdicts; the owner's answers to H1 to H7 and the approvals recorded in the system; and a line stating that billing was off at the close.

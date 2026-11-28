@@ -525,3 +525,53 @@ Order, each step separately approved and recorded:
 ### 15.5 What is in the lane's hands and what is not
 
 The lane can finish: the runbooks, the rehearsed steps on staging and the checklists. It cannot: change a DNS record, stop a process on the old host, revoke a key at a third party or delete anything there. P15 is **technically complete** when the runbooks and rehearsals are accepted by the reviewer; the **release** (cutover and decommission) is complete only when each approved step above has its recorded evidence.
+
+## 16. The work breakdown: stages, steps and acceptance criteria
+
+Three kinds of stage, in the lane's own terms: **R** (repository only, proved in GitHub Actions on this pull request; can begin when the reviewer approves this plan and the project lead authorises implementation); **S** (needs a non-production environment or a third party; gated on the named question); **G** (production or irreversible; separately approved). Every step is a small commit or a few.
+
+### Stage R: repository-side, CI-proved
+
+| Step | What | Acceptance criterion (all read from the CI result on the exact head) | Depends on |
+|---|---|---|---|
+| **P15-R1** | `.dockerignore`, the multi-stage Dockerfile with `api`, `worker`, `migrate` targets, hardening of §6.2 | I1 green: images build, non-root, read-only root, no `.env*` / `legacy` / tests / dev dependencies, marker secret absent from layers | none |
+| **P15-R2** | **Worker-specific configuration** (§5.3) in `config.ts` / `worker.ts`, with its tests; agreed with the P9 lane first | Unit tests: the worker starts with only its own variables, refuses an API secret in production, the API's behaviour unchanged; the full existing suite stays green | R1; **P9 lane agreement**; reviewer approval of this plan |
+| **P15-R3** | Per-service allowed-names lists and the deploy-time name check (§6.3, §11.2) | A test fails when a name is outside a service's list or when a value would be printed | R2 |
+| **P15-R4** | The test compose: API + worker + Postgres with `pg_hba`, a probe container (§5, §7.1) | **I2** and **I4** green, including the mutation cases and the rotation drill | R1–R3 |
+| **P15-R5** | `I3` role-check job in the release image's order | I3 green incl. the four mutations | R1 |
+| **P15-R6** | Proxy file (Caddy) with the webhook allowlist and no-address logging (§10) | **I7** green: listed source passes, unlisted 404, 64 KiB limit, no address / user agent in the log, `x-request-id` logged, the allowlist equals the three documented addresses | none |
+| **P15-R7** | Backup scripts and the synthetic restore job (§8) | **I5** green with a recorded time | R5 |
+| **P15-R8** | Alert rules as files, and the Sentry no-IP/no-user-agent test (§9) | **I6** green; the Sentry payload test green | tool choice (Q-L1) for I6; **R8a** below for M4/M5 |
+| **P15-R8a** | The worker heartbeat and the counts-only function (§9.1 M4, M5), **if the reviewer and the P9 lane accept them** | the function's privilege test; no new table privilege; the worker role check (`worker-role.sql`) still passes | **P9 lane**; Q-L2 |
+| **P15-R9** | Event retention: the migration, the function, the worker pass and the tests of §12.4 | the §12.4 tests green; `worker-role.sql` still passes; the migration carries a forward-compatibility note | **Q-O5 answered**; P9 lane |
+| **P15-R10** | Release pipeline workflow (`release.yml`): build, scan, SBOM, push by SHA (pushing to a registry on `main` only, with the registry credential held as a repository secret that **the project lead creates**) | a dry-run on this pull request that builds and stops before the push; the first real push happens on `main` after merge, by someone with authority, **not claimed here** | R1; Q-L1 (registry) |
+| **P15-R11** | Migration-compatibility job (§11.4) | **I8** green once a previous release exists | first release |
+| **P15-R12** | The runbooks of §11.6, and **I9** to lint them | I9 green; each runbook has steps, expected output, stop condition and contacts | all above for content |
+| **P15-R13** | Documentation corrections the lane owns: `TARGET_ARCHITECTURE` §22 (rotation list), §23 (as built), and a note listing §12/§20/§21/§24/§29 to P9 (F5) | the commits; a reviewer reads them | none |
+
+### Stage S: non-production environments
+
+| Step | What | Acceptance criterion | Gate |
+|---|---|---|---|
+| **P15-S1** | Staging environment up with the host adapter (§6, §13) | Staging reachable; the release pipeline deploys the same digests; conditions 9 and 10 procedures run and recorded; TLS issued | Q-L1 (hosting), Q-O6 (staging name), the project lead's authorisation |
+| **P15-S2** | **Rollback rehearsal** (§11.4) | Release N, then N+1 with a failing smoke check, restored by rollback; times recorded; evidence stored | S1 |
+| **P15-S3** | **Restore drill** (§8.4b) and **a failover drill** (§8.7) | RPO and RTO measured and within 5 min and 1 h; evidence stored | S1 |
+| **P15-S4** | **Every alert fired once** (§9.4) | one record per alert showing a named person received it | S1, Q-O4 (who is paged) |
+| **P15-S5** | Worker-role separation proof in the staging topology (condition 10, real host) | I2/I4's checks repeated by the deploy's own verifier; the output recorded | S1 |
+| **P15-S6** | **Key-rotation drill** on staging (§7.4) | each rotation done with no service interruption beyond the stated one | S1 |
+| **P15-S7** | **Paystack test-mode round trip** via the proxy's webhook route on staging | a notification from the demo bank app reaches the API through the allowlist, is verified and confirmed, and credits (the P9 §16.12 D2 steps, with the proxy rather than a tunnel) | P9 closure roadmap; the Paystack sandbox; the lane does **not** switch on wallet creation or payouts |
+
+### Stage G: production and cutover (each step separately approved)
+
+| Step | What | Gate |
+|---|---|---|
+| **P15-G1** | Production environment built and its conditions-9 and -10 evidence recorded | approval; Q-L1; Q-O1 (cost); data-location answer |
+| **P15-G2** | The same drills as S2–S4, **in production**, before any real money | approval |
+| **P15-G3** | TransactPay decommissioning (§14) | owner and project lead |
+| **P15-G4** | DNS cutover (§15.2) | go/no-go record; all §15.1 preconditions |
+| **P15-G5** | Legacy decommissioning (§15.4) | owner (data disposition, OPEN-18) |
+| **P15-G6** | First live-money use | **not P15's.** It is the end of P9's §16.4 gates, P14, and the owner's decision; P15 supplies conditions 9, 10 and 12 and the proxy |
+
+### Exit criteria for P15 ("technically complete")
+
+All of stage R and S accepted by the independent reviewer; every runbook present and rehearsed where a rehearsal is possible; P5's six obligations met and their evidence listed one by one (a traceability table is added to this plan at that point); conditions 9 and 10 proved in CI **and** in the staging topology; the proxy allowlist and the retention rule built and tested. Stage G is the **release**, reported separately.

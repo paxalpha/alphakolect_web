@@ -189,3 +189,16 @@ P10's and P11's events (the billing warning, the suspension, the restore, loan d
 
 **Templates** (D9): `notifications/templates/<name>.ts` exports `{ id, version, params: zod schema, subject(params), text(params), maxAge }`. A change to wording is a new version; deliveries record the version used. The test suite renders each template with fixture parameters against a **snapshot**, checks no template contains a token-shaped string (the redaction patterns in `logger.ts`), and checks every template's parameter schema is a subset of its event's allow-list.
 
+### 4.3 The email provider port
+
+**The port stays.** `EmailSender.send(message)` keeps its shape and gains an optional `idempotencyKey` and a richer result: `{ outcome: 'accepted' | 'rejected' | 'unknown', providerMessageId?, code? }`, so a send is never reported as success on a mere socket close. `InMemoryEmailSender` and `SmtpEmailSender` adapt to it; the existing `Mailer` keeps working for R1 option (a) and is marked as the legacy path in a comment.
+
+**The provider adapter** is written when the provider is chosen (E9, Q1). Until then P12 builds and tests: the port, the in-memory adapter, the SMTP adapter against Mailpit (local only), and a **stand-in provider** (a small HTTP fake in the test harness) that models accepted, rejected, timeout, rate limit and a signed webhook, so the delivery state machine is proven without a real account. No real provider call is made in CI.
+
+**Delivery tracking.** `POST /v1/webhooks/<provider>` (no session, like P9's webhook): the **signature is verified on the exact bytes** before storing, a body cap and a rate limit apply, an unsigned or badly signed request is refused with 401 and stored nowhere (the P9-15 pattern), and the event updates the delivery by `providerMessageId` idempotently (`delivered`, `bounced_hard`, `bounced_soft`, `complained`). A webhook for an unknown message id is stored as an orphan and counted, not applied.
+
+**Suppression.** `notifications.suppressions(address_hash, reason, created_at)`: a hard bounce or a complaint suppresses the address for **non-transactional** mail permanently, and for transactional mail until the person asks again from the app (so a typo in an address does not lock a real user out of resets). The address is kept as a hash plus the domain, not in clear (the delivery row already holds it for 30 days). A suppressed send ends `rejected` with code `SUPPRESSED`, no provider call.
+
+**Sending identity.** From address on a dedicated subdomain (`mail.alphakolect.com` in the target; Q1), Reply-To absent for system mail, a `List-Unsubscribe` header for non-transactional only. SPF, DKIM and DMARC records are owner-held DNS and P15's checklist; P12 documents the exact records needed once the provider is chosen and refuses to enable the production adapter without `MAIL_PROVIDER` config present (the same refuse-to-boot rule as §22).
+
+**Logs.** Logs carry the template id, version, delivery id and outcome code only: never the address, subject, body or the provider's error text (the existing `email.test.ts` rule, kept and extended to the new code).

@@ -438,3 +438,37 @@ Each row says what happens, who sees it, and what is **not** done automatically.
 - for each ledger, the sum of subscription expense (business 5100) against subscription income (platform 4100 and VAT payable), which must agree.
 
 A disagreement is a finding for a person, recorded once per cause as P9's reconciliation findings are. It is a separate check from P9's reconciler, which compares the provider's balance with the books; **a charge leaves the reconciler's sum unchanged** (a business share down, the platform share up by the same amount), and a test pins it (§13).
+
+## 11. Reversing a charge, and the payout charges (design only; P10-27 replaced, P10-8)
+
+### 11.1 Reversing a posted charge
+
+Rev 8 watched every successful provider charge for a reversal by the provider (P10-27: three scheduled checks, a window, two clocks). A book entry is not reversed by anyone but us, so the watch is **void**. What remains is the ordinary correction of BR-11.1: "a mistake is corrected with a visible reversing entry". It is one function:
+
+- **`billing.reverse_charge(session, merchant, billing_on, reason, idempotency_key)`**, `platform.billing.switch`'s holder only (the Super Admin; **not grantable**, because it moves value between two ledgers). It takes the same footprint as a charge (§7) and refuses unless both wallets are active.
+- It reverses **both** entries through `ledger.post_reversal_locked`, in one transaction, keyed `billing.sub.rev.<merchant_id>.<billing_on>.<charge_seq>`; the ledger refuses a second reversal of an entry (`already_reversed`).
+- The invoice returns from `paid` to `open`, `charge_seq` rises by one, and the invoice is **held with the reason `reversed`**, so the sweep never retakes it. It is taken again only by the business's "pay now", or by the run at the business's next billing date (§6.5), or, if the reversal was a mistake, the Super Admin's note says so and the invoice may be released by a second function that clears only that hold. For an exempt business the invoice becomes `waived`.
+- **A reversal never suspends** (§5.1), and writes `billing.charge_reversed` with the reason.
+- If the business's 1100 cannot cover what the reversal takes back from the platform side, that is the platform's 1100 going negative: the ledger refuses (`insufficient_balance`), and a person resolves it (the platform has paid the money out, which payouts being off makes impossible today).
+
+This is also the answer to a deposit reversed after a charge (H4): a person decides, case by case, and this function is the tool when the decision is to undo the charge.
+
+### 11.2 The payout fee and the stamp duty (owner Q9): the design, built last, off
+
+Owner Q9 **[O]**: the business bears the transfer fee and the stamp duty; its wallet is debited the amount, the fee and the stamp duty. P9 left the posting to P10 (P9-22, §16.4 item 8) and kept payouts **off**. The recovery review asked P10 to build the posting. **This plan designs it and builds only its ledger side, with payouts staying off**, because:
+
+- the merchant chart has **no account for provider charges** (`5100` there is the platform subscription, **[V]** `ledger_core`, line 84), so a payout's fee has nowhere to post. A new account and templates are needed;
+- there is **no payout path** in P9 or P10 to call them (`PAYSTACK_PAYOUTS` off, refused in production, P9-22), so they cannot be exercised end to end;
+- two P9 statements disagree about the *deposit* fee (§1, C9), and the payout posting should be written once that is settled.
+
+**The design.** For one payout of amount A with Paystack's transfer fee F and stamp duty D (both the provider's own figures, never computed by us), a payout posts in the business's ledger:
+
+| Line | Debit | Credit |
+|---|---|---|
+| The payout to the business's bank | 1000 Cash at bank (or the account the business names) | 1100 Business wallet, A |
+| The transfer fee | a new 5400 Provider transfer charges | 1100, F |
+| The stamp duty | 5400 (or its own 5410), D | 1100, D |
+
+The business's 1100 falls by A + F + D, as does Paystack's one balance, so the **reconciler's sum stays equal** and the platform ledger posts nothing. All three are posted in one entry, keyed by the payout. A payout **reversed after success** (P9 §16.4 item 13) is the same function's reversal of that entry (`post_reversal_locked`), by a person, because P9 makes an order final once it succeeds.
+
+**Scope decision (P10-39) [R]:** the chart account, the templates and their ledger tests are built in P10, as the last build step and independent of billing; no payout path is added and `PAYSTACK_PAYOUTS` stays off. **If the reviewer or the lead prefers, this moves whole to the payouts phase (OPEN-7)** without touching anything else in this plan. It is listed as a decision for them (§17).

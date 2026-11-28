@@ -592,3 +592,66 @@ All of stage R and S accepted by the independent reviewer; every runbook present
 | **A host vendor** | Hosting, managed Postgres, registry, secret store, monitoring | — | not chosen |
 
 **Rule for shared changes** (lane file, rule 5): the three P9-area changes and every new worker function are **reviewed before they are integrated**, as proposals in writing to the P9 lane, with the exact SQL and tests; P15 does not write into P9's files on its own judgement.
+
+## 18. Assumptions, questions and risks
+
+### 18.1 Assumptions [A], any of which the reviewer may reject
+
+| # | Assumption | Where used |
+|---|---|---|
+| A1 | The host can filter outbound traffic per container, so the worker's egress can be limited to the database and Paystack | §5.2 |
+| A2 | The registry is GitHub Container Registry | §6.2 |
+| A3 | Caddy rather than nginx | §10.1 |
+| A4 | No CDN sits in front of the API host | §10.2 |
+| A5 | Paystack's three addresses are still the documented sources at go-live | §10.2 |
+| A6 | A 90-day body-and-header retention after processing | §12 |
+| A7 | The sender's account details appear in the stored notification body (Paystack's documented shape, unobserved) | §12.1 |
+| A8 | One managed PostgreSQL with HA and PITR meets the RPO and RTO and allows the role bootstrap | §6.1 |
+| A9 | The legacy database holds the ~197 fake-signup records and four test merchants' records | §15.4 |
+| A10 | The SMTP provider's DNS records go on the AlphaKolect domain, not the owner's `paxalphaltd.com` zone | §15.3 |
+| A11 | The nightly projection check exists (P6 area) and its result can be read | §9.1 M7 |
+| A12 | The API logs the failed-login and signup events under names that a rule can match | §9.1 M10 |
+
+### 18.2 Questions: for the project lead (L), the owner (O), or a third party (P)
+
+| # | To | Question | Needed by |
+|---|---|---|---|
+| **Q-L1** | L (then O for cost) | Which hosting model: Option A (VMs plus managed HA Postgres), B or C of §6.1; which vendor; which registry, secret store and monitoring tool; where the data may sit | S1 |
+| **Q-L2** | L, P9 lane | May P15 propose a worker heartbeat and a counts-only monitoring function (§9.1)? Or should alerts rely on logs alone? | R8a |
+| **Q-L3** | L | Confirm that the monthly purge stays on the operator machine and P15 builds only reminders and alerts (§9.3, F2) | R8 |
+| **Q-L4** | L, P3 lane | Is there a way to re-encrypt stored MFA secrets under a new key? None was found in `apps/api/scripts` | §7.4 drill |
+| **Q-L5** | L | How often is Paystack's address list re-read, and who? | R6, G4 |
+| **Q-L6** | L | Is DDoS protection needed at launch, given that the proxy keeps no client addresses? | after launch |
+| **Q-L7** | L | Is one synthetic monitoring account acceptable in production for smoke checks? | §11.3 |
+| **Q-L8** | L | The event redaction by the worker's loop or by a separate scheduled job (§12.3)? | R9 |
+| **Q-L9** | L | The agreed period of production use before `legacy/` is deleted | G5 |
+| **Q-O1** | O | The monthly cost range you accept for hosting and the managed database | S1 |
+| **Q-O2** | O | Must the data stay in Nigeria, or any named place? | S1 |
+| **Q-O3** | O | The privacy notice's wording about backups (deleted from live data at once, from backups within 35 days) | before the first user |
+| **Q-O4** | O | Who is paged, by which channels, and who is the second contact | S4 |
+| **Q-O5** | O | The retention of a stored payment notification's contents: 90 days after processing, or another figure | R9 |
+| **Q-O6** | O | The name staging is reached at | S1 |
+| **Q-O7** | O | What happens to the other clients' sites and mail on the old VPS (OPEN-18) | G5 |
+| **Q-O8** | O | Which domain AlphaKolect's email is sent from, and who edits the DNS for it | G4 |
+| **Q-O9** | O | How long the final backup of the legacy system is kept and who may read it | G5 |
+| **Q-P1** | P (Paystack) | Can a secret key be limited (to an address, to non-payout use)? Which are the current webhook source addresses, including IPv6? | R2 follow-up, G4 |
+
+The owner's questions are put in **plain language, with tick boxes, in `docs/business/P15_OWNER_INFRASTRUCTURE.md`**, written now and left unanswered, as the standing rule requires. The project lead's are in this table; the lane takes the recommended option only where the project lead's standing instruction says to (decisions that would go to the lead), and **records each such choice**; it picks none of the owner's.
+
+### 18.3 Risks
+
+| # | Risk | Effect | What reduces it |
+|---|---|---|---|
+| R-1 | F1 stays unfixed: the worker runs with the API's keys | A compromise of the worker exposes sessions and MFA | R2, I2 expected-to-fail until fixed |
+| R-2 | The worker's database role can fabricate a confirmed credit to any wallet (P9's own words) | Theft by whoever holds it | separation, short rotation, network limit, alert on reconciliation difference; payouts off |
+| R-3 | Managed Postgres cannot run `roles.sql` | The role model changes | decided before S1; tested against a plain Postgres first |
+| R-4 | The 5-minute RPO is not met in practice | A condition of the owner's rule for audit failure is broken | the drill measures; if it fails, the audit rule is revisited by the owner, not hidden |
+| R-5 | A restore resurrects purged entries (F3) | Privacy rule broken | §8.5 |
+| R-6 | The allowlist blocks real notifications (CDN, an address change) | Deposits not credited by notification; found later by the balance difference | monitor M14; the reconciler; the runbook |
+| R-7 | The proxy's no-address logging hides an attack's source | Slower incident response | accepted by the owner's rule (E12d); the API's own audit keeps what the privacy policy allows |
+| R-8 | A forward-only migration breaks the previous release (rollback "by tag") | Rollback fails | §11.4 rule; I8; planned-downtime path |
+| R-9 | **Object storage for documents (P12) has no backup rule** | KYC and loan documents unrecoverable or over-retained | P12 and P15 decide together; flagged, not designed here |
+| R-10 | Lanes P10–P13 add worker functions, secrets and services without telling P15 | The separation erodes | §17 rule; I2 and the allowed-names lists fail the build |
+| R-11 | The reviewer's verdict or the P9 branch moves under this plan | stale plan | the baseline is re-pinned by a commit (§2) |
+| R-12 | A `legacy/` secret or a TransactPay key remains in a place nobody listed | A live key outlives the decommission | §14 inventory; gitleaks history scan stays on |
+| R-13 | Hosting cost exceeds what the owner accepts | Option A is not affordable | Q-O1 answered before S1; B changes the owner's recovery condition, so only the owner may choose it |

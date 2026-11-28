@@ -65,3 +65,9 @@ A phase that needs a change to something it does not own **submits it to the own
 ### D-07 Database privileges and the worker-role check
 
 **Decision.** One **role and privilege matrix**, written first (owner P15, with P9), then grants, bootstrap and tests aligned to it. Each domain phase owns the grants for its own functions; P12 owns those for outbox and relay; P15 owns the runtime-to-role mapping; P14 verifies deployed identities against actual grants. The check in `worker-role.sql` must reject excess privilege per role, not only confirm sufficiency. No lane grants execute to `alphakolect_worker` in its plan until the matrix exists.
+
+### D-08 Settlement-aware reconciliation (P9-35) and account 1100
+
+**Decision (critical).** P9 owns P9-35 and the definition of business account 1100. Three records must not be conflated: the provider's transaction record, AlphaKolect's ledger, and the provider's settled or available balance. A payment notification is not proof of availability, and the ledger is never adjusted merely to match a balance.
+**P9 documents before P10 builds on it:** what 1100 represents; which events raise and lower it; what happens before settlement and how a delay is shown; how provider differences are detected and resolved; how reversals and refunds appear; which component is authoritative for each balance.
+**Scope of the gate.** Only P10 work that **posts to, relies on or changes 1100** is gated. Billing design and implementation that does not depend on settlement semantics continues. P10 must name this dependency and must not infer the account's meaning from its number.

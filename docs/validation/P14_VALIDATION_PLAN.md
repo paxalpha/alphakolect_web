@@ -66,3 +66,23 @@ in this session; nothing here was run locally.
 headings; that the `main` test suites pass today (CI on `main` was not read, only on the PR head, whose tree equals `main`
 plus the lane's documents); the legacy system's behaviour (it was read, not run); the contents of the 109 operations' tests
 beyond the file and test names read for the matrix.
+
+## 3. What the Paystack change affects in validation
+
+P9's revision 8 (PR #13, `feat/p9-paystack` at `7a80448`) replaces the provider. It is **not on `main`**, so validation has two
+states to hold at once: `main` (TransactPay adapter, merged 11 November) and PR #13. Effects, from P9 plan §16.2 to §16.14:
+
+| Area | Effect on validation | Treatment |
+|---|---|---|
+| Rule text | Rules 2.4, 4.1, 5.4, 8.2, 10.3 and T1 to T3 name TransactPay or a wallet-to-wallet transfer. Paystack has **no** transfer between accounts; wallet-to-wallet moves are book entries | Matrix flag REWORDING; owner form Q3 (problem P-01) |
+| Wallet creation | Switched **off** by default (P9-23) until Paystack states what a dedicated account's customer must give (condition 3, P9-30). Rule 4.2 cannot be shown | Row 4.2 EXTERNAL; J-01 and S-02 run with the fake provider; the Paystack variant waits for D2b |
+| Webhook | Route and checks change (`/v1/webhooks/paystack`, a signature over the exact bytes, then confirmation) | Security S-7 and journey J-08 are re-run on the pinned PR #13 head; any citation of `transactpay-provider.test.ts` is replaced |
+| Money received | The books are credited the amount **less the fee** Paystack names (P9-14) | J-08's expected ledger entry is the net amount; matrix row T2 cites the net behaviour |
+| Balance and reconciliation | One balance per integration; the reconciler compares the available balance with the books, which credit at confirmation. With settlement delay every deposit looks like a difference until it settles (P9-35). **A settlement-aware reconciliation is not built** | Recorded as a PROD-gate item the validation cannot clear; the reconciler's drift test is IMPL only |
+| Payouts | Off, refused in production (P9-22); the first payout belongs to P10 | No payout journey until P10 |
+| Evidence | A sandbox suite exists and ran twice (24, 25 November: 44 of 44 on the second), D1 was accepted, **D2a to D2c are not authorized** and no real deposit has been observed | P14 consumes this evidence as **SANDBOX** only and never re-runs or authorizes D2; the integration plan treats a real deposit as unobserved |
+| Contract | The TransactPay webhook route and adapter are removed; PR #13 adds a migration (`20261119000100`) and changes the worker's claims | After PR #13 merges, the committed spec and the breaking-change check are re-read; whether the removed route passes that check is P9's to show, and P14 does not assume it |
+
+**Pin rule (instruction from the parent session):** every assumption about P9 names an exact upstream SHA. For P14 that is
+`feat/p9-paystack` `7a80448022bd88d4c34d99645b4066f0b18aaf9d`. Anything cited from the Paystack work is re-read when that branch
+moves; the matrix cites the commit beside every provider-specific row.

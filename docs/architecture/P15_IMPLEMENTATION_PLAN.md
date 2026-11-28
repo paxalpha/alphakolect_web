@@ -144,3 +144,57 @@ This is a change in P9-owned files. P15 does not make it until (a) the reviewer 
 
 - That a real host's operator has not copied the worker's secret somewhere else. That is a process control (named access, no shared accounts, E6) the runbook states and a review checks; it is not a technical proof.
 - That the Paystack **secret key** is not too powerful. It is shared by design between the API (verification) and the worker (everything), and a live key can move money out of Paystack's balance if payouts are ever enabled. Today `PAYSTACK_PAYOUTS` is off and refused in production [E17]. If Paystack lets the key be restricted (scoped or IP-limited) the plan adopts it; **whether it can is a [Q] for Paystack** (Q-P1).
+
+## 6. Containers and secret injection
+
+### 6.1 Where it runs: the decision this plan cannot make [Q]
+
+Hosting is "to choose" (`TARGET_ARCHITECTURE` §29), and the owner's recovery condition (E12e: automatic standby, RPO ≤ 5 minutes, RTO ≤ 1 hour) constrains it more than anything else. Options, in the order this lane would weigh them. None is chosen; the table is for the project lead and the owner.
+
+| Option | Database | Meets E12e? | Cost and effort | Main risk |
+|---|---|---|---|---|
+| **A [R]** One dedicated VPS or cloud VM pair for the containers, plus a **managed PostgreSQL with high availability and point-in-time recovery** | The vendor's standby and PITR; the lane writes the restore drill against it | **Yes**, if the vendor's published failover and PITR numbers meet 5 min / 1 h; the drill measures it | Medium; the lowest operations load for a small team | Vendor lock-in is low (Postgres); roles are cluster-wide, so the vendor must allow creating roles and running `roles.sql` (a **[Q] for each candidate**: managed services often give no true superuser, while `roles.sql` creates roles and sets their attributes and passwords, and `database.sql` revokes from `PUBLIC`) |
+| B One VM, Postgres in a container or on the host, WAL archived to separate storage, no standby | Self-run | **No** (no automatic takeover); restore within an hour is plausible, 5 minutes RPO is possible with WAL streaming | Lowest cost | Fails the owner's condition; would need the owner to change C1/C2 |
+| C Two VMs with a self-run standby (Patroni or equivalent) | Self-run | Yes, in principle | High effort, and a failover system a two-person team must operate | Operating a failover tool badly is the usual cause of the outage it was meant to prevent |
+
+The plan's runbooks and CI are written to be **host-agnostic** where they can be (container images, a secret contract, a proxy file, a Postgres contract), and name the host-specific parts as "host adapter" steps that wait for Q-L1. If Option A is chosen, the managed service's role rules decide whether `roles.sql` runs unchanged (§7.2).
+
+**A data-location question is also open [Q]:** whether Nigerian data-protection law or the owner's own privacy policy requires the database to stay in a particular country. This lane does not answer it and does not assume it; Q-O2 asks the owner, and the project lead decides if it needs a lawyer.
+
+### 6.2 The images [R]
+
+- **One Dockerfile, multi-stage, three final targets:** `api` (`dist/server.js`), `worker` (`dist/worker.js`), and `migrate` (the Prisma migration step and `packages/db/sql`). `web` is added by P13's output. Separate final targets keep `devDependencies`, test code, `legacy/` and every `.env*` out of every image; a new `.dockerignore` at the repository root excludes them (the only one today is inside `legacy/`).
+- Pinned base image by digest (Node 24 per `engines`), non-root user, read-only root filesystem, no shell tools beyond what the health probe needs, `tmpfs` for `/tmp`, all Linux capabilities dropped, `no-new-privileges`.
+- Built **once** in GitHub Actions on `main`, tagged with the commit SHA (never `latest`), pushed to a private registry. [A: GitHub Container Registry, as the repository is on GitHub; [Q] if the owner prefers another]. The deploy pulls by digest.
+- Image scanning (a pinned scanner, its checksum verified, as `ci.yml` does for gitleaks and oasdiff) fails the build on a high or critical finding in the final image that has a fix; an accepted exception is a reviewed list with a reason, like `oasdiff-ignore.txt`.
+- An SBOM is produced and stored as a build artifact. [R] Signing the image (keyless, in CI) is recommended; whether the deploy verifies signatures depends on the host (§11.2).
+- **No secret is ever in an image or build argument.** A CI job proves it: it builds the image with a unique marker string in the build environment and fails if the marker appears in any layer (§13, job **I1**).
+
+### 6.3 Secret injection design [R]
+
+The configuration loader reads **environment variables** and refuses to boot when one is missing (E7). The simplest injection that keeps that contract and the separation of §5:
+
+1. The deployment's secret store (host-specific; Q-L1) holds each secret under a name scoped to a **service**, not an environment-wide pool: `api/*` and `worker/*` are disjoint sets, and a `migrate/*` set exists only for a release.
+2. At deploy time the host adapter writes **one env file per service**, mode 0400, owned by that service's own user, on a `tmpfs` or a root-only directory, and starts the container with that file only (Docker's `--env-file`, or the platform's equivalent). The file is never copied into the repository, the image, the CI log or the deploy tool's output.
+3. The worker's file contains no API secret and the API's none of the worker's (§5.3). A deploy step lists the **names** (never the values) in each file and fails if a name is outside its service's allowed list; the allowed lists live in the repository under `infrastructure/` and are reviewed like code.
+4. Rotation changes the store and re-runs step 2 for the one service concerned (§7.4).
+5. Operators see secret **names**, ages and last-rotation dates, never values. Reading a value takes a named operator and leaves a record (the host's audit, or the store's).
+
+An alternative is reading each secret from a file path (`*_FILE`, as many images do), which avoids environment variables, which can leak through a process listing or a crash report. It needs a change in the loader; this plan does **not** propose it now and records it as a possible later hardening [R: not needed for first release].
+
+### 6.4 Which secrets exist, and who holds each [V from `config.ts`, `compose.yaml`, `roles.sql`]
+
+| Secret | Holder | Notes |
+|---|---|---|
+| `DATABASE_URL` (role `alphakolect_app`) | api | |
+| `WORKER_DATABASE_URL` (role `alphakolect_worker`) | **worker only** | the API refuses to start with it in production |
+| `DATABASE_MIGRATOR_URL` (role `alphakolect_migrator`) | the migrate step; the operator machine for the audit purge | never in a long-running container |
+| Postgres superuser, and the four role passwords at bootstrap | the operator doing the bootstrap | used once per environment and on rotation; not a runtime secret |
+| `AUTH_SIGNING_JWK`, `AUTH_SIGNING_JWK_PREVIOUS` | api | overlapping validity by key id |
+| `MFA_ENCRYPTION_KEY`, `MFA_ENCRYPTION_KEY_PREVIOUS` | api | |
+| `SMTP_URL` | api (and the worker once P12 adds the relay) | may contain credentials |
+| `PAYSTACK_SECRET_KEY` | api and worker | live key in production only (P9-19); shared by design |
+| `PAYSTACK_WEBHOOK_SIGNING_SECRET` | api only | |
+| Registry credentials, deploy credentials, backup-storage credentials, monitoring and alerting tokens, Sentry DSN | the CI, the host adapter, the backup job, the monitor | each separate; the backup writer cannot read data, the monitor cannot change it |
+
+The environment files of the **legacy** system and `apps/api/.env.prod` are outside this table and handled by §14.

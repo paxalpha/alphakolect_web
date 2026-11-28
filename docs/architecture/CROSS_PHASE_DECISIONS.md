@@ -83,3 +83,24 @@ A phase that needs a change to something it does not own **submits it to the own
 ### D-11 Integration strategy
 
 **Decision.** A **parent-owned temporary integration branch**, created only when the first implementation units are ready, from `main`, merging reviewed phase heads in the dependency order of section 4, recording every integrated SHA. Phase branches and PR bases are not changed. It is for integration testing only and **authorizes no merge, deploy or provider action**. Not needed to approve documents; not created now.
+
+## 3. Consolidated dependency matrix (review baseline, not yet an approved source of truth)
+
+| Dependency | Producer | Consumer | Class | Resolution |
+|---|---|---|---|---|
+| Paystack payment contract | P9 | P10 | implementation-required | pin a reviewed P9 contract SHA |
+| Worker foundation (claim, loop, role bootstrap) | P9 | P10, P11, P12, P15 | implementation-required | D-01, D-02, D-07 |
+| Billing domain and its events | P10 | P12, P13, P14 | implementation-required | D-03; stable API and event contracts |
+| Loan and investment domain | P11 | P13, P14 | implementation-required | stable API and accounting contracts |
+| Outbox and relay | P12 | P10, P11, P15 | implementation-required | D-03, D-10 |
+| KYC and limits policy | P12 | P9, P10, P11 | implementation-required where enforced | D-04 contract |
+| Frontend API contracts | P9 to P12 | P13 | implementation-required | consume approved contracts only |
+| Runtime and deployment | P15 | P9 to P14 | implementation-required | D-01, D-02, D-07 |
+| Chart and shared templates | P6 | P9, P10, P11 | implementation-required | D-06 |
+| Settlement reconciliation, account 1100 | P9 | P10 | implementation-required for affected postings | D-08 |
+| Money primitives | to be confirmed (P14 inventory) | P9 to P13 | implementation-required | D-09 |
+| Suspension policy | P10 (semantics), P4 (state) | P9 to P13 | implementation-required | D-05 |
+| Role and privilege matrix | P15 with P9 | P9 to P15 | implementation-required | D-07 |
+| Validation strategy | P14 | P5 to P15 | planning and validation | consolidated evidence |
+
+Two items were gaps in the lanes' own reports and are now registered: **suspension policy ownership** and **money-primitive ownership**.

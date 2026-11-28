@@ -393,3 +393,32 @@ Named SSH keys per person, no root login, no passwords, a key's removal part of 
 ### 11.6 Runbooks this section produces (in `docs/operations/`)
 
 `DEPLOY.md`, `ROLLBACK.md`, `KEY_ROTATION.md` (§7.4), `BACKUP_RESTORE.md` (§8), `ALERTS.md` (§9), `INCIDENT.md` (who is called, the first containment steps, including the existing `AUTHORIZATION_CONTAINMENT.md`), `WORKER_ROLE_CHECK.md` (§7.2), `CUTOVER.md` and `LEGACY_DECOMMISSION.md` (§15), `TRANSACTPAY_DECOMMISSION.md` (§14). Each is a runbook a person can follow at three in the morning: numbered steps, the command, the expected output, the stop condition and who to call.
+
+## 12. The retention rule for stored payment events
+
+### 12.1 What is stored today [V: `20261028000100_payments_core/migration.sql`, lines 98–121; `…000200_payments_functions`, line 201]
+
+`payments.provider_events` keeps **each notification exactly as received**: the request headers (as JSON, including the signature headers), the **full body as text** (up to 65,536 characters), an extracted `reference`, a status (`received`, `pending`, `done`, `rejected`), attempt counters, lease columns, an `outcome` text and `processed_at`. No foreign key points at it, and the application role has no table privilege on it (it works through functions, P9 §3.3); the **readonly role is revoked from it** so reporting never sees the raw provider text. Nothing deletes or shrinks a row: there is **no retention rule today**.
+
+What the body holds, in Paystack's `charge.success` shape, is documented rather than seen (P9 §16.4 cond. 1): the transaction reference, amount in kobo, fees, channel, the receiving account number and **details of the sender's account** (name and a masked account number, as Paystack describes the dedicated-account authorization) [A: the sender fields are Paystack's documented shape, not yet observed]. That is **personal data of the people who pay a business** (customers of merchants), held with no stated purpose after the work is done.
+
+### 12.2 The rule this plan proposes [R]
+
+1. **Purpose.** The raw notification is a *lead* (P9-2): its job is to be confirmed with the provider and then to prove what arrived and when, if a dispute or an investigation asks. The facts that matter for the books are copied out at confirmation into `provider_transactions`, `receipts` and the journal, which keep their own retention (E20).
+2. **While it is working** (`received` or `pending`): kept without limit, because deleting a notification that has not been settled would lose a lead. A row stuck for more than the alert's age is an incident (M5), not a retention question.
+3. **After it is finished** (`done` or `rejected`, with `processed_at` set): the **headers and body are kept for 90 days** from `processed_at`. [A: 90 days; the reasoning is dispute and chargeback windows and an investigation of a forged-event attempt, balanced against holding payer details; the owner decides, Q-O5]
+4. **After 90 days the body and headers are removed, and the row stays** with `id`, `provider`, `received_at`, `reference`, `status`, `outcome` and `processed_at`. The row is the audit trail that a notification existed, was decided and how; the transaction it led to is in the books. [R] Removing the row entirely is the alternative; it is not recommended because the surviving row costs nothing and answers "was this reference ever notified?".
+5. **Rows are never removed by hand and never by a role with table rights.** The removal is **one definer function** in the `payments` schema, written in a forward migration, that sets `body` and `headers` to a fixed redaction marker for finished rows older than the cutoff. Today `body` is `NOT NULL` with a size check; the marker satisfies both, so no constraint is relaxed. The function is executable by `alphakolect_worker` (the worker's existing pattern, P9-10) and by no other role; it deletes nothing; it returns the count.
+6. **A hold.** If the project lead or the owner records a dispute or an investigation that needs a notification kept, the row is marked held; the function skips held rows. [R; this adds a column and a function, to be justified in the build review.]
+7. **Backups.** Redacted bodies survive in backups for up to 35 days (§8.3); the privacy notice says so.
+8. **It does not touch money records or the activity record.** Their rules are BR-11.1/11.2 and D9 respectively.
+
+### 12.3 Decisions needed
+
+- **Q-O5 (owner):** the 90-day figure, and whether the owner wants a longer or shorter period. Per the standing rule, the form is written now (`docs/business/P15_OWNER_INFRASTRUCTURE.md`) and no answer is assumed.
+- **Q-L8 (project lead):** whether the redaction is done by the worker's own loop (simple, one process, but the worker then holds a destructive function) or by a scheduled one-off job with its own narrow role (more infrastructure, a separate credential). This plan recommends the worker's loop, **with the function limited to the redaction of finished rows**, and records that this adds a destructive function to the worker's role, which condition 10's separation makes tolerable, since it is already the strongest role.
+- The build is a **migration and a worker pass**, so it is a P9-area change and is sequenced like §5.3. It is **not** done in P15's first commits.
+
+### 12.4 Tests the build must carry (named now so the reviewer can judge the rule)
+
+A finished row older than the cutoff is redacted and a younger one is not; a `received` or `pending` row is never redacted whatever its age; a held row is skipped; the function cannot be executed by the app or readonly role (privilege test); a second run changes nothing; `reference` and `outcome` survive; the check constraints still hold after redaction; and **a replayed notification with the same reference after redaction is still recognised as already handled** (it is, through `provider_transactions`; the test makes it explicit, since replay protection must not depend on the raw body).

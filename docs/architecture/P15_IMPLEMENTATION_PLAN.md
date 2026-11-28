@@ -575,3 +575,20 @@ Three kinds of stage, in the lane's own terms: **R** (repository only, proved in
 ### Exit criteria for P15 ("technically complete")
 
 All of stage R and S accepted by the independent reviewer; every runbook present and rehearsed where a rehearsal is possible; P5's six obligations met and their evidence listed one by one (a traceability table is added to this plan at that point); conditions 9 and 10 proved in CI **and** in the staging topology; the proxy allowlist and the retention rule built and tested. Stage G is the **release**, reported separately.
+
+## 17. Dependencies and cross-lane interfaces
+
+| Lane or party | What P15 needs or gives | Pinned or named | Status |
+|---|---|---|---|
+| **P9 (payments)** | P15 builds on its branch. It needs the worker, its role and its configuration unchanged under it, or told of any change. P15 **proposes three P9-area changes**: the worker-specific configuration (§5.3), a worker heartbeat and a counts-only function (§9.1), the event-redaction function (§12). P15 gives conditions 7 (proxy), 9, 10, 12 and the retention rule back for P9's checklist | **`7a80448022bd88d4c34d99645b4066f0b18aaf9d`** (`feat/p9-paystack`) | P9 open; closure roadmap §16.12–16.14; D2a–D2c still to run |
+| **P10 (billing)** | Will add payouts, VA-to-wallet transfers and probably more worker functions and jobs; every function added to `alphakolect_worker` must keep `worker-role.sql` green. P10's plan must be redone for Paystack (P9 §16.6) | none yet (its branch is `feat/p10-billing`, not read) | not read; **the lane has not seen P10's current plan** |
+| **P11 (loans, investments)** | May add scheduled work; any job must run through the worker and the same separation | not read | not read |
+| **P12 (notifications, documents, KYC, support)** | The outbox relay sends email, so the worker would then need `SMTP_URL`; **object storage for documents** needs credentials and a backup rule P15 has not designed (§18 R-9); the scheduled purge job decision (F2) | not read | the worker's schema is extended by that lane through a reviewed change (§5.3 rule 5) |
+| **P13 (frontend)** | The web image (a `web` target), its domain and headers; the web's CDN question (§10.2) | not read | P15 leaves a place for the target and the proxy route |
+| **P14 (integration, UAT, security review)** | UAT needs staging (S1); the security review must include this lane's infrastructure; the BR traceability report | not read | P15 supplies staging and the evidence |
+| **P5 (authorization, audit)** | The six obligations (E12) and `AUDIT_PURGE.md`'s constraints (F2, F3) | P5 closed 23 October 2026 (map addendum); its pull request awaits the owner's merge [user-reported, not re-checked here] | the obligations are inputs, not open questions |
+| **Owner** | Hosting cost, retention figure, alert recipients, DNS access, legacy data, OPEN-18 | — | `P15_OWNER_INFRASTRUCTURE.md` |
+| **Paystack** | Whether the secret key can be scoped (Q-P1); the current webhook addresses; custody and category (P9) | — | open |
+| **A host vendor** | Hosting, managed Postgres, registry, secret store, monitoring | — | not chosen |
+
+**Rule for shared changes** (lane file, rule 5): the three P9-area changes and every new worker function are **reviewed before they are integrated**, as proposals in writing to the P9 lane, with the exact SQL and tests; P15 does not write into P9's files on its own judgement.

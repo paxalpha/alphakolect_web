@@ -303,8 +303,9 @@ From `TARGET_ARCHITECTURE` §28, the P5 obligations (E12b, c, f) and the P9 plan
 | M8 | Backups | newest base backup older than 26 h; WAL archive lag over 5 minutes; storage-side expiry not running; **monthly restore drill overdue** (§8.4) | none | a backup-side check, host-specific |
 | M9 | Certificates, disk, memory, CPU, connection counts, replication lag of the standby | host or vendor metrics | | host adapter |
 | M10 | Failed-login spikes, signup spikes (fake-signup detection, §28) | counts by audience per minute | the API logs them [A: confirm the event names] | log rule |
-| M11 | **The purge is due, or a copy is awaited, or a copy unreceived for 7 days** (E12f) | the purge's own state in the database (`audit:purge-reports` lists it) | the operator command exists [V] | a read-only status function, or the operator's own reminder (§9.3) |
+| M11 | **(Owner amended in §20.5: P12 builds this reminder logic; P15 supplies only the alert transport.)** The purge is due, or a copy is awaited, or a copy unreceived for 7 days** (E12f) | the purge's own state in the database (`audit:purge-reports` lists it) | the operator command exists [V] | a read-only status function, or the operator's own reminder (§9.3) |
 | M12 | The worker's database role drifted | a daily run of `worker-role.sql` against production, read-only, as the migrator or admin, from the **operator path** | the script exists [V] | a scheduled run whose failure alerts; it needs a privileged credential, so it runs from the operator machine or the release step, **never from the worker or the API** |
+| M15 | Host clock skew (P10 compares our clock with Paystack's, allowance 5 minutes) | the host's time-sync status | none | host adapter; threshold set with P10 |
 | M13 | Secrets near their rotation date | the secret store's age list | | host adapter |
 | M14 | Webhook door | count of notifications received and refused (bad signature) per hour; a drop to zero while deposits are expected; a spike of refusals | API logs [A] | log rule |
 
@@ -668,4 +669,5 @@ The owner's questions are put in **plain language, with tick boxes, in `docs/bus
 
 | Rev | Date | Change |
 |---|---|---|
+| 2 | 2026-11-28 | Adds §20 (dependency classification, integration proposal, worker ownership, shared services) and §21 (hostile validation) at the parent's and reviewer's request; amends M11 ownership and adds M15 |
 | 1 | 2026-11-28 | First complete draft, written from the recovery of §2 at P9 `7a80448` and this branch at `3957d98` |

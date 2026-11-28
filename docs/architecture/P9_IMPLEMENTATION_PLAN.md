@@ -1,6 +1,6 @@
 # P9 implementation plan — payments
 
-**Status: revision 8 (2026-11-19): the payments provider is Paystack and TransactPay is removed (§16). §16 supersedes every
+**Status: revision 8 (2026-11-19, with §16.12 to §16.14 added 25 to 28 November; the current status is `P9_STATUS_AND_CLOSING_PLAN.md`): the payments provider is Paystack and TransactPay is removed (§16). §16 supersedes every
 statement about TransactPay in §1 to §15, which are kept as the record of how P9 got here. The independent reviewer's
 conditional code-scope approval at revision 7 was for the TransactPay adapter: the Paystack adapter, the webhook's signature
 check and the provider-scoped claims are new and are for the reviewer's verdict (§16.8). The project lead's closure is still to

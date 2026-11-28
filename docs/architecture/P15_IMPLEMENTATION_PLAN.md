@@ -95,3 +95,52 @@ Noticed while reading, recorded so none is lost. Each says who must act.
 | E18 | Cutover is: new infrastructure live, DNS switched, old app decommissioned, the old server's AlphaKolect components removed; other clients' sites are a separate decision; no data migration (nothing is live) | `TARGET_ARCHITECTURE` §25; BR-1.1, 1.2 |
 | E19 | No production deployment, no production credential and no DNS cutover without separate approval; preparation is not deployment | lane file; brief |
 | E20 | Money records keep their own retention (BR-11.1, BR-11.2) and are not covered by the D9 two-year rule for activity entries | `TARGET_ARCHITECTURE` §16 |
+
+## 5. The worker runtime and credential separation (conditions 9 and 10)
+
+### 5.1 What condition 10 requires, taken apart
+
+P9 §10 condition 10 gives five obligations. This plan states each as a thing that can be *shown*, and says where the show happens.
+
+| Obligation | Becomes the test | Where it is shown |
+|---|---|---|
+| A separate process | The worker is its own container with its own entry point (`node dist/worker.js`); the API image's command is `dist/server.js` | CI: both containers run side by side (§13, job **I2**) |
+| A separate service identity | A different host account / container user and a different secret scope for each; neither can read the other's secret files | CI: file-permission and mount checks inside the containers; staging: the deploy's own check |
+| **No worker credentials in the API's container** | `WORKER_DATABASE_URL` and the worker's password appear in no environment variable, mounted file, image layer or process argument of the API container | CI: after start, `env`, the mounted secret directory and `docker history` of the API image are searched for the marker password the job generated (the test creates a random password, so a leak is a positive match) |
+| **No API credentials in the worker's container** (the mirror, new: F1) | `DATABASE_URL`, `AUTH_SIGNING_JWK*`, `MFA_ENCRYPTION_KEY*`, `SMTP_URL` appear in nothing the worker can read | CI: the same search in the other direction; only possible after §5.3 |
+| Database access limited to its endpoint | `pg_hba.conf` lets `alphakolect_worker` connect only from the worker's address, over TLS, and `alphakolect_app` only from the API's | CI: a third container on the network tries each role and must be refused; the API container tries the worker's role (given the password by the test, to prove the *network* refuses, not just the password) |
+| Independent rotation | The worker's password rotates without touching the API's, and the reverse; old password refused after the grace window | CI: a rotation drill (§7.4) |
+
+Condition 9 (bootstrap and `worker-role.sql` in every real environment) is a *procedure* in each environment, with its output kept as evidence; §7.2 gives the procedure. Its CI counterpart runs the same two commands against the CI database.
+
+### 5.2 Topology [R]
+
+```
+internet ── proxy (TLS, 443) ──┬── web      (Next.js; P13)      no database
+                               ├── api      (dist/server.js)   → DB as alphakolect_app
+                               └── (nothing else is reachable)
+worker  (dist/worker.js)  ──→ DB as alphakolect_worker      → Paystack (outbound only), no inbound port
+migrate (one-off release step) ──→ DB as alphakolect_migrator   exists only during a release
+operator (a named person's machine) ──→ DB as migrator, over the operator path (audit purge; §9.3), never from a server container
+```
+
+- The worker has **no listening port**. Its only inbound path would be a health probe, which is a process check, not a socket. [R]
+- The worker's only outbound destinations are the database and `api.paystack.co`. An egress allowlist is applied where the host allows it (§6.2). [A: the host can filter egress]
+- The API's outbound: the database, the SMTP provider, Paystack for verification. The API image **cannot** reach the worker's secrets, because they are never mounted into it.
+
+### 5.3 Configuration the worker must not need (F1) [R]
+
+Today `loadConfig()` is one schema for both processes. P15 proposes that the worker load its own, smaller schema: `NODE_ENV`, `LOG_LEVEL`, `WORKER_DATABASE_URL`, `WORKER_PASS_SECONDS`, `WORKER_RECONCILE_SECONDS`, `PAYMENT_PROVIDER` and the `PAYSTACK_*` set, nothing else. Rules, each testable:
+
+1. The worker refuses to start when `DATABASE_URL`, `AUTH_SIGNING_JWK`, `AUTH_SIGNING_JWK_PREVIOUS`, `MFA_ENCRYPTION_KEY`, `MFA_ENCRYPTION_KEY_PREVIOUS` or `SMTP_URL` is **present** in production (the inverse of `assertApiConfig`), with a message naming the variable and never its value.
+2. The worker starts and runs a pass with only its own variables set (a test in `apps/api/test/`, run in CI).
+3. The existing API behaviour, `assertApiConfig`, is unchanged; local development, where one `.env` serves both, keeps working (outside production the extra variables are tolerated, as ruling 4 already does for the worker's URL).
+4. The worker receives no webhooks, so `PAYSTACK_WEBHOOK_SIGNING_SECRET` belongs to the API only: the worker's schema excludes it and the API's keeps it. [A: the worker's code never reads it; confirmed when the schema is written]
+5. **P12 will change this.** An outbox relay that sends email from the worker needs `SMTP_URL`. The worker's schema is therefore a list the lane that adds a duty extends, with this plan's rule that each addition is a reviewed change (§17).
+
+This is a change in P9-owned files. P15 does not make it until (a) the reviewer approves this plan and (b) the P9 lane agrees to receive it, because P9 is still open and may be editing `config.ts`. Sequencing: P15 sends the P9 lane the exact change as a proposal (a short note in the shared folder); whichever lane's branch is merged first carries it, and the other rebases.
+
+### 5.4 What cannot be proved by P15 alone
+
+- That a real host's operator has not copied the worker's secret somewhere else. That is a process control (named access, no shared accounts, E6) the runbook states and a review checks; it is not a technical proof.
+- That the Paystack **secret key** is not too powerful. It is shared by design between the API (verification) and the worker (everything), and a live key can move money out of Paystack's balance if payouts are ever enabled. Today `PAYSTACK_PAYOUTS` is off and refused in production [E17]. If Paystack lets the key be restricted (scoped or IP-limited) the plan adopts it; **whether it can is a [Q] for Paystack** (Q-P1).

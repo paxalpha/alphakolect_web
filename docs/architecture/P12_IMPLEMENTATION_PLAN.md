@@ -1,6 +1,6 @@
 # P12 implementation plan — platform services
 
-**Status: revision 1 (2026-11-28), a draft for the independent reviewer. No code exists and none starts until the reviewer rules and the project lead authorises implementation. Not approved for production or for any identity collection.**
+**Status: revision 2 (2026-11-28), a draft for the independent reviewer. No code exists and none starts until the reviewer rules and the project lead authorises implementation. Not approved for production or for any identity collection.**
 
 | | |
 |---|---|
@@ -485,6 +485,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 | AC14 | Every new route and permission is in the registries and passes route-parity, authorization-matrix, permission-catalog and tenant-isolation tests, with a worker-role case | the extended suites |
 | AC15 | OpenAPI is regenerated; the contract breaking-change check passes; gitleaks passes; format, lint, typecheck, test, concurrency and build pass | CI on the head |
 | AC16 | The plan's decisions (§3), the runbook entries (rotation, provider switch, dead-letter handling, storage lifecycle rules) and the closure record are written | documents in the PR |
+| AC17 | The hostile scenarios of §17 each have a named CI test shown to fail against a broken control, listed with the head SHA and run that evidenced them | §17.9 |
 
 ## 11. Dependencies, pinned commits and cross-lane interfaces
 
@@ -597,6 +598,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | Rev | Date | Change |
 |---|---|---|
 | 1 | 2026-11-28 | First complete draft for the independent reviewer |
+| 2 | 2026-11-28 | §16 cross-phase architecture (every dependency classified planning-only or implementation-required, ownership of shared services) and §17 hostile validation with AC17, both at the parent's and reviewer's request |
 
 
 ## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)

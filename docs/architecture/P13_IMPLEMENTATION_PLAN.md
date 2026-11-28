@@ -428,3 +428,24 @@ All must be shown by a CI run on the exact head, read and quoted. "Per module" c
 4. No file under `apps/web/src` mentions a denied operation; the bundle scan passes.
 5. A security self-review against §7 and the OWASP ASVS L2 areas that concern a web client (session management, access control, CSP, input and output handling, error handling) is written and attached for P14.
 6. The independent reviewer's verdict and the project lead's closure are recorded in this document (§12).
+
+## 10. Dependencies and pinned commits
+
+Rule: a screen is built against a **commit**, not against a branch name. Each pin below is the SHA read on 2026-11-28; the pin is re-read and recorded in the port ledger when the module starts, and again when it is reported complete.
+
+| Dependency | What P13 needs | Pin (read 2026-11-28) | State |
+|---|---|---|---|
+| `main` | The base: contracts for P3 to P9 (TransactPay webhook), the API, the CI jobs | `031e4db` (merge of PR #11) | The base of PR #17 |
+| `packages/contracts` | The spec, the generated client, the consumer typecheck; breaking-change check against the base | this branch, same files as `main` at `031e4db` | Ready |
+| P3 to P8 | Auth, tenancy, authorization, ledger, customers, savings operations | closed phases, contained in `031e4db` | Ready. The closure dates are those in the map and the lead's notes; this plan did not re-verify them |
+| P9 payments (Paystack) | Wallet and payments operations in their final shape; the webhook rename is invisible to the web | `feat/p9-paystack` `7a80448` (PR #13, draft). Schemas that differ from `main`: `PlatformWalletRequested`, `ReconciliationFinding`; path `/v1/platform/payments/findings` | **Open.** The web's payments module waits until P9 is closed and is built against the closing SHA, not this one |
+| P10 billing | Contract for tiers, invoices, suspension | `feat/p10-billing-paystack` `ee42e1d` (`feat/p10-billing` `11ea6b4` is the older base): no new operation | **No contract yet** |
+| P11 loans and investments | Contract | `feat/p11-loans-investments` `63a8b79`: lane document only | **No contract yet** |
+| P12 platform services | Contract | `feat/p12-platform-services` `f933cb8`: lane document only | **No contract yet** |
+| P14 validation | Consumes P13's ledger and tests for the parity checklist | `feat/p14-validation` (lane document at read time) | Downstream |
+| P15 infrastructure | Hosting, same-site topology, TLS, proxy, CSP origin values, the web's runtime | `feat/p15-infrastructure` | Question Q4 depends on it |
+| Mailpit image, Playwright, Next, React, Tailwind, `openapi-react-query`, Radix, TanStack | New third-party pins | none yet | Chosen and pinned exactly at P13.1, with the date and the reason in the PR (the workspace's rule) |
+
+Cross-lane requests (to be sent to the owning session only after the plan is approved, each as a short written note in the shared folder): G1 to P8 and the lead; G2 to P6/P8; G3 and G4 to P10; confirmation to P9 that the schemas in the table are intended for the Paystack close; confirmation to P15 of the web/API topology.
+
+**Shared interfaces are reviewed before integration** (lane rule 5): the only interface P13 shares is the contract. P13 changes none of it. Any change to the spec P13 needs goes through the owning lane, and the CI breaking-change check stays the guard.

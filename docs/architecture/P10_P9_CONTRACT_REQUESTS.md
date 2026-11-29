@@ -16,6 +16,7 @@ Rev 8 proposed that `payments.create_order` reserve an outbound amount against t
 | R4 | State that the reconciler's pooled comparison covers active wallet rows only, and will keep doing so, or say what replaces it (settlement-aware) | A charge between two wallets keeps the sum equal only if both are included | The reconciler test (plan §13) |
 | R5 | Tell P10 when the wallet read route, `payments.live_wallets`, `reconcile_wallets()` or the worker harness change | The plan's impact assessment (§15.3) | n/a |
 | R6 | Pin P10 may cite as **planning-only** (a): P9 plan §16 at `7a80448`; as **implementation-required** (b): the objects in R2 and R4, at `7a80448`, until P9 publishes a reviewed contract SHA with statuses | The pin policy (decisions §5) | n/a |
+| R7 | **A per-business settled figure** (CF-17, planning default alternative 3): the amount of a business's 1100 that P9 has marked settled, its source (a Paystack field, a settlement report, a T+1 rule) and its lag | The sufficiency check reads settled share until the reviewer, the ledger owner and the lead decide otherwise | The charge, `pay_now`, the sweep |
 
 ## 3. What P10 asks of nobody
 

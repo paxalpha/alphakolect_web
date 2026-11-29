@@ -968,3 +968,37 @@ The VAT account and the payout-fee accounts and templates are **not** added by P
 3. **The platform's share of a charge made against unsettled money is not payable out** until P9's available check passes on the payout path (payouts are off).
 4. **Owner form H6** puts it to the owner in plain words; it is asked only once P9's contract is approved.
 5. **If the reviewer decides no**, a subscription draws only on settled money, which requires P9 to publish a settled-share figure per business; P10's charge then waits on that figure and suspends no one while it is unavailable (the `wallet_inactive`-style outcome).
+
+### 23.12 The WAT calendar function (`CROSS_PHASE_DECISIONS.md` §9.6 at `ae3e7cf`)
+
+ADR-11 fixes WAT (Africa/Lagos, UTC+1, no daylight saving) as the business calendar, but no lane defined a shared function **[V on the branches, per the register]**. **P10 creates it first**, because the charge needs it; P11 and P12 call it and write none of their own. **An inline `AT TIME ZONE 'Africa/Lagos'` expression for a business date anywhere in a lane is a defect.**
+
+**Proposed names and signatures** (the reviewer confirms; any rename before the migration is written is a change to this plan):
+
+| Function | Signature | Meaning |
+|---|---|---|
+| **`util.wat_date`** | `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date`, `LANGUAGE sql`, **`STABLE`** | The WAT calendar date of an instant. Body: `(p_at AT TIME ZONE 'Africa/Lagos')::date`. `STABLE` (not `IMMUTABLE`) because the default `now()` is read at call time; a controlled instant makes it deterministic. Returns null for a null instant |
+| **`util.wat_midnight`** | `util.wat_midnight(p_date date) RETURNS timestamptz`, `LANGUAGE sql`, `IMMUTABLE` | The instant at which a WAT calendar date begins: `(p_date::timestamp AT TIME ZONE 'Africa/Lagos')`. The agent window of §5.3 and the decision moments of §5.4 use it, so no billing code builds an instant by hand |
+
+Both are `SECURITY INVOKER`, with `search_path` pinned to `pg_catalog, pg_temp`, so the session's `TimeZone` setting cannot change the result. They read no table and take no lock, so they add nothing to any lock footprint. Execute privilege: they are pure and carry no data, so the proposal is `PUBLIC` (the reviewer may prefer an explicit list under the D-07 matrix).
+
+**The forward migration:** `<timestamp>_wat_calendar`, the **first migration P10 writes**, before `billing_core`, adding only these two functions in the existing `util` schema. It does not touch any earlier migration. Build order: step 0a (§16).
+
+**Replaced in this plan:** every business-date computation. §6.3's effective date is `util.wat_date()`; §5.3's window ends and §5.4's decision moments use `util.wat_midnight`; `billing_on`, the anchor-day calculation and the 7-day warning take their "today" from `util.wat_date()`. The remaining mentions of `Africa/Lagos` in this plan are descriptions of ADR-11 and of this function's body, not business-date expressions.
+
+**Boundary tests** (db suite, controlled instants, run in CI on the exact head; each asserts the returned value):
+
+| Instant (UTC) | WAT local | `wat_date` |
+|---|---|---|
+| 2026-03-01 22:59:59 | 23:59:59 on 1 March | 2026-03-01 |
+| 2026-03-01 22:59:59.999999 | 23:59:59.999999 | 2026-03-01 |
+| 2026-03-01 23:00:00 | 00:00:00 on 2 March | 2026-03-02 |
+| 2026-03-01 23:00:01 | 00:00:01 | 2026-03-02 |
+| 2026-12-31 23:00:00 | 00:00:00 on 1 January 2027 | 2027-01-01 |
+| 2028-02-28 23:00:00 | 00:00:00 on 29 February 2028 | 2028-02-29 |
+
+Further tests: the result is identical when the session `TimeZone` is `UTC`, `Africa/Lagos` and `America/New_York`; the default argument equals `wat_date(now())` within one transaction; `provolatile` is `s` for `wat_date` and `i` for `wat_midnight`; `wat_midnight(2026-03-02)` is 2026-03-01 23:00:00 UTC; and `wat_date(wat_midnight(d))` is `d` while `wat_date(wat_midnight(d) - interval '1 microsecond')` is `d - 1` for a range of dates including the anchor days 28 to 31. **A guard test** scans the source of every `billing` function and every P10 migration and fails on any `AT TIME ZONE 'Africa/Lagos'` or `current_date` outside the two definitions.
+
+**Dependencies.** **P11 and P12 depend on this function and this migration as implementation-required (class b)**: they cite `util.wat_date` and its migration, each with a boundary test of its own on its own use. P10 offers the migration as a small unit that can be reviewed and merged ahead of the rest of billing, so P11 and P12 are not held by the charge. P8's cycle days (`current_date`) are not changed by P10; any difference is P14's finding for P8's owner (register §9.2).
+
+**Two items asked for here, already in the plan:** the **owner form for S11** is `docs/business/P10_OWNER_SUSPENSION_ACCESS.md` (J1); only the suspension notice is in force until he answers (§23.11). **P10's recommendation on drawing on pending-settlement money is yes**, against the ledger share, with five conditions (§23.11).

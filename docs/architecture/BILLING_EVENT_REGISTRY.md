@@ -58,10 +58,10 @@
 
 | Field | Type | Required | Rule |
 |---|---|---|---|
-| `event_name` | string | yes | one of §2's canonical names |
-| `schema_version` | integer | yes | `1`; accepted versions at enqueue: `1` only |
+| `event_name` | string | yes | one of §2's canonical names | **[§6: the argument is the name without the version.]**
+| `schema_version` | integer | yes | `1`; accepted versions at enqueue: `1` only | **[§6: a version is never encoded twice.]**
 | `subject_ref` | string | yes | what the event is about, built by the producer: `invoice:<merchant_id>:<billing_on>` for invoice and charge events; `merchant:<merchant_id>` for subscription events |
-| `sequence` | integer, ≥ 0 | yes | the producer's order **within one `subject_ref`**, no clock involved. Invoice subject: `(charge_seq - 1) * 100 + rank`, rank 10 upcoming, 20 issued, 30 paid, waived or held, 40 reversed. Merchant subject: `2 * suspension_seq - 1` for suspended, `2 * suspension_seq` for restored. A later event for the same subject always has a higher sequence |
+| `sequence` | integer, ≥ 0 | yes | the producer's order **within one `subject_ref`**, no clock involved. Invoice subject: `(charge_seq - 1) * 100 + rank`, rank 10 upcoming, 20 issued, 30 paid, waived or held, 40 reversed. Merchant subject: `2 * suspension_seq - 1` for suspended, `2 * suspension_seq` for restored. A later event for the same subject always has a higher sequence | **[Withdrawn by §6: the sequence is the subject's next counter value; this formula is void.]**
 | `dedupe_key` | string | yes | §2's key, joined with `:` and prefixed by the event name; stable across retries and re-deliveries |
 | `occurred_on` | date `YYYY-MM-DD` (WAT, from `util.wat_date()`) | yes | not a timestamp |
 | `payload` | object | yes | per event, below |

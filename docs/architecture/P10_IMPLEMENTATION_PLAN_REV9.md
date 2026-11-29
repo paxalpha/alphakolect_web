@@ -1195,3 +1195,23 @@ Nothing in group B is started on an assumption about an open decision.
 | `docs/business/BUSINESS_RULES.md` | P10's own branch | `d4e5c012d80ede1d7925d4b684af4c3c7b8ac816` | present | (a) |
 
 **Changed since the previous table:** `P9_DEPENDENCY_CONTRACT.md` (was `1277975`, now `540532b`), `CROSS_PHASE_DECISIONS.md` (was `9e44a16`, now `0d0341f`), `P12_IMPLEMENTATION_PLAN.md` (was `7c5c4f4`, now `a16f9f2`, which carries the eight-argument contract), `P15_ROLE_RUNTIME_MATRIX.md` (was `9d9bb3f`, now `87f3c33`). **P10 has read the P12 plan at `a16f9f2` for the enqueue contract**; it has not re-read the other changed documents in full, and says so: the reviewer should treat P10's reliance on the new P9 contract revision as unverified until P10 reads it.
+
+
+## 6. The call, as accepted (register §12.1, X-01 to X-03)
+
+Superseding §5's field names and the sequence rule. **One contract, P12's eight-argument function:**
+
+`jobs.enqueue_event(p_event_name text, p_schema_version integer, p_merchant_id uuid, p_subject_ref text, p_sequence integer, p_dedupe_key text, p_occurred_on date, p_payload jsonb) RETURNS TABLE (event_id uuid, outcome text)`
+
+| Argument | What billing supplies |
+|---|---|
+| `p_event_name` | the canonical name **without** the version: `billing.invoice.issued` |
+| `p_schema_version` | `1`. **A version is never encoded twice**; in documents the pair is written `name.v1` |
+| `p_merchant_id` | from the **locked subject row** the producer is changing, never from a request |
+| `p_subject_ref` | `invoice:<merchant_id>:<billing_on>` or `merchant:<merchant_id>` |
+| `p_sequence` | the **next** value of the subject's counter (`billing.event_sequences`), read and advanced under the business's `merchant_billing` row lock; starts at 1; no gaps (only emitted events advance it) |
+| `p_dedupe_key` | §2's key |
+| `p_occurred_on` | `util.wat_date()` |
+| `p_payload` | §5's payload fields; the kobo range follows the wire contract, not a JSON-safe bound; **VAT or other rounded amounts wait for P6's rounding function** |
+
+**Strict duplicate policy:** the same key and canonical payload returns `duplicate` with the first event; the same key with a different payload **raises**, rolling back the billing transaction. Anything unknown, missing, mistyped or for the wrong merchant raises. The sequence is **strictly** the next one: a gap, a repeat or a regress is refused. §5's earlier `sequence` formula (`(charge_seq - 1) * 100 + rank`, and `2 * suspension_seq ± 1`) is **withdrawn**; ordering is the counter. Plan §23.15 states the producer rules and the tests.

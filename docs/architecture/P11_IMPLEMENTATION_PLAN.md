@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 5 (2026-11-29), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 6 (2026-11-29), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -721,7 +721,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 | G-8 | **Platform staff have no read of loans or investments** (BR 3: "only if you give that permission"). A support or finance staff member cannot see a business's loans in P11 | Later, with the platform grants; **not yet asked of the owner** (the form's Q14 covers business staff only) |
 | G-9 | **The secret scan reads every branch's history**; the first head of this lane (`96181e6`) failed it for two P9 fingerprints, fixed by `63a8b79`. Any further lane cut from a branch carrying them needs the same two entries | recorded; no action in P11 |
 | G-10 | **Legacy defects the new design closes by construction:** a loan found by customer *name*; the interest recomputed differently in the detail view; a loan charge taken with the journal "skipped"; a repayment deleted with no reversing entry; a free status write; the applications model that could not work; `merchantId` from the body with a fallback to `1` | §2.3, §4.3, §6.2 |
-| G-11 | **Resolved by §21.1 (WAT from one shared function).** *(Rev 1–3 text, partly wrong: ADR-11 already fixes WAT; only the function is missing, name pending P10:)* No business time zone exists in `main`: P8 uses the database's `current_date`, and P11 would follow, so "due" and "matures" are days in the database's zone (A3). Late-evening Nigerian transactions could land on the next UTC day | Raised for the reviewer; a platform-wide decision, not P11's |
+| G-11 | **Resolved by §21.1 (WAT from one shared function).** *(Rev 1–3 text, partly wrong: ADR-11 already fixes WAT; the function is named by P10, §21.1:)* No business time zone exists in `main`: P8 uses the database's `current_date`, and P11 would follow, so "due" and "matures" are days in the database's zone (A3). Late-evening Nigerian transactions could land on the next UTC day | Raised for the reviewer; a platform-wide decision, not P11's |
 | G-12 | **The `charge.loan_application` template is named for an application but the legacy charged at creation**; the owner's Q4 decides the timing, and P11-8 puts it at disbursement | Q4 |
 
 ### Risks
@@ -741,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 6 | 2026-11-29 | P10 named the functions (`util.wat_date`, `util.wat_midnight`, plan §23.12, head `3cec97d`): "name pending P10" replaced, pinned, class (b); `wat_midnight` for instalment and maturity cutoffs |
 | 5 | 2026-11-29 | Register §9.6: ADR-11 already fixes WAT (the "no business time zone" statements corrected); the shared date function is name pending P10, a class (b) dependency, and P11 writes no inline `AT TIME ZONE`; boundary tests kept with controlled instants |
 | 4 | 2026-11-29 | The consistency pass (register at `f7cf725`): §21.1 WAT business calendar and its boundary tests (A3, G-11 superseded); §21.2 A7 withdrawn, operations proposed against S1–S11; §21.3 lock categories 20 and 21 checked at the branch tips (documents, not the guard). Docs only |
 | 3 | 2026-11-29 | The cross-phase decisions (register at `3965061`) applied as §20: chart and template additions are a submission to P6 (D-06); duplicate-event safety specified and tested, T-1 to T-9 (D-01); no worker grants, one function listed (D-07); suspension classification awaits P10, nothing added (D-05); approval, obligation and disbursement kept distinct; pins kept and flagged; §20.7 lists what is superseded. No code |
@@ -1037,7 +1038,7 @@ reviewer has seen, and this lane does not know which they are.
 | P9 (decision register) | `3965061` | `CROSS_PHASE_DECISIONS.md` D-01 to D-11 only | planning-only | a revision of the register | the parent's message |
 | P9 (payout rules) | `7a80448` | P9-22 and the payout dependency record: payouts off, refused in production | planning-only | any change to P9-22 or the record. **P9's head has moved since (`3965061`); I have not re-read the plan at that head, and have not confirmed the reviewer saw `7a80448`** | re-pin when P9 publishes its dependency contract |
 | P10 | `ee42e1d` | the payout fee and stamp-duty ownership; lock category 19 | planning-only | **stale: the register reports P10's head as `a87efbf`**; not re-read; categories 20/21 stay an assumption (A2) | re-pin only to a head the reviewer has seen, on the parent's word |
-| **P10: the WAT business-date function** | **name, signature and migration pending P10** | the one function every P11 business date uses (§21.1) | **implementation-required (b)** | P10 not having published it; a change of its signature | pinned to P10's head when it names it; until then P11 steps 4 to 10 wait |
+| **P10: the WAT business-date function** | **`util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date`** (`STABLE`) and **`util.wat_midnight(p_date date) RETURNS timestamptz`** (`IMMUTABLE`), created by P10's **first migration (step 0a)**, P10 plan §23.12 | every P11 business date (§21.1) | **implementation-required (b)** | a change of either signature or of the migration's position; the migration not being the first | **pinned to P10's head `3cec97d`** (`feat/p10-billing-paystack`; the names read from `P10_IMPLEMENTATION_PLAN_REV9.md` at that commit, 2026-11-29). **Not on this branch:** P11's steps 4 to 10 wait for it to reach `main` or the integration branch, by the parent's strategy; P11 changes no branch structure |
 | P9 dependency contract | *not yet published* | nothing: P11 consumes **no** payment or payout item until it exists and an item is `available` | — | — | the parent |
 
 **The other decisions, as they touch P11:**
@@ -1082,7 +1083,12 @@ date (Africa/Lagos, UTC+1, no daylight saving) computed in the database by the p
 
 **The business zone is documented:** ADR-11 (`TARGET_ARCHITECTURE.md` §2, and OPEN-15 "NGN only, WAT", both on `main`) already fixes it: all dates are WAT (Africa/Lagos). Rev 1–3's statement that no business time zone is documented was wrong about the ADR; what is true is that **`main` has only inline uses** (P8's cycle days use `current_date`; its notices format times in Lagos time) and **no shared function exists on any branch**.
 
-**The function: name pending P10.** P10 creates it first, by forward migration, and will name it in its plan. P11 **does not create its own date function and writes no inline `AT TIME ZONE` expression** (a static guard greps P11's functions for `AT TIME ZONE`, `current_date`, `now()::date` and the app clock). This is an **implementation-required dependency (class b)** on P10: *function name, signature and migration: pending P10; pinned to P10's head when it publishes them* (§12 will carry the exact name, signature, migration and SHA). Until then no P11 build step that stores or compares a business date can start (steps 4 to 10), and the plan states only the rule, not the call. The boundary tests below stay, with **controlled instants** (the test sets the instant explicitly; it never reads the wall clock).
+**The functions (class b, pinned to P10's head `3cec97d`):** `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date` (`STABLE`) gives the WAT calendar date of an instant; `util.wat_midnight(p_date date) RETURNS timestamptz` (`IMMUTABLE`) gives the instant a WAT date begins. P10 creates both in its first migration (step 0a, plan §23.12). P11 **writes no inline `AT TIME ZONE` expression and no date function of its own**; a static guard greps P11's functions for `AT TIME ZONE`, `current_date`, `now()::date` and the app clock. Their use:
+
+- today's business date, the repayment cutoff, a due-date test and the ledger's effective date: `util.wat_date()` (with an explicit instant argument in tests);
+- **an instalment's cutoff** (the instant it falls overdue: the start of the WAT day after its due date) and the instant an investment becomes due (the start of `matures_on`): `util.wat_midnight(due_date + 1)` and `util.wat_midnight(matures_on)` compared with the instant, never a date string compared with `now()`.
+
+The dependency is **not on this branch** (cut from `main`): P11's steps 4 to 10 wait until the functions reach `main` or the parent's integration branch; the plan names no other strategy. The boundary tests below stay, with **controlled instants** (the test passes the instant explicitly; it never reads the wall clock).
 
 **Tests (CI, crossing the boundary; each runs with the session's time zone set to UTC, to a different zone, and with a skewed
 application clock, to show the result does not depend on them):**

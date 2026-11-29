@@ -157,3 +157,12 @@ The reviewer's verdict on the revised plans: **conditional, not ready for sign-o
 | D-11 integration branch | deferred | when the first implementation units exist |
 
 Findings: **CF-01** event registry naming and content mismatch; **CF-02** P12's three kyc functions absent from the role matrix; **CF-03** intermittent `transaction-classes.test.ts` failure. A green re-run is not a root-cause analysis.
+### 8.1 Canonical event registry (CF-01)
+
+**One convention project-wide: `<domain>.<subject>.<event>.vN`**, lower case, dot separated, version in the name. P10's names such as `billing.invoice_issued.v1` do not follow it; they are renamed in P10's registry (illustration only: `billing.invoice.issued.v1`; P10 and P12 agree the final names). P12 does not copy names across without checking structure, and records every mismatch as a question to P10; it never renames silently.
+
+**Required fields for every event:** canonical name; producer; consumer; subject; trigger (the exact domain condition); schema version; **event id** (identifies one instance); **deduplication key** (identifies the logical effect that must not happen twice; stable across retries and re-deliveries; a new delivery attempt never creates a new one); delivery policy and retry behaviour; retention; owner of contract changes. Event id and deduplication key are separate fields.
+
+**Ownership.** P10 owns billing meaning and production; P12 the registry, outbox, relay and delivery; P15 the runtime; P14 validates the producer-consumer contract.
+
+**Contract tests required (assert delivery and deduplication state):** a valid event; an unknown name; a duplicate event id; a duplicate deduplication key; an unsupported version; a missing required field; an event delivered out of order; a relay restart after persistence; a delivery timeout after the consumer already processed it; a restored outbox holding already-delivered records.

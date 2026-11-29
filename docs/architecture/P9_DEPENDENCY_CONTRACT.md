@@ -543,3 +543,37 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 | **TypeScript validation** (the contract schema and request validators) | the same strings, each accepted or refused identically, with the bound stated |
 | **SQL** | `bigint` maximum stored and read back exactly; maximum plus one rejected in `record_event`, `create_order` and the posting core, with a clear error and no partial write |
 | **Across all three (property-based)** | a random value in range round-trips through parser, validator and database unchanged; a random value out of range is refused **in every layer, never accepted by one and refused by another** |
+
+
+## 16. Every P9 function: caller, owner, security context and grant (X-05)
+
+**Status: read by me from migrations `20261028000200_payments_functions` and `20261119000100_payments_provider_scoped_claims` at `7a80448` [V]; the callers were read from the plan and the migrations' comments, not traced call site by call site [A where marked].** All 23 are `SECURITY DEFINER` (`template_accounts`, `reconcile_wallets` and `merchant_wallet` are also `STABLE`), with `PUBLIC` revoked. The function owner is the migrator role, **as I assume from the pattern [A: the owner is not stated in the migration text I read]**, and P9 is the **domain owner** of all 23: any change goes to P9 as a reviewed contract change. **There are 23 functions, not 22 as `P9_CROSS_PHASE_CONTRACT.md` §2 says**: that figure was my miscount, corrected there.
+
+**The payments runtime** is `alphakolect_worker` (the worker process). **The API** is `alphakolect_app`.
+
+| Function | Caller | Grant | What it does |
+|---|---|---|---|
+| `request_wallets(text)` | worker sweep | `alphakolect_worker` | requests a wallet for each active business of the provider (when creation is on) |
+| `claim_wallets(integer, integer, text)` | worker | `alphakolect_worker` | claims one wallet to create, by provider (the 3-argument form replaced the 2-argument one in `20261119000100`, which was dropped) |
+| `record_wallet_created(uuid, uuid, text, text, text, text)` | worker | `alphakolect_worker` | records the account a claim created, by claim token |
+| `record_wallet_failed(uuid, uuid, text, integer)` | worker | `alphakolect_worker` | records a failed creation, retried or left failed |
+| `claim_events(integer, integer, text)` | worker | `alphakolect_worker` | claims one stored event to confirm, by provider |
+| `record_event(uuid, uuid, boolean, text, text, bigint, text, text, timestamptz, integer)` | worker | `alphakolect_worker` | credits a confirmed deposit once; matches, unmatched or review (calls `kyc.record_inflow` once planned, §10) |
+| `claim_orders(integer, integer, text)` | worker | `alphakolect_worker` | claims one order to send or look up, by provider |
+| `record_order(uuid, uuid, text, text, text, text)` | worker | `alphakolect_worker` | records an order's outcome and posts once (calls `kyc.settle_outflow` once planned) |
+| `reconcile_wallets()` | worker | `alphakolect_worker` | reads each wallet's books for the reconciler (`STABLE`) |
+| `record_finding(text, uuid, bigint, bigint)` | worker | `alphakolect_worker` | records a reconciliation difference |
+| `store_event(text, jsonb, text, text)` | API webhook handler | `alphakolect_app` | stores a signed notification as it arrived; the API's only write of this kind |
+| `merchant_wallet(uuid)` | API | `alphakolect_app` | a business reads its wallet (by session) |
+| `list_receipts(uuid, boolean, integer, timestamptz, uuid)` | API | `alphakolect_app` | a business lists money received (by session) |
+| `classify_receipt(uuid, uuid, uuid, text, text, text, text)` | API | `alphakolect_app` | a business classifies a receipt to its own account |
+| `platform_list_wallets(...)`, `platform_list_unmatched(...)`, `platform_list_findings(...)` | API, platform staff | `alphakolect_app` | platform reads (sensitive reads, one audit event per page) |
+| `resolve_unmatched(...)`, `resolve_finding(...)` | API, platform staff | `alphakolect_app` | a person resolves unmatched money or a finding |
+| `request_platform_wallet(uuid, text, text, text, text)` | API, super admin only | `alphakolect_app` | requests the Platform Live wallet once |
+| `request_customer_wallets(text)` | **no runtime** | **none** (executable by no running process) | customer Live wallets: `not-authorized` until OPEN-12 |
+| `create_order(uuid, uuid, jsonb, bigint, text, text, uuid, text, jsonb)` | **definer functions and tests only** (the migration says so); **no caller exists in P9** | **none** | creates a payment order (payouts off). **The hook to be defined (§4) will be its only entry**; its call path is to be added to P15's matrix as "no runtime role; called by P9's definer entry point" |
+| `template_accounts(uuid, text, jsonb)` | P9 definer functions (internal helper; **I did not trace each call site** [A]) | **none** | resolves the ledger accounts a template posts to, for locking before a post (`STABLE`) |
+
+**Three functions have no grant by design** (`request_customer_wallets`, `create_order`, `template_accounts`). **The matrix must list them as having no runtime grantee, and the check (§6.1) must fail if any runtime role can execute them.** That is the answer to X-05's "`payments.create_order` is missing": it belongs in the matrix as **no runtime role, caller P9's own entry point**, so that "missing" and "ungranted by design" can be told apart.
+
+**Not in the table:** P12's `kyc.*` functions (the three P9 will call, §10), which P12 owns; and P6's posting core, which the P9 functions call.

@@ -959,3 +959,11 @@ The VAT account and the payout-fee accounts and templates are **not** added by P
 **The calendar (§9.2).** P10 already uses WAT, computed in the database (§6.3); nothing changes. P11 aligns to it.
 
 **Suspension coverage (X-3).** Consistent with P10's rule: no lane relies on a middleware that covers unclassified endpoints; absent means refused.
+
+**May a subscription draw on pending-settlement money? (P9 contract §2.5; mine and the reviewer's to decide.)** **P10's recommendation: yes, against the ledger share, with the conditions below.** Reasons: the entry moves value between two shares inside one Paystack balance and no money leaves Paystack, so settlement is irrelevant to it; refusing would suspend a business for a settlement delay it cannot see or control; and nothing that actually leaves Paystack (a payout) passes this path, because P9's available check gates payouts. The conditions:
+
+1. **Single 1100 stays provisional** (O-3). If P9 splits it into a pending account and 1100, the check reads whichever account the reviewer says a subscription may draw on, and the sufficiency check, `walletShort` and the reconciler test are redone.
+2. **A later reversal of the deposit is a finding, never an automatic correction.** P9 fears a negative 1100. The ledger cannot go negative (1100 is non-negative): a person's correcting entry that would take 1100 below zero is **refused by the ledger**, and that refusal is the finding. The resolution is a person's: first `reverse_charge` (returns the share and reopens the invoice held `reversed`), then the correcting entry.
+3. **The platform's share of a charge made against unsettled money is not payable out** until P9's available check passes on the payout path (payouts are off).
+4. **Owner form H6** puts it to the owner in plain words; it is asked only once P9's contract is approved.
+5. **If the reviewer decides no**, a subscription draws only on settled money, which requires P9 to publish a settled-share figure per business; P10's charge then waits on that figure and suspends no one while it is unavailable (the `wallet_inactive`-style outcome).

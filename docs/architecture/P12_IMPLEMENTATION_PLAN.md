@@ -338,36 +338,44 @@ Conventions (TARGET_ARCHITECTURE §19, as P9 follows): snake_case, UUIDv7 keys, 
 
 **Reversal.** Migrations are forward-only (as the repository's). A rollback is the previous release tag with the new tables unused, which is safe because every new route is additive and every table is new; one exception is `create_order`, which gains a call (§11.2) and is therefore gated behind a switch (`KYC_LIMITS=off|enforce`, default **off** until the owner supplies real tier figures).
 
-### 5.1 Lock categories (revision 3d, register §9.1, X-1)
+### 5.1 Lock categories (revision 3e, register §10.1, CF-14)
 
-The project's lock-order guard (`packages/db/test/support/lock-analysis.ts`, P5 plan §7.2) is the authority. It maps **tables** to numbered categories, requires every transaction to take its waiting locks in ascending category, and treats a lock on or a write to a table **with no category** as a finding. At `031e4db` it knows 0 to 18 (payments is 18). The register adds billing 19, P11's loans 20 and investments 21. **P12 claims 22 to 27**; every P12 table that a function locks or writes needs one. P12 proposes, and the guard's map is edited in the commit that adds each table.
+The project's lock-order guard (`packages/db/test/support/lock-analysis.ts`, P5 plan §7.2) is the authority. It maps **tables** to numbered categories, requires every transaction to take its waiting locks in ascending category, and treats a lock on or a write to a table **with no category** as a finding. At `031e4db` it knows 0 to 18. **The map below is the single source until the guard's own map is edited by reviewed change (register §10.1); a lane may not claim a number outside it.** Revision 3d had claimed 23 for documents, which collided with P10's restriction rows; **P10 keeps 23 and P12 renumbers upward.**
 
-| Category | Tables | Why this place |
+| Category | Tables | Owner |
 |---|---|---|
-| **22** limits and policy | `kyc.tiers`, `kyc.tier_versions`, `kyc.requests`, `kyc.request_items`, `kyc.subject_tiers`, `kyc.usage`, `kyc.reservations` | after payments (18), so an order holds its own rows and then the usage row. **Within 22, in this order:** tiers, tier versions, requests, request items, subject tiers, usage (**the day row, then the month row**), reservations |
-| **23** documents | `documents.documents` | after the business categories; a rejection enqueues (26) after it |
-| **24** support | `support.tickets`, `support.messages`, `support.message_attachments`, `support.announcements`, `support.faqs` | likewise: a reply enqueues (26) after it |
-| **25** schedules and relay state | `jobs.schedules`, `jobs.relay_state` | a scheduled task and a restore reconciliation each lock their row, then enqueue or write dedupe keys (26) |
-| **26** outbox ingress | `jobs.outbox_events`, `jobs.dedupe_keys` | **the highest a producer reaches.** Every producer, in any phase, enqueues last in its transaction: P7 (16), P10 billing (19), P11 (20, 21), P12 (22 to 25), P9 (18, 22). The insert is a contested unique key (`event_type`, `dedupe_key`), so it counts as a waiting acquisition and must come last |
-| **27** delivery side | `notifications.deliveries`, `notifications.notifications`, `notifications.suppressions`, `notifications.provider_events` | written by the relay after it holds the event (26): `record_event_dispatched` takes 26 then 27; the webhook and mark-read take 27 only |
+| 18 | payments | P9 |
+| 19 | billing | P10 |
+| 20, 21 | loans, investments | P11 |
+| **22** | limits and policy: `kyc.tiers`, `kyc.tier_versions`, `kyc.requests`, `kyc.request_items`, `kyc.subject_tiers`, `kyc.usage`, `kyc.reservations` | **P12** |
+| 23 | restriction rows (tenancy) | P10 |
+| **24** | documents: `documents.documents` | **P12** |
+| **25** | support: `support.tickets`, `support.messages`, `support.message_attachments`, `support.announcements`, `support.faqs` | **P12** |
+| **26** | schedules and relay state: `jobs.schedules`, `jobs.relay_state` | **P12** |
+| **27** | outbox ingress and dedupe keys: `jobs.outbox_events`, `jobs.dedupe_keys`. **The highest any producer reaches; every producer enqueues last** | **P12** |
+| **28** | delivery side: `notifications.deliveries`, `notifications.notifications`, `notifications.suppressions`, `notifications.provider_events` | **P12** |
 
-**Every transaction that takes category 22, and what it already holds at that point**
+**Within 22, in this order:** tiers, tier versions, requests, request items, subject tiers, usage (**the day row, then the month row**), reservations.
 
-| Transaction | Held before 22 | Takes in 22 | Then |
+**Every transaction that takes category 22, and what it holds before and after.** The calling-function footprints in the first three rows are **a request to P9, not a fact**: P9's lock plan (`lock-plan.ts` at `ae3e7cf`) gives `payments.create_order` only `+18` and does not yet declare nested footprints. **The owner of the calling function declares its footprint** (register §10.1): P9 states, in its dependency contract and then in `lock-plan.ts`, the footprint of `payments.create_order`, `record_order` and the order completion, and `payments.record_event`. P12 states what its own functions take, and what it asks P9 to declare.
+
+| Transaction | Held before 22 | Takes in 22 | After |
 |---|---|---|---|
-| `kyc.decide_outflow`, inside **P9's order creation** | identity and tenancy categories of `assert_authority` (1 to 10), the idempotency record (12) and ledger rows (13 to 15) if P9 posts in the same transaction, then **payments (18)**: wallet, order | subject tier (read, `FOR SHARE`), usage day, usage month (`FOR UPDATE`, fixed order), reservation insert | nothing (no enqueue) |
-| `kyc.settle_outflow`, inside **P9's order completion** | the same, with the order and provider rows (18) | the reservation, then the usage rows (day, month) | nothing |
-| `kyc.record_inflow`, inside **P9's credit path** | 12 to 15 (the credit's posting) and 18 (event, transaction, receipt) | subject tier, usage day, usage month; sets `over_limit` | **26**: enqueue `kyc.limit.exceeded.v1` when flagged |
-| Review: claim, approve, reject, ask for information (`platform.kyc.review`) | 1 to 10 (`assert_authority`) | request, its items, subject tier (on approve) | **26** enqueue |
-| Tier edit (`platform.kyc.tiers.manage`) and clearing a flag | 1 to 10 | tier and version rows; subject tier | **26** on clearing |
-| Nightly `kyc.recheck_usage` | nothing | usage rows, `FOR SHARE`, day then month, one business at a time | **26** if it raises a mismatch |
-| `kyc.policy_status` | nothing | **no lock** (a plain read) | |
+| `kyc.decide_outflow`, called from **P9's `payments.create_order`** (**requested footprint: 18, then 22**) | `assert_authority`'s identity and tenancy categories (1 to 10), the idempotency record (12), ledger rows (13 to 15) if P9 posts in the same transaction, then **payments (18)** | subject tier (read, `FOR SHARE`), usage day, usage month (`FOR UPDATE`, in that order), the reservation insert | nothing; no enqueue |
+| `kyc.settle_outflow`, called from **P9's `record_order` and the order completion** (**requested: 18, then 22**) | the same, with the order and provider rows (18) | the reservation, then usage day, usage month | nothing |
+| `kyc.record_inflow`, called from **P9's `payments.record_event`** (**requested: 12 to 15, 18, 22, then 27** when an exceeded inflow limit enqueues) | 12 to 15 (the credit's posting), 18 (event, transaction, receipt) | subject tier, usage day, usage month; sets `over_limit` | **27**: enqueue `kyc.limit.exceeded.v1` when flagged. P9 takes nothing below 27 after it |
+| Review: claim, approve, reject, ask for information | 1 to 10 | request, items, subject tier (on approve) | **27** enqueue |
+| Tier edit and clearing a flag | 1 to 10 | tier and version rows; subject tier | **27** on clearing |
+| Nightly `kyc.recheck_usage` | nothing | usage rows, `FOR SHARE`, day then month, one business at a time | **27** on a mismatch |
+| `kyc.policy_status` | nothing | no lock (a plain read) | |
 
-**Rules that follow.** (1) No `kyc` function ever locks a `payments` row or any category below 22 that P9 did not already hold; P12 never takes 18 after 22, so it cannot deadlock with P9. (2) **No `kyc` function writes a table of category 23 or higher before its own category 22 work is done.** (3) The three limit functions run in **P9's** transaction, so the order P9's hook expects is part of the contract (§18): **18, then 22, then 26 at most**; P9's hook states the same.
+**Rules that follow.** (1) No `kyc` function locks a `payments` row or any category below 22 that the caller did not already hold, so P12 never takes 18 after 22. (2) No `kyc` function writes a category above 22 before its own 22 work is done. (3) P10's own footprint, stated by P10, is a charge as `14, 18, 19, 23, 27` where it raises a restriction and enqueues: P12 ends at 27 for every producer, which is why 27 is the highest a producer reaches. (4) Other producers' enqueue footprints (P7's customers at 16, P10 billing, P9) are the producers' to state; P12 states only that **the enqueue is the last statement of a producer's transaction and takes 27**.
 
-**Claim-style functions take no category inside a business transaction.** `jobs.claim_events`, `jobs.claim_deliveries`, `documents.claim_validation`, `documents.claim_erasure` and `jobs.claim_schedule` are never called from a domain transaction. Each runs alone in its own short transaction, selects **one row** `FOR NO KEY UPDATE SKIP LOCKED` (which never waits and is not counted as a waiting acquisition), and then writes only to rows it has claimed and to categories **above** the claimed row's (a claimed event 26 then deliveries 27). A lease expiry and a later claim take no lock on anything held by a business transaction. The relay, delivery and document functions therefore **hold no category while a business transaction is open**, and a business transaction never waits on them.
+**Producers.** The producers that enqueue are P12's own functions, P10's billing events, and P9's `record_event` (through `record_inflow`). **P11 states no events and is removed from the producer list.** P11's plan hands P12 two things, recorded as requests, neither accepted here: notifications of due and overdue instalments (a P11 read, `GET /v1/merchant/loans/overdue`, "the read the P12 notifications will use") and a **nightly run of `ledger.verify_projections` and `loans.verify_balances`**, which P11 calls "P12's obligation" (P11 plan §13). Either would need P11 to state events and their footprint, or a P12 pass that calls a P11 or P6 function from the platform runtime, which the role matrix does not allow today. P12 has not agreed to either; they are questions to P11 and the reviewer (§19.7).
 
-**Pre-build step, before any P12 migration is written.** Run the lock-order guard **against the tips of the P9, P10 and P11 branches** (and against `main`), with P12's categories added to the map, and record each tip SHA and the result in the commit that adds the first P12 table: the same check P11 plans as its A2. A function of any lane that locks 22 to 27 out of order, or that writes a P12 table without a category, is a finding for the lane that wrote it, and P12 does not build until the guard is clean at the tips it relies on. The guard's map and tests are P5's; P12 changes them only by a reviewed addition of its tables.
+**Claim-style functions take no category inside a business transaction.** `jobs.claim_events`, `jobs.claim_deliveries`, `documents.claim_validation`, `documents.claim_erasure` and `jobs.claim_schedule` are never called from a domain transaction. Each runs alone in its own short transaction, selects **one row** `FOR NO KEY UPDATE SKIP LOCKED` (which never waits and is not counted as a waiting acquisition), and writes only to the claimed row and to categories **above** it (a claimed event at 27 then deliveries at 28). They hold no category while a business transaction is open, and a business transaction never waits on them.
+
+**Pre-build step.** Before any P12 migration is written, run the lock-order guard against the tips of `main` and the P9, P10 and P11 branches with P12's categories added to the map, and record each tip SHA and the result in the commit that adds the first P12 table. **The guard is not treated as reliable evidence while P-25 (the intermittent `transaction-classes.test.ts` failure) is unresolved** (register §10); a clean guard run is necessary and not sufficient, and category numbers are not a substitute for the owners declaring their footprints.
 
 ### 5.2 The WAT business date (register §9.6, X-2)
 
@@ -536,7 +544,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 | AC15 | OpenAPI is regenerated; the contract breaking-change check passes; gitleaks passes; format, lint, typecheck, test, concurrency and build pass | CI on the head |
 | AC16 | The plan's decisions (§3), the runbook entries (rotation, provider switch, dead-letter handling, storage lifecycle rules) and the closure record are written | documents in the PR |
 | AC17 | The hostile scenarios of §17 each have a named CI test shown to fail against a broken control, listed with the head SHA and run that evidenced them | §17.9 |
-| AC18 | The lock-order guard passes with every P12 table in its category (22 to 27) and no P12 function locks out of order; the pre-build run against the P9, P10 and P11 tips is recorded with their SHAs | the guard's suite in CI; §5.1 |
+| AC18 | The lock-order guard passes with every P12 table in its category (22, 24 to 28; 23 is P10's) and no P12 function locks out of order; the pre-build run against the P9, P10 and P11 tips is recorded with their SHAs | the guard's suite in CI; §5.1 |
 
 ## 11. Dependencies, pinned commits and cross-lane interfaces
 
@@ -571,7 +579,7 @@ The order is dependency-first, each step a migration with its tests, or a small 
 
 | Step | Content | Why here |
 |---|---|---|
-| 0 | **Lock-order guard check** (§5.1): the guard run against the tips of `main` and the P9, P10 and P11 branches with P12's categories 22 to 27 added; each tip SHA and the result recorded | before any P12 table exists |
+| 0 | **Lock-order guard check** (§5.1): the guard run against the tips of `main` and the P9, P10 and P11 branches with P12's categories 22 and 24 to 28 added; each tip SHA and the result recorded | before any P12 table exists |
 | 1 | Outbox: `jobs` tables and functions, `Outbox.enqueueWithin`, event catalog, tests, worker role grants | everything else emits events |
 | 2 | Scheduler: `jobs.schedules`, `runDueTasks`, the purge task for the outbox | later tasks register here |
 | 3 | Email port: the richer result, the stand-in provider, delivery state machine, templates module, suppression | before any real notification |
@@ -656,7 +664,8 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | 3a | 2026-11-29 | §19.3 and §19.4: P10's billing events and the mismatches found; P12 event names adopt P10's form |
 | 3b | 2026-11-29 | Second reviewer assessment (register §8, `ec9c131`): canonical event convention restored and every event given the full field set (§19); P10's names kept with structure-correct forms asked (§19.3, §19.4); registry contract tests (§19.5); the three limit functions by exact name (§20.1); confirmation of no edit of `payments` (§18.8); suspension state per O-1 (§22.1); CF-03 noted (§15.2) |
 | 3c | 2026-11-29 | P10's revised registry (`048936d`) taken verbatim under P10's names; six differences asked of P10; the recipient resolver (§19.3, §19.4, §20) |
-| 3d | 2026-11-29 | Lock categories 22 to 27 claimed, the transactions that take them listed, the guard check before build (§5.1, register §9.1 X-1); billing rows confirmed on P10's final names |
+| 3d | 2026-11-29 | Lock categories 22 to 27 claimed (renumbered in 3e), the transactions that take them listed, the guard check before build (§5.1, register §9.1 X-1); billing rows confirmed on P10's final names |
+| 3e | 2026-11-29 | Reviewer verdict (register §10): lock map renumbered to 22, 24 to 28 with P10 keeping 23 (CF-14); P11 removed from producers |
 
 
 ## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)

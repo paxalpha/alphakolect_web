@@ -980,7 +980,7 @@ ADR-11 fixes WAT (Africa/Lagos, UTC+1, no daylight saving) as the business calen
 | **`util.wat_date`** | `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date`, `LANGUAGE sql`, **`STABLE`** | The WAT calendar date of an instant. Body: `(p_at AT TIME ZONE 'Africa/Lagos')::date`. `STABLE` (not `IMMUTABLE`) because the default `now()` is read at call time; a controlled instant makes it deterministic. Returns null for a null instant |
 | **`util.wat_midnight`** | `util.wat_midnight(p_date date) RETURNS timestamptz`, `LANGUAGE sql`, `IMMUTABLE` | The instant at which a WAT calendar date begins: `(p_date::timestamp AT TIME ZONE 'Africa/Lagos')`. The agent window of §5.3 and the decision moments of §5.4 use it, so no billing code builds an instant by hand |
 
-Both are `SECURITY INVOKER`, with `search_path` pinned to `pg_catalog, pg_temp`, so the session's `TimeZone` setting cannot change the result. They read no table and take no lock, so they add nothing to any lock footprint. Execute privilege: they are pure and carry no data, so the proposal is `PUBLIC` (the reviewer may prefer an explicit list under the D-07 matrix).
+Both are `SECURITY INVOKER`, with `search_path` pinned to `pg_catalog, pg_temp`, so the session's `TimeZone` setting cannot change the result. They read no table and take no lock, so they add nothing to any lock footprint. Execute privilege: **no `PUBLIC`** (§23.13, CF-15); definer callers need no grant, and a direct grant is a reviewed exception in P15's matrix.
 
 **The forward migration:** `<timestamp>_wat_calendar`, the **first migration P10 writes**, before `billing_core`, adding only these two functions in the existing `util` schema. It does not touch any earlier migration. Build order: step 0a (§16).
 

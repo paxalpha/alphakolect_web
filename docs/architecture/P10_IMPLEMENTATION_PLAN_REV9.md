@@ -946,3 +946,16 @@ The VAT account and the payout-fee accounts and templates are **not** added by P
 ### 23.11 The third consistency pass (`CROSS_PHASE_DECISIONS.md` §9 at `f7cf725`)
 
 **S11 and the owner (§9.3).** The notices-and-support category widened the owner's Q13 answer, so **nothing beyond the suspension notice is in force**. The owner form is `docs/business/P10_OWNER_SUSPENSION_ACCESS.md` (J1: the suspension notice only [default] / plus support, notices and invoice documents / plus identity review). `SUSPENSION_SEMANTICS.md` splits the category: S11a (the suspension and restore notices, in force) and S11b (everything else, refused until J1 is answered). P12's classification answers follow that split.
+
+**Who builds the restriction record (§9.4).** P4 and P5 are closed phases whose owners are not running, so **the P10 lane builds, as reviewed forward migrations**, the restriction record, the apply and lift functions and the change to `tenancy.assert_authority`. They are the tenancy domain's single mechanism, not a billing-private table and not a second one; the reviewer's verdict on P10 includes them; P14 verifies no domain reads billing's own state for authorization. **Rules to re-read before any of it is written** (a build step of its own, and the reviewer may ask for the notes):
+
+- P5 plan §7.2: L1 (no `FOR UPDATE`), L2, L3 (contested inserts last), L5 (each category's rows in one sorted acquisition), L6 (nested functions never wait; the `_locked` convention) and the category order; §7.3 and the planned-footprint tables; §8.5 (actor attribution, R19 merchant-scoped reads).
+- ADR-16 (fail-closed authorization), TA-12 (a request that passed the check completes) and TA-25, in `TARGET_ARCHITECTURE.md` and `TARGET_ARCHITECTURE_REVIEW.md`.
+- The migrations `20261009000100_merchant_lifecycle` (P4's `set_merchant_status` and the merchant statuses), `20261013001000_lock_order`, `20261013001100_authority` and `20261013001200_enforcement` (P5's authority and enforcement), and their tests: the lock-order guard, `enforcement`, `session-authority`, `containment`, `merchant-lifecycle`.
+- The permission catalog and the descriptions test, since the flag rides with them.
+
+**The lock position.** Categories in use or claimed: 1 to 19 as built; **20 and 21 are P11's (loans, investments); 22 is P12's (limits and usage), proposed** (decisions §9.1). Rev 10's earlier "a new category after 19" is therefore settled as **category 23, the last: restriction rows**, so a charge's footprint stays ascending: `14:NKU`, `18:S`, `19:S`, `19:NKU`, `19:NKU`, `23:NKU`, `+23`, `+15`. §23.10's "`20:NKU`, `+20`" is corrected to 23 in the next commit. P10 declares category 23 in `lock-plan.ts` and checks it against the tips of the P9, P11 and P12 branches before a build, as P11 plans for its own.
+
+**The calendar (§9.2).** P10 already uses WAT, computed in the database (§6.3); nothing changes. P11 aligns to it.
+
+**Suspension coverage (X-3).** Consistent with P10's rule: no lane relies on a middleware that covers unclassified endpoints; absent means refused.

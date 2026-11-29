@@ -1034,7 +1034,7 @@ P11's plan (`89b29b8`, `P11_IMPLEMENTATION_PLAN.md`) states **no events**, so P1
 
 **Principle approved by the reviewer:** one reviewed worker image, separately configured runtime instances with separate identities and credentials. P15's split into a **payments runtime** (Paystack key) and a **platform runtime** (mail and storage credentials) is accepted as a principle; the role names, including `alphakolect_jobs`, are **not** approved until P15's role and runtime matrix exists. **This plan names no worker role and grants nothing to `alphakolect_worker`.** Every grant below is written against a placeholder, *platform runtime role*, and becomes real only after the matrix.
 
-**P12's inputs to the matrix** (for P15 to merge into its document; P12 owns the grants for outbox and relay, D-07):
+**P12's inputs to the matrix** (for P15 to merge into its document; P12 owns the grants for outbox and relay, D-07): **(Superseded in detail by §20.2: the passes below reach the `kyc`, `documents`, `support` and `notifications` functions only through `jobs.*` entry points; no runtime role is granted any of them.)**
 
 | P12 pass | Functions it calls (all new, all SECURITY DEFINER, none reads a tenant table directly) | Credentials it needs | Runtime |
 |---|---|---|---|
@@ -1090,7 +1090,7 @@ The read `kyc.policy_status(p_merchant_id uuid)` (§18.1) is not one of the thre
 
 ### 20.2 Every `jobs.*` function, and the other P12 functions the matrix must list (register §11, priority 2)
 
-For P15's matrix rows. All are `SECURITY DEFINER`, owned by the migrator, fixed `search_path`, `PUBLIC` revoked. Parameter lists are P12's proposal and are fixed in the first migration commit that creates each function; names and schemas are final here. "Platform runtime" is the role P15's matrix names (`<platform-role>`, name not approved). "Operator" is the role or procedure P15 defines for restore and recovery. **No P12 function is granted to `alphakolect_worker` in its payments role** (the payments runtime holds no P12 function at all, §20.1). Lock categories are §5.1's; a claim (`SKIP LOCKED`, one row) takes none inside a business transaction.
+For P15's matrix rows. All are `SECURITY DEFINER`, owned by the migrator, fixed `search_path`, `PUBLIC` revoked. Parameter lists are P12's proposal and are fixed in the first migration commit that creates each function; names and schemas are final here. "Platform runtime" is the role P15's matrix names (`<platform-role>`, name not approved). "Operator" is the role or procedure P15 defines for restore and recovery. **No P12 function is granted to `alphakolect_worker` in its payments role** (the payments runtime holds no P12 function at all, §20.1). Lock categories are §5.1's; a claim (`SKIP LOCKED`, one row) takes none inside a business transaction. **Revised for X-06: functions marked internal have no runtime grant; the platform runtime reaches them only through the `jobs.*` entry points listed after the first table.**
 
 **`jobs` schema**
 
@@ -1103,33 +1103,44 @@ For P15's matrix rows. All are `SECURITY DEFINER`, owned by the migrator, fixed 
 | `jobs.record_delivery_result(p_delivery_id uuid, p_lease_token uuid, p_outcome text, p_provider_message_id text, p_error_code text)` | platform runtime | platform runtime | 28 | yes | record accepted, rejected, unknown or dead; codes only |
 | `jobs.claim_schedule(p_lease_seconds integer)` | platform runtime | platform runtime | 26 (`SKIP LOCKED`) | yes (lease) | claim a due scheduled task |
 | `jobs.record_schedule_run(p_task text, p_lease_token uuid, p_result text)` | platform runtime | platform runtime | 26 | yes | record the run and set `next_run_at` |
-| `jobs.purge_terminal(p_batch integer)` | platform runtime | platform runtime | 27, 28 (bounded batches) | yes (deletes terminal rows only) | retention of outbox, delivery and expired notification rows |
-| `jobs.purge_dedupe_keys(p_batch integer)` | platform runtime | platform runtime | 27 | yes (deletes past `dedupe_ttl`) | retention of dedupe keys |
+| `jobs.purge_terminal(p_batch integer)` | internal: called only by `jobs.run_scheduled_task` | **none** | 27, 28 (bounded batches) | yes (deletes terminal rows only) | retention of outbox, delivery and expired notification rows |
+| `jobs.purge_dedupe_keys(p_batch integer)` | internal: called only by `jobs.run_scheduled_task` | **none** | 27 | yes (deletes past `dedupe_ttl`) | retention of dedupe keys |
 | `jobs.relay_state()` | platform runtime; operator | both | 26 (`FOR SHARE`) | no | read hold and epoch |
 | `jobs.relay_hold(p_reason text)` · `jobs.relay_release(p_epoch bigint)` | **operator only** | operator | 26 | yes | hold the relay after a restore and release it |
 | `jobs.reconcile_after_restore(p_restored_to timestamptz, p_sent_keys jsonb)` | **operator only** | operator | 26, 27, 28 | yes | re-create dedupe keys and mark deliveries sent from the sent-key log (§21) |
 | `jobs.relay_health()` | API role (platform staff route, `assert_authority`) | API role | none | no | counts for the operations page |
 | `jobs.requeue_delivery(p_delivery_id uuid)` | API role (platform staff route, `platform.notifications.operate`) | API role | 28 | yes | re-queue a dead delivery; audited |
 
-**Other worker-called P12 functions** (the platform runtime, nothing else):
+**The platform runtime reaches P12 only through `jobs.*` entry points (X-06).** No runtime role receives `EXECUTE` on any function in `kyc`, `documents`, `support` or `notifications`, nor on `jobs.enqueue_event`. Everything else the worker does for P12 runs **inside** a narrow, definer-owned entry point in the `jobs` schema, which calls the internal function from a **fixed allow-list written in the function body** (a static `CASE`, no dynamic SQL, no caller-supplied function name). The internal functions are owned by the migrator and executable by no role; the entry point is the one thing a runtime role may call. For each entry point: owner (the migrator, `SECURITY DEFINER`, fixed `search_path`, `PUBLIC` revoked), caller, grant, and what it calls:
 
-| Function | Lock category | State change | Purpose |
+| Entry point (`jobs`) | Caller | Grant | Calls inside (internal, no runtime grant) |
 |---|---|---|---|
-| `notifications.resolve_recipients(p_event_id uuid)` | none (reads, no lock) | no | identity ids and mailing addresses for the permission a rule names; takes the business from the event row; returns nothing else |
-| `documents.claim_validation(p_limit integer, p_lease_seconds integer)` · `documents.record_validation(p_document_id uuid, p_lease_token uuid, p_result jsonb)` | 24 (claim `SKIP LOCKED`) | yes | validate and promote or reject an upload |
-| `documents.claim_erasure(p_limit integer, p_lease_seconds integer)` · `documents.record_erased(p_document_id uuid, p_lease_token uuid)` | 24 | yes | delete an object and mark the row erased |
-| `documents.expire_uploads(p_batch integer)` | 24 | yes | expire stale uploads |
-| `kyc.recheck_usage(p_batch integer)` | 22, then 27 on a mismatch | no (alerts only) | compare usage with reservations |
-| `kyc.release_stale_reviews(p_batch integer)` | 22 | yes | return an idle review to the queue |
-| `support.close_resolved(p_batch integer)` | 25 | yes | close tickets 14 WAT days after resolved |
-| `support.fan_out_announcement(p_announcement_id uuid, p_batch integer)` | 25, then 27 | yes | bounded, batched announcement events |
-| `jobs.purge_reminder_state()` | none (reads P5's purge request and handover rows; edits nothing) | no | the state the purge reminder and its two alerts are derived from |
+| `jobs.run_scheduled_task(p_task text, p_lease_token uuid, p_batch integer)` | platform runtime, after `jobs.claim_schedule` returned the task and token | platform runtime | exactly the tasks of §4.7: `jobs.purge_terminal`, `jobs.purge_dedupe_keys`, `documents.expire_uploads`, `kyc.recheck_usage`, `kyc.release_stale_reviews`, `support.close_resolved`, `support.fan_out_announcement` (one batch per call), `jobs.purge_reminder_state` and the **entry points P11 and P6 provide** (§20.3). An unknown `p_task`, or a token that is not the claimed lease, raises |
+| `jobs.claim_document_work(p_kind text, p_lease_seconds integer)` and `jobs.record_document_work(p_kind text, p_document_id uuid, p_lease_token uuid, p_result jsonb)` | platform runtime (it holds the storage credential and does the byte work) | platform runtime | `documents.claim_validation`, `record_validation`, `claim_erasure`, `record_erased` by `p_kind` (`validate` or `erase`) |
+| `jobs.resolve_recipients(p_event_id uuid, p_lease_token uuid)` | platform runtime, during dispatch | platform runtime | `notifications.resolve_recipients`: identity ids and addresses for the permission a rule names, for the event's own business, nothing else |
+| `jobs.claim_events`, `jobs.record_event_dispatched`, `jobs.claim_deliveries`, `jobs.record_delivery_result`, `jobs.claim_schedule`, `jobs.record_schedule_run`, `jobs.relay_state` | platform runtime | platform runtime | their own `jobs` and `notifications` rows only |
+| `jobs.relay_hold`, `jobs.relay_release`, `jobs.reconcile_after_restore` | **operator only** | operator | the relay-state and dedupe rows |
+| `jobs.relay_health`, `jobs.requeue_delivery` | API role (platform-staff routes, `assert_authority`) | API role | their own rows |
+
+Consequences, for the matrix: the platform runtime's executable P12 set is **exactly** `jobs.claim_events`, `record_event_dispatched`, `claim_deliveries`, `record_delivery_result`, `claim_schedule`, `record_schedule_run`, `run_scheduled_task`, `claim_document_work`, `record_document_work`, `resolve_recipients`, `relay_state`; the payments runtime's is empty; the API role's is the families listed next plus `jobs.relay_health` and `jobs.requeue_delivery`. **Tests:** each role may call exactly its row and is denied every internal function (`kyc.recheck_usage`, `kyc.release_stale_reviews`, `documents.claim_validation`, `support.close_resolved` and the rest) directly and through `SET ROLE`; `run_scheduled_task` refuses an unlisted task name, a missing lease and a wrong token; a catalogue test shows no internal function has any `proacl` entry beyond the owner; a static check shows `run_scheduled_task` contains no dynamic SQL.
 
 **API-role functions** (called by the API for signed-in users, each re-validating the session and calling `assert_authority`; exact names and signatures are fixed in each migration commit and listed in the matrix then): the notification reads and mark-read (`notifications.*`), the document upload request, completion and access issue (`documents.*`), the KYC request and review transitions and tier edits (`kyc.*`, apart from the three limit functions of §20.1, which no runtime role calls), the support tickets and messages and announcements (`support.*`), `kyc.policy_status`, `jobs.relay_health` and `jobs.requeue_delivery`. **None of these is granted to a worker role.**
 
 **Read-only role:** no `jobs.*`, `notifications.*`, `documents.*`, `kyc.*` or `support.*` function and no table in those schemas. **Migrator:** owns them. **P9's definer functions** hold the right to call the three limit functions by being owned by the migrator, not by a grant.
 
 **Tests** (extending §20): for each role in the matrix, every function in these tables outside its row is denied and the listed ones succeed; the effective executable set of each role equals this table once P15's matrix names the roles; no function here is executable by `PUBLIC`.
+
+### 20.3 Orchestration of P11's and P6's scheduled work (X-07)
+
+**Orchestration is P12's; the financial logic is not.** P12's scheduler calls **narrow definer entry points that P11 and P6 provide**. P11 owns who decides an instalment is due, the maturity calculation, the posting, the lock categories, and how a late or doubled run is absorbed. P12 reads no loans or ledger table, holds no loan arithmetic, and takes no part in the posting. P12 accepts and declines the following, explicitly:
+
+| P11 request | P12's answer | What P11 must name (schema, signature, owner, security context, return shape, lock categories, idempotency key, WAT date use) |
+|---|---|---|
+| **Due and overdue instalment notices** | **Accepted as delivery, and only if P11 states events.** P12 delivers a notice once P11 gives a producer function that calls `jobs.enqueue_event` for it (event names and versions, the §19.6 envelope, dedupe keys such as the instalment and its due date, a dense per-subject sequence, delivery policy). P12 **declines** to read `GET /v1/merchant/loans/overdue` or any loans table to find due instalments. The notice job is a P11 entry point the scheduler calls (e.g. a P11 function that scans, enqueues and returns a count) | the events, the producer entry point and its lock footprint, the key that makes a doubled run a duplicate |
+| **Nightly verification (`ledger.verify_projections`, `loans.verify_balances`)** | **Accepted as scheduling and alerting only.** The scheduler calls P6's and P11's definer entry points nightly through `jobs.run_scheduled_task`; each returns a **count and a coded result, never tenant detail**; P12 records `last_result` and, on a non-zero result, enqueues a P12 operator event (`ops.verification.mismatch_found.v1`, added to §19.1 when the entry points are named). **Declined:** owning the checks, interpreting a difference, or any read of ledger or loans tables | each entry point (P6: `ledger.verify_projections`; P11: `loans.verify_balances`), read-only, owner, security context, what it returns |
+| **Maturity trigger** (a matured investment, interest at maturity) | **Accepted as the trigger only.** The scheduler calls P11's maturity entry point once a day (the date from `util.wat_date()`, never `current_date`) and records the result. **Declined:** deciding maturity, computing interest, posting, or choosing the runtime that holds the ledger privilege (P15's matrix decides which runtime runs the entry point; the dispatcher is runtime-agnostic) | the maturity function (schema, signature, owner, definer context), its idempotency key (so a late or doubled run posts once), its lock categories (20, 21 and the ledger's), and its WAT date source |
+
+**Until P11 states events, P11 stays off the producer list** (§5.1). Until P11 and P6 name their entry points, the scheduler has no row for them and P12 does not invent one; the three requests are open on P11's side, not on P12's. Each entry point P11 or P6 provides is added to the scheduler's allow-list by a reviewed change, and to P15's matrix by P15.
 
 ## 21. Durable deduplication, and a restore that must not replay sent mail (revision 3, decision D-10)
 

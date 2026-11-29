@@ -89,6 +89,8 @@
 
 ## 6. Register of combined-system scenarios
 
+**Index by boundary pair, scenarios H-25 to H-33, and the high-risk standard (trigger, path, invariant, evidence at exact SHA, fails-if-removed): see `CROSS_PHASE_PAIR_REGISTER.md`, which governs where the two differ.**
+
 Fields as requested. **Evidence** names the existing single-phase control read at `031e4db` (file, title) and states that the
 *combined* test does not exist yet; it will be tied to the SHA of the run that proves it. **Sev / Lik** is severity (money, data or
 trust lost if it happens) and likelihood (how easily, given the controls today), each with its reasoning. All tests are in CI on

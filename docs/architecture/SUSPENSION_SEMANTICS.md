@@ -57,6 +57,7 @@ Each operation, in the API or a job, belongs to exactly one category. A lane cla
 | **S8 Business-effect scheduled jobs** | a loan maturing, interest accrual that changes what a customer owes or is paid, scheduled reports or emails sent for the business | n/a | **defer**, except pure record-keeping the owning lane argues is an obligation (S7), decided by the reviewer |
 | **S9 Platform operations** | platform staff and Super Admin routes | not affected | not affected |
 | **S10 Customer reads and writes** (when customer sign-in exists) | a customer's balances, actions | reads allowed, writes refused (`423`, "Please contact the company.") | n/a |
+| **S11 Notices and support** | reading notices (a suspended business must see its suspension notice), opening and reading a support ticket, reading announcements and FAQs, reading its own invoice documents, reading its KYC tier and submitting an identity request | allowed | n/a |
 
 **How lanes use it.** P11 classifies loan and investment operations and maturity jobs; P12 classifies its operations (below); P13 maps UI states to responses; P9 confirms S6. **Until this table is approved and published, no lane adds the extension**, and an unclassified operation is refused or deferred at runtime.
 
@@ -66,3 +67,18 @@ Each operation, in the API or a job, belongs to exactly one category. A lane cla
 2. P10 publishes the table (this section) and, with P4 and P5's owners, implements the restriction record, the apply and lift functions and the evaluation in `assert_authority`.
 3. Each lane classifies its own operations against it, in its own plan.
 4. Only then does the registry's build check turn on. Until then the runtime default (refused or deferred) is the only enforcement.
+
+## 6. Answers to P12's classification questions (P12 plan §22.1)
+
+| P12 operation | Category and value |
+|---|---|
+| Notification list and mark read | S11, **allowed** (a suspended business must at least see the suspension notice) |
+| Delivery of a suspension notice by the relay | A job, S7, **continue**: notices about suspension and restore are exempt from deferral; a job queued before suspension is re-checked when it runs, and these continue |
+| Support: open a ticket, reply, read | S11, **allowed**, so a business can ask about billing |
+| Documents: upload | S4, **refused**. Signed read of its own invoices: S11, **allowed** |
+| KYC: read tier; submit a request | S11, **allowed** (identity review can finish, D-05 section 8.3) |
+| Announcements and FAQs, read | S11, **allowed** |
+| Limit calls (P12 §18) | Not a business operation; they follow the classification of the payment operation that calls them |
+| Platform-staff operations | S9, **not affected** |
+
+S11 is new in this revision and is a **question to the reviewer**: it widens what Q13 allowed (the owner listed the subscription page, invoices and wallet details) to notices and support. If the reviewer or the owner does not want it for a billing restriction, S11 becomes refused except the suspension notice itself.

@@ -813,6 +813,9 @@ P12 publishes, in its own tests, **one case list** both sides run: CT-1 allow be
 
 The hook's call sites and transaction; the class names; the balance definition passed to `record_inflow`; that P9 settles every reservation it creates; P9's own retry of `record_inflow`; and the SHA and status (`available`, `available-with-constraints`, `planned`, `unresolved`, `not-authorized`) of each, in P9's dependency contract. Until that contract exists P12 treats all of it as `planned`.
 
+### 18.8 Confirmation: P12 edits nothing in `payments`
+
+Confirmed against this revision (`docs/architecture/P12_IMPLEMENTATION_PLAN.md`): the plan holds **no edit of `payments.create_order`**, of the credit path, of `payments.record_event`, or of any object in the `payments` schema, in any step or migration. The only objects P12 creates are in `jobs`, `notifications`, `documents`, `kyc` and `support`. The three limit functions are **called by P9's code**; whether and where P9 calls them is P9's published hook. Earlier mentions (revision 1 and 2: step 12, G8, AC11) are superseded and have been rewritten; a search of the plan for `create_order` finds only statements that P9 owns it, statements of what P12 needs from P9's hook, and the superseded markers in the revision history. P12's tests call its functions through the test harness, never through a `payments` function.
 
 ## 19. The event registry (revision 3, decision D-03; canonical form from register §8.1)
 

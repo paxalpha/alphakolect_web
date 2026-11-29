@@ -1150,3 +1150,26 @@ Branch heads at the time of writing (for orientation only, not pins): P9 `9e44a1
 - **Jobs have no session**, so they do not call `assert_authority`: **a separate function**, `tenancy.is_category_blocked(p_merchant_id uuid, p_category text) RETURNS boolean`, `STABLE`, definer, with no `PUBLIC`; it is also what `assert_authority` calls internally, so there is one piece of decision logic.
 - **The 49 call sites stay compatible** because each is written `assert_authority(...) <> 'ok'` **[V]**: `'restricted'` is a refusal for every one without an edit. A test scans for the form and fails on any other, so a future call site written `= 'forbidden'` cannot let a restricted business through.
 - **The race: a suspension raised in the middle of a request.** The restriction is read **without a row lock**. A request whose check passed before the restricting transaction committed **completes** (TA-12, accepted since rev 8). A request that reaches a write function's own re-check after the commit is **refused**, because at READ COMMITTED that statement sees it. The next request is refused at its check. Raising and lifting never wait on a request, and a request never waits on them. The test starts a request, commits a restriction between its check and its write, and asserts both outcomes by where the commit falls.
+
+**X-08 to X-10, settlement and the three amounts.** P10 keeps **three amounts apart** and never substitutes one for another:
+
+| Amount | Meaning | Source |
+|---|---|---|
+| **Confirmed ledger share** | the business's 1100 balance: what the books credit | the ledger (P6), as P9 posts it at confirmation |
+| **Settled share** | the part of that share Paystack has settled | **P9's per-business settled-share figure (request R7), with its source and its lag; it does not exist yet** |
+| **Provider available balance** | Paystack's one balance | Paystack, through P9's reconciler; P10 never reads or adjusts it |
+
+**P10 needs the per-business settled-share figure from P9, with its source** (a Paystack field, a settlement report, or a T+1 rule) **and its lag**; until P9 provides and approves it, the charge is gated (§23.5). For money that is **confirmed but unsettled**, **P10 returns `awaiting_settlement` and never suspends** (§23.13): the outcome posts nothing, lists the business on the platform status, and leaves its state unchanged.
+
+**The late-reversal policy is P10's recommendation, not a decision.** Reverse and reopen (alternative 2) is recommended; the decision belongs to the reviewer, the ledger owner and the lead. **P6's non-negative rule stays visible and unchanged**: 1100 cannot go below zero, and alternative 1 (a negative balance as a receivable) needs P6's approval. The planning default stays alternative 3.
+
+**X-16, arithmetic.** **P6 owns shared money arithmetic and rounding** (one SQL function set and one TypeScript module; the wire contract is the reference for range, per register §12.2). P10 therefore **does not fix a private rule**: §6.3's VAT split (`round(price × rate / (1 + rate))`, half up) is **a proposal that waits for P6's rounding function**, and P10 calls P6's function once it exists; the kobo range in the registry's payload types follows the wire contract, not the 9007199254740991 JSON-safe bound written earlier (that bound is withdrawn), and a range test runs in all three places (the TypeScript validation, the SQL and the event payload). Price, band and agent arithmetic involve only integer kobo and counts and need no rounding.
+
+**The build, split in two (replacing the order of §16 where they differ).**
+
+| Group | Steps | Waits on |
+|---|---|---|
+| **A. Independent of upstream contracts**, which may start once the plan is approved | the WAT functions (§23.12); the `billing` schema and tables; prices, tiers, custom prices and agent counting; the billing dates and the run; the trial and the billing row on first activation, with histories; the invoice lifecycle and pricing snapshots; the exemptions; the switch and the release approvals; the event **definitions** and the sequence table; the read routes that show no balance; the hostile and guard tests for these | the plan's approval only (and P6's accepted chart submission for nothing in this group) |
+| **B. Waiting on upstream contracts**, which do not start until each contract is approved | **postings to 1100, the sufficiency check, `settle_merchant`, pay now, the sweep and the wallet-short warning** (P9's approved 1100 contract and the settled-share figure, R1 and R7); **reversal** (the same, and the ledger owner's decision on late reversals); **the restriction migrations K1 to K6** (the reviewer's approval of each, §23.13); **outbox integration** (P12's `jobs.enqueue_event`, P15's matrix rows, the role matrix); **the VAT account and payout templates** (P6's acceptance and rounding function); **grants to any runtime role** (D-07's matrix) | each named contract |
+
+Nothing in group B is started on an assumption about an open decision.

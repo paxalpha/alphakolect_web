@@ -127,17 +127,27 @@ beside them; its dry run and WP-5 need code authorization. WP-7 runs from the fi
 Pins are the commits this plan was written against (28 November 2026). A pin is not an approval of that commit. "State read"
 says what the lane holds as read; nothing from a branch other than `main` is counted as built.
 
-| What | Ref | Exact SHA | State read |
-|---|---|---|---|
-| Base, and the tree P14 validates | `origin/main` | `031e4db138c6955d16a17b27998c5dc54a26eb10` | P0 to P9 (TransactPay) merged, with P6 to P8; CI green, run `42924417161` |
-| This lane's head at the brief | `origin/feat/p14-validation` | `d51574f4cf025192e30f386e048bf46f3a262a8d` | CI green, run `46095681421`; this plan's commits follow it |
-| P9 Paystack revision | `origin/feat/p9-paystack` (PR #13, draft) | `7a80448022bd88d4c34d99645b4066f0b18aaf9d` | Provider switched; 68 files changed against `main`; D1 accepted, D2 not authorized, closure pending |
-| P10 billing (recovery on the Paystack line) | `origin/feat/p10-billing-paystack` (PR #14, draft) | `ee42e1d7b7ac629bde6c13a0d86dae0339645a2b` | Recovery review documents; 76 files changed against `main` (it carries the P9 revision too) |
-| P11 loans and investments | `origin/feat/p11-loans-investments` (PR #15) | `63a8b798496bf0f8544474c3984d551e8180e2bf` | Lane documents only |
-| P12 platform services | `origin/feat/p12-platform-services` (PR #16) | `f933cb8249f7bb4b8c7a711eab4c08bee66b9930` | Lane documents only |
-| P13 frontend | `origin/feat/p13-frontend` (PR #17) | `61cf7fd812c1ce79c4de4b3c88e143e50ddc19d2` | Lane documents only |
-| P15 infrastructure | `origin/feat/p15-infrastructure` (PR #19) | `3957d989919ba0dba7c95faf2d38d00f519f1b7c` | Lane documents plus the P9 revision (69 files changed against `main`) |
-| The earlier P10 plan | `origin/feat/p10-billing` (PR #12) | not pinned | Superseded by PR #14 (P9 plan §16.6: "must be revised before it is built") |
+| What | Ref | Exact SHA (as in `CROSS_PHASE_REVIEW_PACKAGE.md` §1, read at `cc71cea`) | Base | State read |
+|---|---|---|---|---|
+| Base, and the tree P14 validates | `origin/main` | `031e4db138c6955d16a17b27998c5dc54a26eb10` | n/a | P0 to P9 (TransactPay) merged, with P6 to P8; CI green, run `42924417161` |
+| P9 payments (Paystack revision) | `origin/feat/p9-paystack`, PR #13 | `ae3e7cf35b4219171385ef76cc0070478e022119` (the branch has since moved to `cc71cea9932b82b5cdb9204a4c68dc59db8fca93`, a later commit of documents) | `main` | The reviewed head. Replaces my earlier pins `7a80448` and `3965061`, which are ancestors. D1 accepted, D2 not authorized |
+| P10 billing | `origin/feat/p10-billing-paystack`, PR #14 | `3cec97d1eeb227aad7d3b8ff3ad28ae662326a3e` | `feat/p9-paystack` | Documents plus the P9 content as of `7a80448` (see the ancestry fact) |
+| P11 loans and investments | `origin/feat/p11-loans-investments`, PR #15 | `89b29b8aeb387ba95ed4ca393975ecf1cd51905f` | `main` | Documents only |
+| P12 platform services | `origin/feat/p12-platform-services`, PR #16 | `1c1d6dfc9b5178aea79f4dc5332ec3b3a00c5392` | `main` | Documents only; CI green only after a re-run (P-25) |
+| P13 frontend | `origin/feat/p13-frontend`, PR #17 | `397b3cb8be1fc43ee5afd5ffde54becdf84bd3a9` | `main` | Documents only |
+| P14 validation (this lane) | `origin/feat/p14-validation`, PR #18 | the head named in each report; `8ce7f8beb8365dec5500d030f5333b97a68545a3` at the package | `main` | CI green on each head reported |
+| P15 infrastructure | `origin/feat/p15-infrastructure`, PR #19 | `67f2e96e601c396701d8806c2ad61e5354ba1e5a` | `feat/p9-paystack` | Documents plus the P9 content as of `7a80448` |
+| The earlier P10 plan | `origin/feat/p10-billing`, PR #12 | not pinned | n/a | Superseded by PR #14 |
+
+**Ancestry fact (CF-13), verified by me:** P10 (`3cec97d`) and P15 (`67f2e96`) both descend from P9 `7a80448`, **not** from
+`ae3e7cf`. Merge-base with `ae3e7cf` is `7a80448` for each; each is **49 commits behind** `ae3e7cf` (P10 109 commits ahead of it,
+P15 41 ahead). The 49 commits change six files, **all under `docs/`**. So the current P9 contracts and documents are **not in P10's
+or P15's trees**; they rely on them by reference, and a pin to `ae3e7cf` in those lanes records a version relied on, not code
+present. Nothing is rebased by P14 and no branch changes.
+
+**Class of each dependency:** every row above is **planning-only today** for P14 (P14 branches from `main` and holds none of these
+trees). A row becomes **implementation-required** where P14 needs to run that lane's code, which needs it merged or checked out at
+its pinned SHA in a CI run (`PHASE_EVIDENCE_MAP.md` §2, §3).
 
 **What P14 depends on, and for what:**
 

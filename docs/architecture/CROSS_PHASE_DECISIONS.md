@@ -250,3 +250,21 @@ The reviewer read `CROSS_PHASE_REVIEW_PACKAGE.md` at `7511faa`, verified CI on a
 | CF-19 | P10 implements changes to P4 and P5 objects; the ownership boundary and the approval of those contract changes are not explicit | P10 | the restriction record, authorization migrations |
 
 **P-25 ruling.** Both failures are retained; successful re-runs are separate evidence; P-25 stays recurring and unexplained; **no further re-runs merely to obtain green**; the lock-analysis guard is not treated as reliable evidence until P-25 is resolved or its risk is accepted by its owner. (The parent made one re-run of run 46232889157 on 29 November before this ruling; it is recorded here.) **CF-04 (the WAT functions): B, approved with conditions**: P10 implements; the migration is reviewed and present on the integration base before any dependent migration; P11 and P12 write none of their own; a clean install applies it first; boundary tests run against the real functions; P8's savings cycle is unchanged unless its owner approves.
+### 10.1 CF-14 decision: one authoritative lock category map
+
+**Decision (parent, recommended; the reviewer confirms).** The map below is the single source until the guard's own map is edited by reviewed change; a lane may not claim a number outside it. Where P10 and P12 collided on 23, **P10 keeps 23** (it is the last category a billing charge reaches) and **P12 renumbers upward**.
+
+| Category | Tables | Owner |
+|---|---|---|
+| 18 | payments | P9 |
+| 19 | billing | P10 |
+| 20, 21 | loans, investments | P11 |
+| 22 | limits and policy (`kyc.*`) | P12 |
+| 23 | restriction rows (tenancy) | P10 |
+| 24 | documents | P12 |
+| 25 | support | P12 |
+| 26 | schedules and relay state | P12 |
+| 27 | outbox ingress and dedupe keys: **the highest any producer reaches; every producer enqueues last** | P12 |
+| 28 | delivery side (`notifications.*`) | P12 |
+
+**Nested footprints are declared by the owner of the calling function.** P9 states, in its dependency contract and later in `lock-plan.ts`, the footprints of `payments.create_order` (18 then 22), `record_order` and the order completion (18 then 22, the reservation settle), and `record_event` (12 to 15, 18, then 22, then 27 when an exceeded inflow limit enqueues). P10 states a charge as `14, 18, 19, 23, 27` where it raises a restriction and enqueues. P11 states whether it enqueues anything at all; if it does not, P12 removes P11 from the producer list. Category numbers are not a substitute for the guard passing on the branch tips, and the guard is not evidence until P-25 is understood.

@@ -491,3 +491,19 @@ Under the planning default (§2.5 alternative 3), **every operation that spends 
 ### 14.6 A late deposit reversal after a subscription charge (X-10)
 
 Unchanged: the **three alternatives of §2.5** stand, none adopted: (1) the subscription stays posted and the business owes AlphaKolect (a negative 1100, which conflicts with P6's non-negative invariant unless P6 approves it); (2) the subscription is reversed and the invoice reopens; (3) a subscription cannot draw on unsettled money. **The reviewer, P6's owner and the project lead decide.** P10's recommendation is **alternative 2 (reverse and reopen)**; P9's planning default stays **alternative 3** (§10.4 of the register), which makes the question arise only if an unsettled deposit was drawn on. P9 states no preference between 1 and 2 beyond what 2.5 records, and holds the facts: the finding, the figures L, S, P and D, and the `held` state.
+
+
+## 15. Planned tests the reviewer found missing (O4, O5, X-16)
+
+**Status: `planned`. No test is written, no code changed. Each runs in GitHub Actions on PR #13 when authorized; none is run on a laptop.** A failing test of these is recorded as a finding, never weakened or skipped.
+
+### 15.1 O4: an internal ledger movement never calls the Paystack adapter
+
+| Part | Test | Fails if |
+|---|---|---|
+| Behaviour | A recording provider double (every method counts and **throws**) is injected into the application. An internal movement (b) or (c) is run through P6's posting core, and the test asserts **zero** adapter calls and **no** row created in `payments.payment_orders`, `payments.provider_transactions` or `payments.provider_events` | any adapter method is called, or any such row exists |
+| Structure | An import-boundary test: only `modules/payments` and the worker may import the Paystack adapter or the provider port's implementation; P10 and P11 modules may not | a domain module imports the adapter |
+| Negative control | The same test with a deliberately wrong operation that does call the double must fail (a test that cannot fail is not a test) | the control passes |
+
+The operations under test belong to P10 (c) and the P8b/P11 destination domains (b); **P9 provides the double and the boundary test, and each of those lanes supplies its operation.** (b) cannot be tested before customer wallets exist.
+

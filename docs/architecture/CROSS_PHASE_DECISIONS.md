@@ -218,3 +218,6 @@ The reviewer asked for a search beyond the known conflicts. Read at the heads of
 ### 9.3 Owner rules touched by the revisions
 
 P10's operation category S11 (notices, support, KYC submission, invoice documents, announcements) **widens what the owner approved in Q13** (a billing-suspended business sees the subscription page, invoices and wallet details only). Under the standing rule, **the owner decides, and nothing is inferred**: P10 prepares an owner form in `docs/business/` for this, with the narrow option (the suspension notice only) as the default until the owner answers. The same applies to any other lane revision that changes an approved rule; P14's traceability map lists them.
+### 9.4 Who builds the restriction record (O-1, completed)
+
+P10's semantics place the restriction record in the tenancy domain and evaluation in P5's `assert_authority`. Those are closed earlier phases whose owners are not running. **Decision.** The record, the apply and lift functions and the `assert_authority` change are **built by the P10 lane as reviewed forward migrations**, with the P4 and P5 rules re-read first; they are not a second restriction mechanism and not a P10-private table. Their approval is part of the reviewer's verdict on P10, and P14 verifies that no domain reads billing's own state for authorization.

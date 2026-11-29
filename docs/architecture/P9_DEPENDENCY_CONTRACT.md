@@ -52,6 +52,35 @@ answer not yet given; `not-authorized` = must not be used or switched on without
 **Open question for the reviewer.** I recommend 1100 stays a single account (credited on confirmation) with settlement tracked in P9's payments tables, so the chart (P6's, D-06) is unchanged. The alternative, a second "received, pending settlement" account moving to 1100 at settlement, is
 cleaner for statements but needs a P6 chart addition and a second posting per deposit. I did not choose it for the reviewer.
 
+
+## 2.1 Account 1100: the exact definition and the lifecycles (O-3; extends section 2)
+
+**Status: `provisional`. Account 1100 stays a single account until P9-35 is resolved (O-3). It is not split without an accounting rationale and a migration plan (section 2.5). P10 keeps every posting to, or reliance on, 1100 gated until the reviewer approves this contract.**
+
+**Classification [V in the P9 migrations at `7a80448`; P6 owns the chart].** An **asset** account in every ledger, with a **debit normal balance**, named "Business wallet" in a business's chart and "Platform wallet" in the platform's. The offset of a deposit is account **2290 "Money received, to classify"**, a liability-side holding account P9 added to both charts.
+
+| Rule | Debit / credit |
+|---|---|
+| A confirmed Paystack deposit | **Dr 1100, Cr 2290**, for the amount **less the fee Paystack names** (P9-14), once per `(provider, provider_tx_id)`. Template `wallet.received` (business) or `platform.wallet_received` (platform) |
+| The business classifies the money | Dr 2290, Cr the account the business chooses (its own accounts only, P9-11). **1100 is untouched** |
+| A subscription (P10, internal) | Business: Dr 5100, Cr 1100 (`subscription.paid`). Platform: Dr 1100, Cr 4100 (`platform.subscription_received`). One transaction, two ledgers, through P6's posting core (section 7) |
+| A payout (P10, `not-authorized`) | Cr 1100 for the amount **plus** the transfer fee and stamp duty Paystack takes (owner Q9, condition 8); the debit side is P10's with P6. Illustrative only |
+| A correction | A person's manual entry with a reason; never automatic (Q5) |
+
+**Two lifecycles, mapped.** The provider transaction lifecycle is what P9 **has**; the settlement lifecycle is what P9-35 would **add** and does not exist.
+
+| # | Provider transaction lifecycle (built) | Settlement lifecycle (**proposed, unbuilt**) | Ledger effect | 1100 |
+|---|---|---|---|---|
+| S0 | Notification received and stored (`provider_events`, signed, a lead only) | none | none | unchanged |
+| S1 | Confirmed through Paystack's API; provider transaction stored once; posted: the event is `credited` | `received` | **Dr 1100 / Cr 2290** (net) | **raised** |
+| S2 | (the same transaction) | `settlement pending`: credited, Paystack's available balance not yet moved | none | unchanged |
+| S3 | (the same transaction) | `settled`: the available balance includes it | none | unchanged |
+| S4 | Money for no known wallet: stored `unmatched`, **not posted** | not tracked | none until a person resolves it | unchanged |
+| S5 | A later answer contradicting the record (another status or amount, such as a reversal): the transaction goes to `review` | `disputed` | **none automatic** | unchanged until a person posts a correction |
+| S6 | Resolved by a person | by that person | the person's entry | changes by it |
+
+Settlement states live in P9's payments tables, **not in the ledger**. No ledger entry is made, delayed or adjusted because of a settlement state. The source that sets S2 and S3 (a Paystack field, a settlement report, or a rule of T+1) is undecided: it is P9-35's open question.
+
 ## 3. P9-35, settlement-aware reconciliation: **unresolved**
 
 **Status: `unresolved`.** Not designed to a decision, not built, not authorized to build. What is known **[V in code at `7a80448`]**: the reconciler reads one Paystack balance and compares it with the sum of every wallet's 1100 (`worker-tasks.ts`, `perAccountBalance` false), so a credited-but-unsettled deposit

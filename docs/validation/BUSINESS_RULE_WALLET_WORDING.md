@@ -1,14 +1,26 @@
 # Business-rule wording about wallet movement: for the owner to confirm
 
-**Status:** a list, not a change. **The approved rules in `docs/business/BUSINESS_RULES.md` are not edited** by this document or
-by P14. **Why it exists:** the reviewer (register §11, 30 November 2026) asked that the wording which describes wallet-to-wallet
-movement as if money moved between provider accounts be reconciled with the real model, **which the owner confirms**. The
-confirmation form is P9's (`docs/business/P9_OWNER_WALLET_FLOW_CONFIRMATION.md`, being created by P9; it did not exist on
-`feat/p9-paystack` `9e44a16` when I looked). P14 supplies the exact sentences and the tests that depend on the answer.
+**Status:** a list, not a change. **Owner confirmation is PENDING.** The form exists,
+`docs/business/P9_OWNER_WALLET_FLOW_CONFIRMATION.md` (prepared 30 November 2026, found on `feat/p9-paystack` at `0d0341f`), and
+it is **UNANSWERED**: its "Answered by" and "Date" fields read "not answered yet", and its answer boxes are empty. Nobody may
+fill them in for the owner.
 
-## 1. P9's model the sentences are checked against
+**The three-operation model below is NOT an approved change to `docs/business/BUSINESS_RULES.md`.** It is the engineers' and the
+reviewer's reading of how money moves, offered to the owner for confirmation. **The old wording stays unchanged, and stays the
+specification, until the owner confirms in writing**; P14 does not edit the approved rules. Until then the traceability rows that
+depend on this wording stay flagged REWORDING, and the tests check the observable effect (balances, entries, narrative), not a
+provider transfer.
 
-From the reviewer's verdict (`CROSS_PHASE_DECISIONS.md` §11, read at `9e44a16`): three separate operations, not one generic transfer.
+**Why this list exists:** the reviewer (register §11, 30 November 2026) asked that the wording that describes wallet-to-wallet
+movement as if money moved between provider accounts be reconciled with the real model. P14 supplies the exact sentences and
+the tests that depend on the answer; the owner decides.
+
+(An earlier version of this document said the form was "being created" and spoke as if the owner would confirm. Both were stale
+by the time of the reviewer's second assessment, and are corrected here.)
+
+## 1. The model the sentences are checked against (proposed, unconfirmed)
+
+From the reviewer's verdict (`CROSS_PHASE_DECISIONS.md` §11, read at `9e44a16`) and the owner form's Q1 to Q3: three separate operations, not one generic transfer. **Proposed, not approved.**
 
 | Operation | Provider call? | Fee | Books |
 |---|---|---|---|
@@ -49,7 +61,7 @@ Target Savings wallet"), **4.4** (the three record-only wallets), **5.5**, **5.6
 | **UAT S-15** (a customer pays a contribution from their Live wallet; loans) | 5.4, 8.2, (a) and (b) | The customer-visible steps: funding first (with its fee), then the internal move |
 | Integration **J-08** (money from outside), **J-11** (Live-wallet collection and repayment), **J-12** (billing) | (a), (b), (c) | The expected ledger entries and fees per operation |
 | Hostile scenarios **H-01, H-07, H-37** | (a) and (c); settlement | What a deposit, a settled balance and a charge mean in the books |
-| `docs/business/P14_OWNER_UAT.md` **Q3** | the same question | **Superseded by P9's form once it exists**: one question should have one answer. Q3 is kept until then, with a note |
+| `docs/business/P14_OWNER_UAT.md` **Q3** | the same question | P9's form now exists and is unanswered; **one question, one answer**: Q3 points to it and is marked answered when P9's form is |
 
 The UAT scripts that do **not** depend on the answer: S-01, S-03 to S-11, S-14, S-16, S-17.
 

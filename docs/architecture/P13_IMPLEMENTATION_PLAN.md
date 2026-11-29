@@ -945,3 +945,28 @@ Revision 4 (2026-11-30), after the reviewer's second assessment (`CROSS_PHASE_DE
 | Cross-phase register (decisions D-01 to D-11; the 30 November verdicts and X-01 to X-21) | `docs/architecture/CROSS_PHASE_DECISIONS.md` | `0d0341f0cab2e87be2233a79d094f3db20fe30b8` (tip `0d0341f`) | Planning-only | No |
 
 Items from the register that touch P13 and are carried here: **X-16** (P6 owns shared arithmetic and rounding; P2 keeps the wire format; **P13 stays presentation-only**, already §3.1 and §17.3); **X-08 to X-10** (P10 returns `awaiting_settlement`, never a suspension, for money that is confirmed but not settled; three amounts kept apart: confirmed ledger share, settled share, provider available balance; **unapproved**; when approved, `awaiting_settlement` maps to the **pending** state of §17.2 and the web shows the three amounts as the API returns them, never merged or computed); **X-11, S11** (the restriction contract, rule R-2); **X-20** (this table). The range rule of X-16 (the wire contract allows 19 digits; the provider parser allowed 18) is the API's to align; the web's formatter accepts any digit string the wire format allows and does not truncate.
+### 20.3 Implementation boundaries
+
+**After plan approval and written authorisation, P13 may build:**
+
+1. **The application shell** (P13.1): workspace package, tooling, design system, route groups, security headers, marketing pages that need no API, CI wiring.
+2. **Authentication** (P13.2): sign-up, email verification, sign-in with membership choice, invitation and account-setup pages, password reset and change, platform MFA, session handling, guards.
+3. **Established APIs**, meaning operations already in `main` for closed phases (P13.3 to P13.5): tenancy and authorization, ledger and accounting, customers, savings (packages, collections, remittance approval, withdrawals), the platform console's merchants, staff and audit.
+
+**Waits for reviewed and merged API contracts (each module starts only when the owning lane's contract is on `main`, §15.1):**
+
+| Wait | Until |
+|---|---|
+| Payments and receipts (merchant wallet, receipts, platform wallets, unmatched money, findings) | P9 reviewed and merged (rows 2 and 3) |
+| Billing and suspension (subscription, invoices, tiers, pricing, suspension landing and redirect) | P10's contract merged **and** S11 and the classification table approved (rows 4 to 6; R-2) |
+| Loans and repayments, investments | P11's contract merged (row 7) |
+| Support, documents, KYC (verifications, limits, wallet parameters), notifications | P12's contract merged (row 9) |
+
+**Always, regardless of any wait:**
+
+- **No speculative endpoints.** The web calls only operations in `main`'s `openapi/v1.json` that are in the operation manifest (§5.4). It never calls a path from a plan or a proposal, and it never invents, mocks into production, or feature-flags an operation that is not merged.
+- **No client-side money logic** (D-09, X-16): the web formats API strings and does no arithmetic, rounding, fee computation, conversion, preview or total. Only the API validates and calculates any amount that is posted.
+- **No UI for anything P9 keeps gated** (R-1): customer Live wallets, payouts, wallet creation.
+- **No suspension behaviour** before S11 is approved and P10's contract is merged (R-2).
+
+Status log, revision 4 (2026-11-30): §20 pins by path and full last-change commit with class, invalidation, review needed and presence in this branch; implementation boundaries; X-16, X-08 to X-10 and X-20 carried. Nothing else changed; no code.

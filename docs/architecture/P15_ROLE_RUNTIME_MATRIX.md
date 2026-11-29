@@ -308,6 +308,23 @@ Two further tests protect the matrix itself: **a function added by a later migra
 
 **Who does what:** P9 owns the bootstrap and the script; **P15 owns this matrix, its runtime-to-role mapping and the CI job (I3) that runs the check with mutations**; P12 proposes the privileges of its own functions; **P14 verifies the deployed identities in each environment against the matrix, using the actual grants** (the same effective-grant query, run against the live database by someone other than the author). A failed negative test is a finding (plan §21.9) and is never weakened.
 
+**The mutation tests (CI, plan §13 job I3).** On a clean, migrated, bootstrapped throwaway database the per-role check passes. Then each of the following mutations is applied **one at a time**, the check is run, and it **must fail** naming the cause; the mutation is then reverted and the check passes again. A check that cannot be made to fail is not a check, and a mutation that does not make it fail is a finding, never an excuse to weaken the test.
+
+| # | Mutation | Must fail because |
+|---|---|---|
+| 1 | an **extra function** granted to each login role in turn (one function outside that role's row, including one from another role's row) | excess function privilege |
+| 2 | **PUBLIC EXECUTE** granted on a function the migrator created (including a `kyc.*`, `jobs.*` and `util.wat_*` function) | PUBLIC holds EXECUTE |
+| 3 | a **role membership** in either direction (a built-in such as `pg_read_all_data`, or a login role made member of another) | membership / inheritance |
+| 4 | a **table privilege** (INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, or a sequence privilege) the row does not give | unapproved table or sequence privilege |
+| 5 | a **schema create** right on any schema, or CREATE on the database | create right |
+| 6 | **BYPASSRLS** (and, separately, SUPERUSER, CREATEROLE, CREATEDB, REPLICATION) on a role | wrong attribute |
+| 7 | a **future default privilege** (`ALTER DEFAULT PRIVILEGES … GRANT EXECUTE` to a login role or PUBLIC) | an entry in `pg_default_acl` that would grant on a future object |
+| 8 | a **required function REVOKED** from the role that needs it | a listed function the role lacks (the positive half) |
+| 9 | a **new function** created by a later migration and granted to no row | an unlisted function is executable (or, for a role with no grant, the matrix lacks it) |
+| 10 | a **table owned** by an API or worker login role | the role owns an object |
+
+**Per-role negative calls** run alongside (matrix §7.1), including each runtime role calling every `kyc.*` and `jobs.enqueue_event` function directly and through `SET ROLE`.
+
 ### 7.3 Condition from P14 (H-33): the deployed runtime must hold the tenant boundary CI proved
 
 P14's register (`CROSS_PHASE_PAIR_REGISTER.md` at P14's `feat/p14-validation`, scenario **H-33**) names a risk that sits at the border of this matrix and P15's runtime [U: read there by this lane at `8ce7f8b`]. P4's tenant isolation relies on the transaction-local setting `set_config('app.merchant_id', …, true)` (`apps/api/src/platform/tenant.ts`) and on `alphakolect_app` being subject to row-level security. P15 introduces a pooler, perhaps a managed Postgres and perhaps a different owning role. **This is a condition of this matrix and of the deployment:**

@@ -905,3 +905,24 @@ Replay of the same key within and beyond the event row's retention; purge then r
 ### 21.4 Limits stated
 
 Exact-once delivery to a person is not achievable without the provider's help. The worst case after a restore with an unreadable provider log is one duplicate of a `retry` template, never a duplicate or a late `hold` template. `dedupe_ttl` is a cost and a risk trade-off the reviewer may change.
+
+
+## 22. Suspension classification and the pin policy (revision 3, decisions D-05 and §5 of the register)
+
+### 22.1 Suspension (D-05)
+
+P10 owns the semantics and the classification table; the authoritative state is the tenancy status P4 owns. **P12 adds no `x-while-suspended` marking to any operation now** and treats an unmarked operation as unclassified, not as permitted. Once P10 publishes the table, P12 classifies its operations in one small commit. The list awaiting classification, with the questions P10 must answer for each:
+
+| P12 operation | Question for P10's table |
+|---|---|
+| Notification list and mark read | may a suspended business read its notices? (it must at least see the suspension notice) |
+| Delivery of a suspension notice by the relay | a **job**, not a user operation: it must run for a suspended business; P10 states how jobs queued before suspension are treated and that notices about suspension are exempt |
+| Support: open a ticket, reply, read | likely allowed so a business can ask about billing; P10 decides |
+| Documents: upload, signed read | uploads for a suspended business; reads of its own invoices |
+| KYC: read tier, submit a request | whether a suspended business may start a request |
+| Announcements and FAQs, read | read-only content |
+| Limit calls (§18) | not a business operation; they follow the payment operation's own classification |
+| Platform-staff operations (support, KYC review, notification operate) | not subject to a business's suspension; P10 confirms |
+
+Where P10's default for an absent classification is "refuse", every P12 route is refused for a suspended business until classified, which is the safe direction.
+

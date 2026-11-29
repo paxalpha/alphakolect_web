@@ -310,3 +310,22 @@ The reviewer retrieved the seven PRs. **Cross-phase plans: not approved as a set
 **X-06.** `kyc.recheck_usage` and `kyc.release_stale_reviews` are run through a **narrow definer-owned scheduler entry point** that calls the function; no runtime role receives direct EXECUTE on the `kyc` schema. The same pattern is asked of every scheduler and relay function: name the entry point, its owner, its caller and its grant.
 **X-07.** Orchestration belongs to P12's scheduler, which calls **narrow definer entry points that P11 and P6 provide**; P11 owns the financial logic and the correctness of its functions (who decides an instalment is due, who owns the maturity calculation, who posts it, which runtime triggers it, which lock categories it takes, how a late or doubled run is absorbed). P11 names the maturity function (schema, signature, owner, security context) and P15 adds it. Until P11 states event producers, P12 keeps P11 off the producer list.
 **X-16.** **P6 owns shared arithmetic and rounding**: one SQL function set and one TypeScript module; P2 keeps the wire format; P13 stays presentation-only. One range rule across provider parser, TypeScript validation and SQL: today P9's `kobo()` accepts 18 digits and the wire contract 19; the lanes align to the wire contract as the reference and test it in all three places. P10's price, VAT and fee arithmetic and P11's interest and instalments do not start on a private rounding rule.
+### 12.3 Action register (the single list; the lanes do not copy the descriptions)
+
+| ID | Work | Owner | Closure condition |
+|---|---|---|---|
+| X-01..03 | One outbox contract, strict duplicate policy, tenant binding and sequence | P10, P12, P9 | one signature, tests listed |
+| X-04 | Replace P15 section 4C with P12's current contract; add the function rows | P15 | matches P12's head |
+| X-05 | Every role and function row (P12 `jobs.*` and documents, P10 billing, P11 maturity, API role, read-only role, migrator, operator, monitor, `payments.create_order`) | P9, P10, P11, P12, P15 | effective grants equal the matrix, mutation tests |
+| X-06, X-07 | Scheduler entry points; P11 and P12 orchestration | P11, P12, P15 | named functions and callers |
+| X-08, X-09, X-10 | Settlement design (P9-35); a **per-business settled-share figure** with its source and lag; the late-reversal policy. P10 returns `awaiting_settlement`, never a suspension, for confirmed-but-unsettled money. Three amounts kept apart: confirmed ledger share, settled share, provider available balance | P9, P10, P6 | approved source, worked entries, tests |
+| X-11 | P10's restriction analysis: it says `assert_authority` "gains one input" yet "signature unchanged"; state the exact signature or overload, the 49 call sites, the race | P10, then P4/P5 review | exact contract |
+| X-12..15 | Owner answers: Q4; S11; cash repayment while suspended; wallet-flow confirmation | owner | written answers |
+| X-16 | Money arithmetic and range rule | P6, P2, P9, P10, P11 | one contract, range tests |
+| X-17..19 | P-25, P-22, P-24 | P14, P15, P9 | root cause; mutation tests; pooler-mode proof |
+| X-20 | Path-level pins refreshed from `git log` of each path | all | no stale pin; each says present or absent in the branch |
+| X-21 | Paystack and release gates stay explicit | P9, P15 | written evidence |
+
+P9 also adds two tests the reviewer found missing: **O4** an internal ledger movement never calls the Paystack adapter; **O5** a missing, invalid or inconsistent provider fee never produces a credit (gross, fee, net checked).
+
+**Proposed implementation order (nothing authorized):** shared contracts first (P6 arithmetic, P9 settlement, P4/P5 restriction, P15 roles, the outbox contract); then P12 outbox and P9 settlement; then P10; then P11; then the rest of P12; then P15; then P13 against merged contracts; then P14 combined validation. Work that depends on no open decision may start earlier inside its lane once its plan is approved. Still separate and unauthorized: D2a to D2c, any tunnel or signing secret, wallet creation, real deposits, payouts, deployment, live provider operation, identity collection, any assumption of Paystack custody or legal approval, TransactPay closure.

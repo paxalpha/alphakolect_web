@@ -1117,3 +1117,36 @@ P10 states no more than this; every "Q" is a question to P12, answered by P12's 
 Branch heads at the time of writing (for orientation only, not pins): P9 `9e44a16`, P12 `7c5c4f4`, P15 `db92819`. P10 re-pins a row only when the file's last-change commit changes and the reviewer has seen the new one.
 
 **The compatibility analysis** of the restriction record against P4 and P5 is `P10_RESTRICTION_COMPATIBILITY.md`; the reviewer is asked to approve it (CF-19), and then each of K1 to K6 separately.
+
+### 23.15 The way-forward applied (register §12 at `0d0341f`)
+
+**X-01, one outbox contract.** P10 **accepts P12's eight-argument function** and removes its own earlier descriptions (the four-argument one quoted in §23.14's first row, and the six-argument proposal that was in this section's Q1):
+
+`jobs.enqueue_event(p_event_name text, p_schema_version integer, p_merchant_id uuid, p_subject_ref text, p_sequence integer, p_dedupe_key text, p_occurred_on date, p_payload jsonb) RETURNS TABLE (event_id uuid, outcome text)`
+
+**A version is never encoded twice.** The registry key is the pair (name, version). In documents it is written `name.vN` (`billing.invoice.issued.v1`); in the call, `p_event_name` is `billing.invoice.issued` and `p_schema_version` is `1`. §23.14's Q1 is closed by this; the registry's envelope table is aligned to the arguments (`BILLING_EVENT_REGISTRY.md` §6).
+
+**X-02, a strict transactional outbox.** The same `(p_event_name, p_dedupe_key)` with the **same canonical payload** returns the first event with `outcome = 'duplicate'`, and P10's producer carries on. The same key with a **different payload raises a dedicated integrity error**, and P10's transaction **rolls back**, with the state change it described. An unknown name or version, a missing or wrongly typed field, a wrong merchant or subject raises. P12 withdraws its conflict counter. §23.14's Q4 and Q5 are closed by this.
+
+**X-03, where each producer's merchant and sequence come from.** The three caller-supplied merchants (`p_merchant_id`, the payload's, and the one in `subject_ref`) are a **consistency check, not proof of entitlement**. For **every** P10 producer, the merchant comes from the **locked subject row** the function is changing, **never from a request value**:
+
+| Producer | The locked row it takes the merchant from |
+|---|---|
+| `billing.warn_upcoming` | the business's `merchant_billing` row (`19:NKU`) |
+| `billing.run_business` | the same row |
+| `billing.settle_merchant` | the same row, and the invoices it pays (`19:NKU`) |
+| `billing.record_fault` | the same row and the invoice named by the fault |
+| `billing.reverse_charge` | the same row and the invoice being reversed |
+| `billing.set_exemption` | the same row |
+
+**The sequence rule** (replacing the formula of the registry's first envelope table). Every producer already holds the business's `merchant_billing` row. Under that lock it reads the **last sequence for the `subject_ref`** from `billing.event_sequences(subject_ref primary key, last_sequence)`, requires **the next one** (`last_sequence + 1`, starting at 1), passes it as `p_sequence`, and writes it back in the same transaction. Only emitted events advance it, so there is no gap by design. A rolled-back transaction leaves the counter where it was. P12 verifies `p_sequence` equals its own stored last for that subject plus one, so a gap, a repeat and a regress are all refused by both sides.
+
+**Tests added (db suite, CI):** a billing producer acting for business A **cannot** enqueue for business B (a call naming B's `merchant_id` or a `subject_ref` for B raises, for each of the six producers); a **sequence gap**, a **repeat** and a **regress** are each refused; a duplicate key with the same payload returns `duplicate` and creates nothing; the same key with a different payload raises and **the producer's state change rolls back** (the invoice is not paid, no entry is posted); a rejected enqueue leaves no state change.
+
+**X-11, the exact restriction contract.** The compatibility analysis said `assert_authority` "gains one input" and the signature is "unchanged". Stated exactly:
+
+- **Signature: unchanged.** `tenancy.assert_authority(p_session_id uuid, p_permission text) RETURNS text`. **No overload and no default argument is added.** The "input" is data it reads inside, not an argument: the permission's operation category (the catalog column of K5) and the merchant's active restrictions (K1). The caller never supplies a category.
+- **Return values:** `'ok'`, `'unauthenticated'`, `'forbidden'` as today, plus **`'restricted'`**.
+- **Jobs have no session**, so they do not call `assert_authority`: **a separate function**, `tenancy.is_category_blocked(p_merchant_id uuid, p_category text) RETURNS boolean`, `STABLE`, definer, with no `PUBLIC`; it is also what `assert_authority` calls internally, so there is one piece of decision logic.
+- **The 49 call sites stay compatible** because each is written `assert_authority(...) <> 'ok'` **[V]**: `'restricted'` is a refusal for every one without an edit. A test scans for the form and fails on any other, so a future call site written `= 'forbidden'` cannot let a restricted business through.
+- **The race: a suspension raised in the middle of a request.** The restriction is read **without a row lock**. A request whose check passed before the restricting transaction committed **completes** (TA-12, accepted since rev 8). A request that reaches a write function's own re-check after the commit is **refused**, because at READ COMMITTED that statement sees it. The next request is refused at its check. Raising and lifting never wait on a request, and a request never waits on them. The test starts a request, commits a restriction between its check and its write, and asserts both outcomes by where the commit falls.

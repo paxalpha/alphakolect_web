@@ -119,6 +119,28 @@ The provider's available balance is written **A**, the provider's amount credite
 - A **refund** to a payer: **no flow exists**. It would be a payout (external), therefore `not-authorized`, and P10's to define with the fee and stamp duty.
 - A **payout reversed after success** (condition 13): unresolved, P10's.
 
+
+## 2.5 One account with explicit settlement state, against a separate "received, pending settlement" account
+
+**Status: comparison for the reviewer. No split is proposed.** The second option's account code is a placeholder (`1105`, **not an allocation**; the chart is P6's, D-06).
+
+| | **A. Single 1100, settlement state beside the ledger (provisional choice)** | **B. 1100 plus a separate "received, pending settlement" account** |
+|---|---|---|
+| Entries per deposit | One at confirmation: Dr 1100 / Cr 2290 | Two: at confirmation Dr 1105 / Cr 2290; at settlement Dr 1100 / Cr 1105 |
+| What the ledger says at S1 | The business has received 990,000 (a fact AlphaKolect has confirmed) | The business has received it, but it is not yet in the wallet |
+| What moves the ledger | Only a confirmed provider transaction | A confirmed transaction **and** a settlement signal: the ledger would move on the provider's settlement report |
+| Dependence on a settlement source | Only the reconciler and the withdrawal check depend on it; if the source fails the ledger is still right and the reconciler says "unknown" | **The ledger depends on it**: if the source fails or is wrong, money sticks in 1105 or is promoted to 1100 wrongly. This risks the rule that the ledger is never adjusted to match a provider |
+| Statements | A business sees the full amount at once, with a "pending" figure beside it (from P9's state) | 1100 is exactly the spendable amount; the statement shows two balances |
+| Σ and reconciliation | `A + P = Σ + U` (2.3) | `A = Σ(1100) + U` and `P = Σ(1105)`: simpler arithmetic, no separate P state, but still needs the settlement signal |
+| Effect on P10 | P10 must not treat 1100 as spendable: it asks P9's available figure before a charge or payout. A subscription is an internal transfer and **does not need settlement** unless the reviewer rules it must (open point below) | P10 charges against 1100, which already means "settled": the gate is in the ledger. A subscription on a pending deposit has nothing in 1100 to draw on: **a business with only pending money cannot pay for its subscription** |
+| Effect on P11 and others | None while customer wallets are `not-authorized` | A second account in every chart: new accounts and templates through P6, existing ledgers included |
+| Cost to change later | Moving to B later needs a P6 chart migration and a one-off re-posting of any deposit then pending | Moving to A later needs the reverse |
+| Cost now | Nothing: no deposit is live, so no data migration exists either way. **This is a cost note, not an argument to split** | A P6 chart addition and a second template, with the reviewer's checks of D-06 (uniqueness, direction, reversals, order) |
+
+**Recommendation [R]: A, provisionally,** as the parent recorded. The reason is the dependence row: the ledger should record what AlphaKolect has confirmed, and a provider's settlement report should decide whether money can be withdrawn, not what the books say. **B is the right answer only if the reviewer wants the ledger itself to show spendable money,** and then it needs: an accounting rationale, the settlement source decided, P6's chart and template additions, a rule for a settlement signal that never arrives, and the migration order of `CROSS_PHASE_DECISIONS.md` §4.
+
+**Open point for the reviewer: may a subscription draw on pending-settlement money?** Under A the book entry moves AlphaKolect's own share inside one balance and no money leaves Paystack, so it does not need settlement; the risk is that a later reversal of the deposit leaves a business's 1100 negative. P9 recommends allowing it against the ledger share only, with P10 handling a negative 1100 as a finding. This is a P10 and reviewer decision, and **unresolved**.
+
 ## 3. P9-35, settlement-aware reconciliation: **unresolved**
 
 **Status: `unresolved`.** Not designed to a decision, not built, not authorized to build. What is known **[V in code at `7a80448`]**: the reconciler reads one Paystack balance and compares it with the sum of every wallet's 1100 (`worker-tasks.ts`, `perAccountBalance` false), so a credited-but-unsettled deposit

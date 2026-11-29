@@ -1044,3 +1044,16 @@ Further tests: the result is identical when the session `TimeZone` is `UTC`, `Af
 - The sufficiency check reads **settled share** (the lower of 1100 and what P9 has marked settled for that business), which P9 does not yet provide: a **new contract request R7** (`P10_P9_CONTRACT_REQUESTS.md`): a per-business settled figure, its source and its lag. Until P9 provides it, the charge is gated (D-08), as before.
 - A business whose only shortfall is unsettled money gets the outcome **`awaiting_settlement`**: nothing posted, **no suspension** (the cause is a settlement delay it cannot control), listed on the platform status; an interim assumption until the owner answers H6. A business short of even its credited share is suspended as before.
 - Hostile rows that said "the charge stands" are corrected to say what the charge does **on each alternative** (next commit).
+
+**CF-19, the boundary with tenancy and P5.** **Tenancy remains the authoritative domain for restriction records. P5 remains the owner of authorization enforcement. P10 supplies the billing semantics** (`SUSPENSION_SEMANTICS.md`) **and builds the changes as reviewed forward migrations under the project lead's assignment** (register §9.4); there is no second restriction mechanism and no billing-private authorization state. **P10 asks the reviewer to approve each contract change to those objects separately**, one decision each:
+
+| # | Contract change | Object (owner) | Why it is separate |
+|---|---|---|---|
+| K1 | The restriction table: columns of `SUSPENSION_SEMANTICS.md` §1, row-level security, grants, category 23 | tenancy (P4) | a new authoritative record |
+| K2 | `tenancy.apply_restriction` | tenancy (P4) | writes the record |
+| K3 | `tenancy.lift_restriction` | tenancy (P4) | writes the record |
+| K4 | `tenancy.assert_authority` evaluates active restrictions by operation category, failing closed | authorization (P5) | changes enforcement for every request |
+| K5 | The permission catalog's per-permission category flag | authorization (P5) | changes the catalog the descriptions test pins |
+| K6 | `identity.verify_email` and `tenancy.set_merchant_status` extended (billing row, lifecycle history and mirror) | identity (P3), tenancy (P4) | changes two closed phases' functions |
+
+**Rules and tests P10 re-reads before writing any of them** (a build step of its own, whose notes the reviewer may read): P5 plan §7.2 (L1 to L6, the category order) and its planned-footprint tables, §8.5; ADR-16, TA-12, TA-25; the migrations `20261009000100_merchant_lifecycle`, `20261013001000_lock_order`, `20261013001100_authority`, `20261013001200_enforcement`; and the tests `lock-order-guard`, `enforcement`, `session-authority`, `containment`, `merchant-lifecycle`, `privileged-functions`, `function-grants`, `permission-descriptions`, `one-owner`, `ownership-transfer`. Existing tests are extended and never loosened.

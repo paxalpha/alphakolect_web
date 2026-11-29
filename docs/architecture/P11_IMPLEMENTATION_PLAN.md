@@ -1144,3 +1144,73 @@ the register, not by the guard**; the guard run against the then-current tips re
 Ordering confirmed: a transaction ascends 18 → 19 → 20 → 21 → 22; P11 never takes 18, 19 or 22. A P11 command that
 posts to the ledger takes 14, 16 then 20 or 21 (§8.3), so it **never holds a P12 limits lock (22) and never waits for one**.
 
+
+## 22. Revision 7: the owner's answers (29 November 2026)
+
+Source: `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, answered by Mayowa Edward Fadahunsi on **29 November 2026**
+(committed as written, `202a34f`). The owner marked a choice beside each of Q1 to Q14 and signed "**All suggestions are
+accepted. Yes all are accepted**". **This section supersedes every "unanswered" statement elsewhere in this plan**
+(§14.3, §11 step 0, the header, §13); §22.4 lists them.
+
+### 22.1 The answers, as given (E)
+
+| Q | Owner's marked choice | Same as the suggestion? | Effect on this plan |
+|---|---|---|---|
+| Q1 | Cash only; wallet and bank designed, recorded, refused until payouts are approved | yes | P11-6 stands as designed (§5.5) |
+| Q2 | Flat percentage of the amount borrowed, for the whole loan, fixed at approval, never recalculated | yes | P11-3 confirmed |
+| Q3 | Proportional recognition, to the kobo, the last repayment takes the rest | yes | P11-4 confirmed (§5.3) |
+| **Q4** | **"The charge is taken out of the cash handed over (the customer receives less)"** | **NO — differs, and contradicts the sign-off** | **Unresolved: §22.2** |
+| Q5 | Frequency and number of repayments set by the loan package; equal instalments, odd kobo in the last | yes | P11-5 confirmed |
+| Q6 | One running loan per customer | yes | A6 confirmed; the partial unique index (§8.2) |
+| Q7 | Three separate permissions (apply, approve or reject, hand over); one person may hold more if granted; customers apply through staff for now | yes | §6.1 confirmed; **no database "approver ≠ person who hands over" rule** (not chosen) |
+| Q8 | Staff record cash repayments at the office; agents do not | yes | `loans.repay` staff only (§6.1) |
+| Q9 | Early settlement owes the whole interest; an overpayment is refused | yes | §5.2 confirmed |
+| Q10 | No late penalty; overdue shown; staff mark *defaulted* by hand; **write-off is a separate permission, recorded against a new "Bad debts" account that the accountant approves** | yes | **Write-off is now in scope**: P6 submission S-1 to S-3 (§20.1) is needed and `merchant.loans.writeoff` exists; account wording still OPEN-8 (accountant) |
+| Q11 | Fixed-term investment from Collection; interest at maturity; matured amount waits until staff move it back to Collection | yes | P11-10 confirmed (§5.7) |
+| Q12 | No early withdrawal | yes | P11-10 confirmed |
+| Q13 | Staff apply; staff with the approval permission fund it from Collection | yes | §7.1 confirmed (applying and funding under `investments.approve`) |
+| Q14 | All eleven permissions grantable to staff by the business owner, none to agents | yes | P11-13 confirmed; **the owner has accepted the proposed wording as written in the form**; the wording is approved at the level of the form's list (the catalog's description text is still drafted for the owner's sight in the P5/P8 manner at build step 3) |
+
+Still open and **not asked of the owner**: the platform's read of loans (G-8); the platform-wide business calendar and the
+payout rules are not the owner's here.
+
+### 22.2 Q4 — the answer and the sign-off disagree; nothing is inferred
+
+The marked choice for Q4 is the option that takes the charge **out of the cash handed over**, which is **not** the
+suggestion (Collection wallet). The sign-off says all suggestions are accepted. Both cannot hold. The standing rule is
+that an owner's answer is never inferred, so a one-question form is written
+(`docs/business/P11_OWNER_Q4_CLARIFICATION.md`, **unanswered**). Until it is answered:
+
+- **The disbursement command (build step 4) does not start** (it is the only step the charge touches);
+- the plan carries both accountings, so either answer is a change of one function, not of the tables:
+
+| | A: from the Collection wallet (the suggestion; P11-8) | B: out of the cash handed over (the marked choice) |
+|---|---|---|
+| Cash the customer receives | the full principal | principal − charge |
+| What the customer owes (`1300`) | principal + interest | principal + interest (unchanged) |
+| Entries | `loan.disbursed_cash` (Dr 1300 / Cr 1200, principal); `loan.interest_charged`; `charge.loan_application` (Dr 2100 / Cr 4300, the charge) | `loan.disbursed_cash` for the **net** (Dr 1300 / Cr 1200); **`loan.charge_deducted`** (Dr 1300 / Cr 4300, the charge — **a new template, S-6**); `loan.interest_charged` |
+| Refusals | Collection wallet below the charge; office cash below the principal | office cash below the **net**; the charge must be **less than the principal** (a product CHECK: `charge_minor < min_minor`) |
+| Record on the loan | `charge_minor` | `charge_minor`, and the cash actually handed over (`cash_handed_minor = principal − charge`) shown to the customer and on the schedule's first read |
+| P6 submission | none new | **S-6 added to §20.1:** `loan.charge_deducted` v1, Dr `1300` customer / Cr `4300` Loan application charges (asset to revenue, direction as stated; reversed by `ledger.post_reversal` with the disbursement; needs the register's order and P6's review, like S-1 to S-5) |
+
+Under **B** the charge never touches the customer's savings, so BR 7.4 and the Collection locks drop out of the
+disbursement's footprint (§8.3); under **A** they stay. The reviewer should see both before the owner answers.
+
+### 22.3 What the answers change in the plan's gates
+
+- **AC-2** ("OPEN-9 applied exactly as the owner answered Q1–Q10") is **satisfiable for Q1–Q3, Q5–Q10**; **Q4 remains open**.
+- **Step 0 of §11:** the owner's answers (Q1–Q9, Q11–Q13) and the permission wording (Q14) are in, **except Q4**. The reviewer's
+  plan verdict, P6's acceptance of the submission (S-1 to S-4, and S-6 if B), P10's WAT functions on `main`, and the
+  project lead's authorization are still outstanding.
+- **§13's "write-off blocked if Q10 is no"** no longer applies: write-off is wanted; it still waits for P6's submission.
+- **The write-off build step (12)** is now in scope, not conditional.
+- **Hostile validation** (§19) gains: write-off abuse (a write-off of a loan with a large unpaid balance by a single person: the
+  owner chose separate permission and no forced second person; the event and the actor are the control), and a write-off
+  followed by a repayment (refused: terminal state, §4.3).
+
+### 22.4 Statements superseded by this section
+
+§14.3 ("all unanswered"; the table's right-hand column still reads correctly as dependencies); §11 step 0 and step 12 ("only if Q10
+is yes"); §13's "Write-off, if the owner answers Q10 no" row; §19's "Q7's second option" (not chosen); the plan header's
+"unanswered". Each is marked in place.
+

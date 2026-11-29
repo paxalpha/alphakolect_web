@@ -1301,3 +1301,64 @@ on `feat/p12-platform-services` — `P12_IMPLEMENTATION_PLAN.md`; on `feat/p15-i
 **Code in none of them is on this branch**; `main` holds only the TransactPay-era P9. The branch structure is unchanged and
 nothing is rebased or merged by this lane. The earlier pins of §12 and §20.6 (`7a80448`, `ee42e1d`) are **replaced by this table**.
 
+
+## 24. Revision 9: the reviewer's 30 November verdict (register §11 at `9e44a16`)
+
+Source: `CROSS_PHASE_DECISIONS.md` §11 on `feat/p9-paystack` at `9e44a16` (read with `git show`, 2026-11-30). Verdict on P11:
+conditional. Docs only. **Q4 is untouched and stays blocked on the owner** (§22.2): nothing here chooses it.
+
+### 24.1 The repayment split is kept; whether a suspended business may record cash is the owner's question
+
+The two operations of §23.3 stand:
+
+| Operation | Class | Status |
+|---|---|---|
+| `POST …/loans/{loanId}/repayments` — **cash received and recorded by staff** | **S6** (inbound money and its bookkeeping) *proposed* | **its treatment while the business is suspended is an owner question** |
+| `POST …/loans/{loanId}/repayments/from-savings` — **customer wallet (Collection or Target Savings)** | **S5** (refused while suspended) | settled: it moves a customer's wallet on the business's decision |
+| Withdrawals out of savings or an investment into Collection | S5 | settled |
+
+**Whether a billing-suspended business may still *record* a cash repayment is not P11's decision.** It would add one action to
+what the owner's Q13 (11 Nov 2026) allows a suspended business's staff to do (the subscription page, the amount owed, the
+invoices and the wallet's details, "nothing else"). A form is written and **unanswered**:
+`docs/business/P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md` (options: allowed — cash already received must be recordable /
+refused while suspended / not sure; it states the Q13 scope that applies and what each option means for a customer who
+repaid in cash).
+
+**Until the owner answers, the strict S5 refusal stands for both repayment operations.** That is a safe refusal and may not be
+the business's rule. The tests for each answer are written now so neither costs a design change:
+
+| Owner's answer | `…/repayments` (cash) while suspended | Test (CI) |
+|---|---|---|
+| (none yet) | refused as S5; no entry, nothing recorded | refusal test: no ledger row, `1300` unchanged |
+| allowed | accepted; `loan.repaid_cash` and the interest entry posted with the date actually received (WAT cutoff, §21.1); every entry names the actor | a suspended business records cash: accepted and idempotent; a customer or agent audience: `403`; `…/from-savings`: still refused |
+| refused | refused as S5 (as now); recordable on restoration **with the real date received** (the cutoff allows a past date up to today) | refused while suspended; after restoration the same cash recorded with its earlier date: accepted, schedule and interest correct |
+
+P10's table must also say that a staff-recorded receipt of cash already received can be S6 despite its "not an API operation of
+the business" wording; P11 does not assume it (§23.3).
+
+### 24.2 Q4
+
+Unchanged: the owner's marked choice differs from the suggestion and from the sign-off; `docs/business/P11_OWNER_Q4_CLARIFICATION.md`
+is unanswered; the disbursement step does not start; both accountings are carried (§22.2).
+
+### 24.3 Pins refreshed: by path and the commit that last changed it
+
+Per the register (§11, priority 5): documents are pinned **by path and the commit that last changed them**, read on
+2026-11-30. None of these files is in this branch; no branch is restructured or rebased. This table **replaces §23.4's and §20.6's**.
+
+| Lane (tip read) | Path | Last changed by | Relied on |
+|---|---|---|---|
+| P9 `feat/p9-paystack` tip `9e44a16c356a508ae47cac0a9844a0d66ec94043` | `docs/architecture/P9_CROSS_PHASE_CONTRACT.md` | `13f551a` | P11 row: planning-only; reads no payments object |
+| | `docs/architecture/CROSS_PHASE_DECISIONS.md` | `9e44a16` | D-01 to D-11, §9 to §11 |
+| | `docs/architecture/CROSS_PHASE_REVIEW_PACKAGE.md` | `7511faa` | the package's heads (§23.4) |
+| | `docs/architecture/P9_PAYOUT_DEPENDENCY_RECORD.md` | `3433929` | payouts off; the eight conditions |
+| | `docs/architecture/P9_IMPLEMENTATION_PLAN.md` | `0225ce9` | P9-22 |
+| P10 `feat/p10-billing-paystack` tip `655b16893d39346c1e32f3ab9ad65460bb50fd9c` | `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` | `655b168` | **§23.12: `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date` (`STABLE`) and `util.wat_midnight(p_date date) RETURNS timestamptz` (`IMMUTABLE`)**, first migration step 0a — **class (b)**; re-read at this commit: the names are unchanged |
+| | `docs/architecture/SUSPENSION_SEMANTICS.md` | `f5f897f` | categories S1–S11; S11a in force, S11b refused until the owner answers J1 |
+| | `docs/architecture/BILLING_EVENT_REGISTRY.md` | `8acdb88` | event names (P11 produces none) |
+| | `docs/business/P10_OWNER_SUSPENSION_ACCESS.md` | (path only; J1 form) | the owner's Q13 scope as P10 states it |
+| P12 `feat/p12-platform-services` tip `7c5c4f4d132ea9dc72c3456e7c0bf2760a2cb08b` | `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `7c5c4f4` | lock categories and the producer list (P11 "none yet"); **I have not re-read it at this commit for the renumbering of §23.1: the check below** |
+| P15 `feat/p15-infrastructure` tip `db92819` | `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` | `9d9bb3f` | the "P11 maturity-posting function" rows, no grant |
+
+The P12 plan changed since §23.1 read it at `1c1d6df`; the renumbering check against `7c5c4f4` is recorded in §24.4.
+

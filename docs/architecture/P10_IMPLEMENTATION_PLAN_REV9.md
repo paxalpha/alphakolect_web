@@ -1057,3 +1057,16 @@ Further tests: the result is identical when the session `TimeZone` is `UTC`, `Af
 | K6 | `identity.verify_email` and `tenancy.set_merchant_status` extended (billing row, lifecycle history and mirror) | identity (P3), tenancy (P4) | changes two closed phases' functions |
 
 **Rules and tests P10 re-reads before writing any of them** (a build step of its own, whose notes the reviewer may read): P5 plan §7.2 (L1 to L6, the category order) and its planned-footprint tables, §8.5; ADR-16, TA-12, TA-25; the migrations `20261009000100_merchant_lifecycle`, `20261013001000_lock_order`, `20261013001100_authority`, `20261013001200_enforcement`; and the tests `lock-order-guard`, `enforcement`, `session-authority`, `containment`, `merchant-lifecycle`, `privileged-functions`, `function-grants`, `permission-descriptions`, `one-owner`, `ownership-transfer`. Existing tests are extended and never loosened.
+
+**CF-13, what is in P10's tree and what is not.** P10's branch **descends from P9 `7a80448`** (the merge-base, **[V]** `git merge-base`). P9's head is now `cc71cea`: **59 commits ahead of this branch** by `git rev-list` today (the parent counted 49 at `ae3e7cf`), a diff of **7 files, documents only** at the time I checked. **The P9 documents below are therefore not in P10's tree**; P10 reads them with `git show` from P9's branch, and the branch structure does not change and nothing is rebased automatically.
+
+| P9 document P10 relies on | Read at | Used for | In P10's tree? | Class |
+|---|---|---|---|---|
+| `P9_DEPENDENCY_CONTRACT.md` (1100's definition, settlement lifecycles, §2.5, the status table) | `f7cf725` and later heads | D-08's gate; CF-17; R1, R4, R7 | **No** | (a) planning-only, until P9 approves it; then the gate lifts for the dependent work |
+| `P9_CROSS_PHASE_CONTRACT.md` | `ae3e7cf` | the classification of an internal transfer (O-2) | **No** | (a) |
+| `CROSS_PHASE_DECISIONS.md` (§1 to §10) | `cc71cea` | D-01 to D-11, the category map, CF-13 to CF-19 | **No** | (a) |
+| `CROSS_PHASE_REVIEW_PACKAGE.md` | read by the parent, not by P10 | none | **No** | not relied on |
+| P9 code and migrations: `payments.live_wallets`, `reconcile_wallets()`, the wallet read route, the worker harness | `7a80448` | the charge's preconditions | **Yes** | (b) implementation-required; code unchanged since `7a80448` per the parent's check |
+| P6 ledger functions and charts | in `7a80448` | the posting core | **Yes** | (b) |
+
+**What would change this:** any P9 code change after `7a80448` (the impact assessment of §15.3); the approval of P9's contract; the reviewer re-pinning P10 to a head they name. P10 re-pins only to heads the reviewer has seen, in a commit that says so.

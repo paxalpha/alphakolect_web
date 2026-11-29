@@ -30,6 +30,8 @@ The old system's records show one business with 25 collections and 25 remittance
 
 ## Q3. How money moves between wallets, now that the payment provider is Paystack
 
+*(This is the same question as the wallet-flow confirmation form being prepared by the payments team, `P9_OWNER_WALLET_FLOW_CONFIRMATION.md`. Please answer it once, on whichever form you receive first; the other will be marked as answered. The exact sentences are listed in `docs/validation/BUSINESS_RULE_WALLET_WORDING.md`.)*
+
 Your rules say money moves from a customer's Live wallet to the business's, and from the business's to AlphaKolect's (rules
 5.4, 8.2, 10.3). Paystack does not move money between accounts. Inside AlphaKolect these are recorded as entries in the books
 between the two wallets, and no transfer is made at the provider. The balances, the entries and the descriptions are what you

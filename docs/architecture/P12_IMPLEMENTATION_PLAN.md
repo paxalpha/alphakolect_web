@@ -100,7 +100,7 @@ Four kinds, kept apart so the reviewer can see what is binding.
 | D4 | Storage API | S3-compatible: an object-store port over the S3 API (AWS SDK v3, pinned), with **MinIO in local compose and in CI** as the stand-in. | E4; keeps the provider choice open (Q2) without a rewrite. |
 | D5 | Upload path | Two keys. The client uploads to a **quarantine** key through a pre-signed POST policy (`content-length-range`, `Content-Type`, the key fixed by the server). A validation job reads the object, checks size, sniffs the type from the bytes, computes SHA-256, and only then copies it to its final key and marks the row `available`. | A MIME header and a file name are chosen by the client; only the bytes are evidence. |
 | D6 | Signed GET lifetime | 60 seconds by default, never over 300; issued per request after the policy check; `Content-Disposition: attachment`; the signature binds the key and the response headers. | A leaked link is useless almost at once. |
-| D7 | Limit counting | A per-subject, per-window **usage row locked `FOR UPDATE`** inside `create_order`'s transaction; reserve at creation, settle or release when the order ends. | Two concurrent orders must not each pass a limit the pair exceeds. |
+| D7 | Limit counting | A per-subject, per-window **usage row locked `FOR UPDATE`** inside the transaction in which P9 creates the order; reserve at creation, settle or release when the order ends. | Two concurrent orders must not each pass a limit the pair exceeds. |
 | D8 | Outflow versus inflow | **Outflow limits block** (payouts, transfers between wallets) at order creation. **Inflow limits and the maximum balance cannot refuse money** AlphaKolect does not control; they **flag**: the credit is recorded, the business is marked over-limit, verification staff are notified and may restrict outflows until review. The subscription charge (business to platform, P10) is **exempt** from outflow limits. | G7: refusing a bank transfer is not available to us. Q3 asks the owner. |
 | D9 | Template engine | Code-defined templates, one module each, with a zod schema for their parameters, plain text first (HTML arrives with the provider), the version stored in the delivery row; no third-party templating engine. | Smallest surface; typed parameters; snapshot-testable. |
 | D10 | Outbox payloads | Ids and a small allow-listed parameter set only. No personal details beyond the recipient's address, no amounts beyond what the template needs. A guard test over the event catalog, as P7 did for audit summaries (TA-14). | E8; keeps the outbox out of the personal-data retention problem. |
@@ -113,8 +113,8 @@ Four kinds, kept apart so the reviewer can see what is binding.
 |---|---|---|
 | A1 | The email provider offers a signed delivery webhook (delivered, bounced, complained) and an idempotency key on send. | its documentation once chosen. Until then the port treats a send as `accepted`, `rejected` or `unknown`, as P9 does for money. |
 | A2 | The chosen storage supports POST-policy uploads with `content-length-range` and a presigned GET with response-header overrides. | Q2. MinIO and S3 do; others differ. If not, validation after upload (D5) still holds and the size is enforced by the validator. |
-| A3 | `main` merges P9 (Paystack) and P10 before P12's limit check meets `create_order`. | the parent's merge order; §11.2. |
-| A4 | A limit check needs only the business, the direction, the order kind, the amount and the window's totals. | `create_order`'s signature at the pinned commit; Paystack's own account limits are separate and unknown (Q3). |
+| A3 | P9 publishes its hook and dependency contract before anything of P12's limit policy is wired in. | P9's contract; §18.7. |
+| A4 | A limit check needs only the business, the direction, the order kind, the amount and the window's totals. | the hook's contract once P9 publishes it; Paystack's own account limits are separate and unknown (Q3). |
 | A5 | An upgrade request needs no second reviewer (no maker-checker, as OPEN-6's default). | Q6. |
 | A6 | Order volume is small enough that a locked usage row per subject is no contention problem. | the concurrency suite in CI (§9). |
 | A7 | A 30-second poll is acceptable latency for email and notifications. | Q8; the interval is a constant. |
@@ -250,7 +250,7 @@ Registered **disabled**: `kyc_government_id`, `kyc_selfie`, `kyc_proof_of_addres
 
 **4.5.4 Enforcement in payments (E5, D7, D8).** This is the interface P9 and P10 meet (§11.2).
 
-`kyc.reserve_limit(merchant_id, order_kind, direction, amount_minor, order_ref)`: called **inside `payments.create_order`'s transaction**, after the order's own checks and before the order is written. It:
+`kyc.decide_outflow(merchant_id, operation_class, amount_minor, order_ref)` (the exact signatures are in §18 and §20.1; this section keeps the behaviour): called by **P9's order creation, inside P9's transaction**, after the order's own checks and before the order is written. P12 edits nothing in `payments`. It:
 
 1. loads the business's current tier version;
 2. exempts classes the rules name: the **subscription charge** (business to platform, P10) is exempt from outflow limits (D8; Q3 asks the owner). It is the only exemption: any other is a decision for the reviewer, never added in code quietly;
@@ -258,11 +258,11 @@ Registered **disabled**: `kyc_government_id`, `kyc_selfie`, `kyc_proof_of_addres
 4. for an **outflow**, checks per-transaction, daily and monthly totals; if any would be exceeded, **refuses** with a stable error code `LIMIT_EXCEEDED` and the *name* of the limit (never the other limits' values) so the order is not created; otherwise adds the amount to `reserved` and records the reservation against `order_ref`;
 5. for an **inflow** (recorded by `kyc.record_inflow(merchant_id_from_row, amount_minor, event_ref)`, a sibling function that **P9's worker calls from its credit path**, so it is granted to the payments runtime's role (the name comes from the role matrix, D-07), takes the business from the credited row, and is idempotent on `event_ref`), it never refuses: it records the credit against the usage row and, if a limit or the maximum balance is passed, sets the business's `over_limit` flag, writes the audit event and emits `kyc.limit_exceeded` (D8). While `over_limit` is set, outflows beyond the cap `restricted_outflow_minor` (default 0) are refused until a reviewer clears the flag. Clearing is an audited `platform.kyc.review` action.
 
-`kyc.settle_limit(order_ref, outcome)`: when the order ends, a **succeeded** order turns `reserved` into `used`; a **failed or cancelled** order releases the reservation; an `unknown` order (TA-8) keeps its reservation until the provider answers, so a timeout can never open headroom for a second try. Both functions are idempotent on `order_ref`.
+`kyc.settle_outflow(order_ref, outcome)`: when the order ends, a **succeeded** order turns `reserved` into `used`; a **failed or cancelled** order releases the reservation; an `unknown` order (TA-8) keeps its reservation until the provider answers, so a timeout can never open headroom for a second try. Both functions are idempotent on `order_ref`.
 
 A reservation row per order makes the totals **rebuildable**: a nightly check (the scheduler) recomputes each business's day and month totals from the reservations and compares them to the usage rows, as the ledger's projection check does, and alerts on a mismatch.
 
-**What P12 cannot prove alone:** that P9's real payout path calls `reserve_limit`. Payouts are off (`PAYSTACK_PAYOUTS` defaults off on the Paystack branch, PR #13) and the first outflow, the subscription, is exempt. P12 therefore proves the check against `create_order` with the fake provider and a test order kind, and the **integration is a gate item for whichever lane first turns a non-exempt outflow on** (§11.2, §13).
+**What P12 cannot prove alone:** that P9's real payout path calls `decide_outflow`. Payouts are off (`PAYSTACK_PAYOUTS` defaults off on the Paystack branch, PR #13) and the first outflow, the subscription, is exempt. P12 therefore proves the check against `create_order` with the fake provider and a test order kind, and the **integration is a gate item for whichever lane first turns a non-exempt outflow on** (§11.2, §13).
 
 **4.5.5 Reads.** A business's owner and staff with `merchant.kyc.read` (added with the permission list, §6.1) see their tier, the limits that apply, today's and this month's use, and any open request. Platform staff with `platform.kyc.read` list requests and businesses by tier. Limits shown to a business are the business's own only.
 
@@ -326,7 +326,7 @@ Conventions (TARGET_ARCHITECTURE §19, as P9 follows): snake_case, UUIDv7 keys, 
 | `kyc` | `subject_tiers` | the business's current tier version, `over_limit`, `restricted_outflow_minor`, history in `subject_tier_history` | RLS | `assign_tier`, flag functions |
 | `kyc` | `tier_requirements` | tier, code, kind (`document`, `attestation`), `purpose` (nullable), `enabled` | — | migration only |
 | `kyc` | `requests`, `request_items` | the request, its state and lease, requirements satisfied, document ids, decision, reason code, reviewer | RLS | transition functions |
-| `kyc` | `usage`, `reservations` | per business and window (day, month; WAT) `used` and `reserved`; one reservation per order, with state | RLS | `reserve_limit`, `settle_limit` |
+| `kyc` | `usage`, `reservations` | per business and window (day, month; WAT) `used` and `reserved`; one reservation per order, with state | RLS | `decide_outflow`, `settle_outflow` |
 | `support` | `tickets`, `messages` | as §4.6; `message_attachments` link to documents | RLS | ticket functions |
 | `support` | `announcements`, `faqs` | as §4.6; targeting in `announcement_targets` | announcements: audience-scoped | staff functions |
 
@@ -379,7 +379,7 @@ Every new route is declared in the route registry and so enters the **route-pari
 
 1. `Outbox.enqueueWithin(tx, { eventType, merchantId?, payload, dedupeKey })` and the closed `jobs.event_types` catalog (P10, P11, P7 add events through it).
 2. `EmailSender` with the richer result, and the template contract (§4.2, §4.3).
-3. `kyc.reserve_limit` and `kyc.settle_limit` (§4.5.4) called by `payments.create_order` and the order-completion path.
+3. `kyc.decide_outflow`, `kyc.settle_outflow` and `kyc.record_inflow` (§4.5.4, §18, §20.1), called by **P9's** order, completion and credit code; P12 edits none of it.
 4. The documents service's `requestUpload`, `registerSystemDocument` (for P10's invoice PDFs, no client route) and `issueAccess`, and the purpose registry (P11 enables its purpose here).
 5. The scheduler's `jobs.schedules` rows and `runDueTasks()` (P10's billing run and P9's reconciler stay in their own passes in P12; moving them under the scheduler is a later cleanup, not a requirement).
 
@@ -431,7 +431,7 @@ Detail is in §4; this table is the reviewer's checklist. "Lease" means the P9-R
 | The validator crashes mid-file | the row stays `uploaded` | the lease expires; another validates; validation is idempotent (copy then delete, in that order) |
 | The copy succeeds and the delete of quarantine fails | an orphan quarantine object | the 24-hour lifecycle rule and the orphan sweep |
 | A signed URL is requested for a row being erased | refused: the state is not `available` | none |
-| `reserve_limit` fails (a lock timeout) | the order is not created and the caller gets a retryable error | the client retries with the same idempotency key |
+| `decide_outflow` fails (a lock timeout) | the order is not created and the caller gets a retryable error | the client retries with the same idempotency key |
 | An order's outcome is lost | its reservation stays | the order's own `unknown` resolution (TA-8) settles it; the nightly recheck alerts on drift |
 | The scheduler is down | tasks run late, not twice | the first pass after recovery runs each due task once |
 
@@ -478,7 +478,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 | AC7 | A signed read lives at most the configured seconds, is refused after expiry by the store, and every issue leaves exactly one audit event, a sensitive-read event for platform staff | expiry and audit tests (the map's exit: signed URL expiry) |
 | AC8 | The production purpose registry enables no identity purpose; no route, field or table in P12 can hold a BVN, NIN, ID image or selfie | the registry test and a schema scan test over column names |
 | AC9 | Tier versions are immutable; a request moves only through legal transitions; approval changes the tier atomically with its audit event; a reviewer cannot review their own business | KYC tests |
-| AC10 | `reserve_limit` refuses an outflow past a limit with `LIMIT_EXCEEDED`, never refuses an inflow, is exact under concurrency, honours WAT windows, holds for `unknown`, and exempts the subscription kind | the limit-enforcement tests (the map's exit: limit enforcement) |
+| AC10 | `decide_outflow` refuses an outflow past a limit with `LIMIT_EXCEEDED`, never refuses an inflow, is exact under concurrency, honours WAT windows, holds for `unknown`, and exempts the subscription kind | the limit-enforcement tests (the map's exit: limit enforcement) |
 | AC11 | **Revised (D-04):** P12's side of the limits contract (§18) is built and proved against a **contract double** that behaves as P9's hook will; the real call is P9's. AC11 names the open item "P9 hook published and wired" in the closure, with the P9 SHA and the evidence P9 provides | the contract-double suite; §18; P9's own test of its hook |
 | AC12 | A ticket is visible only to its business and the platform staff granted it; internal notes never reach the business | support tests |
 | AC13 | The scheduler runs each due task once across workers; `audit.purge_due` reminds and alerts and deletes nothing | scheduler tests |
@@ -495,7 +495,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 |---|---|---|
 | P5 audit and authorization foundation | closed; `feat/p5-authorization-audit` is an ancestor of `main` (verified) | on `main`, base `031e4db` |
 | P9 payments (the worker pattern, `payments.create_order`, the order states, the webhook pattern) | TransactPay version **merged** in `main`; the **Paystack switch is PR #13, a draft**, head `7a80448` (`feat/p9-paystack`); P9 itself is not formally closed by the project lead | `031e4db` for the merged code; `7a80448` for Paystack assumptions |
-| P10 billing (changes `create_order` for the subscription reservation, P10-14; owns billing notification wording) | plan and work in `feat/p10-billing-paystack`, head `ee42e1d`; unmerged | `ee42e1d` |
+| P10 billing (its reservation change to `create_order` is now a contract request to P9, D-04; owns billing event meaning and wording) | plan and work in `feat/p10-billing-paystack`, head `ee42e1d`; unmerged | `ee42e1d` |
 | P11 loans and investments (a documents purpose for loan papers; loan-decision notifications) | branch `feat/p11-loans-investments` at `63a8b79` carries **no P11 plan yet** (the tree holds P5 to P9 plans only) | `63a8b79` |
 | Email provider and storage provider (E9) | **not chosen** | Q1, Q2 |
 | Paystack's written answer on identity | requested 2026-11-28, **reply awaited** (`docs/business/P9_PAYSTACK_REQUIREMENTS_REQUEST.md` on the Paystack branch) | gates identity collection only |
@@ -504,7 +504,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 
 | Interface | Owner of the change | Other lanes affected | Rule |
 |---|---|---|---|
-| ~~`payments.create_order` gains `reserve_limit`~~ **Superseded (D-04):** P9 publishes a hook in `create_order` and the credit path that calls P12's policy functions (§18) | **P9** owns the hook and every edit to `payments`; P12 owns the policy functions and `kyc.*` | P9, P10 (billing asks P9 for a charge) | P12 edits **nothing** in `payments`. P12 ships the policy side and a **contract double**; the wiring is P9's change, reviewed by both. Re-pin to a head the reviewer has seen once P9 publishes the hook |
+| ~~`payments.create_order` gains `decide_outflow`~~ **Superseded (D-04):** P9 publishes a hook in `create_order` and the credit path that calls P12's policy functions (§18) | **P9** owns the hook and every edit to `payments`; P12 owns the policy functions and `kyc.*` | P9, P10 (billing asks P9 for a charge) | P12 edits **nothing** in `payments`. P12 ships the policy side and a **contract double**; the wiring is P9's change, reviewed by both. Re-pin to a head the reviewer has seen once P9 publishes the hook |
 | `jobs.event_types` and `notifications/rules.ts` | P12 owns; P10 and P11 add rows | P10, P11, P7 | additions by reviewed change; the P12 guard tests apply to them |
 | Documents purpose registry | P12 owns; P10 writes invoices, P11 enables a purpose | P10, P11 | a purpose is enabled only by a reviewed change with its retention class |
 | `worker.ts` | shared entry | P9 (`PaymentsWorker`), P10 (billing run) | P12 adds passes without changing P9's; a test starts the loop with each pass failing in turn to prove one pass's failure does not stop another |
@@ -528,7 +528,7 @@ The order is dependency-first, each step a migration with its tests, or a small 
 | 6 | Documents: purposes, tables, the object-store port, MinIO in compose and CI, upload, validation, signed access, audit, erasure | independent of 3 to 5; needs 1 and 2 for its tasks |
 | 7 | Support: tickets, messages, notes, lifecycle, routes, notifications | needs 4 and 6 |
 | 8 | KYC: tiers, versions, requests, review, `subject_tiers`, reads | needs 4 and 6 |
-| 9 | Limits: `reserve_limit`, `settle_limit`, usage, reservations, nightly recheck, the contract double | needs 8; **no `create_order` edit** |
+| 9 | Limits: `decide_outflow`, `settle_outflow`, usage, reservations, nightly recheck, the contract double | needs 8; **no `create_order` edit** |
 | 10 | Announcements and FAQs | last; can be cut |
 | 11 | Purge reminder task and its two alerts | needs 2 and 4 |
 | 12 | **Removed from P12 (D-04).** The wiring of the limits policy into payments is P9's, as a hook P9 publishes; P12's side is step 9 (policy functions and the contract double) | P9's published hook; reviewer ruling on the contract (§18) |
@@ -700,7 +700,7 @@ Owner column: the phase that owns the control. "P12" means built and tested here
 | C1 | No duplicate notification when an **upstream operation is retried** (e.g. P10 retries a billing step that produces a notice) | A retry, a double click, a crashed-then-restarted job | `Outbox.enqueueWithin` | the upstream step is not idempotent in itself | the same business fact enqueues twice | `dedupe_key` is **required** and must be **derived from the business fact** (invoice id and template, ticket id and message id), never random or time-based; unique `(event_type, dedupe_key)`; a second enqueue returns the first event | one event, one delivery | replay the producer twice, with the first run committed, and again with the first rolled back; a **lint-style guard** that every `enqueueWithin` call passes a key built from ids | Now: `Mailer.dispatch` has no key, so a retried step sends twice. At closure: outbox suite; **P10 must prove its own producer's key** in its tests | P12 + P10, P11 | M / H: retries are normal |
 | C2 | Exactly-once-or-safe-duplicate semantics | A crash between provider accepting and the row updating | the relay | none | the provider sent the mail, the worker died before recording | delivery states `unknown`; retried with the provider idempotency key when available; per-template `duplicate_policy` of `retry` (resets, verification: a duplicate is safe) or `hold` (anything stating money: never auto-retried, a person looks) | no silent loss; at worst one duplicate of a safe template | crash injection between send and record, for each policy | At closure | P12 | M / M |
 | C3 | Two workers | Normal operation | the claim | two replicas | both claim the same row | `FOR NO KEY UPDATE SKIP LOCKED`, lease, unique delivery key | one wins | concurrency suite with N claimers | Now: P9's pattern on `main`. At closure | P12 | M / M |
-| C4 | Limit totals | A user with many parallel requests | `reserve_limit` | a limit of L | N parallel orders each below L whose sum exceeds it | locked usage row, fixed lock order | exactly the allowed number pass; a lock timeout is retryable | N parallel at limit N−1 | At closure; **needs step 12** | P12 + P9, P10 | H / M |
+| C4 | Limit totals | A user with many parallel requests | `decide_outflow` | a limit of L | N parallel orders each below L whose sum exceeds it | locked usage row, fixed lock order | exactly the allowed number pass; a lock timeout is retryable | N parallel at limit N−1 | At closure; **needs step 12** | P12 + P9, P10 | H / M |
 | C5 | Limit totals under `unknown` | A timeout | order end | an order is `unknown` | resubmit to use the headroom | reservation held until the provider answers | refused | timeout case | At closure; step 12 | P12 + P9 | H / M |
 | C6 | Tier changes | Two reviewers | `claim`, `approve` | one request | both decide | lease and state checks | second gets a conflict | concurrent decide case | At closure | P12 | M / L |
 | C7 | Document state | Two validators, or a client calling `complete` twice | validation | none | double copy, delete before copy | idempotent order: copy, then delete; state compare-and-set | one result | double-validate and crash-between cases | At closure | P12 | M / M |

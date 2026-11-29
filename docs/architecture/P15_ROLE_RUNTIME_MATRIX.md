@@ -127,17 +127,34 @@ The signatures below are **those P12 gave**, as recorded in the register (§10.2
 
 | Missing | Owner who must supply it | State |
 |---|---|---|
-| Exact schema-qualified names and argument types of K1–K3 | P12 | requested by the second reviewer assessment; not received |
-| The platform runtime's functions (`jobs.*`: claim, record, purge) with their rows | P12 | not given; the platform role's name stays unapproved |
-| P10's worker functions (charges, decisions) | P10 | none granted until this matrix is approved |
+| P12's `jobs.*` functions (claim, record, purge, enqueue) and which role calls each | P12 | not given; the platform role's name stays unapproved |
+| P10's WAT (West Africa Time) functions: who may execute them (§4B) | P10 proposes; **P15's matrix decides**, not P10 | a conflict, open |
+| P10's billing functions (charges, decisions, restriction rows) | P10 | none granted until this matrix is approved |
 | P11's maturity-posting function | P11 | same |
 | The event-redaction function (plan §12) | P15 with P9 | proposal only |
 | The monitor's counts-only function (plan §9.1) | P15 with P9 | proposal only |
 | `alphakolect_app`'s grants outside `payments` (identity, tenancy, audit, customers, ledger, savings, loans, …) | each owning phase | not enumerated here; the check needs them to prove "effective grants equal the matrix" for the API |
 | `alphakolect_readonly`'s function and table list | P9 / P5 | in §4 in words only |
-| The migrator's and operator's rows | P15 | in §2 and §5 |
+| The migrator's and operator's function and table rows | P15 | in §2 and §5 in words only; no function-level rows |
+| `payments.create_order` and the other P9 functions not yet listed in §4A (P9 lists `create_order` in its contract, item 5) | P9 | to be added from P9's contract |
 
-**Until every row above is present, this matrix is a draft and no statement in it that a role holds only its listed functions is a verified control.**
+**Until every row above is present, effective grants cannot be claimed to equal the approved ones.** Equality is the final assertion of the per-role check (§7.2), and a check cannot assert equality with a list that is missing the API's grants beyond payments, readonly's full function and table list, the migrator, the operator, P12's `jobs.*`, P10's billing functions and P11's maturity function. This matrix is a draft, **not complete**, and no statement in it that a role holds only its listed functions is a verified control.
+
+## 4B. The WAT functions: PUBLIC EXECUTE against this matrix's rule (CF-15, CF-04)
+
+**The conflict.** P10 proposes `PUBLIC` EXECUTE on the West Africa Time (WAT) date and time functions it adds (P10's plan, as the register reports it, §10.2 [U]; this lane has not read the migration, which does not yet exist). This matrix's rule is that **PUBLIC holds no EXECUTE on any function the migrator creates**, so that every grant is explicit and the per-role check can assert equality (`database.sql` makes EXECUTE opt-in through default privileges [V]). The two cannot both stand.
+
+**Where it is decided.** In **this matrix**, not by P10 (the reviewer's order). CF-04 (the WAT functions) is approved with conditions: P10 implements; the migration is reviewed and present on the integration base before any dependent migration; P11 and P12 write none of their own; a clean install applies it first; boundary tests run against the real functions [U, `CROSS_PHASE_DECISIONS.md` §10].
+
+**The two ways to resolve it, and the recommendation [R]:**
+
+| Option | What it means | Effect on the check |
+|---|---|---|
+| **1. Explicit grants (recommended)** | P10 lists the WAT functions and the roles that need them; each is `REVOKE`d from PUBLIC and `GRANT`ed to exactly those roles (the API, and the payments and platform runtimes if their code calls them) | the rule holds without exception; each function gets a row in §4A with its principal |
+| 2. A reviewed exception | The WAT functions are `IMMUTABLE`, take no table access and touch no data, so PUBLIC EXECUTE is harmless in itself; the matrix records one named exception | the check carries a **named exception list** of function names, which a reviewer must approve each time it grows; any function not on the list still fails |
+
+**Recommendation: option 1.** Pure functions still have to be callable by whichever login roles need them, a short explicit list costs nothing, and an exception list is exactly where a later, less innocent function would hide. **Until the project lead and the reviewer decide, the matrix records no exception, and the WAT functions are a missing row (§4A.4).** If a function is genuinely side-effect-free **and** inlined into SQL by the migrator's own definer functions, option 1 may need no runtime grant at all, which P10 must say.
+
 
 ## 5. Credentials per runtime
 

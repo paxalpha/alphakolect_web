@@ -860,3 +860,4 @@ High severity is given where the failure is money fabricated or lost, a credenti
 | HV-3 | No process checks its own database role name at start (H-F10) | P15 proposal | open |
 | HV-4 | No per-role connection limit (H-H2) | P15 proposal, P9-area edit | open |
 | HV-5 | Paystack's webhook retry policy is unverified (§20.6) | owner/P15 reading Paystack's documentation | open |
+| HV-6 | `worker-role.sql` does not list the functions the worker may execute, so an extra EXECUTE grant would pass it (D-07 requires rejecting excess); the revised per-role check is specified in `P15_ROLE_RUNTIME_MATRIX.md` §7 | P15 (spec), P9 area (script) | open |

@@ -1059,3 +1059,81 @@ reviewer has seen, and this lane does not know which they are.
 | §18 "Nothing is created in … `ledger` … (except G-1/Q10 rows owned by P6's review)" | Nothing is created in `ledger`; rows are P6's submission |
 | §12 and §18 pins | Unchanged, flagged unconfirmed (§20.6) |
 
+
+## 21. Revision 4: the consistency pass (register §9 at `f7cf725`)
+
+Source: `CROSS_PHASE_DECISIONS.md` §9 on `feat/p9-paystack` at `f7cf725` (X-1 lock categories, X-2 calendar, X-3 suspension),
+and `SUSPENSION_SEMANTICS.md` on `feat/p10-billing-paystack` at `048936d` (read 2026-11-29; **not confirmed seen by the
+reviewer**, so nothing is built on it). Docs only.
+
+### 21.1 (X-2) One business calendar: West Africa Time, from one database function
+
+**Supersedes assumption A3 and finding G-11.** Every date P11 stores or compares as a *business day* is a **WAT calendar
+date (Africa/Lagos, UTC+1, no daylight saving) computed in the database by the platform's one shared function**:
+
+- a loan's **instalment due dates** (disbursement date + n frequency steps);
+- an investment's **`funded_on` and `matures_on`**, and the test "is it due" in `mature_due`;
+- a repayment's **cutoff**: the date received may not be after today's WAT date nor before the loan's disbursement date; an
+  instalment is **overdue** when its due date is before today's WAT date;
+- the ledger entries' **effective date** for every P11 posting.
+
+P11 **does not create its own date function** (that would duplicate a shared service). It uses the shared function that the
+owners of the calendar publish (P10 and P12 already assume WAT in the database; the register does not name the function);
+**if none is published by the time step 4 begins, P11 asks for one and waits**. It never uses `current_date`, `now()::date`,
+or the application server's clock for a business date (a static guard greps P11's functions for them).
+
+**Tests (CI, crossing the boundary; each runs with the session's time zone set to UTC, to a different zone, and with a skewed
+application clock, to show the result does not depend on them):**
+
+| # | Instant (UTC) | Expected WAT date and result |
+|---|---|---|
+| W-1 | 22:59:59 | same calendar day as UTC: a loan disbursed here has its first weekly instalment seven WAT days on |
+| W-2 | 23:00:00 | the **next** WAT day |
+| W-3 | 23:30:00 | the next WAT day: a disbursement at 23:30 UTC on the 1st is dated the 2nd; its instalments follow from the 2nd |
+| W-4 | 23:30 UTC on the day before `matures_on` (WAT) | the investment **is due** (it is the maturity day in WAT) and `mature_due` matures it once |
+| W-5 | 22:30 UTC on the day before `matures_on` (WAT) | **not due** yet: `mature_due` is a no-op |
+| W-6 | 23:30 UTC | a repayment dated "tomorrow in UTC" but today in WAT is accepted; dated the day after WAT-today is refused |
+| W-7 | 23:30 UTC on an instalment's due day eve | the instalment is not overdue until the WAT day after its due date begins |
+
+**P8's savings cycle still uses `current_date`** and is **not changed by P11**. Any difference between P8's days and this
+calendar (a collection near midnight, a customer repaying from savings on a boundary) is **P14's finding for P8's owner**, not
+P11's to change. P11 records the one place it can show: a repayment from savings is dated in WAT while the savings wallet's
+own cycle days are not.
+
+### 21.2 (X-3, D-05) Withdraw A7; classify every P11 operation against P10's categories once approved
+
+**A7 is withdrawn.** P11 does **not** expect a central middleware to cover its endpoints without per-module code. Every
+operation is classified **explicitly** against P10's `SUSPENSION_SEMANTICS.md` categories **S1 to S11**; an unclassified
+operation is refused or deferred (fail closed), and **P11 adds no `x-while-suspended` extension** until P10's table is
+approved. The table below is **a proposal for that approval**, not a classification in force:
+
+| Proposed category | P11 operations |
+|---|---|
+| **S3** business reads of its records (refused) | `GET` loan products, loan applications, loans (list, one), `overdue`, investment products, applications, investments (list, one) — 11 reads |
+| **S4** business writes (refused) | create or edit a loan product or investment product; create, approve-decide (reject, cancel) an application; **approve a loan application** (creates an unfunded approval; no money moves); **default**; **record a cash repayment** (the business's own books); the three **reversals** (repayment, disbursement, funding) |
+| **S5** customer-visible money movement initiated by the business (refused; **defer**) | **disburse a loan**; **repay from Collection or Target Savings**; **fund an investment** (approval of an investment application); **withdraw a matured investment** into Collection |
+| **S8** business-effect scheduled job (**defer**, unless the reviewer rules otherwise) | `investments.mature_due` and its staff command: interest is what a customer is *paid*, so P11 proposes **defer**, not S7, and asks the reviewer (P10's table says the owning lane argues S7 for pure record-keeping; P11 does not) |
+| **S10** customer reads (allowed; writes refused) | the four customer reads (`GET /v1/customer/loans`, `…/{loanId}`, `/investments`, `…/{investmentId}`); the customer has no write in P11 |
+| S1, S2, S6, S7, S9, S11 | none of P11's operations |
+
+Counts: 31 merchant operations (11 S3 reads, 16 S4 writes, 4 S5 money movements — the write-off, if built, is S4; the
+`maturity` command is counted under S8) and 4 customer reads. **The first point P10's table must settle for P11:** is a
+**cash repayment** recorded by staff S4 (refused for a suspended business) or something the business must still be able to
+do to be paid? P11 proposes **S4** to stay consistent with the owner's rule (BR 10.4) and records it as a question to the
+reviewer, not an assumption. A repayment is a customer paying the business, not a business spending: a refusal there could
+leave a customer's payment unrecorded, which the reviewer may weigh as an S6/S7 argument.
+
+### 21.3 (X-1) Lock categories 20 and 21, checked against the branch tips
+
+| Branch tip | What I read | Result |
+|---|---|---|
+| `feat/p9-paystack` `f7cf725` | the register §9.1 (**20 loans, 21 investments (P11), 22 limits and usage (P12, proposed)**); `P9_IMPLEMENTATION_PLAN.md` ("payments tables are category 18") and `P9_CROSS_PHASE_CONTRACT.md`; `lock-plan.ts` (payments footprints) | consistent: 18 payments; 20 and 21 unused |
+| `feat/p10-billing-paystack` `048936d` | `P10_IMPLEMENTATION_PLAN.md` ("`billing` is lock category 19, after payments (18)") and `…_REV9.md` | consistent: 19 billing; 20 and 21 unused |
+| `feat/p12-platform-services` `c1ef926` | `P12_IMPLEMENTATION_PLAN.md` (its lock text is claim-style, `SKIP LOCKED`, one row; **it does not name a category number at this tip**); the register says P12 claims 22 | no use of 20 or 21 found |
+
+**What this is not:** I did **not** run the lock-order guard (`lock-plan.ts` and its test) against these tips — that is a CI
+or build-time check, and P11 has no migration to run it with. **A2 is therefore confirmed by the documents at the tips and
+the register, not by the guard**; the guard run against the then-current tips remains a precondition of build step 4.
+Ordering confirmed: a transaction ascends 18 → 19 → 20 → 21 → 22; P11 never takes 18, 19 or 22. A P11 command that
+posts to the ledger takes 14, 16 then 20 or 21 (§8.3), so it **never holds a P12 limits lock (22) and never waits for one**.
+

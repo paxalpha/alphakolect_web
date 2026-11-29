@@ -929,7 +929,7 @@ The VAT account and the payout-fee accounts and templates are **not** added by P
 | AC-27 | No P10 migration grants `EXECUTE` to `alphakolect_worker`; grants follow the role matrix |
 | AC-28 | No gated function (§23.5) is built before P9 documents 1100 and resolves P9-35; the ungated work proceeds |
 
-**Questions to the reviewer:** O-1 (where the suspension state lives), O-2 (the posting path for an internal transfer), and whether `7a80448` is a head the reviewer has seen.
+**Questions to the reviewer:** O-1 (where the suspension state lives), O-2 (the posting path for an internal transfer), and whether `7a80448` is a head the reviewer has seen. **[O-1 and O-2 are answered in §23.10; what remains for the reviewer is S11 (SUSPENSION_SEMANTICS.md), the tenancy owners' acceptance of the restriction contract, and confirmation of the P9 head.]**
 
 ### 23.10 The second assessment applied (`CROSS_PHASE_DECISIONS.md` §8 at `ec9c131`)
 

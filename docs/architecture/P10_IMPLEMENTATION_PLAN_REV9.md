@@ -1002,3 +1002,29 @@ Further tests: the result is identical when the session `TimeZone` is `UTC`, `Af
 **Dependencies.** **P11 and P12 depend on this function and this migration as implementation-required (class b)**: they cite `util.wat_date` and its migration, each with a boundary test of its own on its own use. P10 offers the migration as a small unit that can be reviewed and merged ahead of the rest of billing, so P11 and P12 are not held by the charge. P8's cycle days (`current_date`) are not changed by P10; any difference is P14's finding for P8's owner (register §9.2).
 
 **Two items asked for here, already in the plan:** the **owner form for S11** is `docs/business/P10_OWNER_SUSPENSION_ACCESS.md` (J1); only the suspension notice is in force until he answers (§23.11). **P10's recommendation on drawing on pending-settlement money is yes**, against the ledger share, with five conditions (§23.11).
+
+### 23.13 The reviewer's verdict applied (`CROSS_PHASE_DECISIONS.md` §10 at `cc71cea`; P10 class C, no sign-off)
+
+**CF-14, lock categories.** P10 adopts the single category map of register §10.1 and claims no number outside it:
+
+| Category | Owner | | Category | Owner |
+|---|---|---|---|---|
+| 18 payments | P9 | | 24 documents | P12 |
+| **19 billing** | **P10** | | 25 support | P12 |
+| 20, 21 loans, investments | P11 | | 26 schedules and relay state | P12 |
+| 22 limits and policy | P12 | | **27 outbox ingress and dedupe keys: the highest a producer reaches; every producer enqueues last** | P12 |
+| **23 restriction rows (tenancy)** | **P10** | | 28 delivery side | P12 |
+
+**P10 keeps 23; P12 renumbers upward.** Footprints P10 now declares, with the outbox enqueue added (P12's `jobs.enqueue_event`, category 27, always last):
+
+| Function | Footprint |
+|---|---|
+| `billing.settle_merchant`, a charge that **raises a restriction** | `14:NKU`, `18:S`, `19:S`, `19:NKU`, `19:NKU`, **`23:NKU`, `+23`**, `+15`, **`+27`** |
+| `billing.settle_merchant`, a charge that pays and **lifts** a restriction | `14:NKU`, `18:S`, `19:S`, `19:NKU`, `19:NKU`, `23:NKU`, `+15`, `+27` |
+| `billing.settle_merchant`, a charge that pays and changes no restriction | `14:NKU`, `18:S`, `19:S`, `19:NKU`, `19:NKU`, `+15`, `+27` |
+| `billing.run_business` (issues an invoice; the 7-day warning) | `19:NKU`, `+19`, `+27` |
+| `billing.record_fault` (a hold) | `19:NKU`, `19:NKU`, `+27` |
+| `billing.reverse_charge` | as a paying charge, with `+27` |
+| `billing.set_exemption` | `A1:S`, `19:NKU`, `19:NKU`, `+19`, `+27` |
+
+§7's table is read with these additions: the outbox enqueue is the last acquisition of every function that emits an event, so a producer never holds 27 while waiting for a lower category. **P10 declares no footprint for a P9 or P12 function**; P9 declares `create_order`, `record_order` and `record_event` (register §10.1) and P12 declares 22 to 28. Category numbers are not evidence: the guard must pass on the branch tips, and **the guard is not treated as reliable evidence until P-25 is resolved or accepted by its owner**; this plan makes no claim from it.

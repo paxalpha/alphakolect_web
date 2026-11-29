@@ -363,3 +363,42 @@ None is built or run; the signatures are P12's as quoted, and I have not read P1
 | Decisions | `CROSS_PHASE_DECISIONS.md` §8 to §10 on PR #13, at the same head |
 | Sections each relies on | P10: 1100 (§2, provisional; its postings are gated), the hook (§4), the baseline (§8), the lock footprints (§9), the three alternatives (§2.5). P15: the role rows and the check (§5, §6, §6.1), the KYC call chain (§10), the worker assumptions (`P9_CROSS_PHASE_CONTRACT.md` §4) |
 | What invalidates the pin | the reviewer's findings on PR #13 that change code; Paystack's reply; a settlement decision (P9-35); a revision of the register |
+
+
+## 12. Three separate operations, not one generic transfer (reviewer, 30 November 2026)
+
+**Status: recorded for the reviewer. The owner's confirmation of this reading is asked in `docs/business/P9_OWNER_WALLET_FLOW_CONFIRMATION.md` and is unanswered; Paystack's reply is awaited on the points marked.** **No provider-level transfer between dedicated accounts is claimed to exist, and none is claimed to be free.** Paystack documents money leaving the balance only as a transfer to a bank account (`vaTransfer` is false in the adapter, `P9_IMPLEMENTATION_PLAN.md` §16.2). A direct transfer between two dedicated accounts is a question to Paystack, drafted and **unsent** in `docs/business/P9_PAYSTACK_FOLLOWUP_VA_TRANSFER.md`, to be sent only if Paystack's reply to the email sent on 28 November does not settle it.
+
+| | (a) External funding of a customer's dedicated account | (b) Internal customer wallet to an Ajo or merchant destination | (c) Internal business wallet to the platform (subscription) |
+|---|---|---|---|
+| What it is | A person sends a bank transfer to their own account number | A change in AlphaKolect's books between two shares | A change in the books between a business's share and AlphaKolect's |
+| Calls Paystack | **Yes: the only one that does** (notification, then confirmation by Paystack's API) | **No** | **No** |
+| Paystack fee | **Yes: Paystack's own fee on the inbound transfer** | **None** | **None** |
+| Moves between provider accounts | No: money arrives in the one balance | No | No |
+| Owner of the operation | **P9** (external provider-originated credit) | the domain of the destination (P8/P11/P10), through P6's posting core | **P10**, through P6's posting core (O-2, §7) |
+| Does `payments.*` take part | `record_event` posts it | **No** payment order, no provider transaction | **No** |
+| Built today | For a **business's** wallet only (a business's dedicated account); the customer-wallet form is `not-authorized` (OPEN-12, §1 item 12) | **Not built** (customer wallets are off) | Planned by P10; gated by 1100 (§2) |
+
+### (a) in detail: what the books show, none of it assumed
+
+Every figure is **read from Paystack's confirmed transaction**, never typed, estimated or defaulted. A field that is missing or contradicts the others means the transaction is not credited and goes to review (the adapter treats an unclear answer as `UNKNOWN_OUTCOME`; I did not re-read the code path for a **missing fee field** and do not claim its behaviour).
+
+| Item | Source | As built |
+|---|---|---|
+| Gross sent | `amount` of the confirmed transaction, kobo | Read from Paystack's response |
+| Paystack's actual fee | `fees` of the same response, kobo | Read from the response (`feeMinor`), **never the published 1%** (that figure is for preliminary modelling only, P9-34) |
+| Net credited | gross less fee | Credited: Dr 1100 / Cr 2290 for the net, once per transaction |
+| **Deducted or added** | Not stated by Paystack in anything read | **Taken as deducted from the gross** (P9-14): the payer sends the gross, the wallet is credited the net. **Unproven** until a real test deposit (conditions 1 and 4, D2c) and Paystack's reply (item 5 of the sent email). If the fee is added on top by the payer, net equals the amount sent and the entries are the same with different figures |
+| Who bears it | the owner | **Business wallet:** the business (owner Q2, 19 November). **Customer wallet:** the reviewer's reading is the customer; **the owner has not confirmed it** (Q5 of the new form). Either way **no separate fee entry is made**, since the books are credited the net |
+| Settlement state | P9's state, unbuilt | Credited at once, available balance moves at settlement; shown as pending until then. **P9-35, unresolved** (§3) |
+
+**Journal entries (a), as built for a business's wallet:** Dr 1100 (business) / Cr 2290 (business), net, template `wallet.received`. Entries for a **customer's** wallet are **not defined**: they belong with OPEN-12 and P6, and I do not invent account codes here. When defined they must keep the same rule: the net as Paystack states it, credited once, with no fee posted separately.
+
+### (b) and (c): ledger only
+
+| | Entries | Provider call | Fee | Effect on reconciliation (`A + P = Σ + U`, §2.3) |
+|---|---|---|---|---|
+| (b) | The destination domain's, through P6's core, balanced. **P9 does not define them** | none | none | Σ unchanged: a share moves inside one balance. If customer wallets exist, **Σ must include them**, which the reconciler does not do today (it sums business and platform wallets): a P9 change to be made with OPEN-12 |
+| (c) | Business: Dr 5100 / Cr 1100. Platform: Dr 1100 / Cr 4100. **One transaction, two ledgers** | none | none | Σ unchanged |
+
+**Wording the project must correct (reviewer, priority 4).** Any business-rules or plan text describing a wallet-to-wallet movement as if money moved between provider accounts is wrong in the model P9 builds. P9's own text: `P9_IMPLEMENTATION_PLAN.md` §3.5 and §16.6 already say a subscription is a book entry, which agrees; **`BUSINESS_RULES.md` was not read by me for this revision**, so I cannot say where its wording needs changing. The owner's confirmation (Q1 to Q4 of the form) is what lets the documents be reconciled.

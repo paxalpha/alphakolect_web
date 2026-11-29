@@ -340,3 +340,26 @@ Because a definer function runs with its owner's rights, the owner path (the mig
 - **Chain:** removing the owner's `EXECUTE` makes the P9 operation fail closed, not silently skip the limit.
 
 None is built or run; the signatures are P12's as quoted, and I have not read P12's functions. The matrix is incomplete until it lists P12's `jobs.*`, P10's billing functions, P11's maturity function, the API role beyond payments, the read-only role, the migrator and the operator (register §10.2): no one may claim that effective grants equal the approved ones before then.
+
+
+## 11. Pins for P10 and P15, and what their trees lack (CF-13)
+
+**Verified by me [V], 29 November 2026, with `git merge-base` against the remote heads:**
+
+| Lane | Branch and head read | Merge-base with P9 | Behind P9 | Contains P9's code | Lacks |
+|---|---|---|---|---|---|
+| **P10** | `feat/p10-billing-paystack` `3cec97d` | **`7a80448`** (not `ae3e7cf`, not the current P9 head) | 59 commits of this branch's present head | yes: the code at `7a80448` | the dependency contract `P9_DEPENDENCY_CONTRACT.md`, the cross-phase contract `P9_CROSS_PHASE_CONTRACT.md`, the hostile-validation record `P9_HOSTILE_VALIDATION.md`, the status record `P9_STATUS_AND_CLOSING_PLAN.md`, the register `CROSS_PHASE_DECISIONS.md` and everything in it (searched its tree: none present) |
+| **P15** | `feat/p15-infrastructure` `67f2e96` | **`7a80448`** | the same set | yes | the same documents |
+| P11, P12, P14 | `89b29b8`, `1c1d6df`, `8ce7f8b` | `031e4db` (`main`) | the same set and the whole of Paystack's revision | **no**: they lack P9's revision-8 code too | the same documents, and the Paystack adapter, the worker and the migrations |
+
+**What this means.** The code P10 and P15 build against is the code at `7a80448`, and it is **unchanged** in the current P9 head (the commits since are documents only, section 8). **What they do not have is the contract documents**, so a pin to "P9's contract" in their plans points at a file their own tree does not hold. Until a reviewed integration step brings them in (D-11, not yet allowed), each lane records in a commit **which P9 revision it relies on and states that the revision is not in its own tree**; nothing is rebased automatically and no branch structure changes (register §10.5).
+
+**The pins P10 and P15 should record, as P9's proposal for the reviewer to confirm:**
+
+| Pin | Value |
+|---|---|
+| Code | `7a80448022bd88d4c34d99645b4066f0b18aaf9d` (in their tree) |
+| Contract documents | `docs/architecture/P9_DEPENDENCY_CONTRACT.md` on PR #13 at the head the reviewer has seen (sections 1 to 11); **not in their tree** |
+| Decisions | `CROSS_PHASE_DECISIONS.md` §8 to §10 on PR #13, at the same head |
+| Sections each relies on | P10: 1100 (§2, provisional; its postings are gated), the hook (§4), the baseline (§8), the lock footprints (§9), the three alternatives (§2.5). P15: the role rows and the check (§5, §6, §6.1), the KYC call chain (§10), the worker assumptions (`P9_CROSS_PHASE_CONTRACT.md` §4) |
+| What invalidates the pin | the reviewer's findings on PR #13 that change code; Paystack's reply; a settlement decision (P9-35); a revision of the register |

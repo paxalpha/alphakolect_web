@@ -854,3 +854,79 @@ Categories: **A** input hostility; **B** identity, authorization, tenant isolati
 | AC-20 | **A failed hostile test is recorded as a finding** in the closing section with its fix commit; no test is loosened to pass |
 | AC-21 | **Only synthetic data, an isolated database and no provider** are used; no real money, production system, live credential or deployment appears in any test or step |
 | AC-22 | **The accepted residual risks** (Z1, Z3) are listed to the owner in the closing report, not silently carried |
+
+## 23. Revision 10: the cross-phase decisions applied (D-01 to D-11)
+
+**Source:** `docs/architecture/CROSS_PHASE_DECISIONS.md` at P9's `3965061`, read with `git show` on 29 November 2026 **[V]**; **planning-only** (a). It adopts the reviewer's cross-phase verdict: plans may enter formal review; the cross-phase architecture is not approved; nothing is authorized to build. **Where this section conflicts with an earlier section, this section governs**, and the earlier text is amended in separate commits (§23.9). Revision 10 changes the plan only; no code.
+
+### 23.1 Pins (the pin policy, decisions §5)
+
+| Upstream | Pin | Class | Relied on | Would invalidate it | How P10 is told |
+|---|---|---|---|---|---|
+| P9 | `7a80448` | (b) implementation-required, for the objects in `P10_P9_CONTRACT_REQUESTS.md` R2 and R4 | `payments.live_wallets`, the pooled reconciler, the wallet read route | any change to those objects (§15.3) | P9's dependency contract (R5) |
+| P9 decisions | `3965061` | (a) planning-only | `CROSS_PHASE_DECISIONS.md` | a new revision of the register | the parent |
+| P6 ledger | in `7a80448` | (b) | `lock_projections`, `post_template_locked`, `post_reversal_locked` | a change to their signatures or to 1100's `non_negative` | the parent |
+
+**P10 re-pins only to heads the reviewer has seen.** `7a80448` is the P9 head P9's plan §16.14 and the DVA research cite; if the reviewer has not seen it, P10 treats it as provisional and says so. The "P10 head `ee42e1d`" in §0 records where this revision began; it is not a dependency. The head of this PR at report time is stated in the report, and is the only SHA a reader should take for P10's plan.
+
+### 23.2 Concurrency, by job and by operation (D-01)
+
+**No universal single-worker claim is made anywhere in this plan.** Rev 8's "one billing worker process at a time" is void, and §21.4's "several worker processes are safe" is replaced by this table: safety is shown per operation, in CI, against database state. **Temporary precaution (D-01):** until these tests pass, P15 may run the billing workload as one instance with stop-then-start releases. That is an operational limit on one workload, not the architecture.
+
+**The claim, stated.** P10 has no lease because no unit of work outlives one transaction. The claim is **the row lock inside the transaction**: `FOR NO KEY UPDATE SKIP LOCKED` on the business's billing row for the run; the business's row plus the projections for a charge. A worker that dies loses its locks with its transaction, so no expiry is needed.
+
+| Operation | Competing-workers behaviour | Duplicate delivery | Interrupted run | Database state asserted by the test |
+|---|---|---|---|---|
+| `run_business` (issue a date) | Two workers over ten due businesses claim **disjoint** sets by skip locked; every business processed once | The same business and date again: the primary key refuses a second row | Kill mid-transaction: no period row, `next_billing_on` unmoved; next pass issues it | one `periods` row per business and date; `next_billing_on` advanced exactly once; no business processed twice or missed |
+| `settle_merchant` | Two workers on **one** business: the second waits, then finds the invoices paid | Same period twice (run, sweep, pay-now at once) | Kill between the two postings: nothing | exactly one `subscription.paid` and one `platform.subscription_received` entry per `(merchant, billing_on, charge_seq)`; invoice `paid` once; balances moved once; state consistent |
+| `settle_merchant`, different businesses | Run in parallel, serialized only on the platform rows | n/a | One killed, others unaffected | each paid once; platform 1100 equals the sum |
+| `pay_now` | Same business, same `Idempotency-Key` twice | Returns the first answer | Interrupted request: retry returns the real outcome | one charge; one stored answer |
+| `record_fault` | Two workers faulting one invoice | Counter increments under the row lock, never lost | Killed after rollback: the fault is recorded by the next fault | `fault_count` equals the number of distinct faults; held at three |
+| hold retries, `verify_charges` | Read-mostly; a finding written once per cause | Same finding again updates, not duplicates | Killed: nothing partial | one finding row per cause |
+| `reverse_charge` | Against the sweep and a second reversal | Same reversal key twice | Killed mid-way: both entries or neither | both entries reversed once or neither; invoice reopened once |
+| `set_enabled`, exemptions | Against a charge | Repeated | Killed | serialized per §7; no half state |
+
+**Two attempts on one subscription and period** is the settle row above: the assertion is on the ledger and the invoice, not on a process exit code. Every row is a test in `test:concurrency` or the db suite, run in GitHub Actions on the exact head (hostile rows W1 to W3 are the same scenarios).
+
+### 23.3 Billing events (D-03)
+
+P10 owns what a billing event means; P12 persists and delivers; P15 runs delivery. The draft registry is `BILLING_EVENT_REGISTRY.md` (names, versions, dedupe identity, payload, content requirements). Rev 9 §12's activity-record events remain audit records. **Neither plan is final until P12's registry matches** (names, versions, identities). P10 writes to P12's outbox only through P12's published interface, in the same transaction as the state change; until it exists, no billing notification is sent.
+
+### 23.4 Suspension (D-05)
+
+Semantics and the operation-category table are in `SUSPENSION_SEMANTICS.md`: business-wide; API and jobs; default fail closed (blocked, or deferred); the next operation boundary; in-flight transactions complete; money arriving is never blocked; what a suspended business may read. **Rev 9 §8's rule that every operation of every lane gains `x-while-suspended` is amended:** the extension is **not required of other lanes until the table is approved and published**, and the registry's build check turns on only then. **Open point O-1 for the reviewer:** suspension state lives in billing's table, not P4's status (P4's holds only `pending_verification`, `active`, `deactivated`); the semantics document explains why and offers the alternative.
+
+### 23.5 Account 1100 and P9-35 (D-08)
+
+P10 does not infer what 1100 means. **The gate covers exactly the work that posts to, relies on or changes 1100:**
+
+| Gated until P9 documents 1100 and resolves P9-35 | Proceeds now |
+|---|---|
+| `settle_merchant`, its sufficiency check, `pay_now`, the sweep, `reverse_charge`, the upcoming charge's `walletShort`, `verify_charges`' reconciliation against 1100 | the billing schema, prices, custom prices, agent counting, billing dates and the run, the trial, invoices and periods, lifecycle and `verify_email` changes, exemptions, the switch and approvals, the suspension *mechanism* (flag, read function, classification), the event registry, the P6 submission, and the read routes that do not show a balance |
+
+**Decision P10-38 (rev 9 §17: a confirmed, unsettled share may be charged) is withdrawn as a decision and recorded as a hypothesis.** It depends on what 1100 holds before settlement, which P9 defines (request R1). Owner question H6 stays on the form but is unasked until P9 answers. Build steps 4 and 6 (§16) split accordingly: the gated functions wait; the rest does not.
+
+### 23.6 Payment orders and the credit path (D-04)
+
+P10 does not edit `payments.create_order` or the credit path. The reservation (rev 8's P10-17 and P10-14) is **withdrawn**, not moved (`P10_P9_CONTRACT_REQUESTS.md` §1). A subscription posts through the ledger core as an internal book entry; request R3 asks P9 to confirm that this is outside "financial credit posting". **Open point O-2 for the reviewer:** is an internal transfer between two shares P10's to post, or must it go through a P9 interface?
+
+### 23.7 Chart and templates (D-06)
+
+The VAT account and the payout-fee accounts and templates are **not** added by P10's migration. They are a submission to P6 (`P10_P6_CHART_SUBMISSION.md`) with their accounting meaning, direction, reversal and order. Rev 9 §6.3's "a new platform account the migration adds" and §11.2's "a new account and templates" are amended to say so. VAT posting uses explicit lines through `post_entry_locked` unless P6 extends templates.
+
+### 23.8 Grants (D-07)
+
+**P10 grants nothing to `alphakolect_worker`** in this plan. Its worker-only functions (`settle_merchant`, `record_fault`, `run_business`, hold retries, `verify_charges`) have their `EXECUTE` privilege assigned **to the role the D-07 matrix names, after the matrix exists** (P15 with P9). Until then tests call them as the migration owner and a test role, and the privilege tests of §13 (W7, Y3) assert the **absence** of grants to the application role. P10 owns the grants for its own functions once the matrix exists; it asks P15 which runtime runs the billing tasks (the D-02 split) and does not assume `alphakolect_jobs`.
+
+### 23.9 Acceptance criteria added
+
+| # | Criterion |
+|---|---|
+| AC-23 | Every row of §23.2's table is a CI test asserting database state (periods, entries, invoices, counters), run on the exact head; **no document or test claims a universal one-worker rule** |
+| AC-24 | The suspension semantics and the classification table are approved before any other lane is required to classify; the registry's build check turns on only after |
+| AC-25 | The event names, versions and dedupe identities match P12's registry; no billing notification is sent before P12's outbox interface exists |
+| AC-26 | No P10 commit modifies `payments.create_order`, the credit path, the chart or the templates; chart additions arrive only through P6's accepted submission |
+| AC-27 | No P10 migration grants `EXECUTE` to `alphakolect_worker`; grants follow the role matrix |
+| AC-28 | No gated function (§23.5) is built before P9 documents 1100 and resolves P9-35; the ungated work proceeds |
+
+**Questions to the reviewer:** O-1 (where the suspension state lives), O-2 (the posting path for an internal transfer), and whether `7a80448` is a head the reviewer has seen.

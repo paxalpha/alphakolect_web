@@ -1,6 +1,6 @@
 # P13 implementation plan — frontend
 
-**Status: revision 1, DRAFT for the independent reviewer (2026-11-28). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
+**Status: revision 2, DRAFT for the independent reviewer (rev 1: 2026-11-28; rev 2: cross-phase decisions D-05 and D-09 applied, §17 and §18 added). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
 
 | | |
 |---|---|

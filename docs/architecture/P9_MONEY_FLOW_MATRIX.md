@@ -233,3 +233,18 @@ test marked W, D, R and A, run as before against the FakeProvider.
 
 **Unproven against Paystack.** Every row that depends on Paystack's own answers rests on its documentation: plan §16.4 lists the twelve conditions,
 and the first two (a test deposit through Paystack's demo bank app, and the sandbox suite) are the first to run.
+
+
+## 9. Three separate operations (30 November 2026)
+
+Added at the reviewer's request. The scenarios above treat money arriving in a wallet and money leaving it; the reviewer asks for three **separate** operations, not one generic transfer. The full tables, the fee fields and the journal entries are in `P9_DEPENDENCY_CONTRACT.md` §12; the scenarios and what proves them are here. **No provider-level transfer between dedicated accounts is claimed to exist or to be free**, and the owner's confirmation of this reading (`docs/business/P9_OWNER_WALLET_FLOW_CONFIRMATION.md`) is unanswered.
+
+| ID | Operation | Expected | Calls Paystack | Paystack fee | Proved by |
+|---|---|---|---|---|---|
+| O1 | **(a)** a customer's external funding through the customer's dedicated account | Notification stored (signed), confirmed through Paystack's API, credited **once**, net of the fee Paystack states, in the amount Paystack states; settlement shown as pending until settled (unbuilt, P9-35) | **Yes, the only one** | **Yes, read from the response, never assumed** | For a **business's** wallet: the rows B14 to B16, E7 (§8). For a **customer's** wallet: **not built, not proven** (`not-authorized`, OPEN-12) |
+| O2 | **(b)** an internal customer wallet to an Ajo or merchant destination | Entries by the destination domain through P6's core; balanced; one transaction | **No** | **None** | **Not built; no test.** Needs customer wallets (OPEN-12) and P8b/P11; the reconciler's sum must then include customer wallets |
+| O3 | **(c)** an internal business wallet to the platform (subscription) | Dr 5100 / Cr 1100 (business) and Dr 1100 / Cr 4100 (platform), one transaction, two ledgers | **No** | **None** | P10's tests, when built; P9 owns none of it (O-2). The pooled sum is unchanged by it (contract §7) |
+| O4 | A request that treats (b) or (c) as a provider transfer | Refused: no provider call is made for an internal movement; `vaTransfer` is false and the adapter refuses a transfer between accounts | **No** | **None** | `vaTransfer` is false (plan §16.3). **I found no test cited for this refusal and did not read one: a gap [R: a test that an internal movement makes no provider call]** |
+| O5 | A funding whose fee field is missing or inconsistent | Not credited; reviewed, never credited from an assumed fee | Yes (the confirmation) | not assumed | **Not verified by me**: the adapter's handling of a missing `fees` is for the reviewer to confirm in the code and test. Listed as a gap [R: a test that a response without a fee is not credited] |
+
+**Unproven against Paystack (unchanged):** whether the fee is deducted from, or added to, the gross; whether a direct transfer between dedicated accounts exists or is free; whether the customer can bear the fee in this flow. All three wait for Paystack's written reply and a real test deposit (D2c).

@@ -846,3 +846,28 @@ P12 owns persistence, retry and delivery of any event and the template engine. T
 | Payments (P9) | none requested | if P9 wants a deposit or payout notice it supplies the event |
 
 Adding a row to this registry is a **reviewed change** touching `jobs.event_types` and `notifications/rules.ts`, with the guard tests of §9 applying to it.
+
+
+## 20. Runtime identity and the inputs P12 gives the role matrix (revision 3, decisions D-02, D-07)
+
+**Principle approved by the reviewer:** one reviewed worker image, separately configured runtime instances with separate identities and credentials. P15's split into a **payments runtime** (Paystack key) and a **platform runtime** (mail and storage credentials) is accepted as a principle; the role names, including `alphakolect_jobs`, are **not** approved until P15's role and runtime matrix exists. **This plan names no worker role and grants nothing to `alphakolect_worker`.** Every grant below is written against a placeholder, *platform runtime role*, and becomes real only after the matrix.
+
+**P12's inputs to the matrix** (for P15 to merge into its document; P12 owns the grants for outbox and relay, D-07):
+
+| P12 pass | Functions it calls (all new, all SECURITY DEFINER, none reads a tenant table directly) | Credentials it needs | Runtime |
+|---|---|---|---|
+| Relay: claim and dispatch events | `jobs.claim_events`, `jobs.record_event_dispatched` | none beyond the database | platform |
+| Delivery: send email and record the result | `jobs.claim_deliveries`, `jobs.record_delivery_result` | mail provider key | platform |
+| Documents: validate, copy, erase, expire | `documents.claim_validation`, `record_validation`, `claim_erasure`, `record_erased`, `expire_uploads` | storage key (separate from the API's) | platform |
+| Scheduler and retention purges | `jobs.claim_schedule`, `record_schedule_run`, the purge functions of §4.7 | none | platform |
+| Purge-reminder logic | one narrow read of P5's purge request and handover state, then enqueue | none | platform |
+| Nightly KYC recheck | `kyc.recheck_usage` | none | platform |
+| Limit calls from payments | `kyc.decide_outflow`, `settle_outflow`, `record_inflow` (§18) | none | **payments** runtime gets EXECUTE on these three and on nothing else of P12's |
+
+**What P12 asks the matrix to forbid:** the platform runtime holds no `payments` function and no ledger or tenant-table privilege; the payments runtime holds no mail or storage credential and no `jobs`, `notifications` or `documents` function; the API role holds none of the worker functions; the worker image never receives the API's database credentials, and the API refuses worker credentials in production (P9 ruling 4).
+
+**Negative tests P12 supplies (D-07, "reject excess, not only confirm sufficiency"):** for each role in the matrix, a test that every P12 function **outside** its row is denied and every table privilege is absent; a test that the platform runtime cannot call the three `kyc` limit functions and the payments runtime cannot call the relay; a catalogue test that no function of §20's table is granted to `PUBLIC`. These run in CI once the roles exist and are listed in AC14.
+
+**The purge reminder.** P12 owns the reminder **logic and policy** (when it is due, the two alerts, their wording and the registry rows of §19); P15 owns only the transport that executes delivery (D-10). The purge itself stays an operator command (§4.7).
+
+**Until the matrix exists:** P12's migrations create the functions and **grant them to no runtime role**; tests call them through the migrator or a test-only role created by the test harness, never through `alphakolect_worker`. The first grant is a small reviewed commit after the matrix is approved.

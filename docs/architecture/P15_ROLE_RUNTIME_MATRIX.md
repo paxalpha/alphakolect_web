@@ -40,6 +40,7 @@ Each lane writes its own rows in `infrastructure/worker-duties.md`; this table i
 | Billing charges and decisions | P10 | Payments (one instance for now, D-01) | functions P10 proposes; **none granted until this matrix is approved** | Paystack only to pay out; a subscription payment is a book entry |
 | Investment maturity posting | P11 | Payments [R: it posts money and needs no provider] | a function P11 proposes | none |
 | Outbox relay and delivery, notification expiry, scheduled reminders, retention of terminal outbox rows, orphan document expiry | P12 | Platform | `jobs.*` functions P12 proposes | SMTP, storage |
+| Outflow and inflow policy decisions: decide an outflow, settle it, record an inflow (the KYC and limits policy) | P12 (called on P9's payment path, D-04) | **Payments** [U: P12's plan, PR #16 §20; a proposal until P12 and P9 agree the contract] | `kyc.decide_outflow`, `kyc.settle_outflow`, `kyc.record_inflow` [U], and **nothing else of P12's** | none |
 | Redaction of finished stored provider events (plan §12) | P15 / P9 area | Payments (the table belongs to `payments`) unless the project lead decides otherwise (Q-L8) | one definer function | none |
 | The monthly audit purge | P5 | **Neither.** The operator machine (`AUDIT_PURGE.md`) | migrator | none; P12 owns the reminder logic, P15 only the alert transport (D-10) |
 
@@ -51,7 +52,9 @@ Each lane writes its own rows in `infrastructure/worker-duties.md`; this table i
 
 **`alphakolect_readonly`**: SELECT on `live_wallets`, `provider_transactions`, `receipts`, `payment_orders`, `reconciliation_findings` by policy; **no grant on `provider_events`**.
 
-**`<platform-role>`** [proposal]: EXECUTE on the `jobs.*` relay functions P12 names and nothing in `payments`; no table privilege; no create right. P12 supplies the list; this document records it when approved.
+**`alphakolect_worker`, the additional P12 rows [U]:** P12's plan (PR #16, §20) requires the **payments runtime** to execute three more functions, `kyc.decide_outflow`, `kyc.settle_outflow` and `kyc.record_inflow`, and nothing else of P12's. These are **proposals, not grants**: they come from P12's plan and are not re-read here, no migration may grant them until this matrix is approved (D-07), and the P9/P12 contract of D-04 (what is evaluated, staleness, fail closed when the policy is unavailable) must exist first. If approved, the worker's list in the check becomes the ten payments functions **plus these three**, and no other `kyc.*`, `jobs.*` or other-schema function.
+
+**`<platform-role>`** [proposal]: EXECUTE on the `jobs.*` relay functions P12 names and nothing in `payments` **and none of the three `kyc.*` functions above**; no table privilege; no create right. P12 supplies the list; this document records it when approved.
 
 **The rule every row obeys:** a function is executable by a role only if this document lists it for that role. PUBLIC has no EXECUTE on any function the migrator creates (`database.sql` default privileges) [V].
 

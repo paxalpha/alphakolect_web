@@ -56,3 +56,13 @@
 3. In particular the two points that go beyond a data change: the **new outcome `'restricted'`** (K4) and the **second call shape for jobs** (§3.3).
 
 **Not asked:** any change to `set_merchant_status`'s status values or to who may deactivate a business.
+
+## 6. The exact contract (X-11; plan rev 9 §23.15)
+
+The phrase "gains one input" in §2 meant **data read inside the function, not an argument**. Stated exactly:
+
+- `tenancy.assert_authority(p_session_id uuid, p_permission text) RETURNS text` keeps **the same signature**. **No overload and no default argument is added.** It reads the permission's operation category (the catalog column of K5) and the merchant's active restrictions (K1) internally.
+- It returns `'ok'`, `'unauthenticated'`, `'forbidden'` and the new `'restricted'`.
+- **Jobs** call a separate `tenancy.is_category_blocked(p_merchant_id uuid, p_category text) RETURNS boolean` (`STABLE`, definer, no `PUBLIC`), which `assert_authority` also calls, so the decision logic exists once.
+- **The 49 call sites** each test `<> 'ok'` and refuse `'restricted'` unedited; the scan test of §4 enforces the form.
+- **The race:** a request that passed its check before a restriction committed completes (TA-12); one whose write function re-checks after the commit is refused; the next request is refused. Nothing waits on the restriction row.

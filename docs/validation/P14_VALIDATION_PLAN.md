@@ -139,6 +139,8 @@ says what the lane holds as read; nothing from a branch other than `main` is cou
 | P15 infrastructure | `origin/feat/p15-infrastructure`, PR #19 | `67f2e96e601c396701d8806c2ad61e5354ba1e5a` | `feat/p9-paystack` | Documents plus the P9 content as of `7a80448` |
 | The earlier P10 plan | `origin/feat/p10-billing`, PR #12 | not pinned | n/a | Superseded by PR #14 |
 
+**Refreshed 30 November 2026 by path and last-change commit: see `DEPENDENCY_PINS.md`, which supersedes the head column of this table** (P9 `9e44a16`, P10 `655b168`, P11 `8c204b9`, P12 `7c5c4f4`, P13 `397b3cb`, P15 `db92819`).
+
 **Ancestry fact (CF-13), verified by me:** P10 (`3cec97d`) and P15 (`67f2e96`) both descend from P9 `7a80448`, **not** from
 `ae3e7cf`. Merge-base with `ae3e7cf` is `7a80448` for each; each is **49 commits behind** `ae3e7cf` (P10 109 commits ahead of it,
 P15 41 ahead). The 49 commits change six files, **all under `docs/`**. So the current P9 contracts and documents are **not in P10's

@@ -275,7 +275,7 @@ A fault (step 7's exception) is recorded by a second, separate transaction, `bil
 - **A reservation is not needed** (rev 8 P10-17 is void): nothing is in flight to reserve against.
 - **Edges that have tests:** a balance of exactly N pays and leaves zero; a balance of N minus one kobo takes nothing; two months owed with a balance covering one takes neither.
 
-**Settled or not (P9-35, decision 2 of the review).** The balance is the books' 1100, which P9 credits when it confirms a deposit, before Paystack settles it. A charge between two books' shares moves no Paystack money, so it may use a confirmed, unsettled share **[R]** (§17, P10-38; the owner is told in H6). The platform's share, once credited, is AlphaKolect's revenue sitting in the pooled balance; sending it to a bank is a payout, which is off.
+**Settled or not (P9-35, decision 2 of the review).** The balance is the books' 1100, which P9 credits when it confirms a deposit, before Paystack settles it. A charge between two books' shares moves no Paystack money, so it may use a confirmed, unsettled share **[R]** (§17, P10-38; the owner is told in H6). The platform's share, once credited, is AlphaKolect's revenue sitting in the pooled balance; sending it to a bank is a payout, which is off. **[Withdrawn as a decision by §23.5: what 1100 holds before settlement is P9's to define (D-08); this is a hypothesis until then.]**
 
 ### 6.5 What triggers a charge
 

@@ -986,6 +986,61 @@ One suite, run in CI against the real database and the stand-in provider, that e
 
 Each producer's own suite (P10, P11, P7) must show that a **retried business step** produces the same deduplication key (RC-4's precondition) and that a **rolled-back step** produces no event (RC-2's converse). P14 validates the producer-consumer contract across lanes.
 
+### 19.6 The shared envelope table (register §10.3, CF-16)
+
+One table that P10 and P12 agree for **every** billing event. **Everything marked "proposed" is P12's proposal and is not agreed until P10 confirms it in its registry**; P12's test that wrong types are rejected is written only against the confirmed types.
+
+**Envelope (every event, set by the producer's call to `jobs.enqueue_event`):**
+
+| Field | Type | Null | Rule |
+|---|---|---|---|
+| `event_type` | text, `<domain>.<subject>.<event>.v<N>` | no | must exist in `jobs.event_types`; unknown name rejected (RC-2) |
+| `merchant_id` | uuid | no for tenant events | taken from the producer's row, never an argument the caller chooses freely |
+| `dedupe_key` | text | no | the producer's key (§19.3), stable across retries |
+| `subject_ref` | text | no | cleartext, not hashed: an invoice is `<merchant_id>:<billing_on>`; a business is `<merchant_id>` |
+| `sequence` | integer ≥ 1 | yes | cleartext: `charge_seq` for `invoice.paid`, `invoice.held`, `charge.reversed`; `suspension_seq` for `subscription.suspended`, `subscription.restored`; **null** for `charge.upcoming`, `invoice.issued`, `invoice.waived` |
+| `payload` | jsonb | no | exactly the fields below; **an unknown producer field is rejected at enqueue**, a missing required field is rejected, a wrong type is rejected (RC-6, RC-7); **consumers ignore unknown fields** and may reject an unknown version |
+| accepted versions | `v1` only | | a new shape is a new version added to the catalog by a reviewed change |
+| event id | uuid (UUIDv7) | no | assigned by the outbox; **never supplied by the producer** |
+
+**Payload fields, exact types (proposed; dates are `YYYY-MM-DD` WAT strings, amounts are integer kobo, keys snake_case):**
+
+| Event | Field | Type | Required | Null |
+|---|---|---|---|---|
+| `billing.charge.upcoming.v1` | `merchant_id` | uuid | yes | no |
+| | `billing_on` | date | yes | no |
+| | `price_band` | text, one of the band codes P10 lists | yes | no |
+| | `agents_estimate` | integer ≥ 0 | yes | no |
+| | `price_minor` | bigint ≥ 0 | **yes** | **yes, null exactly when `awaiting_price` is true** (P10-N2) |
+| | `awaiting_price` | boolean | yes | no |
+| `billing.invoice.issued.v1` | `merchant_id`, `billing_on` | as above | yes | no |
+| | `price_list_version` | integer ≥ 1 (**type to be confirmed by P10**) | yes | no |
+| | `price_band` | text | yes | no |
+| | `agents_counted` | integer ≥ 0 | yes | no |
+| | `price_minor` | bigint ≥ 0 | yes | no |
+| `billing.invoice.paid.v1` | the `issued` fields plus `paid_on` | date | yes | no |
+| | `charge_seq` | integer ≥ 1 | yes (P10-N1) | no |
+| `billing.subscription.suspended.v1` | `merchant_id` | uuid | yes | no |
+| | `suspension_seq` | integer ≥ 1 | yes | no |
+| | `total_owed_minor` | bigint ≥ 0 | yes | no |
+| | `months_owed` | integer ≥ 1 | yes | no |
+| `billing.subscription.restored.v1` | `merchant_id`, `suspension_seq` | uuid, integer ≥ 1 | yes | no |
+| `billing.invoice.held.v1` | `merchant_id`, `billing_on` | as above | yes | no |
+| | `reason_code` | text, one of the codes P10 lists | yes | no |
+| | `charge_seq` | integer ≥ 1 | yes (P10-N1) | no |
+| `billing.charge.reversed.v1` | `merchant_id`, `billing_on` | as above | yes | no |
+| | `amount_minor` | bigint > 0 | yes | no |
+| | `charge_seq` | integer ≥ 1 | yes (P10-N1) | no |
+| `billing.invoice.waived.v1` | `merchant_id`, `billing_on` | as above | yes | no |
+
+**Producer function and EXECUTE.** The producer is a **P10 definer function** (owned by the migrator) that calls `jobs.enqueue_event(...)` as its last statement (lock category 27, §5.1). **P10 names each function** (name pending P10); the EXECUTE on `jobs.enqueue_event` is held by the owner path only, consistent with §20.1: **no runtime role is granted it**. P10's functions are listed in the matrix's P10 rows; `jobs.enqueue_event`'s `proacl` holds no `PUBLIC` entry. A producer that is not a listed definer function is refused by privilege. A test proves a runtime role and `alphakolect_app` are refused, and that each P10 function can enqueue only its own eight types (the catalog row names the allowed producer).
+
+**P12's own events** (§19.1) follow the same envelope; their payload types are in the P12 catalog migration and are listed in the build step's first commit.
+
+### 19.7 P11 and the platform runtime (questions, not accepted)
+
+P11's plan (`89b29b8`, `P11_IMPLEMENTATION_PLAN.md`) states **no events**, so P12 lists P11 as no producer (§5.1). It records two requests of P12: notices of due and overdue instalments (using `GET /v1/merchant/loans/overdue`), and a nightly run of `ledger.verify_projections` and `loans.verify_balances` "P12's obligation". P12 has accepted neither. **Questions to P11 and the reviewer:** (1) will P11 state events (and their lock footprint) for due and overdue notices, in which case they join §19 as P11-owned rows, or is the notice deferred; (2) the nightly verification calls ledger and loans functions that read tenant data, and the role matrix gives the platform runtime no such privilege; who runs it, under which role, and does P12 only schedule and alert on a result, or is it P6's and P11's own job?
+
 ## 20. Runtime identity and the inputs P12 gives the role matrix (revision 3, decisions D-02, D-07)
 
 **Principle approved by the reviewer:** one reviewed worker image, separately configured runtime instances with separate identities and credentials. P15's split into a **payments runtime** (Paystack key) and a **platform runtime** (mail and storage credentials) is accepted as a principle; the role names, including `alphakolect_jobs`, are **not** approved until P15's role and runtime matrix exists. **This plan names no worker role and grants nothing to `alphakolect_worker`.** Every grant below is written against a placeholder, *platform runtime role*, and becomes real only after the matrix.

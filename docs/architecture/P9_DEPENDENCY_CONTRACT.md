@@ -577,3 +577,33 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 **Three functions have no grant by design** (`request_customer_wallets`, `create_order`, `template_accounts`). **The matrix must list them as having no runtime grantee, and the check (§6.1) must fail if any runtime role can execute them.** That is the answer to X-05's "`payments.create_order` is missing": it belongs in the matrix as **no runtime role, caller P9's own entry point**, so that "missing" and "ungranted by design" can be told apart.
 
 **Not in the table:** P12's `kyc.*` functions (the three P9 will call, §10), which P12 owns; and P6's posting core, which the P9 functions call.
+
+## 17. Pins refreshed from `git log -1 --format=%H -- <path>` (X-20)
+
+**Verified by me [V], 30 November 2026, on `feat/p9-paystack`, each from `git log -1 --format=%H -- <path>`.** Each pin says the document is **present** in the P9 branch; whether a given other lane's branch holds it is for that lane to state (P10 and P15 descend from `7a80448` and lack the documents added since, §11). This table **replaces the abbreviated pins of §13** (the same paths, now with full hashes and the changes since). The contract is pinned by the commit that carries this table, which a commit cannot name; it is reported in the PR comment and the lane's report.
+
+| Path | Last commit changing it (full) | In the P9 branch |
+|---|---|---|
+| `docs/architecture/P9_MONEY_FLOW_MATRIX.md` | `9acfbe07e68772c70ffe504c68c7c70d92f2d3b9` | present |
+| `docs/architecture/P9_CROSS_PHASE_CONTRACT.md` | `a06e5f633bb36ed54fbf411dcd80262cd8cb1b83` | present |
+| `docs/architecture/P9_HOSTILE_VALIDATION.md` | `ab1ec039221808ad1d9149832f0605dcc4a191c5` | present |
+| `docs/architecture/P9_STATUS_AND_CLOSING_PLAN.md` | `47a05321d1acf6b756a503aed6fe1eb6010ac70e` | present |
+| `docs/architecture/P9_IMPLEMENTATION_PLAN.md` | `0225ce97d6df4d61ff5cc2eb1ece1f0cfc702726` | present |
+| `docs/architecture/P9_LOCAL_READINESS_REPORT.md` | `0dbcea56d143685b756a7c8524d8eb8730a22d40` | present |
+| `docs/architecture/P9_PAYOUT_DEPENDENCY_RECORD.md` | `3433929f0b7c6df729466fc9af9f6569bacd458b` | present |
+| `docs/architecture/P9_PAYSTACK_DVA_RESEARCH.md` | `a87c47f275ce7e9f2d21f4a149683f7b8e95a0a6` | present |
+| `docs/architecture/P9_SANDBOX_IN_CI.md` | `ea0402a9c68d06681161c60f7a51596b49fd0e4f` | present |
+| `docs/business/P9_PAYSTACK_REQUIREMENTS_SENT.md` | `1ab10a84954f9bfcd5f898b9f02275a28b38c4cc` | present |
+| `docs/business/P9_OWNER_PAYSTACK.md` | `1081e2cdc4dd42b108f401e3d4e4ed685294ac36` | present |
+| `docs/business/P9_CUSTODY_CONFIRMATION_REQUEST.md` | `b22abf0fd9653cdce06f708709a28fca0ea85678` | present |
+| `docs/business/P9_TRANSACTPAY_CLOSURE_CHECKLIST.md` | `c26b61d074e5f47cb564f1e96286bd8910c69188` | present |
+| `docs/business/P9_OWNER_WALLET_FLOW_CONFIRMATION.md` | `2db82309ad1d61d1ae139cf334f0972897af9e49` | present |
+| `docs/business/P9_PAYSTACK_FOLLOWUP_VA_TRANSFER.md` | `3b0dec7832fb1fbb6aaef6d1bcc949b9a386c85c` | present |
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `0d0341f0cab2e87be2233a79d094f3db20fe30b8` | present |
+| `docs/architecture/CROSS_PHASE_HEAD_UPDATE.md` | `c94848fa185936d2d5d78cab744e5ce57a851a1b` | present |
+| `docs/architecture/CROSS_PHASE_HEAD_UPDATE_2.md` | `70e0cd134b08a5635230fc9da46804737df5bf44` | present |
+| `docs/architecture/CROSS_PHASE_REVIEW_PACKAGE.md` | `7511faa100ae2111bc4afe32da42e2859120b568` | present |
+| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` | the commit carrying this table | present |
+| **P9 code** (`apps`, `packages`, `infrastructure`, `.github`, lockfile) | `2f567c700995d8cb3f70d34d2c541d9f7d268866` (an ancestor of `7a80448`; `git diff 7a80448 HEAD` over those paths is empty) | present |
+
+**Pin for downstream lanes:** the code pin above; the contract documents at the head the reviewer has seen. A pin to a branch head is not used.

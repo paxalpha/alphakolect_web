@@ -5,6 +5,17 @@ effect on validation, and what this plan does about it. **Status** is `open` unl
 contradiction between documents; G gap; S stale assumption; R risk. New problems are appended; none is deleted (a closed one
 keeps its row and says how it closed).
 
+## Open blockers, kept visible (reviewer's verdict of 30 November 2026, register §11)
+
+Three problems stay at the top of this log until each has a recorded closure. None is closed by a re-run, a weaker test or a
+note. "Owner" is the phase that must act; P14 fixes none of them.
+
+| ID | What | Owner | What it blocks | State now |
+|---|---|---|---|---|
+| **P-25** | **Recurring, unexplained.** The lock analysis reads a null function definition (`lock-analysis.ts:452`) and fails `apps/api/test/locks/transaction-classes.test.ts` without a code change: PR #16 run `46228214842` attempt 1 (head `f2f28b5`) and run `46232889157` attempt 1 (head `1c1d6df`). Full record below | The owner of the lock analysis (P5.5 lock-order guard; last edited in P9, `426fc43`); the parent and the lead confirm the person | Any use of the lock-order guard as evidence; lock-dependent migrations and the payment hooks (CF-14); scenarios H-34, H-06, H-30; the statement that the suite is reliable | Open. Both failures retained; successful re-runs are separate evidence; no re-run merely for green; cause not shown |
+| **P-22** | The worker-role check (`worker-role.sql`) does **not** reject excess function grants: it checks the worker's attributes, memberships, table privileges, create rights and connect, but not `EXECUTE` on functions or any other role | P15 (the role and runtime matrix), P9 (the worker role check), each domain phase (its own grants) | Approval of roles and privileges (D-07, CF-15); any claim that effective grants equal the approved ones; scenarios H-25, H-35, H-04 | Open. P9's dependency contract §6.1 plans a two-sided check; P14 has not seen it implemented. The matrix is incomplete (P-22 detail in the register §7) |
+| **P-24** | Tenant isolation is proven on a **direct** database connection, **not** through the connection pooler mode the deployment will use, nor against the deployed role | P15 (the deployed pooler and role), P4 and P5 (the controls) | Any claim that the tenant boundary holds in the deployment; scenario H-33; production readiness of isolation | Open. No pooler test exists; which mode is deployed is not yet stated in the plans I read |
+
 ## A. Contradictions between documents
 
 | ID | Kind | Problem | Source | Effect on P14 | Treatment | Status |

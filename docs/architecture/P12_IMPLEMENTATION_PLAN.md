@@ -849,6 +849,25 @@ P12 owns persistence, retry and delivery of any event and the template engine. T
 Adding a row to this registry is a **reviewed change** touching `jobs.event_types` and `notifications/rules.ts`, with the guard tests of §9 applying to it.
 
 
+### 19.3 Billing events (owned by P10; copied from P10's draft registry read at `7104662`)
+
+P10 owns what each event **means** and its billing wording; P12 owns persistence, retry, delivery and the template engine. The rows below are P10's, unchanged in meaning. *P12 delivery policy* is **P12's proposal** for the column P10 left to P12, and each proposal is open to P10's review.
+
+`duplicate_policy`: `retry` = an unknown outcome may be retried and a restore may release the delivery; `hold` = never auto-retried after an unknown outcome and never auto-released after a restore gap, a person decides (§21). The **in-app** notification is a database row, has no unknown outcome, and is always created; `hold` therefore governs only the **email**.
+
+| Event (P10) | When | Dedupe identity (P10) | Payload v1 (P10) | P12 delivery policy (proposed) |
+|---|---|---|---|---|
+| `billing.charge_upcoming.v1` | `next_billing_on` is 7 days away | `merchant_id` + `billing_on` | merchant id, billing date, price band, estimated agents, price (kobo) or `awaitingPrice` | in-app + email to the owner; `retry`; transactional; **dropped after `billing_on`** (a late warning misleads); superseded by `invoice_issued` or `invoice_paid` for the same `billing_on` |
+| `billing.invoice_issued.v1` | an invoice is written | `merchant_id` + `billing_on` | merchant id, billing date, version, band, agents counted, price (kobo) | in-app + email to the owner; `retry`; transactional; max age 7 days; superseded by `invoice_paid`, `invoice_waived` or `invoice_held` |
+| `billing.invoice_paid.v1` | the charge commits | `merchant_id` + `billing_on` + `charge_seq` | as above plus `paidOn` | in-app + email; **`hold`** (a money receipt); max age 7 days |
+| `billing.suspended.v1` | `current` becomes `suspended` | `merchant_id` + the invoice date that caused it | merchant id, total owed (kobo), months owed | in-app (always) + email; **`hold`**; priority above informational; max age 3 days. A suspended business must still receive this (§22.1) |
+| `billing.restored.v1` | `suspended` becomes `current` | `merchant_id` + last paying `billing_on` + `charge_seq` | merchant id | in-app + email; **`hold`**; max age 3 days; a stale "restored" must never arrive after a later `suspended` (see ordering below) |
+| `billing.invoice_held.v1` | an invoice is held | `merchant_id` + `billing_on` + `charge_seq` | merchant id, billing date, reason code | **staff only**, in-app to platform staff; `retry`; never to the business (P10's rule) |
+| `billing.charge_reversed.v1` | the Super Admin reverses a charge | `merchant_id` + `billing_on` + `charge_seq` | merchant id, billing date, amount (kobo) | in-app + email to the owner; **`hold`**; max age 7 days |
+| `billing.invoice_waived.v1` | an exemption waives an invoice | `merchant_id` + `billing_on` | merchant id, billing date | in-app + email; **`hold`**; max age 7 days |
+
+**P12 mechanics these rows rely on (P12's to build, stated so P10 can check them):** the event is written by P10's function **in the same transaction** through `jobs.enqueue_event` (P12 publishes it; P10's functions are granted EXECUTE on it, by the role matrix, D-07); the dedupe identity is P10's and is stored durably (§21); unknown payload keys are rejected by the allow-list, so P10's payload fields enter the catalog with it; wording is a template P10's owner reviews before it ships (P10 §3, kept as written: exact naira amount and date, no wallet account number or balance, a held month never described as the business's fault, a restore notice says only that access is back, a reversal notice names the invoice and says it is owed again); and the **supersession rule** proposed above: when a later-state event for the same invoice exists, an earlier notice not yet sent is dropped as superseded, **decided from the event rows alone, because the relay reads no tenant table**.
+
 ## 20. Runtime identity and the inputs P12 gives the role matrix (revision 3, decisions D-02, D-07)
 
 **Principle approved by the reviewer:** one reviewed worker image, separately configured runtime instances with separate identities and credentials. P15's split into a **payments runtime** (Paystack key) and a **platform runtime** (mail and storage credentials) is accepted as a principle; the role names, including `alphakolect_jobs`, are **not** approved until P15's role and runtime matrix exists. **This plan names no worker role and grants nothing to `alphakolect_worker`.** Every grant below is written against a placeholder, *platform runtime role*, and becomes real only after the matrix.

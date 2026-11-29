@@ -187,7 +187,7 @@ All dates are WAT (Africa/Lagos, UTC+1, no daylight saving; ADR-11). A "day" is 
 ### 5.3 Billable agents (BR-10.6a; Q2, Q4, N2; P10-7)
 
 - **An agent is active** if, in the window, an agent-audience session was created for its membership (a sign-in to the mobile app), or it recorded a collection (`savings.collections.agent_membership_id` at `created_at`, whatever the collection's later status). Both come from rows that exist already; nothing is added to the sign-in or collection paths, and no `tenancy.agent_activity` table is kept (a departure from TARGET_ARCHITECTURE §11, recorded in rev 8 and unchanged).
-- **The window** for billing date D is activity strictly after D 00:00 minus 15 days and before D 00:00. Activity exactly 15 days before D does not count; activity on D belongs to the next date.
+- **The window** for billing date D is activity strictly after D 00:00 minus 15 days and before D 00:00. Activity exactly 15 days before D does not count; activity on D belongs to the next date. Both ends are WAT instants taken with `util.wat_midnight(D)` (§23.12), never an inline zone expression.
 - **A guard test pins the evidence** (rev 8 §3.3): no function or migration deletes from `identity.sessions`, `tenancy.merchant_memberships` or `savings.collections`, and only the agent sign-in creates an agent-audience session.
 - **A deactivated agent** cannot sign in (BR-10.6b, since P4) and is billed by the activity rule alone. **With no active agents** the business pays the lowest band (Q4). **An invoice stores the count and the agents counted.**
 

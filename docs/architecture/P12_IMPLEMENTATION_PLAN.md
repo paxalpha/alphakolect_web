@@ -600,6 +600,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | 1 | 2026-11-28 | First complete draft for the independent reviewer |
 | 2 | 2026-11-28 | §16 cross-phase architecture (every dependency classified planning-only or implementation-required, ownership of shared services) and §17 hostile validation with AC17, both at the parent's and reviewer's request |
 | 3 | 2026-11-29 | Orders from `CROSS_PHASE_DECISIONS.md` (`3965061`): D-04, D-02, D-07, D-03, D-10, D-05; §18 to §22; see §22.3 |
+| 3a | 2026-11-29 | §19.3 and §19.4: P10's billing events and the mismatches found; P12 event names adopt P10's form |
 
 
 ## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)
@@ -969,6 +970,7 @@ A pin is a reviewed baseline, not the newest SHA. **P12 re-pins only to heads th
 | Cross-phase decisions | `3965061` on `origin/feat/p9-paystack` (`CROSS_PHASE_DECISIONS.md`) | D-01 to D-11, the ownership rules, the work orders | planning-only | a revised register | the parent |
 | P9 Paystack | `7a80448` as read in revision 1, **not re-pinned** | the signed-webhook pattern, the switches, the identity gate | planning-only | the published hook and dependency contract (not yet published) | the parent; P9's contract |
 | P10 | `ee42e1d` as read in revision 1, **stale** (the register says P10's head is `a87efbf`, which this lane has not read) | which notifications P10 needs | planning-only | P10's registry rows and suspension table | the parent; **no re-pin until the reviewer has seen the head** |
+| P10 billing event registry | `7104662` on `origin/feat/p10-billing-paystack`, file `docs/architecture/BILLING_EVENT_REGISTRY.md` | the eight billing events and their dedupe identities (§19.3) | planning-only | P10's answers to §19.4 or a revised registry | the parent. **Read, not a re-pin**: whether the reviewer has seen this head is not known to this lane |
 | P11 | `63a8b79`, no plan | none yet | planning-only | P11's plan | the parent |
 | P15 role matrix | not yet written | the runtime identity (§20) | implementation-required for any grant | the matrix | P15 |
 
@@ -982,3 +984,4 @@ A pin is a reviewed baseline, not the newest SHA. **P12 re-pins only to heads th
 | Durable deduplication, its lifetime, and restore without replay (§21); purge-reminder logic owned by P12, transport by P15 (§20) | D-10 |
 | Operations listed for suspension classification, none marked (§22.1) | D-05 |
 | Pins stated; none moved (§22.2) | register §5 |
+| Billing events copied from P10's draft registry with a proposed delivery policy; nine questions to P10 (§19.3, §19.4); P12's own event names changed to P10's two-part form | D-03 |

@@ -198,3 +198,13 @@ The shared ledger posting core and its accounting invariants are P6's; every dom
 
 **INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED.** PR #16, workflow run 46228214842: attempt 1 on head `f2f28b5` failed in `apps/api/test/locks/transaction-classes.test.ts` with `TypeError: Cannot read properties of null (reading 'indexOf')` at `packages/db/test/support/lock-analysis.ts:452` (a function definition read as null); attempt 2 passed. The change was documents only. **Suspected, not established:** another test altering a function in the shared test database. Other explanations stay open: test-order dependence, cleanup racing the analysis, a setup or migration race, stale cached metadata, a fixture assuming a function exists.
 **Owner:** the owner of the lock analysis, assigned by P14. **Investigation, in order:** does the function exist before the test starts; does any test drop, replace or recreate it; do tests share the database concurrently; does it fail alone or only in the full suite; does serial execution change the result. **The test is not weakened, skipped or re-run to green, and parallelism is not switched off before the mechanism is known.** P14 does not call the suite reliable until this is understood or its risk is accepted by the owner.
+
+## 9. Fresh cross-lane consistency pass (parent, 29 November 2026)
+
+The reviewer asked for a search beyond the known conflicts. Read at the heads of PRs #13 to #19 **[V from the branches]**: lock categories, route prefixes, time and calendar assumptions, the suspension assumption, and the owner rules. Three conflicts found; none is a general rewrite.
+
+| # | Conflict | Lanes | Decision |
+|---|---|---|---|
+| X-1 | **Lock order.** P12's limit functions lock a usage row `FOR UPDATE` **inside P9's order-creation transaction** (P12 plan D7, section 4.5), but P12 declares no lock category; the project's lock-order guard knows categories 1 to 19 (payments 18, billing 19) and P11 takes 20 and 21 | P12, P9, P10, P11 | Section 9.1 |
+| X-2 | **Business calendar.** P10 and P12 use the West Africa date (WAT, UTC+1) for billing dates and limit windows; P11 assumption A3 says there is no business time zone and uses the database `current_date` for due dates | P10, P11, P12 | Section 9.2 |
+| X-3 | **Suspension coverage.** P11 assumption A7 expects "the central suspension middleware covers any registered endpoint without per-module code"; decision D-05 says the opposite: every operation is classified explicitly and an unclassified one is refused | P10, P11 | P11 withdraws A7 and classifies its operations when P10's table is approved |

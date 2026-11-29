@@ -281,6 +281,21 @@ In order: run the role bootstrap with **new** passwords, apply any migrations th
 
 Staging uses fixtures (the P1 fixtures) and the provider's test mode; it receives no production backup. If a production-shaped dataset is ever needed, an anonymisation step is built and reviewed first, because customer names, phone numbers and payer details are personal data. [R; no such step is planned in P15]
 
+### 8.9 Restore and replay procedure (decision D-10)
+
+P15 owns this procedure; P12 owns durable event and delivery deduplication and says where it happens and how long its state lives; P14 validates duplicate delivery after a restore. The aim is **safe at-least-once with durable deduplication**, never a promise of exactly-once, and **never a blind replay of pending rows**.
+
+1. **Stop every runtime that acts** (payments, platform, and the API's writes behind the proxy's maintenance state) before and during the restore. Nothing sends, charges or relays while the database is not trusted.
+2. Restore (§8.5): roles, migrations, the role check. Record the **restore point** (timestamp or WAL position) and the **gap** between it and the failure.
+3. **Money first, from the provider's truth.** For the payments schema nothing is replayed from stored rows: stored notifications are only leads (P9-2). Run the provider reconciliation; look up every order whose outcome is `unknown`, and every transaction in the gap, by reference with Paystack. An order is never sent again, only looked up (P9-25). A credit the restore lost is re-created only by the normal confirmation path, which is idempotent by the provider reference.
+4. **Outbox and notification rows are not re-enabled by starting the relay.** The platform runtime stays **off**. P12 supplies a read-only listing of rows still pending or in flight at the restore point, with their dedupe keys and ages. A person reviews it: rows past their useful life (a password-reset or verification link) are **closed, not sent**; rows whose dedupe state shows a delivery after the restore point are **closed as delivered**; the rest are released in small batches. The relay runs only when P12's dedupe is confirmed to hold across the restore. Its state lives in the same database, so it moves back in time with the restore: P12 must say what that means, and its answer is a dependency of this procedure, not an assumption.
+5. **Sessions and one-time tokens** issued after the restore point no longer exist; users sign in again. No token is recreated.
+6. **The audit purge** due-check (§8.5) runs from the operator machine before traffic returns.
+7. Re-enable in order: the API read-only, the API, the payments runtime, then the platform runtime after step 4. Each step has its check (`/v1/health`, the reconciliation result, the outbox listing).
+8. Record the evidence: times, the gap, what was closed or released and by whom. **A restore that is not recorded is an incident.**
+
+**Test (CI, plan §21):** a restore of the synthetic dataset that includes pending payment events, an `unknown` order and pending rows of a stand-in outbox table. The test fails if any runtime sends or posts before step 7, or if a pending row is released without the review step. The outbox part waits for P12's schema and its dedupe contract.
+
 ### 8.7 Failover (the standby)
 
 Depends on Q-L1. With Option A the vendor's standby provides it, and the drill (b) triggers a failover in staging and measures the interruption. With Options B or C the lane writes the failover procedure and the drill proves it. In every case the application's connection handling must survive a failover (reconnect with back-off); that is tested in the I-jobs by stopping the database container mid-run and checking the API's readiness and the worker's recovery. [R; the worker's reconnect behaviour is **not yet verified** and is part of that test]

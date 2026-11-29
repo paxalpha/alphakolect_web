@@ -64,7 +64,7 @@ keeps its row and says how it closed).
 
 | ID | Kind | Problem | Source | Effect | Treatment | Status |
 |---|---|---|---|---|---|---|
-| P-25 | G (finding) | **INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED**: a null function definition in the lock analysis, seen once in PR #16's CI. Full record in the section below. | PR #16 run `46228214842`, attempt 1, head `f2f28b5` | A guard that protects the lock-order scenarios (H-06, H-30) failed without a code change | Routed to the lock-analysis owner; not re-run to green, not weakened | open |
+| P-25 | G (finding) | **INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED, RECURRING (2 occurrences, severity raised)**: a null function definition in the lock analysis, seen twice in PR #16's CI. Full record in the section below. | PR #16 run `46228214842`, attempt 1, head `f2f28b5` | A guard that protects the lock-order scenarios (H-06, H-30) failed without a code change | Routed to the lock-analysis owner; not re-run to green, not weakened | open |
 
 ## P-25 record: intermittent test failure, root cause unconfirmed
 
@@ -73,7 +73,7 @@ the code at `main` `031e4db`, and git history; **I did not reproduce the failure
 
 | Field | Value |
 |---|---|
-| Status | **INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED** |
+| Status | **INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED. RECURRING: two occurrences (below). Severity raised from "one-off" to "recurring"** |
 | Affected PR | #16 (`feat/p12-platform-services`), a documents-only change |
 | Failed run | `46228214842`, **attempt 1**, head `f2f28b5e6f4d77ed7439321554d9e4db6981477d`; job "Format, lint, typecheck, test, build" |
 | Successful retry | **Attempt 2**, same run id `46228214842`, same head `f2f28b5e6f4d77ed7439321554d9e4db6981477d`, conclusion success (job `141239264731`, all three jobs green) |
@@ -89,3 +89,35 @@ the code at `main` `031e4db`, and git history; **I did not reproduce the failure
 | Investigation, in order | (1) Does the function exist before the test starts? Log the list of functions (schema, name, OID) and the count with a null definition at the start of `beforeAll`. (2) Does any test drop, replace or recreate a function in those six schemas (search the test tree for `DROP FUNCTION`, `CREATE OR REPLACE FUNCTION`, migrations applied inside tests)? (3) Do tests share the database concurrently (which database URL each file injects; global setup)? (4) Does it fail alone or only in the full suite (run the file alone, many times, in CI)? (5) Does serial execution change the result? Each step in CI, results recorded with run ids |
 | Rules while open | The test is **not** weakened, skipped, or re-run to green; **parallelism is not switched off** before the mechanism is known; a `def` null-guard that swallows the null is **not** an acceptable fix on its own, because it would hide a real catalog change. P14 does not call the suite reliable until the cause is understood or the owner accepts the risk in writing |
 | P14's hostile-validation consequence | The lock-order guard backs scenarios H-06 and H-30. Until this is closed those scenarios cite it only as "single run passed", never as stable evidence |
+
+### P-25 occurrence 2
+
+| Field | Value |
+|---|---|
+| Run | `46232889157` on PR #16, **attempt 1**, head `1c1d6dfc9b5178aea79f4dc5332ec3b3a00c5392`, created 2026-11-29 06:18:32 UTC; job "Format, lint, typecheck, test, build" ran 06:18:34 to 06:22:47 and failed |
+| Re-run | Attempt 2 was started by the parent at 06:24:05 UTC. When I read it, it had not finished (job `141253718271`, no conclusion), so **no result of the re-run is claimed**. The re-run is recorded, not a fix |
+| Failure | Identical to occurrence 1: `apps/api/test/locks/transaction-classes.test.ts`, `TypeError: Cannot read properties of null (reading 'indexOf')` at `packages/db/test/support/lock-analysis.ts:452:26` |
+| Log excerpt (from the failed attempt) | `FAIL test/locks/transaction-classes.test.ts` / `TypeError: Cannot read properties of null (reading 'indexOf')` / `❯ parse ../../packages/db/test/support/lock-analysis.ts:452:26` / `452| const startTag = f.def.indexOf('$function$');` / `❯ analyse ../../packages/db/test/support/lock-analysis.ts:661:17` / `❯ rulesFor test/locks/transaction-classes.test.ts:41:20` / `❯ test/locks/transaction-classes.test.ts:79:11`. The same call chain, line for line, as occurrence 1 |
+| Change under test | A documents-only head (PR #16's four files, below) |
+
+### P-25: the concentration on PR #16 (an observation, not a cause)
+
+Both occurrences are **attempt 1 on PR #16** (`feat/p12-platform-services`): `f2f28b5` (run `46228214842`, 05:13:43 to 05:17:03 UTC) and `1c1d6df` (run `46232889157`). What I checked:
+
+| Question | Finding |
+|---|---|
+| Is the code different on #16? | **No.** PR #16 changes four files against `main`: `.gitleaksignore`, `docs/architecture/P12_IMPLEMENTATION_PLAN.md`, `docs/architecture/lanes/P12_LANE.md`, `docs/business/P12_OWNER_PLATFORM_SERVICES.md`. No file under `apps` or `packages`. PR #17 (P13) is of the same shape (four files, docs). So the code under test is `main`'s tree in every one of these lanes |
+| Does the failure appear elsewhere? | **Not in what I could read.** Among the last 200 workflow runs, only three had a second attempt: both of #16's, and one on `feat/p5-authorization-audit` (run `39912951275`) whose attempt 1 **succeeded**. I also searched the failed logs of the 11 failed runs in the last 100 (gitleaks and older failures) for `lock-analysis.ts`: none mention it. **Limits:** `gh run list` shows only the latest attempt's result, so a failure followed by a green re-run is invisible except through the attempt count I used; older logs may have expired, so a zero count is not proof |
+| Runner | Each failed job ran on a GitHub-hosted `ubuntu-latest` runner; the API reports runner ids `1000000237` (first) and `1000000309` (second) with no machine name. Nothing shows that the two share a host |
+| Timing | Both failures were in the `apps/api` test step, about 1.5 minutes after the job began (occurrence 1: db tests started 05:14:37, api tests 05:15:09). Time of day differs (05:1x and 06:2x UTC). No pattern is claimable from two points |
+| Overlap on the same database | **Not between runs.** CI gives each job its own PostgreSQL 16 service container (`ci.yml`: "the container exists for one job"), so another workflow run cannot touch it. Overlap, if any, is **inside one job**: `pnpm test` runs the `packages/db` and `apps/api` test commands in the same step, and the API tests use up to 4 workers. The harness says it makes "a throwaway, fully migrated database per test run", so the two packages may use different databases; **whether anything alters a function in the database the lock analysis reads is not established** |
+| What this changes | The earlier suspicion ("shared test database interference") stays **unconfirmed**, and is narrower: it can only be interference between test files inside one job. Candidates remain open: test order, cleanup racing the analysis, a setup or migration race, stale metadata, a fixture assuming a function exists, and one more raised by the concentration: **something specific to the timing or load of that lane's runs** (for instance a run starting while the job's database is still being prepared) |
+| Why #16 and not the others? | **Unknown.** Eleven runs on #16 against 26 on #9-Paystack, 9 on P10-Paystack and so on is not enough to call two failures a pattern; the concentration is recorded and not explained |
+
+**Additional investigation steps for the owner (added to the five above, still in order):**
+
+6. Add, in a diagnostic-only change that does not alter the test's assertions, a log of the function names and OIDs whose `def` is null at the moment of failure, and the time, so the next occurrence names the function.
+7. Read the Postgres server log of a failing job (retain it as an artifact on failure) for `DROP FUNCTION`, `CREATE OR REPLACE` or migration activity in the window.
+8. Count how often it fails across many repeated runs of the unchanged `main` tree (a manual dispatch loop), so the base rate is known: two failures in how many runs?
+
+**Severity (P14's):** raised to **recurring**. A guard that has now failed twice without a code change cannot be called stable; scenarios H-06 and H-30 and any use of the lock-order guard as evidence stay "single run passed" until closed. The owner is asked to treat it as a defect of the test harness, not of the product, until a cause is shown.

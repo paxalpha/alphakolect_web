@@ -320,3 +320,23 @@ P9 depends on no other lane's code. It depends on P6 for the posting core and ch
 | `payments.claim_*`, `store_event`, `record_finding` | unchanged | unchanged; none calls `kyc` or enqueues | |
 
 **Differences I could not reconcile, stated rather than hidden.** (1) The register's order for `record_event` reads "12 to 15, 18, 22, then 27". **The plan at `cc71cea` shows no category 12 for `record_event`**; I have taken 14, 15 and 18 from the guard and not added 12. If the reviewer expects the idempotency claim (12), that is a question about the deposit's key, which P9 holds as a unique index on `(provider, provider_tx_id)`, not as a ledger claim. (2) The `+18` contested insert stays last per the guard's L3, which means 22 is taken **before** the insert; the register says "18 then 22", and the two agree only if 18 means the rows read and locked before the insert. Neither is proven by anything I ran. **The guard is not run here (tests run in CI only), and it is not treated as evidence until P-25 is understood (register §10).** The lock-plan edit, the migration and its test come after an authorization that does not exist.
+
+
+## 10. The KYC call chain and the privileges that follow it (CF-15)
+
+**Status: `planned`; P12 owns the functions, P15 the matrix, P9 the callers.** P9's definer functions call P12's three `kyc` functions; **the payments runtime and the API role therefore need no `EXECUTE` on any `kyc` function.**
+
+| Caller (P9, `SECURITY DEFINER`, owned by the migrator) | Calls (P12, as the register's §10.2 gives the signatures) | Runtime that reaches the caller |
+|---|---|---|
+| `payments.create_order` | `kyc.decide_outflow(p_merchant_id uuid, p_operation_class text, p_amount_minor bigint, p_order_ref text)` | none today: `create_order` has no grantee; the order path is planned (section 4) |
+| `payments.record_order` | `kyc.settle_outflow(p_order_ref text, p_outcome text)` | `alphakolect_worker` (payments runtime) |
+| `payments.record_event` | `kyc.record_inflow(p_merchant_id uuid, p_amount_minor bigint, p_balance_after_minor bigint, p_event_ref text)` | `alphakolect_worker` (payments runtime) |
+
+Because a definer function runs with its owner's rights, the owner path (the migrator) holds `EXECUTE` on the three, `PUBLIC` is revoked, and **no grant to `alphakolect_worker` or `alphakolect_app` is requested**. P15's matrix must remove any direct row. Fail-closed on policy unavailable (section 4) is inside the caller.
+
+**Tests, to be written with the code (CI):**
+- **Positive:** the P9 operation that reaches each `kyc` function runs under the role that is meant to run it, and the limit is evaluated or recorded (allow, deny, unavailable). A deposit through `record_event` runs `record_inflow`; a completed order runs `settle_outflow`.
+- **Negative:** `alphakolect_worker` and `alphakolect_app` **cannot call any `kyc` function directly** (a direct call is refused with a permission error), and `PUBLIC` cannot. This is a row of the two-sided check (6.1): an excess function privilege rejected.
+- **Chain:** removing the owner's `EXECUTE` makes the P9 operation fail closed, not silently skip the limit.
+
+None is built or run; the signatures are P12's as quoted, and I have not read P12's functions. The matrix is incomplete until it lists P12's `jobs.*`, P10's billing functions, P11's maturity function, the API role beyond payments, the read-only role, the migrator and the operator (register §10.2): no one may claim that effective grants equal the approved ones before then.

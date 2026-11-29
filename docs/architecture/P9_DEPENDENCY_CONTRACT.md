@@ -142,3 +142,35 @@ The check stays read-only, prints no password or connection detail, runs per env
 **Supersession.** Section 4 of this contract (written before O-2) listed a *book transfer to the platform (a subscription)* as a kind the P9 entry point would take. **That kind is withdrawn.** The P9 hook (section 4) covers **payouts and external orders only**. A subscription does not go through it, and P10's reservation (its P10-14) stays withdrawn, as P10's revision 9 already says.
 
 **Consequence for the available-amount check.** A subscription posts through P6's core and so passes no P9 gate. Whether it may draw on pending-settlement money is the open point in 2.5 (reviewer and P10). The available check P9 owns applies to the payout path only.
+
+
+## 8. The P9 baseline: ancestry, commits since, superseded statements, locations and pins (O-4)
+
+**Verified by me [V], 29 November 2026, with `git merge-base --is-ancestor` and `git log`:** `7a80448022bd88d4c34d99645b4066f0b18aaf9d` **is an ancestor** of `ec9c13172cf5fe2bb95808744c6ff2b241e6353d` (the head of PR #13 when I read it), and of `322135d`. **28 commits** lie between `7a80448` and `322135d` (this was also the parent's count), and **7 more** between `322135d` and `ec9c131` (all `docs(cross-phase)`). `git diff --name-only 7a80448 HEAD` lists **six files, all under `docs/architecture/`**: `CROSS_PHASE_DECISIONS.md`, `P9_CROSS_PHASE_CONTRACT.md`, `P9_DEPENDENCY_CONTRACT.md`, `P9_HOSTILE_VALIDATION.md`, `P9_IMPLEMENTATION_PLAN.md`, `P9_STATUS_AND_CLOSING_PLAN.md`. **No code, migration or test changed.**
+**Consequence:** `7a80448` is a historical baseline whose code is unchanged in the current head. A review of `7a80448`'s code stands for the code at the current head; **a review of `7a80448` is not a review of the documents added since**, which are the dependency contract, the hostile-validation record, the status record and the cross-phase contract. The commits that added them are listed by `git log 7a80448..HEAD` on PR #13; the ones this lane made are `6da6c4e` to `322135d` plus the commits of this revision.
+
+**Statements superseded by later decisions (recorded, not hidden):**
+
+| Where | What it said | Now |
+|---|---|---|
+| `P9_DEPENDENCY_CONTRACT.md` §4 | The P9 entry point takes a "book transfer to the platform (a subscription)" | **Withdrawn** by O-2: section 7 |
+| `P9_DEPENDENCY_CONTRACT.md` §2, "Open question for the reviewer" | Recommends 1100 stay single | Replaced by 2.5, with O-3's "provisional" |
+| `P9_CROSS_PHASE_CONTRACT.md` §1 | The list of surfaces and their stability | Superseded by the statuses in section 1 of the dependency contract; its object inventory (§2) stands |
+| `P9_CROSS_PHASE_CONTRACT.md` §5, P10 row | "P10 changes P9's functions (`create_order`, `record_order`, new order findings) by forward migrations on its own branch" | **Wrong after D-04:** P10 does not edit P9's credit path or orders; it makes a contract request to P9 |
+| `P9_STATUS_AND_CLOSING_PLAN.md` §6 item 3 | Withdrawals gated on the available amount "is a gate on P10" | P9 owns the available check in the payout path (section 4) |
+| `P9_IMPLEMENTATION_PLAN.md` §16.4 condition 4 | Settlement timing read as a question | P9-35 is `unresolved` and the reconciler is not settlement-aware (section 3) |
+
+**Current document locations** (all on `feat/p9-paystack`, `docs/architecture/` unless stated): the plan `P9_IMPLEMENTATION_PLAN.md` (§16); the status record `P9_STATUS_AND_CLOSING_PLAN.md`; **the dependency contract `P9_DEPENDENCY_CONTRACT.md`** (the one downstream lanes pin); the object inventory `P9_CROSS_PHASE_CONTRACT.md`; the hostile-validation record `P9_HOSTILE_VALIDATION.md`; the readiness report `P9_LOCAL_READINESS_REPORT.md`; the money-flow matrix `P9_MONEY_FLOW_MATRIX.md`; the research `P9_PAYSTACK_DVA_RESEARCH.md`; the payout record `P9_PAYOUT_DEPENDENCY_RECORD.md`; the register `CROSS_PHASE_DECISIONS.md` (the parent's); the sent Paystack email's record `docs/business/P9_PAYSTACK_REQUIREMENTS_SENT.md`.
+
+**P9's exact dependency pins as of this revision**
+
+| Pin | Value | Used for | Class | What invalidates it |
+|---|---|---|---|---|
+| P9 code | `7a80448022bd88d4c34d99645b4066f0b18aaf9d` | everything built (section 1 rows 1 to 8, 15) | implementation-required for P10, P15 | any code, migration or test change on this branch; the reviewer's findings on PR #13 |
+| P9 documents | the head of PR #13 that carries this revision (reported in the PR comment and the lane's report, since a commit cannot name itself) | sections 2 to 8 | planning-only until the reviewer approves | any later commit to the contract files |
+| Decision register | `ec9c131`, `CROSS_PHASE_DECISIONS.md` | D-01 to D-11, O-1 to O-4 | planning | a revision of the register |
+| Base | `main` at `031e4db138c6955d16a17b27998c5dc54a26eb10` | the contract check | implementation | `main` moving |
+| P10 | `feat/p10-billing-paystack`, request file `P10_P9_CONTRACT_REQUESTS.md` (R3 read; the others not re-read in this revision) | R3 confirmation | planning | P10 revising its requests |
+| P6 | `20261023000100_ledger_core` (accounts and templates P9 uses) | 1100, 2290, 4100, 5100, templates | implementation | a chart change by P6 |
+
+P9 depends on no other lane's code. It depends on P6 for the posting core and chart, P5 and P4 for sessions, permissions and tenancy status, and P15 and P14 only for operating and verifying the worker, as `P9_HOSTILE_VALIDATION.md` §6 states. **Downstream lanes re-pin only to a head the reviewer has seen**, and say so in the commit that re-pins.

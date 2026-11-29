@@ -40,7 +40,7 @@ Each lane writes its own rows in `infrastructure/worker-duties.md`; this table i
 | Billing charges and decisions | P10 | Payments (one instance for now, D-01) | functions P10 proposes; **none granted until this matrix is approved** | Paystack only to pay out; a subscription payment is a book entry |
 | Investment maturity posting | P11 | Payments [R: it posts money and needs no provider] | a function P11 proposes | none |
 | Outbox relay and delivery, notification expiry, scheduled reminders, retention of terminal outbox rows, orphan document expiry | P12 | Platform | `jobs.*` functions P12 proposes | SMTP, storage |
-| Outflow and inflow policy decisions: decide an outflow, settle it, record an inflow (the KYC and limits policy) | P12 (called on P9's payment path, D-04) | **Payments** [U: P12's plan, PR #16 §20; a proposal until P12 and P9 agree the contract] | `kyc.decide_outflow`, `kyc.settle_outflow`, `kyc.record_inflow` [U], and **nothing else of P12's** | none |
+| Outflow and inflow policy decisions: decide an outflow, settle it, record an inflow (the KYC and limits policy) | P12 (owns the functions); P9 (calls them) | **Not a runtime duty.** Called by P9's own `SECURITY DEFINER` functions on the payment path (CF-15); no runtime executes them directly | **No runtime role holds EXECUTE** on `kyc.decide_outflow`, `kyc.settle_outflow` or `kyc.record_inflow`; they are executable only along the definer chain, migrator-owned, PUBLIC revoked | none |
 | Redaction of finished stored provider events (plan §12) | P15 / P9 area | Payments (the table belongs to `payments`) unless the project lead decides otherwise (Q-L8) | one definer function | none |
 | The monthly audit purge | P5 | **Neither.** The operator machine (`AUDIT_PURGE.md`) | migrator | none; P12 owns the reminder logic, P15 only the alert transport (D-10) |
 
@@ -52,7 +52,7 @@ Each lane writes its own rows in `infrastructure/worker-duties.md`; this table i
 
 **`alphakolect_readonly`**: SELECT on `live_wallets`, `provider_transactions`, `receipts`, `payment_orders`, `reconciliation_findings` by policy; **no grant on `provider_events`**.
 
-**`alphakolect_worker`, the additional P12 rows [U]:** P12's plan (PR #16, §20) requires the **payments runtime** to execute three more functions, `kyc.decide_outflow`, `kyc.settle_outflow` and `kyc.record_inflow`, and nothing else of P12's. These are **proposals, not grants**: they come from P12's plan and are not re-read here, no migration may grant them until this matrix is approved (D-07), and the P9/P12 contract of D-04 (what is evaluated, staleness, fail closed when the policy is unavailable) must exist first. If approved, the worker's list in the check becomes the ten payments functions **plus these three**, and no other `kyc.*`, `jobs.*` or other-schema function.
+**P12's three `kyc.*` limit functions (CF-15, `CROSS_PHASE_DECISIONS.md` §10.2):** the earlier draft of this matrix granted them directly to the payments runtime. **That row is removed.** P12's functions are `SECURITY DEFINER`, migrator-owned, with PUBLIC revoked, and are called from P9's own definer functions; the payments runtime calls P9's functions, which call them. **`alphakolect_worker` gets no direct EXECUTE on any `kyc.*` function**, nor do the API, the platform role or readonly. See §4A.3.
 
 **`<platform-role>`** [proposal]: EXECUTE on the `jobs.*` relay functions P12 names and nothing in `payments` **and none of the three `kyc.*` functions above**; no table privilege; no create right. P12 supplies the list; this document records it when approved.
 
@@ -79,7 +79,7 @@ Each lane writes its own rows in `infrastructure/worker-duties.md`; this table i
 | W9 | `payments.reconcile_wallets()` | Every active wallet with the balance of the account it mirrors (1100), for the reconciler | per-business balances | no (reads) | the reconciler compares them with Paystack's balance |
 | W10 | `payments.record_finding(text, uuid, bigint, bigint)` | Keep a difference between provider and books open for the platform team; update if seen again | balances | yes: `reconciliation_findings` | the reconciler's output |
 
-**Also on this principal, proposed and not granted** (§4A.3 and §4A.4): P12's three `kyc.*` functions [U]; the event-redaction function (plan §12) [proposal]. **Nothing else.**
+**Also on this principal, proposed and not granted:** the event-redaction function (plan §12) [proposal]. **No `kyc.*` function** (§4A.3). **Nothing else.**
 
 ### 4A.2 The API: principal `alphakolect_app` (payments functions only)
 
@@ -100,19 +100,28 @@ The API's grants in identity, tenancy, audit, customers, ledger and other schema
 
 Argument lists above are abbreviated where long; the check uses the full signature from `pg_proc`. The API has **no** privilege on any raw payments table (`REVOKE ALL … FROM alphakolect_app`, `…000100`) and **cannot execute W1–W10**.
 
-### 4A.3 P12's three limit functions: proposed for the payments runtime [U]
+### 4A.3 P12's three limit functions: no direct runtime grant (CF-15)
 
-Names, arguments and behaviour are taken from P12's plan (PR #16, §18 and §20, at `feat/p12-platform-services`), which this lane read in part and **has not re-read since the cross-phase decisions**. P12 is to confirm the exact schema-qualified names and argument types; until it does, the argument types below are **placeholders** and the register is not complete. They are **proposals**: no migration may grant them until this matrix is approved (D-07) and the D-04 contract (what is evaluated, for which business and operation, how staleness is handled, fail closed when the policy is unavailable) exists.
+**Decision recorded (`CROSS_PHASE_DECISIONS.md` §10.2, adopted by the parent, confirmed by the reviewer's verdict):** privileges follow the real call chain. The payments runtime calls P9's definer functions; those call the three `kyc` functions. **No runtime role has EXECUTE on any `kyc` function.** The earlier draft of this document proposed direct grants to the payments runtime and a question (Q-M1) whether they were needed; the decision answers it and the rows are removed.
 
-| # | Function [U] | Principal | Purpose | Sensitive data | Modifies state | Why the payments runtime needs it |
-|---|---|---|---|---|---|---|
-| K1 | `kyc.decide_outflow(merchant_id, operation_class, amount_minor, order_ref)` | `alphakolect_worker` (payments) | Decide whether an outflow is allowed under the business's tier limits; on allow, a `reservation_id` and the policy version; on deny, a code and the name of the limit hit; **fail closed** (`POLICY_UNAVAILABLE`) | the business's limits and recent volume | yes: creates a reservation | P9's order creation calls it before an order row is written |
-| K2 | `kyc.settle_outflow(order_ref, outcome)` | `alphakolect_worker` (payments) | Turn the reservation into use, or release it, when an order ends (`succeeded`, `failed`, `cancelled`); idempotent on `order_ref` | order outcome | yes | P9 ends the order |
-| K3 | `kyc.record_inflow(merchant_id, amount_minor, balance_after_minor, event_ref)` | `alphakolect_worker` (payments) | Record a confirmed credit against inflow limits; returns `ok` or `flagged`, never a refusal; idempotent on `event_ref` | amounts and the balance after | yes | P9's credit path calls it after a credit is confirmed |
+The signatures below are **those P12 gave**, as recorded in the register (§10.2) [U: stated by the parent from P12's plan, not re-read in this lane at the current P12 head]. The security context, owner and revoked-from-PUBLIC state are likewise [U] until the migration exists and the per-role check reads them.
 
-**The platform runtime and the API must be denied all three.** Their only caller is the payments runtime's path.
+| # | Function (schema.name(args)) | Owner | Security context | EXECUTE held by | Called by | Modifies state | Purpose |
+|---|---|---|---|---|---|---|---|
+| K1 | `kyc.decide_outflow(p_merchant_id uuid, p_operation_class text, p_amount_minor bigint, p_order_ref text)` | `alphakolect_migrator` | `SECURITY DEFINER`, pinned `search_path` [U] | **the owner and the definer chain only; PUBLIC revoked; no login role** | P9's order-creation definer function (`payments.create_order`), inside the transaction that creates the order | yes: creates a reservation | Decide whether an outflow is allowed under the business's limits; on allow a reservation id and policy version, on deny a code and the limit's name; **fails closed** when the policy is unavailable |
+| K2 | `kyc.settle_outflow(p_order_ref text, p_outcome text)` | `alphakolect_migrator` | `SECURITY DEFINER` [U] | owner and definer chain only; PUBLIC revoked | P9's order-completion definer function (`payments.record_order`) | yes: turns the reservation into use, or releases it; idempotent on the order reference | Settle the reservation when an order ends |
+| K3 | `kyc.record_inflow(p_merchant_id uuid, p_amount_minor bigint, p_balance_after_minor bigint, p_event_ref text)` | `alphakolect_migrator` | `SECURITY DEFINER` [U] | owner and definer chain only; PUBLIC revoked | P9's credit definer function (`payments.record_event`, W6) | yes: records the inflow; returns `ok` or `flagged`, never a refusal; idempotent on the event reference | Record a confirmed credit against inflow limits |
 
-**An open least-privilege question for P9 and P12 (Q-M1):** if `kyc.decide_outflow` is called **from inside** a `SECURITY DEFINER` function (order creation) and `kyc.record_inflow` from inside `payments.record_event` (W6), the definer's rights run the call and **the runtime's role needs no direct EXECUTE on any `kyc.*` function at all**, which is stricter and preferred. The worker needs a direct grant only if its own code calls a `kyc.*` function. The matrix records the grants as P12 states them and asks the contract to say which is true.
+**Which P9 function calls which** is P9's to state in its dependency contract and the lock plan (CF-14 gives the footprints: `create_order` 18 then 22; `record_order` and order completion 18 then 22; `record_event` 12–15, 18, 22 and 27 when an exceeded limit enqueues). This matrix records the calls as P12 and the parent describe them; it does not assert them.
+
+**Sensitive data:** the business's limits, tier, recent volume, amounts and the balance after a credit. **Why no runtime needs a direct grant:** a definer function runs with its owner's rights, so the runtime that calls the P9 function never needs to call the `kyc` function. Granting it anyway would let a compromised worker call the limit functions with arguments of its own choosing, outside P9's checks.
+
+**Tests (all in CI, on the real functions, once the migrations exist):**
+- **Positive:** the P9 operation that calls each function succeeds as the payments runtime: creating an order reaches K1, ending an order reaches K2, a confirmed credit reaches K3, and the reservation, the use and the inflow record are the expected rows.
+- **Negative:** connected as `alphakolect_worker`, as `alphakolect_app`, as the platform role and as `alphakolect_readonly`, a **direct call to each of K1–K3 is refused with SQLSTATE 42501**, and `has_function_privilege` is false for each; PUBLIC has no EXECUTE.
+- **Fail closed:** with the policy unreadable, K1 denies with `POLICY_UNAVAILABLE`, the order is not created, and K3's failure does not stop the credit being posted (P12's rule, [U]); P9 and P12 own those two tests.
+- **Effective grants:** the per-role check (§7.2) lists no `kyc.*` function for any login role.
+
 
 ### 4A.4 What the register does not yet contain: the matrix is NOT complete
 

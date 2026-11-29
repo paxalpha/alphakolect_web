@@ -990,22 +990,22 @@ Exact-once delivery to a person is not achievable without the provider's help. T
 
 ## 22. Suspension classification and the pin policy (revision 3, decisions D-05 and §5 of the register)
 
-### 22.1 Suspension (D-05)
+### 22.1 Suspension (D-05, O-1)
 
-P10 owns the semantics and the classification table; the authoritative state is the tenancy status P4 owns. **P12 adds no `x-while-suspended` marking to any operation now** and treats an unmarked operation as unclassified, not as permitted. Once P10 publishes the table, P12 classifies its operations in one small commit. The list awaiting classification, with the questions P10 must answer for each:
+**Where the state lives (register §8.3, for the reviewer's confirmation).** There is **one authoritative business restriction state**, in the tenancy domain that owns the merchant's status (P4, `tenancy.set_merchant_status`), evaluated through the authorization path P5 owns (`tenancy.assert_authority`) and enforced by every domain through that path. A restriction is a record (id, business, type, scope, status, effective time, expiry, issuing authority, audit reference), not one Boolean. P10 originates *billing* restrictions; other types have their own authorities. **P12 does not own suspension, keeps no copy of it, and caches none:** nothing in `jobs`, `notifications`, `documents`, `kyc` or `support` stores a restricted flag. A restricted business may still read history, contact support, receive system notices and finish an identity review as the operation-category table says; an operation with no classification is **refused** (fail closed); queued operations are re-checked when they run, at the next operation boundary; in-flight transactions complete.
 
-| P12 operation | Question for P10's table |
+**P12's part.** P12 adds no `x-while-suspended` marking now and treats an unmarked operation as unclassified, not permitted. P10 aligns `SUSPENSION_SEMANTICS.md` to the above and publishes the operation-category table; **P12 then classifies its operations in one small commit.** The operations awaiting classification, with the question each puts to that table:
+
+| P12 operation | Question for the table |
 |---|---|
-| Notification list and mark read | may a suspended business read its notices? (it must at least see the suspension notice) |
-| Delivery of a suspension notice by the relay | a **job**, not a user operation: it must run for a suspended business; P10 states how jobs queued before suspension are treated and that notices about suspension are exempt |
-| Support: open a ticket, reply, read | likely allowed so a business can ask about billing; P10 decides |
-| Documents: upload, signed read | uploads for a suspended business; reads of its own invoices |
-| KYC: read tier, submit a request | whether a suspended business may start a request |
+| Notification list and mark read | may a restricted business read its notices? (it must at least receive a restriction notice) |
+| Delivery of a restriction notice by the relay | a **job**, not a user operation: it must run for a restricted business; the table says how a job queued before the restriction is treated; the relay reads no tenant state, so the re-check at run time is of the **recipient's** operation category, which P5's path answers, not a P12 copy |
+| Support: open a ticket, reply, read | likely allowed ("contact support"); the table decides |
+| Documents: upload, signed read | uploads while restricted; reads of own invoices and statements |
+| KYC: read tier, submit a request | allowed for a compliance or identity restriction ("finish an identity review"); the table decides for a billing one |
 | Announcements and FAQs, read | read-only content |
-| Limit calls (§18) | not a business operation; they follow the payment operation's own classification |
-| Platform-staff operations (support, KYC review, notification operate) | not subject to a business's suspension; P10 confirms |
-
-Where P10's default for an absent classification is "refuse", every P12 route is refused for a suspended business until classified, which is the safe direction.
+| Limit calls (§18) | not a business operation; they follow the payment operation's classification |
+| Platform-staff operations | not subject to a business's restriction; confirmed by the table |
 
 ### 22.2 Pins (the register's pin policy)
 

@@ -52,3 +52,12 @@ keeps its row and says how it closed).
 | ID | Kind | Problem | Source | Effect | Treatment | Status |
 |---|---|---|---|---|---|---|
 | P-20 | C | `BUSINESS_RULES.md` is called "the specification", but later owner decisions amend it and only one amendment (the 11.2 note) was written back. Rule 6.1 says "the whole first contribution of every 31-day cycle" is the fee; the owner's P8 answer Q4 makes it **one day's amount on a fixed package**, and the code follows the answer. Checked against the text alone, correct code looks wrong. | `BUSINESS_RULES.md` 6.1; `P8_OWNER_SAVINGS.md` Q4 (25 Oct 2026); `savings.test.ts` | Every rule may have an unrecorded amendment; the matrix could flag a correct behaviour or miss a drift. | The matrix carries an amendment register (matrix §5, first pass: eight entries); WP-2 completes it from every owner form. A recommendation to the lead: write the amendments back into the rules, or add a dated amendments section, so the specification is one document. | open |
+
+## F. Added after the cross-phase decisions (D-01 to D-11)
+
+| ID | Kind | Problem | Source | Effect | Treatment | Status |
+|---|---|---|---|---|---|---|
+| P-21 | G | No shared arithmetic or rounding helper: rounding exists once in SQL (savings fee, integer division), the TypeScript `Money` type is used only by the payments integration, and P10 and P11 will each need rounding. | `CROSS_PHASE_PAIR_REGISTER.md` §6 | Divergent rounding between phases is likely. | Owner to be confirmed under D-09 (recommended: P6); finding routed to it | open |
+| P-22 | G | `worker-role.sql` checks only the worker role, and not function `EXECUTE` grants or other roles; D-07 requires rejecting excess privilege per role. | `feat/p9-paystack` `3965061`, file header | Over-grant to a runtime role could pass the check. | Design of the three-way deployed-identity check (register §7); gated on the role matrix P15 writes | open |
+| P-23 | S | P14's plan pins P9 at `7a80448` and P10 at `ee42e1d`; the cross-phase register says P9's head is now `3965061` and P10's `a87efbf`. | decisions §5 | Plan §6 pins are stale. | Re-pin only to heads the reviewer has seen; the register file records both | open |
+| P-24 | G | No test runs the tenant-isolation suites through a connection pooler or against the role used in a deployed environment. | register H-33 | The CI proof of tenant isolation may not hold in the runtime. | Pooler-mode CI job and deployed-identity check proposed | open |

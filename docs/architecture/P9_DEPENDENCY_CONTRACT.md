@@ -120,3 +120,25 @@ The revised check, once the matrix exists:
 
 The check stays read-only, prints no password or connection detail, runs per environment, and is **tested in CI by making it fail**: one extra function granted to each role; a needed function revoked; a membership; `PUBLIC` execute; a table privilege; a schema-create right. A check that cannot be made to fail is not a check.
 **Owners:** P9 the check and the bootstrap; P15 the runtime-to-role mapping and the matrix; P12 proposes its own functions' privileges (CF-02: the exact names of its three KYC functions are P12's to supply); P14 verifies the deployed identities against actual grants. No P9 or other function is granted to `alphakolect_worker` in any plan until the matrix is complete.
+
+## 7. What P9 owns of the credit path (O-2): external provider-originated credits and payouts only
+
+**Status: recorded, answering `CROSS_PHASE_DECISIONS.md` §8.4.** P9 owns **external provider-originated credits** (a confirmed Paystack deposit) and **the order and payout path**. P9 does **not** own every credit entry in the books.
+
+| Operation | Class | Owner | Posting mechanism |
+|---|---|---|---|
+| Paystack deposit confirmed and credited | external payment credit | **P9** | `record_event`, through P6's posting core |
+| Payout to an external bank account (`not-authorized`) | external payout | **P9** | `create_order`, `record_order` |
+| Subscription book entry between two shares | internal ledger transfer | P10 | P6's posting core, directly |
+| Billing charge against an internal wallet | billing internal posting | P10 | P6's posting core |
+| Loan disbursement, investment maturity | domain financial posting | P11 | P6's posting core |
+
+"Financial credit posting", in P9's contract, means the **external class only**. The posting core and its invariants are P6's; no domain adds a second posting mechanism, and P9 does not add one either: its postings use the core.
+
+**P10's request R3 is confirmed on this basis [V: R3 as written in `P10_P9_CONTRACT_REQUESTS.md` on `feat/p10-billing-paystack`].** R3 asks whether a subscription may be posted directly by P10 as a book entry, outside the credit path and payment orders, and whether the reconciler's pooled sum is unchanged. P9 agrees to both, with two conditions:
+1. **Atomic and balanced:** the business side (Dr 5100 / Cr 1100) and the platform side (Dr 1100 / Cr 4100) post in **one transaction**, so that Σ of every 1100 is never observed changed. A reconciler pass that read between two separate transactions would record a false finding.
+2. **The key is P10's:** P10 owns the idempotency of a subscription per subscription and period (D-01); P9 does not see it.
+
+**Supersession.** Section 4 of this contract (written before O-2) listed a *book transfer to the platform (a subscription)* as a kind the P9 entry point would take. **That kind is withdrawn.** The P9 hook (section 4) covers **payouts and external orders only**. A subscription does not go through it, and P10's reservation (its P10-14) stays withdrawn, as P10's revision 9 already says.
+
+**Consequence for the available-amount check.** A subscription posts through P6's core and so passes no P9 gate. Whether it may draw on pending-settlement money is the open point in 2.5 (reviewer and P10). The available check P9 owns applies to the payout path only.

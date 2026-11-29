@@ -180,6 +180,24 @@ Each test runs in CI (plan §13 job I3) against a migrated database, as the role
 Two further tests protect the matrix itself: **a function added by a later migration and granted to no row fails the check** (a lane cannot add a grant silently), and **the allowed list in the check is generated from or compared against this document's tables**, so the document and the database cannot drift apart unnoticed. A failed negative test is a finding (plan §21.9) and is never weakened.
 
 
+### 7.2 Two-sided validation, stated plainly
+
+**What exists today:** P9's `worker-role.sql` verifies the worker's attributes, memberships, table, view and sequence privileges, create rights and CONNECT. It **does not enumerate the functions the worker can execute and does not reject an excess one** [V in the script; the parent's reading of P9's dependency contract item 7 agrees, U]. So the **negative half for functions is work still to do, not a control**, and nothing in this document may be cited as proof of least privilege until it is built and green.
+
+**Positive half: each role can do what it needs.** For every row of §4A, the principal can execute the function and obtain its documented outcome. Source: the existing P9 suites for W1–W10 and A1–A10 where they exist; P15's job I3 repeats a call per row from the release image. A row with no positive test is listed as such.
+
+**Negative half: each role cannot do anything else.** The per-role check (§7) must reject, for each principal:
+1. **an unrelated sensitive function**: any function in any schema not on its row, including functions other principals hold (§7.1);
+2. **an unapproved schema privilege**: USAGE on a schema no row names, or CREATE on any schema or the database;
+3. **table-mutation privilege**: any INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES or TRIGGER on any table, and any sequence privilege, that a row does not grant (the worker and platform runtime have none);
+4. **a broader privilege through inheritance**: any role membership in either direction, **including membership in a role that itself holds privileges**, and membership in built-in roles such as `pg_read_all_data`; the check reads **effective** privileges (`has_function_privilege`, `has_table_privilege`, which follow inheritance and PUBLIC), not only direct grants, so an inherited path cannot hide;
+5. **default-privilege surprises**: `ALTER DEFAULT PRIVILEGES` entries that would grant a role anything on a future object; the check lists `pg_default_acl`;
+6. **overloads**: every overload of a listed name is a separate function with its own row; an old overload left behind is excess privilege (the provider-scoped migration dropped the two-argument claims for this reason, `…20261119000100` lines 11–13 [V]).
+
+**The final assertion:** the **effective grants equal the matrix**. The check computes, per principal, the exact set of functions it can execute and fails on any difference in either direction: a missing function and an extra one are both failures. A function created by a later migration and granted to no row fails the check, so a lane cannot add a grant silently.
+
+**Who does what:** P9 owns the bootstrap and the script; **P15 owns this matrix, its runtime-to-role mapping and the CI job (I3) that runs the check with mutations**; P12 proposes the privileges of its own functions; **P14 verifies the deployed identities in each environment against the matrix, using the actual grants** (the same effective-grant query, run against the live database by someone other than the author). A failed negative test is a finding (plan §21.9) and is never weakened.
+
 ## 8. Rotation and revocation
 
 | Event | What happens | Proof |

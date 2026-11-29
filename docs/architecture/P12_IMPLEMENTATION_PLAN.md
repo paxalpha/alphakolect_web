@@ -926,3 +926,16 @@ P10 owns the semantics and the classification table; the authoritative state is 
 
 Where P10's default for an absent classification is "refuse", every P12 route is refused for a suspended business until classified, which is the safe direction.
 
+### 22.2 Pins (the register's pin policy)
+
+A pin is a reviewed baseline, not the newest SHA. **P12 re-pins only to heads the reviewer has seen**, in a commit that says so. Current state:
+
+| Upstream | Commit relied on | Relied on | Class | Would invalidate it | How P12 is told |
+|---|---|---|---|---|---|
+| `main` (the branch base) | `031e4db` | P0 to P8 and TransactPay P9 as built: worker entry point, lease pattern, P5 catalogs and tests, identity and tenancy | implementation-required (steps 1 to 11) | any change to those on `main` | the parent's re-pin message |
+| Cross-phase decisions | `3965061` on `origin/feat/p9-paystack` (`CROSS_PHASE_DECISIONS.md`) | D-01 to D-11, the ownership rules, the work orders | planning-only | a revised register | the parent |
+| P9 Paystack | `7a80448` as read in revision 1, **not re-pinned** | the signed-webhook pattern, the switches, the identity gate | planning-only | the published hook and dependency contract (not yet published) | the parent; P9's contract |
+| P10 | `ee42e1d` as read in revision 1, **stale** (the register says P10's head is `a87efbf`, which this lane has not read) | which notifications P10 needs | planning-only | P10's registry rows and suspension table | the parent; **no re-pin until the reviewer has seen the head** |
+| P11 | `63a8b79`, no plan | none yet | planning-only | P11's plan | the parent |
+| P15 role matrix | not yet written | the runtime identity (§20) | implementation-required for any grant | the matrix | P15 |
+

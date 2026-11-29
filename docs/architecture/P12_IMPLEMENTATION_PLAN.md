@@ -100,7 +100,7 @@ Four kinds, kept apart so the reviewer can see what is binding.
 | D4 | Storage API | S3-compatible: an object-store port over the S3 API (AWS SDK v3, pinned), with **MinIO in local compose and in CI** as the stand-in. | E4; keeps the provider choice open (Q2) without a rewrite. |
 | D5 | Upload path | Two keys. The client uploads to a **quarantine** key through a pre-signed POST policy (`content-length-range`, `Content-Type`, the key fixed by the server). A validation job reads the object, checks size, sniffs the type from the bytes, computes SHA-256, and only then copies it to its final key and marks the row `available`. | A MIME header and a file name are chosen by the client; only the bytes are evidence. |
 | D6 | Signed GET lifetime | 60 seconds by default, never over 300; issued per request after the policy check; `Content-Disposition: attachment`; the signature binds the key and the response headers. | A leaked link is useless almost at once. |
-| D7 | Limit counting | A per-subject, per-window **usage row locked `FOR UPDATE`** inside the transaction in which P9 creates the order; reserve at creation, settle or release when the order ends. | Two concurrent orders must not each pass a limit the pair exceeds. |
+| D7 | Limit counting | A per-subject, per-window **usage row locked `FOR UPDATE`** inside the transaction in which P9 creates the order, **after payments (18) and in lock category 22** (§5.1); reserve at creation, settle or release when the order ends. | Two concurrent orders must not each pass a limit the pair exceeds. |
 | D8 | Outflow versus inflow | **Outflow limits block** (payouts, transfers between wallets) at order creation. **Inflow limits and the maximum balance cannot refuse money** AlphaKolect does not control; they **flag**: the credit is recorded, the business is marked over-limit, verification staff are notified and may restrict outflows until review. The subscription charge (business to platform, P10) is **exempt** from outflow limits. | G7: refusing a bank transfer is not available to us. Q3 asks the owner. |
 | D9 | Template engine | Code-defined templates, one module each, with a zod schema for their parameters, plain text first (HTML arrives with the provider), the version stored in the delivery row; no third-party templating engine. | Smallest surface; typed parameters; snapshot-testable. |
 | D10 | Outbox payloads | Ids and a small allow-listed parameter set only. No personal details beyond the recipient's address, no amounts beyond what the template needs. A guard test over the event catalog, as P7 did for audit summaries (TA-14). | E8; keeps the outbox out of the personal-data retention problem. |
@@ -517,6 +517,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 | AC15 | OpenAPI is regenerated; the contract breaking-change check passes; gitleaks passes; format, lint, typecheck, test, concurrency and build pass | CI on the head |
 | AC16 | The plan's decisions (§3), the runbook entries (rotation, provider switch, dead-letter handling, storage lifecycle rules) and the closure record are written | documents in the PR |
 | AC17 | The hostile scenarios of §17 each have a named CI test shown to fail against a broken control, listed with the head SHA and run that evidenced them | §17.9 |
+| AC18 | The lock-order guard passes with every P12 table in its category (22 to 27) and no P12 function locks out of order; the pre-build run against the P9, P10 and P11 tips is recorded with their SHAs | the guard's suite in CI; §5.1 |
 
 ## 11. Dependencies, pinned commits and cross-lane interfaces
 
@@ -551,6 +552,7 @@ The order is dependency-first, each step a migration with its tests, or a small 
 
 | Step | Content | Why here |
 |---|---|---|
+| 0 | **Lock-order guard check** (§5.1): the guard run against the tips of `main` and the P9, P10 and P11 branches with P12's categories 22 to 27 added; each tip SHA and the result recorded | before any P12 table exists |
 | 1 | Outbox: `jobs` tables and functions, `Outbox.enqueueWithin`, event catalog, tests, worker role grants | everything else emits events |
 | 2 | Scheduler: `jobs.schedules`, `runDueTasks`, the purge task for the outbox | later tasks register here |
 | 3 | Email port: the richer result, the stand-in provider, delivery state machine, templates module, suppression | before any real notification |
@@ -635,6 +637,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | 3a | 2026-11-29 | §19.3 and §19.4: P10's billing events and the mismatches found; P12 event names adopt P10's form |
 | 3b | 2026-11-29 | Second reviewer assessment (register §8, `ec9c131`): canonical event convention restored and every event given the full field set (§19); P10's names kept with structure-correct forms asked (§19.3, §19.4); registry contract tests (§19.5); the three limit functions by exact name (§20.1); confirmation of no edit of `payments` (§18.8); suspension state per O-1 (§22.1); CF-03 noted (§15.2) |
 | 3c | 2026-11-29 | P10's revised registry (`048936d`) taken verbatim under P10's names; six differences asked of P10; the recipient resolver (§19.3, §19.4, §20) |
+| 3d | 2026-11-29 | Lock categories 22 to 27 claimed, the transactions that take them listed, the guard check before build (§5.1, register §9.1 X-1); billing rows confirmed on P10's final names |
 
 
 ## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)

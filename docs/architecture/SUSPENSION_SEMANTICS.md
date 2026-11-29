@@ -39,7 +39,7 @@
 
 ## 3. What a suspended business may read
 
-Owner and staff: their session and sign-in/out; the subscription (state, price, billing date, amount owed, held months shown apart); the invoices and their attempts; the Live wallet's details for loading it; "pay now". **Nothing else** (owner Q13, 11 November 2026): not customers, collections, books or reports. Agents: sign in/out and the session only. Platform: unaffected. (D-05 lists history, statements, support and identity review as things a restricted business *may* be allowed; for a **billing** restriction the owner's Q13 answer limits it to the above, plus §4's support and notices category, which the reviewer is asked to confirm.)
+Owner and staff: their session and sign-in/out; the subscription (state, price, billing date, amount owed, held months shown apart); the invoices and their attempts; the Live wallet's details for loading it; "pay now". **Nothing else** (owner Q13, 11 November 2026): not customers, collections, books or reports. Agents: sign in/out and the session only. Platform: unaffected. (D-05 lists history, statements, support and identity review as things a restricted business may be allowed; for a **billing** restriction the owner's Q13 answer limits it to the above plus the suspension notice, and anything more waits for his answer to form J1, `docs/business/P10_OWNER_SUSPENSION_ACCESS.md`.)
 
 ## 4. Operation-category classification (the table other lanes use)
 
@@ -72,13 +72,13 @@ Each operation, in the API or a job, belongs to exactly one category. A lane cla
 
 | P12 operation | Category and value |
 |---|---|
-| Notification list and mark read | S11, **allowed** (a suspended business must at least see the suspension notice) |
+| Notification list and mark read | S11a for the suspension and restore notices, **allowed (in force)**; any other notice: S11b, refused until J1 |
 | Delivery of a suspension notice by the relay | A job, S7, **continue**: notices about suspension and restore are exempt from deferral; a job queued before suspension is re-checked when it runs, and these continue |
-| Support: open a ticket, reply, read | S11, **allowed**, so a business can ask about billing |
-| Documents: upload | S4, **refused**. Signed read of its own invoices: S11, **allowed** |
-| KYC: read tier; submit a request | S11, **allowed** (identity review can finish, D-05 section 8.3) |
-| Announcements and FAQs, read | S11, **allowed** |
+| Support: open a ticket, reply, read | S11b, **refused until the owner answers J1** |
+| Documents: upload | S4, **refused**. Signed read of its own invoices: S11b, **refused until J1** |
+| KYC: read tier; submit a request | S11b, **refused until J1** |
+| Announcements and FAQs, read | S11b, **refused until J1** |
 | Limit calls (P12 §18) | Not a business operation; they follow the classification of the payment operation that calls them |
 | Platform-staff operations | S9, **not affected** |
 
-S11 is new in this revision and is a **question to the reviewer**: it widens what Q13 allowed (the owner listed the subscription page, invoices and wallet details) to notices and support. If the reviewer or the owner does not want it for a billing restriction, S11 becomes refused except the suspension notice itself.
+**S11b is NOT in force beyond the suspension notice until the owner answers form J1** (`docs/business/P10_OWNER_SUSPENSION_ACCESS.md`). It would widen the owner's Q13 answer (subscription page, amount owed, invoices, wallet details), so nothing is inferred; the narrow option is the default. The reviewer is also asked to confirm the category. Rows above that say "until J1" become allowed or refused exactly as he chooses.

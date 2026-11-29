@@ -892,6 +892,27 @@ P10 owns what each event **means** and its billing wording; P12 owns persistence
 | P10-Q9 | `billing.suspended.v1` states "months owed" and "total owed"; P10's content rules forbid a shortfall figure not on the invoice | confirm both figures appear on the invoice, so the template may state them |
 | P10-Q10 | P10's registry gives a **dedupe identity** but no separate **event id**, **trigger** stated as a domain condition, **retention** or **contract owner** (register §8.1 requires all) | P12 assigns the event id at persistence and states retention (§19.1); P10 supplies the exact trigger and the contract owner for each row, and confirms the dedupe identity is stable across a retried charge step |
 
+### 19.5 Registry contract tests (register §8.1)
+
+One suite, run in CI against the real database and the stand-in provider, that every producer's events must pass. Each case asserts **both the delivery state and the deduplication state**, not only that a call returned.
+
+| # | Case | Asserted delivery state | Asserted deduplication state |
+|---|---|---|---|
+| RC-1 | A valid event | one outbox event `pending`, then `dispatched`; deliveries per rule created once; recipients correct | one dedupe row (type, key hash, event id) |
+| RC-2 | An unknown event name | enqueue raises; **no** event, no delivery; the caller's transaction fails visibly | no dedupe row written |
+| RC-3 | A duplicate **event id** (a replay of a persisted row, or a forced insert) | refused by the primary key; the original is unchanged | unchanged |
+| RC-4 | A duplicate **deduplication key**, same type | enqueue returns the first event's id; **no second event or delivery** | exactly one row |
+| RC-5 | The same key under a different event name | two independent events (the key is scoped by type) | two rows, one per type |
+| RC-6 | An unsupported schema version (`v9` not in the catalog), and a removed version | enqueue raises; nothing persisted | none |
+| RC-7 | A missing required field, an extra field outside the allow-list, a wrong type | enqueue raises; nothing persisted | none |
+| RC-8 | **Out-of-order delivery**: a later-state event of one subject persisted before an earlier one is dispatched (billing: `paid` before `issued`) | the earlier notice is dropped `superseded` where §19.3 says so; otherwise both are delivered in either order without error | both keys recorded |
+| RC-9 | **Relay restart after persistence**: kill the relay after the event commits and before dispatch; and after dispatch and before the send | on restart the event is dispatched once and the delivery sent once; no loss | still one key; one delivery row (unique `(event, rule, recipient)`) |
+| RC-10 | **Timeout after the consumer already processed it**: the stand-in provider accepts the message and the response is lost | the delivery is `unknown`, not `failed`; a `retry` template is retried once with the delivery id as idempotency key and the stand-in reports one accepted message; a `hold` template stays `unknown` for a person | unchanged; no new key |
+| RC-11 | **Restored outbox holding already-delivered rows**: restore to before a send, with the relay held and the epoch bumped | no automatic send while held; after reconciliation from the sent-key log the delivery is `sent` (`restored_reconciled`) and the provider receives **no** second message; a `hold` template with no record stays held | the dedupe keys written after the restore point are re-created from the log |
+| RC-12 | A producer retry **after the event row is purged** but inside `dedupe_ttl` | nothing created | the key row still present |
+
+Each producer's own suite (P10, P11, P7) must show that a **retried business step** produces the same deduplication key (RC-4's precondition) and that a **rolled-back step** produces no event (RC-2's converse). P14 validates the producer-consumer contract across lanes.
+
 ## 20. Runtime identity and the inputs P12 gives the role matrix (revision 3, decisions D-02, D-07)
 
 **Principle approved by the reviewer:** one reviewed worker image, separately configured runtime instances with separate identities and credentials. P15's split into a **payments runtime** (Paystack key) and a **platform runtime** (mail and storage credentials) is accepted as a principle; the role names, including `alphakolect_jobs`, are **not** approved until P15's role and runtime matrix exists. **This plan names no worker role and grants nothing to `alphakolect_worker`.** Every grant below is written against a placeholder, *platform runtime role*, and becomes real only after the matrix.

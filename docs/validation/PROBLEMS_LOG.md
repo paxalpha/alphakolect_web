@@ -136,3 +136,6 @@ Both occurrences are **attempt 1 on PR #16** (`feat/p12-platform-services`): `f2
 **P-25, reviewer's ruling (29 November 2026, decisions §10):** both failures are retained; successful re-runs are separate evidence, not a fix; P-25 stays **recurring and unexplained**; **no re-run is made merely to obtain green**; and **the lock-order guard (the lock analysis) is not reliable evidence until P-25 is understood or its owner accepts the risk in writing.** P14 therefore cites the guard in no row of the hostile register as proof (H-34, H-06, H-30 are class 3 or lower for that reason). The parent made one re-run of run `46232889157` before the ruling; it is recorded, not counted as resolution.
 
 **P-23 update:** the stale pins are replaced by the reviewed heads in plan §6 (commit "dependency table refreshed"). The P10 and P15 ancestry fact is recorded there (CF-13).
+
+**P-21 update (30 November 2026):** inventory re-read on P9 `9e44a16`. Owners of the money *types* exist (P2 wire format, P0 in-process type); no phase owns arithmetic and rounding, so D-09's fallback gives **P6** (to confirm). Duplicates: a second amount parser in `paystack-provider.ts` (`kobo()`, 1 to 18 digits, against the contract's 19), a `Number()` payout guard, TypeScript balance arithmetic in `ledger/service.ts`, and rounding only in SQL. Detail: register §11.
+

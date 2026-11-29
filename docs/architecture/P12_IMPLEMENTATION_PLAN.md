@@ -87,7 +87,7 @@ Four kinds, kept apart so the reviewer can see what is binding.
 | E8 | The activity record keeps 2 years (D9) and is purged by `audit:purge`; money records are never deleted (BR 11.1, 11.2); a customer's personal details are removed on request but money records stay (BR 11.3). | BR 11; §16 |
 | E9 | The provider choices for email and storage are the son's, with the owner's approval. | map §8 |
 | E10 | Anti-enumeration: a request for an unknown and a known account take the same time and give the same answer (D12). | ADR-14 D12 |
-| E11 | NGN only; WAT for dates and for the day and month boundaries of limits (ADR-11), **through one shared database function that P10 creates and names (name pending P10; §5.2)**. | §18; register §9.6 |
+| E11 | NGN only; WAT for dates and for the day and month boundaries of limits (ADR-11), **through P10's `util.wat_date` and `util.wat_midnight` (§5.2)**. | §18; register §9.6 |
 | E12 | Every shared interface, database change, ledger rule and security boundary is reviewed before another lane integrates it; every test runs in CI on the PR. | lane note |
 
 ### 3.2 Recommended and recorded (choices that would go to the project lead; the standing instruction takes the recommended option, and the reviewer may overrule)
@@ -373,13 +373,13 @@ The project's lock-order guard (`packages/db/test/support/lock-analysis.ts`, P5 
 
 ADR-11 fixes the zone (Africa/Lagos, UTC+1, no daylight saving). Register §9.6 decides that **one named, `STABLE` database function** returns the WAT calendar date for an optional timestamp (default `now()`), so tests pass controlled instants. **P10 creates it first, by forward migration, and names it in its plan; P12 calls it and writes none of its own.**
 
-**Dependency (class b, implementation-required).** The WAT date function and its migration, **name pending P10**, pinned to P10's head when it publishes the name. The last P10 head this lane has read is `048936d`, which does not name it, so this plan cites no function name and **no P12 migration that needs the date is written until the name and migration are on a head the reviewer has seen**. Until then P12 writes the placeholder `wat_date(at)` in prose only, never in SQL.
+**Dependency (class b, implementation-required), pinned to P10's head `3cec97d`** (`docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` §23.12, build step 0a): `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date` (`STABLE`) and `util.wat_midnight(p_date date) RETURNS timestamptz` (`IMMUTABLE`), created by **P10's first migration**. P12 calls them and writes none. **No P12 migration that needs the date is written until that migration is on a head the reviewer has seen**; until it merges, P12's tests may stub the two names only in the test harness, never in a P12 migration.
 
 **Where P12 uses the date, all through that function and no other expression:**
 
 | Rule | Use |
 |---|---|
-| Limit windows (§4.5.4, §18) | the day window's `window_start` is the WAT date of the order instant; the month window's is the first of that WAT month; both are computed by the function, then stored |
+| Limit windows (§4.5.4, §18) | the day window's `window_start` is `util.wat_date(order instant)`; the month window's is the first of that WAT month, taken from the same date; the window's end is `util.wat_midnight` of the next date; all stored |
 | Retention and expiry (D11, §21) | the thresholds (90 and 180 days, 30 days, `dedupe_ttl`, 14 days to close a resolved ticket) are interval arithmetic on stored `timestamptz` instants; where a rule is stated as a **calendar day** (a ticket closing 14 days after `resolved`, an announcement's publish and expiry dates), the day is the function's WAT date |
 | Scheduler (§4.7) | "the first working day of the month" and "daily" are evaluated on the function's WAT date; Monday to Friday is the WAT weekday of that date; a task's `next_run_at` is stored as an instant |
 | Audit-purge reminder | the month key `YYYY-MM` of `ops.audit_purge.due.v1` is the WAT month |
@@ -1081,7 +1081,7 @@ A pin is a reviewed baseline, not the newest SHA. **P12 re-pins only to heads th
 | P10 | `ee42e1d` as read in revision 1, **stale** (the register says P10's head is `a87efbf`, which this lane has not read) | which notifications P10 needs | planning-only | P10's registry rows and suspension table | the parent; **no re-pin until the reviewer has seen the head** |
 | P10 billing event registry | `048936d` (was `7104662`) on `origin/feat/p10-billing-paystack`, file `docs/architecture/BILLING_EVENT_REGISTRY.md` | the eight billing events and their dedupe identities (§19.3) | planning-only | P10's answers to §19.4 or a revised registry | the parent. **Taken at the parent's instruction** (the producer's names stand); whether the reviewer has seen this head is not known to this lane |
 | P11 | `63a8b79`, no plan | none yet | planning-only | P11's plan | the parent |
-| P10's WAT business-date function and migration | **name pending P10**; last P10 head read, `048936d`, does not name it | the day and month limit windows, retention and scheduler rules (§5.2) | implementation-required (class b) | P10 naming it, or renaming it | the parent |
+| P10's WAT functions `util.wat_date(timestamptz)` and `util.wat_midnight(date)` and their first migration | `3cec97d` on `origin/feat/p10-billing-paystack`, `P10_IMPLEMENTATION_PLAN_REV9.md` §23.12 and step 0a | the day and month limit windows, retention and scheduler rules (§5.2) | implementation-required (class b) | P10 renaming or changing either signature | the parent |
 | P15 role matrix | not yet written | the runtime identity (§20) | implementation-required for any grant | the matrix | P15 |
 
 ### 22.3 Revision 3 log

@@ -1173,3 +1173,25 @@ Branch heads at the time of writing (for orientation only, not pins): P9 `9e44a1
 | **B. Waiting on upstream contracts**, which do not start until each contract is approved | **postings to 1100, the sufficiency check, `settle_merchant`, pay now, the sweep and the wallet-short warning** (P9's approved 1100 contract and the settled-share figure, R1 and R7); **reversal** (the same, and the ledger owner's decision on late reversals); **the restriction migrations K1 to K6** (the reviewer's approval of each, §23.13); **outbox integration** (P12's `jobs.enqueue_event`, P15's matrix rows, the role matrix); **the VAT account and payout templates** (P6's acceptance and rounding function); **grants to any runtime role** (D-07's matrix) | each named contract |
 
 Nothing in group B is started on an assumption about an open decision.
+
+**X-20, every pin refreshed from `git log -1 --format=%H -- <path>` on the lane branch** (30 November 2026). This table **replaces** §23.14's pin table. "Present" means the path exists in P10's tree at its head.
+
+| Path | Lane branch | Last-change commit (full) | In P10's tree | Class |
+|---|---|---|---|---|
+| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` | `feat/p9-paystack` | `540532b343d8c76f59776f62cc5295fffa9ace40` | **absent** | (a) planning-only |
+| `docs/architecture/P9_CROSS_PHASE_CONTRACT.md` | `feat/p9-paystack` | `13f551a5cd8b161d795ed75d708a86cca9d183b8` | **absent** | (a) |
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `feat/p9-paystack` | `0d0341f0cab2e87be2233a79d094f3db20fe30b8` | **absent** | (a) |
+| `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `feat/p12-platform-services` | `a16f9f21a7deae446cd1ad51291b43cdc3ce7670` | **absent** | (a) |
+| `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` | `feat/p15-infrastructure` | `87f3c33bc664eb2a119ca25963b0214eae3f4e41` | **absent** | (a) |
+| `docs/architecture/P9_IMPLEMENTATION_PLAN.md` | P10's own branch | `7a80448022bd88d4c34d99645b4066f0b18aaf9d` | present | (a) |
+| `packages/db/prisma/migrations/20261023000100_ledger_core` | P10's own branch | `f2f2557adba547e29d0058db0a16bc0c45e23470` | present | (b) implementation-required |
+| `packages/db/prisma/migrations/20261027000300_savings_review` | P10's own branch | `8d272f03e8b9edaf5a5f137d7a36670d9a8da40e` | present | (b) |
+| `packages/db/prisma/migrations/20261028000100_payments_core` | P10's own branch | `426fc437e9257c3b1ed528c06aab9e498016e5e9` | present | (b) |
+| `packages/db/prisma/migrations/20261028000200_payments_functions` | P10's own branch | `426fc437e9257c3b1ed528c06aab9e498016e5e9` | present | (b) |
+| `apps/api/src/modules/payments/worker-tasks.ts` | P10's own branch | `3a162bb75459df9bf68c46b61b0a6500baeacee7` | present | (b) |
+| `packages/db/prisma/migrations/20261013000600_assert_authority` | P10's own branch | `a68cece67a1bd1b56561205eed6cda2637fbc88c` | present | (b), modified by K4 |
+| `packages/db/prisma/migrations/20261013001100_authority` | P10's own branch | `50bcdc8419d18aa161d28f5aced5934238fe211a` | present | (b), modified by K6 |
+| `packages/db/test/support/lock-plan.ts` | P10's own branch | `426fc437e9257c3b1ed528c06aab9e498016e5e9` | present | (b) |
+| `docs/business/BUSINESS_RULES.md` | P10's own branch | `d4e5c012d80ede1d7925d4b684af4c3c7b8ac816` | present | (a) |
+
+**Changed since the previous table:** `P9_DEPENDENCY_CONTRACT.md` (was `1277975`, now `540532b`), `CROSS_PHASE_DECISIONS.md` (was `9e44a16`, now `0d0341f`), `P12_IMPLEMENTATION_PLAN.md` (was `7c5c4f4`, now `a16f9f2`, which carries the eight-argument contract), `P15_ROLE_RUNTIME_MATRIX.md` (was `9d9bb3f`, now `87f3c33`). **P10 has read the P12 plan at `a16f9f2` for the enqueue contract**; it has not re-read the other changed documents in full, and says so: the reviewer should treat P10's reliance on the new P9 contract revision as unverified until P10 reads it.

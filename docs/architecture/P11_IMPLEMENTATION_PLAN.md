@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 9 (2026-11-30), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 10 (2026-11-30), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -154,7 +154,7 @@ pattern); UUIDv7 keys; rows are never deleted; terms never change once written (
 
 | Table | Holds | Notes |
 |---|---|---|
-| `loans.products` | name (one active per merchant), `interest_rate_bps` (flat, for the whole loan), `frequency` (`daily`/`weekly`/`monthly`), `installments` (count), `charge_minor` (the loan charge, 0 allowed), `min_minor`, `max_minor`, status `active`/`archived`, creator | Terms immutable (a new product for new terms; rename and archive only). Interest kind and frequency are Q2/Q5 answers held as data. The legacy "package" for loans |
+| `loans.products` | name (one active per merchant), `interest_rate_bps` (flat, for the whole loan), `frequency` (`daily`/`weekly`/`monthly`), `installments` (count), `charge_minor` (the loan charge, 0 allowed; **superseded for the first slice by §25.2: the column and the charge leg arrive with Q4's answer, in one later migration**), `min_minor`, `max_minor`, status `active`/`archived`, creator | Terms immutable (a new product for new terms; rename and archive only). Interest kind and frequency are Q2/Q5 answers held as data. The legacy "package" for loans |
 | `loans.applications` | customer, product, `requested_minor`, purpose, notes, status `pending` → `approved` / `rejected` / `cancelled`, applied-by and decided-by membership, decided-at, reason, the applicant's idempotency key | Unique per actor on the key. One pending application per customer (D P11-11). Branch is the customer's (P7 branch scope) |
 | `loans.loans` | application (unique: one loan per application), customer, product, **a snapshot of the terms at approval** (`principal_minor`, `interest_minor`, `charge_minor`, `frequency`, `installments`), `total_minor = principal + interest`, status, `approved_*`, `disbursed_*` (method, who, when, the cash-handed-over reference), `paid_minor`, `interest_earned_minor`, `defaulted_*`, `written_off_*`, the ledger entry ids of the disbursement | Status machine in §4.3. `paid_minor` and `interest_earned_minor` are updated only inside the repayment commands, under the loan's lock, and are checked against the ledger by invariant L-1 |
 | `loans.installments` | loan, number, due date, `due_minor`, `principal_part_minor`, `interest_part_minor`, `paid_minor` | Created at disbursement (the schedule starts when the money is handed over); never edited except `paid_minor` by a repayment or its reversal. "Overdue" is a **read** (due date before today and `paid_minor < due_minor`), never a stored flag |
@@ -682,7 +682,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 | A5 | Investment interest is an expense when due (maturity), not accrued daily | Q11; the accountant (OPEN-8) |
 | A6 | One running loan per customer (Q6) | Q6 |
 | A7 | **Withdrawn (§21.2):** no central middleware is assumed; every operation is classified explicitly against P10's S1–S11 and an unclassified one is refused | — |
-| A8 | The amount range 10^13 kobo and `numeric` arithmetic cover every product | The overflow test (§9.1) |
+| A8 | **Withdrawn (§25.3): P6's shared range rule replaces it.** *(Earlier:)* The amount range 10^13 kobo and `numeric` arithmetic cover every product | The overflow test (§9.1) |
 | A9 | The P12 documents module's contract will exist before loan forms are wanted | P12 plan; not needed for P11 |
 | A10 | Customers' bank details are not held anywhere (P7), so a bank disbursement could not be addressed even if payouts were on | Read the P7 plan and the customers schema (no bank column was seen) |
 
@@ -741,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 10 | 2026-11-30 | The way-forward (register §12 at `0d0341f`): §25.1 the scheduler contract and the named functions (`investments.list_due_maturities`, `investments.mature_investment`, `investments.mature_now`), requests R1–R6 to P12, no P11 event; §25.2 Q4 isolated and the first slice listed; §25.3 arithmetic as needs on P6's shared functions, A8 withdrawn; §25.4 pins from `git log` of each path. Docs only |
 | 9 | 2026-11-30 | The reviewer's 30 November verdict (register §11 at `9e44a16`): §24.1 the repayment split kept, an owner form on whether a suspended business may record a cash repayment written and unanswered (strict S5 stands until then); §24.2 Q4 untouched; §24.3 pins by path and last-change commit for P9, P10, P12 and P15; §24.4 P12's renumbering re-read at `7c5c4f4`. Docs only |
 | 8 | 2026-11-29 | The reviewer's package verdict (register §10 at `cc71cea`): §23.1 categories 20/21 stand, P12 not yet renumbered at its head `1c1d6df`; §23.2 P11 produces **no** outbox events yet; §23.3 the repayments endpoint stays one S5 operation with a recommended split (cash S6, savings S5) for the reviewer; §23.4 pins replaced by the package's heads and the documents not in this tree listed. Q4 untouched |
 | 7 | 2026-11-29 | The owner's answers (form signed 2026-11-29) recorded as §22: Q1–Q3, Q5–Q14 as suggested; **Q4's marked choice contradicts both the suggestion and the sign-off**, so a one-question clarification form is written and the disbursement step waits; both accountings carried (new template S-6 if the charge comes out of the cash handed over); write-off now in scope |
@@ -982,7 +983,7 @@ publish the role and privilege matrix (D-02, D-07).** The role name `alphakolect
 
 | Function | Purpose | Reads / writes | Why a runtime needs it |
 |---|---|---|---|
-| `investments.mature_due(p_limit integer)` | Matures investments whose `matures_on` has passed: status `active → matured` and the `investment.interest` entry, idempotent (§20.2) | `investments.investments` (update), the ledger through the posting core, `audit` events | the only time-driven operation in P11 |
+| `investments.mature_due(p_limit integer)` **(superseded by §25.1: `investments.list_due_maturities` and `investments.mature_investment`, one investment per call)** | Matures investments whose `matures_on` has passed: status `active → matured` and the `investment.interest` entry, idempotent (§20.2) | `investments.investments` (update), the ledger through the posting core, `audit` events | the only time-driven operation in P11 |
 
 Everything else in P11 is a session command (staff or customer), executed by the API's application role, **not** by a
 worker. Loans have no time-driven operation at all (§5.6). Until the matrix exists:

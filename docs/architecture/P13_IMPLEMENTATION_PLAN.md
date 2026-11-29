@@ -846,3 +846,34 @@ Decision D-05: P10 owns the semantics and publishes a classification by operatio
 | Screens: the subscription landing page, the redirect, the banner | Not built | Gated (P13.7); the map's exit item "suspension redirect" stays open |
 
 Until then the web: shows no suspended state, writes no suspension code, treats any unexpected 403 as an ordinary refusal (§17.4), and adds nothing to any manifest entry about suspension. When P10 publishes, the web follows the table exactly: an operation classified "allowed while suspended" is not hidden by the web, and one classified restricted is shown as restricted from the API's refusal, not from a client flag. A missing classification fails closed: the web shows the operation as unavailable and the lane raises it with P10. The middleware never decides suspension (§5.5).
+
+## 18. Cross-phase decisions applied, and pins
+
+Source: `docs/architecture/CROSS_PHASE_DECISIONS.md` on `feat/p9-paystack` at `3965061` (read with `git show`; it is not on this branch). Status of every decision there: adopted as recommended, subject to the reviewer's confirmation and the lead's right to overturn. This plan follows them without reading them as an authorisation of anything.
+
+| Decision | Effect on P13 | Where in this plan |
+|---|---|---|
+| D-01 worker concurrency, D-02 worker identities, D-07 role matrix, D-10 outbox replay | None for the web: it has no worker, role or queue | §15.5 (no secret, no database path) |
+| D-03 billing notifications | None; the web sends no notification. It will show billing events P10 exposes by API only | §6.1 |
+| D-04 P9 owns the credit path; policy enforcement in the backend, fail closed when a policy is unavailable | The web never enforces limits and never computes a credit; the "unavailable" state covers a fail-closed refusal | §17.2, §17.3 |
+| D-05 suspension extension | P13 adds none; it classifies its consumption after P10 publishes | §17.5 |
+| D-06 chart of accounts | None for code; the accounting screens show the chart the API returns | §6.1 |
+| D-08 settlement-aware reconciliation, account 1100 | The web does not show money as available because a notification arrived; it shows the API's state | §17.2, §17.3 |
+| **D-09 money primitives** | **Presentation-only money in the web; no second arithmetic helper; the API validates and calculates every posted amount; P14 inventories the canonical implementation** | §3.1, §7.5, §15.4, §16.5, §17.3 |
+| D-11 integration branch | A parent-owned temporary branch; P13 is not rebased onto it and does not change its own structure | §15.1 |
+
+**Dependency pins (rule: a pin is a reviewed, intentional baseline, recorded with upstream phase, SHA, what is relied on, planning-only or implementation-required, what would invalidate it, and how this lane is told).** In revision 2 this lane makes **no new pin**:
+
+- The only pin the code can rely on is `main` `031e4db`, which is the branch's own base.
+- Every other SHA in §10 and §15 (`7a80448`, `ee42e1d`, `63a8b79`, `f933cb8`, `3965061`) is a **reading** taken on 2026-11-28, not a baseline. The reviewer has not been shown that I know of that those are the heads they judged, and some are already stale (the register notes P10's head is `a87efbf`). They are not used to build anything.
+- This lane re-pins only to a head the reviewer has seen, in a commit that says so, after the owning lane has revised its plan and the parent confirms the head. Until then P13.6 to P13.9 stay unbuilt and unscheduled.
+
+| Upstream | Relied on | Class | Pin status | Invalidated by | How P13 is told |
+|---|---|---|---|---|---|
+| `main` `031e4db` | Contracts and API for P3 to P8 | (b) | **Baseline** (branch base) | Any breaking change on `main` | The CI breaking-change job on this PR |
+| P9 | The eight payments operations in their final shape; pending, completed, failed and unavailable states of receipts and orders | (b) for P13.6 | **Unresolved** (no reviewed head) | The Paystack re-review; the P9 dependency contract (`available` / `planned` / `unresolved`) the register asks P9 to publish | The parent, with the P9 contract's SHA |
+| P10 | Billing operations, suspension table, amount owed (G3, G4) | (b) for P13.7 | **Unresolved** (no contract) | The D-05 table | The parent |
+| P11, P12 | Their operations | (b) for P13.8 and P13.9 | **Unresolved** (no contract) | Their contracts | The parent |
+| Money primitives | The canonical backend implementation (not used by the web) | none | Not applicable to P13 | P14's inventory | n/a |
+
+Status log: revision 2 (2026-11-28): money presentation-only (D-09); stale-contract behaviour, UI-state mapping, "screen is never the source of truth", authorisation and business-state refusals, suspension-consumption classification (§17); decisions and pins (§18). Nothing else changed; no code.

@@ -603,6 +603,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | 3 | 2026-11-29 | Orders from `CROSS_PHASE_DECISIONS.md` (`3965061`): D-04, D-02, D-07, D-03, D-10, D-05; §18 to §22; see §22.3 |
 | 3a | 2026-11-29 | §19.3 and §19.4: P10's billing events and the mismatches found; P12 event names adopt P10's form |
 | 3b | 2026-11-29 | Second reviewer assessment (register §8, `ec9c131`): canonical event convention restored and every event given the full field set (§19); P10's names kept with structure-correct forms asked (§19.3, §19.4); registry contract tests (§19.5); the three limit functions by exact name (§20.1); confirmation of no edit of `payments` (§18.8); suspension state per O-1 (§22.1); CF-03 noted (§15.2) |
+| 3c | 2026-11-29 | P10's revised registry (`048936d`) taken verbatim under P10's names; six differences asked of P10; the recipient resolver (§19.3, §19.4, §20) |
 
 
 ## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)
@@ -854,7 +855,7 @@ Retention: the outbox row lives 30 days after its terminal state, the dedupe key
 
 | Domain | State | What is known |
 |---|---|---|
-| Billing (P10) | **registry supplied**: `docs/architecture/BILLING_EVENT_REGISTRY.md`, P10's draft, read at `7104662`; the eight rows are in §19.3, **meaning stays P10's** |
+| Billing (P10) | **registry supplied**: `docs/architecture/BILLING_EVENT_REGISTRY.md`, P10's registry, read at `048936d`; the eight rows are in §19.3, **meaning stays P10's** |
 | Loans and investments (P11) | no plan yet | to be supplied by P11 |
 | Identity emails (verification, reset, setup, invitations, app invitations) | stay on `Mailer.dispatch` (R1, Q-R1) | they join the registry only if the reviewer rules R1 option (b) |
 | Payments (P9) | none requested | if P9 wants a deposit or payout notice it supplies the event |
@@ -1025,7 +1026,7 @@ A pin is a reviewed baseline, not the newest SHA. **P12 re-pins only to heads th
 | Cross-phase decisions | `ec9c131` on `origin/feat/p9-paystack` (`CROSS_PHASE_DECISIONS.md`, §8 added; `3965061` was the first version relied on) | D-01 to D-11, the ownership rules, the work orders | planning-only | a revised register | the parent |
 | P9 Paystack | `7a80448` as read in revision 1, **not re-pinned** | the signed-webhook pattern, the switches, the identity gate | planning-only | the published hook and dependency contract (not yet published) | the parent; P9's contract |
 | P10 | `ee42e1d` as read in revision 1, **stale** (the register says P10's head is `a87efbf`, which this lane has not read) | which notifications P10 needs | planning-only | P10's registry rows and suspension table | the parent; **no re-pin until the reviewer has seen the head** |
-| P10 billing event registry | `7104662` on `origin/feat/p10-billing-paystack`, file `docs/architecture/BILLING_EVENT_REGISTRY.md` | the eight billing events and their dedupe identities (§19.3) | planning-only | P10's answers to §19.4 or a revised registry | the parent. **Read, not a re-pin**: whether the reviewer has seen this head is not known to this lane |
+| P10 billing event registry | `048936d` (was `7104662`) on `origin/feat/p10-billing-paystack`, file `docs/architecture/BILLING_EVENT_REGISTRY.md` | the eight billing events and their dedupe identities (§19.3) | planning-only | P10's answers to §19.4 or a revised registry | the parent. **Taken at the parent's instruction** (the producer's names stand); whether the reviewer has seen this head is not known to this lane |
 | P11 | `63a8b79`, no plan | none yet | planning-only | P11's plan | the parent |
 | P15 role matrix | not yet written | the runtime identity (§20) | implementation-required for any grant | the matrix | P15 |
 

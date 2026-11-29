@@ -11,9 +11,12 @@ they are "adopted as recommended, subject to the reviewer"). **No code, no test,
 | Ref | SHA | Used for |
 |---|---|---|
 | `main` | `031e4db138c6955d16a17b27998c5dc54a26eb10` | Every "existing control" cited |
-| `feat/p9-paystack` | `39650617330041e53b1571b3a276e131dd1a58c8` | D-01 to D-11 text; `worker-role.sql`, `roles.sql` as read |
-| P9 Paystack content relied on elsewhere | `7a80448022bd88d4c34d99645b4066f0b18aaf9d` | Plan §16 (earlier pin; the branch has since moved to `3965061`, so plan §6 is stale and is re-pinned below) |
-| P10 | `ee42e1d7b7ac629bde6c13a0d86dae0339645a2b` | **Stale**: the cross-phase register says P10's head is now `a87efbf`; P14 has not read that head and re-pins only to a head the reviewer has seen (decisions §5) |
+| P9 (`feat/p9-paystack`) | `ae3e7cf35b4219171385ef76cc0070478e022119` reviewed head (branch now `cc71cea9932b82b5cdb9204a4c68dc59db8fca93`) | `lock-plan.ts` footprints; the decisions text (§10, read at `cc71cea`); `worker-role.sql` was read at the earlier `3965061` |
+| P10 | `3cec97d1eeb227aad7d3b8ff3ad28ae662326a3e` | Documents; descends from P9 `7a80448`, 49 commits behind `ae3e7cf` |
+| P11, P12, P13 | `89b29b8aeb387ba95ed4ca393975ecf1cd51905f`, `1c1d6dfc9b5178aea79f4dc5332ec3b3a00c5392`, `397b3cb8be1fc43ee5afd5ffde54becdf84bd3a9` | Documents only; cut from `main` |
+| P15 | `67f2e96e601c396701d8806c2ad61e5354ba1e5a` | Documents; descends from P9 `7a80448`, 49 commits behind `ae3e7cf` |
+
+(This replaces the earlier pins `7a80448` and `a87efbf`, now stale. The full table, with bases and the ancestry fact, is plan §6.)
 
 ## 2. The high-risk standard
 
@@ -242,3 +245,137 @@ role. D-07 already requires excess-rejection; this design extends it to every ro
 3. A finding stays **open** until the owner's fix is merged or pinned **and** the combined test, with its sabotage proof, has passed in CI on that exact head. A fix without a passing combined test is not a closure.
 4. P14 reports the finding's severity and the reasoning; the owner and the lead decide the fix, acceptance or deferral in writing.
 5. A failed hostile test is never weakened, skipped or retried to green (rule 2.1).
+
+## 9. Scenarios from the reviewer's findings CF-14 to CF-19 (added 29 November 2026)
+
+Each follows the 12-field form and then the high-risk standard (§2). Evidence is read at the SHAs named; "none" means none found.
+Decisions applied: `CROSS_PHASE_DECISIONS.md` §10.1 to §10.5 at `cc71cea`.
+
+### H-34 Nested lock footprints disagree across phases (CF-14) (C, F)
+- **Asset:** availability and consistency of payments, billing, policy, restriction and outbox writes. **Actor:** none (concurrency).
+- **Entry / preconditions:** an operation crosses phases and takes locks by category in a fixed order. The authoritative map (§10.1): 18 payments (P9), 19 billing (P10), 20 and 21 loans and investments (P11), 22 limits and policy `kyc.*` (P12), 23 restriction rows (P10), 24 documents, 25 support, 26 schedules and relay state, 27 outbox ingress and dedupe keys (**every producer enqueues last**), 28 delivery (all P12).
+- **Scenario:** a lane claims a number outside the map (23 was claimed twice: P10 restriction rows and P12 documents); P9's declared footprint is smaller than the chain actually reaches (`payments.create_order` is declared `+18` only, while P12 expects `18, 22`, and `record_event` is `14, 18, +15, +18` and does not mention 22 or 27); P10's charge omits the outbox enqueue; P12's category 26 says P11 producers enqueue though P11 has no event plan. Two chains then take the same categories in opposite orders: a deadlock, or an order the guard approves because the declared footprint understates the real one.
+- **Expected control:** one category map as a file; each function's declared footprint equals what it can reach (by the owner of the calling function); the guard passes on the union of branches; every producer enqueues at 27 last.
+- **Failure behaviour:** a deadlock aborts one transaction whole and it is retried; never a partial posting; an undeclared or out-of-order footprint fails the guard before merge.
+- **Test strategy:** (a) static: the guard run over the union, with the map as the only source and a check that no number outside it appears; (b) dynamic: two-connection tests that force opposite-order interleavings for each declared chain, including 18 → 22 → 27, 14 → 18 → 19 → 23 → 27; (c) sabotage: reorder one acquisition and require the test to fail.
+- **Evidence:** `packages/db/test/support/lock-plan.ts` at P9 `ae3e7cf`: `payments.create_order` planned `['+18']`; `payments.record_event` planned `['14:NKU','18:NKU','18:W','+15','+18']`. The map is a decision (§10.1), not yet in the guard. **The lock-order guard is not reliable evidence until P-25 is understood** (the lock-analysis step failed twice in CI without a code change). Combined: none.
+- **Trigger / path / invariant:** two concurrent operations in different phases / their lock chains / no two chains acquire locks in an order the map forbids, and every function's declared footprint covers what it reaches.
+- **Fails if the control is removed?** The existing guard is claimed mutation-tested by its owner (not re-verified); the combined union check and the dynamic tests are to be proven by sabotage.
+- **Owner phase:** P9 (declares `create_order`, `record_order`, `record_event`), P10 (charge `14, 18, 19, 23, 27`), P11 (states whether it enqueues), P12 (renumbers 24 to 28), P14 (union validation). **Sev / Lik:** High (deadlock or an unlocked write path in the money core) / Medium (four lanes edit the same plan).
+
+### H-35 KYC functions are callable only through P9's definers (CF-15) (B, F)
+- **Asset:** limits enforcement; payment orders. **Actor:** a compromised or misconfigured runtime; an engineer adding a grant.
+- **Entry / preconditions:** P12's `kyc.decide_outflow(p_merchant_id uuid, p_operation_class text, p_amount_minor bigint, p_order_ref text)`, `kyc.settle_outflow(p_order_ref text, p_outcome text)`, `kyc.record_inflow(p_merchant_id uuid, p_amount_minor bigint, p_balance_after_minor bigint, p_event_ref text)` are `SECURITY DEFINER`, migrator-owned, `PUBLIC` revoked; P9's own definers call them. P15's matrix lists direct grants to `alphakolect_worker`; P10 proposes `PUBLIC` EXECUTE on the WAT functions.
+- **Scenario:** the worker or the API role calls a `kyc` function directly and supplies its own order reference or balance; a new function in a lane inherits PostgreSQL's default `EXECUTE` to `PUBLIC` because its migration forgot the revoke; the matrix is incomplete (P12 `jobs.*`, P10 billing, P11 maturity, `alphakolect_app` beyond payments, read-only, migrator, operator) so effective grants are never compared.
+- **Expected control:** the payments runtime holds no direct EXECUTE on any `kyc` function; `PUBLIC` holds none on any function of any lane; the direct call is refused.
+- **Failure behaviour:** `permission denied` (SQLSTATE 42501), nothing written, audited by the runtime's error path.
+- **Test strategy:** positive: run the P9 operation that calls them and see the effect; negative: as `alphakolect_worker` and `alphakolect_app`, call each `kyc` function directly and require 42501; catalogue: `aclexplode(proacl)` over every function in every lane schema, failing on any `PUBLIC` grant not in the matrix; the deployed-identity check (§7) over the completed matrix; sabotage: grant EXECUTE to `PUBLIC` and to the worker, each must fail.
+- **Evidence:** none (P12 unbuilt; the matrix incomplete). `worker-role.sql` at `3965061` does not enumerate function EXECUTE.
+- **Trigger / path / invariant:** a direct call to a `kyc` function / runtime → function / only the definer path reaches it; `PUBLIC` EXECUTE count on lane functions is zero except reviewed exceptions.
+- **Fails if the control is removed?** To be proven by the sabotage set above.
+- **Owner phase:** P12 (definers), P9 (callers), P15 (matrix), P10 (WAT grants). **Sev / Lik:** Critical (a runtime that can write its own limits) / Medium.
+
+### H-36 The event envelope is wrong, duplicated or replayed (CF-16) (A, C, F)
+- **Asset:** notifications, deduplication, the audit of what was told to whom. **Actor:** a buggy producer; an attacker who reaches a producer function.
+- **Entry / preconditions:** producers (P10, and P11 only if it states events) call `jobs.enqueue_event`; the envelope has `subject_ref` and `sequence` supplied by the producer, exact payload types, nullability, required against optional, accepted versions. Names are closed (the P10 registry blobs at `048936d` and `3cec97d` are reported identical; I did not diff them).
+- **Scenario (negative corpus):** wrong types (a string where an integer, a negative amount); unknown fields from the producer; missing required fields; a duplicate event id; a **duplicate dedupe key with a different payload**; a sequence that goes backwards; an unknown version; a producer without the EXECUTE grant; an outbox restored from backup (H-26) re-presenting rows.
+- **Expected control:** unknown producer fields **rejected at enqueue**, unknown fields **ignored by consumers**; the same event id is idempotent; the same dedupe key with another payload is a recorded conflict, not an overwrite; versions outside the accepted list refused.
+- **Failure behaviour:** enqueue fails whole inside the producer's transaction (so a charge and its event commit or roll back together), or the conflict is recorded; never a silent drop or a half-written envelope.
+- **Test strategy:** property-based generation of envelopes from the registry (valid and mutated), run in CI against `jobs.enqueue_event` once it exists; a two-producer race on one dedupe key; restore replay with a remembering mail sink. P12's wrong-types test "can only be written once the types exist" (§10.3).
+- **Evidence:** none; the shared registry table of types is not yet agreed.
+- **Trigger / path / invariant:** a malformed or repeated event / producer → `jobs.enqueue_event` → outbox → consumer / at most one delivery effect per (event id, dedupe key); nothing accepted that the registry does not describe.
+- **Fails if the control is removed?** To prove by sabotage (accept unknown fields; drop the dedupe unique key).
+- **Owner phase:** P12 (enqueue, dedupe), P10 (billing event semantics), P11 (scope), P15 (producer grants). **Sev / Lik:** High / Medium.
+
+### H-37 A deposit is reversed after a subscription charge (CF-17) (D, E)
+- **Asset:** account 1100 (the business's wallet in the books); the invoice. **Actor:** none (the provider reverses), or a business that deposits and disputes.
+- **Entry / preconditions:** a business funds a subscription from a deposit not yet settled (P9-35: "payment received is not money available"); the deposit is then reversed.
+- **Scenario and the three alternatives (to be stated identically in P9 and P10):** (1) the subscription stays posted and the business owes AlphaKolect, so 1100 **goes negative**, which conflicts with P6's non-negative invariant unless P6 approves; (2) the subscription is reversed by a person and the invoice reopens, with 1100 non-negative; (3) a subscription **cannot draw on unsettled money**. **Planning default (§10.4): alternative 3.**
+- **Expected control:** under alternative 3, the charge is refused while the funds are unsettled; no negative 1100 and no automatic reversal exist. Under 1 or 2, the stated ledger entries and a visible finding.
+- **Failure behaviour:** a refused charge is recorded as "awaiting settlement", not as non-payment, and does not suspend the business on that account alone (to confirm with P10).
+- **Test strategy:** state-transition over {settled, unsettled, reversed} × {charge, retry}; property: 1100 ≥ 0 at every step (the P6 invariant) under the default; a documentation-consistency check that P9's and P10's plans list the same three alternatives; each alternative's test is written only when the policy is decided.
+- **Evidence:** none; P6's non-negative rule is tested for customer savings (`ledger.test.ts` "the non-negative rule … (BR-7.4)"), not for 1100. P9 §16.14 and P10 describe different outcomes as of the reviewer's finding.
+- **Trigger / path / invariant:** a reversal after a charge / P9 reversal → 1100 → P10 invoice state / 1100 never negative (unless P6 approves); the invoice state equals the ledger.
+- **Fails if the control is removed?** To prove: allow a charge on unsettled funds and require the test to fail.
+- **Owner phase:** P6 (invariant), P9 (settlement, 1100 meaning), P10 (charge). **Sev / Lik:** High / Medium. **Class: open** (the policy is the reviewer's, the ledger owner's and the lead's to decide).
+
+### H-38 A restricted business records cash it already received (CF-18) (B, D)
+- **Asset:** the books' fidelity; a business's ability to correct them. **Actor:** a business in suspension; a customer.
+- **Entry / preconditions:** rule 10.4's restriction; P11 classifies the mixed `POST /repayments` as S5 (blocked), which would stop a suspended business recording cash it already received; P12's summary lists what a restricted business may do (history, support, identity review) while owner question S11b is unanswered.
+- **Scenario:** (a) a restricted business receives a cash repayment and cannot record it: the books drift from reality; (b) the opposite ruling lets a savings-funded repayment through while restricted: customer money moves; (c) two documents give different lists of permitted actions.
+- **Expected control:** one classification table by operation category, fail closed when absent (D-05); the repayment endpoint split by source (cash received, S6; savings-funded, S5) **only if the reviewer rules it**; until then the strict refusal stands and is documented as a safe refusal, not as the right business rule.
+- **Failure behaviour:** refusal with the documented code and a message the business can act on; no partial effect.
+- **Test strategy:** matrix: operation × restricted/unrestricted × repayment source, with the expected result per the ruling in force; a consistency check that P10's table, P11's classification and P12's summary list the same permitted actions; negative: no S11b behaviour is in force until answered.
+- **Evidence:** none (P10, P11, P12 unbuilt; S11b unanswered).
+- **Trigger / path / invariant:** a repayment while restricted / P13 or API → P11 repayment → P10 restriction check / only operations classified permitted are accepted; the classification is the single source.
+- **Fails if the control is removed?** To prove by removing the classification (default allow) and requiring failure.
+- **Owner phase:** P10 (table), P11 (repayment), P12 (summary text), the owner (S11b). **Sev / Lik:** Medium-High / High (it is a business-rule question as much as a control). **Class: open.**
+
+### H-39 The restriction record lives in P4/P5 objects, built by P10 (CF-19) (B)
+- **Asset:** the authorization boundary every phase relies on. **Actor:** a lane changing another lane's objects; a domain reading billing state to decide access.
+- **Entry / preconditions:** tenancy (P4) is the authoritative domain for restriction records; P5 owns authorization enforcement; P10 supplies billing semantics and builds the change as reviewed forward migrations under the lead's assignment; each contract change to a P4 or P5 object needs the reviewer's separate approval.
+- **Scenario:** a P10 migration edits a P4 table or a P5 function without that approval; a domain (savings, loans, the web) reads billing tables to decide permission, bypassing the resolver; billing says "paid" while the restriction record still restricts, or the reverse; P4 and P5 tests are not re-run on the changed objects.
+- **Expected control:** the restriction record is changed only by P10's function inside the transaction that changes billing state; authorization reads only the restriction record, through P5's resolver; no module outside P10 reads billing tables for authorization; P4 and P5 suites re-run and green on the union.
+- **Failure behaviour:** the build fails (source and SQL guards) before the change can merge.
+- **Test strategy:** a source guard (as `tenant-scope-guard.test.ts` does for tenant tables): no import of the billing repository outside P10, and no billing table in P5's authority function bodies (SQL guard); a consistency property between billing state and the restriction record; the P4 and P5 matrices and authorization-policy guards run on the union; a list of the P4/P5 rules and tests P10 says it will re-read, checked.
+- **Evidence:** P5's guards on `main` (`authorization-policy.test.ts`, the SQL authority guard) demonstrate no hard-coded authority outside the resolver for today's code; nothing exists for P10's changes.
+- **Trigger / path / invariant:** a P10 migration or a billing read in another domain / P10 → P4/P5 objects / the only writers of restriction state are P10's function and P4's lifecycle; authority is decided only by P5's resolver.
+- **Fails if the control is removed?** The existing guards: owner claim of mutation (not re-verified); the new billing guards: to prove by adding a forbidden import and a forbidden table reference.
+- **Owner phase:** P10 (changes), P4 (restriction domain), P5 (enforcement), the reviewer (approval of each contract change). **Sev / Lik:** High / Medium. **Class: open** (the approvals are not given).
+
+## 10. Classification of every row
+
+**Rule.** One class per scenario, the **weakest** of the parts it needs, ordered best to worst:
+
+1. **Implemented and demonstrated**: the control exists in code and a CI test I read shows it under the scenario's conditions.
+2. **Implemented, not demonstrated**: the control exists in code (on `main` or a lane head) but no test shows it under the *combined* conditions.
+3. **Designed, not implemented**: the control is in a plan or a design (this document's included) and the code does not exist.
+4. **Open**: a decision, an external answer or an approval is missing, so the control cannot yet be defined.
+
+**No combined scenario is in class 1 today.** Single-phase controls on `main` are demonstrated by the 2,100 API and 909 database tests
+read in CI (plan F11), but the interactions between phases have no test, which is the point of this document. The lock-order
+guard is **not** relied on for any row until P-25 is understood.
+
+| ID | Scenario | Class | Basis |
+|---|---|---|---|
+| H-01 | Payment state changes while billing charges | 3 Designed, not implemented | P9 credit and wallet locks exist and are tested (`payments-races.test.ts`); P10's charge does not exist |
+| H-02 | Billing retry and duplicate notifications | 3 | P10 and P12 unbuilt |
+| H-03 | Loan disbursement while payouts are off | 3 | P11 unbuilt |
+| H-04 | Worker started with the wrong runtime or grants | 3 | Role separation is implemented and tested in the database; the runtime half (P15) and the matrix are not |
+| H-05 | Suspension enforced only in the browser | 3 | Suspension and the suspended axis do not exist |
+| H-06 | Collection in flight while suspended or restored | 3 | P10 unbuilt; depends on a guard under P-25 |
+| H-07 | Settlement delay hides drift | 4 Open | Settlement-aware reconciliation is unresolved (P9-35, D-08) |
+| H-08 | The old provider's door and keys outlive the switch | 4 | Revocation is an owner action; provider-scoped claims exist on P9's branch but key revocation is not done |
+| H-09 | A new endpoint escapes the matrices | 2 Implemented, not demonstrated | The matrices exist on `main` and are demonstrated for `main`'s endpoints; no run on the union |
+| H-10 | Anonymisation misses later stores | 3 | P7's part is demonstrated; later stores do not exist |
+| H-11 | Idempotency key reuse across operations | 3 | P8's binding is demonstrated; later operations do not exist |
+| H-12 | Two ledgers, one posting | 3 | P10 unbuilt |
+| H-13 | Audit outage as an outage or a hole | 2 | P5's failure injection exists; later lanes' events do not |
+| H-14 | Signup flood | 2 | Limits and verified-only wallets are implemented; no test counts provider calls against signups |
+| H-15 | Links and templates built from tenant text | 4 | Known limitation (P4): business names appear in invitation emails as written; templates are P12's |
+| H-16 | Uploads and documents | 3 | P12 unbuilt |
+| H-17 | Bearer tokens and browser storage | 2 | Rotation and reuse detection are tested; the web storage half (P13) is not built |
+| H-18 | Migrations from parallel lanes | 2 | `migrations.test.ts` and `mixed-version.test.ts` exist for `main`; no union run |
+| H-19 | Secrets and the harness itself | 2 | Workflow and scan controls exist; no check of the union of workflows |
+| H-20 | Time boundaries | 2 | The database clock is the authority (P3 lesson); no Lagos-boundary tests found |
+| H-21 | A payout reversed after success | 4 | P9 condition 13; the treatment is P10's decision |
+| H-22 | New audiences and enumeration | 2 | Enumeration tests exist for the identity flows; not confirmed for every audience |
+| H-23 | Dependencies from several lanes | 2 | Pins and checksums exist; no union scan |
+| H-24 | Restore replays what already happened | 3 | No restore procedure or test |
+| H-25 | Wrong credentials or grants at worker start | 3 | The three-way identity check is designed (§7) and gated on the matrix |
+| H-26 | A restored outbox replays mail | 3 | P12 and P15 unbuilt (D-10) |
+| H-27 | A wrong or missing chart entry or template | 3 | Existing templates are tested; the additions do not exist |
+| H-28 | A stale contract between the client and payments | 3 | The generated client and the diff check exist; the UI does not |
+| H-29 | An unknown or stale KYC state | 3 | P12 unbuilt; the P9 hook is not published |
+| H-30 | Two billing workers claim conflicting jobs | 3 | P10 unbuilt (D-01) |
+| H-31 | Duplicate and out-of-order provider events | 2 | The P9 controls exist and are tested for single sequences; the permutation harness does not |
+| H-32 | Cross-business document access | 3 | P12 unbuilt |
+| H-33 | The deployed runtime holds the tenant boundary | 2 | RLS exists and is tested on a direct connection; no pooler or deployed-role test |
+| H-34 | Nested lock footprints (CF-14) | 3 | The map is a decision; the footprints are not declared by their owners; the guard is under P-25 |
+| H-35 | KYC callable only through P9's definers (CF-15) | 3 | P12 unbuilt; the matrix is incomplete |
+| H-36 | The event envelope (CF-16) | 3 | The envelope table is not agreed; no code |
+| H-37 | A deposit reversed after a charge (CF-17) | 4 | Policy undecided; planning default is alternative 3 |
+| H-38 | A restricted business and repayments (CF-18) | 4 | Owner question S11b unanswered; the reviewer rules on the split |
+| H-39 | Restriction record in P4/P5 objects (CF-19) | 4 | The approvals of each contract change are not given |
+
+**Tally (counted from the table by script, 39 rows):** class 1: 0; class 2 (implemented, not demonstrated): 11 (H-09, H-13, H-14, H-17, H-18, H-19, H-20, H-22, H-23, H-31, H-33); class 3 (designed, not implemented): 21; class 4 (open): 7 (H-07, H-08, H-15, H-21, H-37, H-38, H-39).

@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 3 (2026-11-29), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 4 (2026-11-29), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -677,11 +677,11 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 |---|---|---|
 | A1 | *(Resolved: customer sub-accounts `1300`, `2100`, `2110`, `2120` exist for every customer, opened at onboarding and backfilled by the savings migration — verified in the migrations; kept here so the numbering stays stable)* | — |
 | A2 | Lock categories 20 (loans) and 21 (investments) are free | The lock-order guard run against the tips of the P9, P10 and P12 branches before step 4 |
-| A3 | A due date is a calendar date, taken from the database's `current_date` exactly as P8 takes its cycle days (`savings_functions`, `current_date`): **there is no business time zone anywhere in `main`**; the ledger's effective date is the date of the command | Read in the migrations on 2026-11-28 (the P8 use); a business time zone is a platform-wide decision, not P11's; recorded as a known simplification |
+| A3 | **Superseded by §21.1:** every business date is a WAT calendar date from the platform's one shared database function. *(Rev 1–3 text:)* a due date is a calendar date, taken from the database's `current_date` exactly as P8 takes its cycle days (`savings_functions`, `current_date`): **there is no business time zone anywhere in `main`**; the ledger's effective date is the date of the command | Read in the migrations on 2026-11-28 (the P8 use); a business time zone is a platform-wide decision, not P11's; recorded as a known simplification |
 | A4 | No legacy loan or investment data is carried over (all test data, F-A1) | Confirmed by the inventory (0 rows); the owner confirms once in the form's sign-off |
 | A5 | Investment interest is an expense when due (maturity), not accrued daily | Q11; the accountant (OPEN-8) |
 | A6 | One running loan per customer (Q6) | Q6 |
-| A7 | The central suspension middleware covers any registered endpoint without per-module code | Read `apps/api` suspension handling at step 8 (P10 may not have merged) |
+| A7 | **Withdrawn (§21.2):** no central middleware is assumed; every operation is classified explicitly against P10's S1–S11 and an unclassified one is refused | — |
 | A8 | The amount range 10^13 kobo and `numeric` arithmetic cover every product | The overflow test (§9.1) |
 | A9 | The P12 documents module's contract will exist before loan forms are wanted | P12 plan; not needed for P11 |
 | A10 | Customers' bank details are not held anywhere (P7), so a bank disbursement could not be addressed even if payouts were on | Read the P7 plan and the customers schema (no bank column was seen) |
@@ -721,7 +721,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 | G-8 | **Platform staff have no read of loans or investments** (BR 3: "only if you give that permission"). A support or finance staff member cannot see a business's loans in P11 | Later, with the platform grants; **not yet asked of the owner** (the form's Q14 covers business staff only) |
 | G-9 | **The secret scan reads every branch's history**; the first head of this lane (`96181e6`) failed it for two P9 fingerprints, fixed by `63a8b79`. Any further lane cut from a branch carrying them needs the same two entries | recorded; no action in P11 |
 | G-10 | **Legacy defects the new design closes by construction:** a loan found by customer *name*; the interest recomputed differently in the detail view; a loan charge taken with the journal "skipped"; a repayment deleted with no reversing entry; a free status write; the applications model that could not work; `merchantId` from the body with a fallback to `1` | §2.3, §4.3, §6.2 |
-| G-11 | **No business time zone exists in `main`**: P8 uses the database's `current_date`, and P11 would follow, so "due" and "matures" are days in the database's zone (A3). Late-evening Nigerian transactions could land on the next UTC day | Raised for the reviewer; a platform-wide decision, not P11's |
+| G-11 | **Resolved by §21.1 (WAT from one shared function).** *(Rev 1–3 text:)* No business time zone exists in `main`: P8 uses the database's `current_date`, and P11 would follow, so "due" and "matures" are days in the database's zone (A3). Late-evening Nigerian transactions could land on the next UTC day | Raised for the reviewer; a platform-wide decision, not P11's |
 | G-12 | **The `charge.loan_application` template is named for an application but the legacy charged at creation**; the owner's Q4 decides the timing, and P11-8 puts it at disbursement | Q4 |
 
 ### Risks
@@ -741,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 4 | 2026-11-29 | The consistency pass (register at `f7cf725`): §21.1 WAT business calendar and its boundary tests (A3, G-11 superseded); §21.2 A7 withdrawn, operations proposed against S1–S11; §21.3 lock categories 20 and 21 checked at the branch tips (documents, not the guard). Docs only |
 | 3 | 2026-11-29 | The cross-phase decisions (register at `3965061`) applied as §20: chart and template additions are a submission to P6 (D-06); duplicate-event safety specified and tested, T-1 to T-9 (D-01); no worker grants, one function listed (D-07); suspension classification awaits P10, nothing added (D-05); approval, obligation and disbursement kept distinct; pins kept and flagged; §20.7 lists what is superseded. No code |
 | 2 | 2026-11-28 | The parent's review requests: §18 (every dependency classed planning-only or implementation-required, what P11 owns, the worker's integration strategy) and §19 (hostile validation); AC-12 added. No other section changed |
 | 1 | 2026-11-28 | First plan, for the independent reviewer. The owner's form (`P11_OWNER_LOANS_INVESTMENTS.md`) is written and unanswered; no code |
@@ -1110,16 +1111,15 @@ approved. The table below is **a proposal for that approval**, not a classificat
 | Proposed category | P11 operations |
 |---|---|
 | **S3** business reads of its records (refused) | `GET` loan products, loan applications, loans (list, one), `overdue`, investment products, applications, investments (list, one) — 11 reads |
-| **S4** business writes (refused) | create or edit a loan product or investment product; create, approve-decide (reject, cancel) an application; **approve a loan application** (creates an unfunded approval; no money moves); **default**; **record a cash repayment** (the business's own books); the three **reversals** (repayment, disbursement, funding) |
-| **S5** customer-visible money movement initiated by the business (refused; **defer**) | **disburse a loan**; **repay from Collection or Target Savings**; **fund an investment** (approval of an investment application); **withdraw a matured investment** into Collection |
+| **S4** business writes (refused) | create or edit a loan product or investment product; create, approve-decide (reject, cancel) an application; **approve a loan application** (creates an unfunded approval; no money moves); **default**; the three **reversals** (repayment, disbursement, funding) |
+| **S5** customer-visible money movement initiated by the business (refused; **defer**) | **disburse a loan**; **record a repayment** (`POST …/repayments`: **one endpoint, classified at its strictest source**, because a repayment from Collection or Target Savings moves a customer's wallet; a cash-only repayment would be S4, and splitting the endpoint by source is an option for the reviewer); **fund an investment** (approval of an investment application); **withdraw a matured investment** into Collection |
 | **S8** business-effect scheduled job (**defer**, unless the reviewer rules otherwise) | `investments.mature_due` and its staff command: interest is what a customer is *paid*, so P11 proposes **defer**, not S7, and asks the reviewer (P10's table says the owning lane argues S7 for pure record-keeping; P11 does not) |
 | **S10** customer reads (allowed; writes refused) | the four customer reads (`GET /v1/customer/loans`, `…/{loanId}`, `/investments`, `…/{investmentId}`); the customer has no write in P11 |
 | S1, S2, S6, S7, S9, S11 | none of P11's operations |
 
-Counts: 31 merchant operations (11 S3 reads, 16 S4 writes, 4 S5 money movements — the write-off, if built, is S4; the
-`maturity` command is counted under S8) and 4 customer reads. **The first point P10's table must settle for P11:** is a
-**cash repayment** recorded by staff S4 (refused for a suspended business) or something the business must still be able to
-do to be paid? P11 proposes **S4** to stay consistent with the owner's rule (BR 10.4) and records it as a question to the
+Counts, from §7.1: 31 merchant operations — 11 S3 reads, **16 S4 writes** (the write-off, if built, included), **4 S5** (disburse, record a repayment, fund an investment, withdraw an investment) — plus the staff `maturity` command added by §20.3 (S8, a 32nd), and 4 customer reads (S10). **The first point P10's table must settle for P11:** is a
+**cash repayment** recorded by staff refused for a suspended business, or something the business must still be able to
+do to be paid? P11 proposes the stricter class to stay consistent with the owner's rule (BR 10.4) and records it as a question to the
 reviewer, not an assumption. A repayment is a customer paying the business, not a business spending: a refusal there could
 leave a customer's payment unrecorded, which the reviewer may weigh as an S6/S7 argument.
 

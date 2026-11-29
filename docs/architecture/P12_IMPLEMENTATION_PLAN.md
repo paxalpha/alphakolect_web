@@ -689,6 +689,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | 3d | 2026-11-29 | Lock categories 22 to 27 claimed (renumbered in 3e), the transactions that take them listed, the guard check before build (§5.1, register §9.1 X-1); billing rows confirmed on P10's final names |
 | 3e | 2026-11-29 | Reviewer verdict (register §10, `cc71cea`): lock map renumbered to 22, 24 to 28 with P10 keeping 23 and P9 asked to declare nested footprints (CF-14); no direct EXECUTE on the three kyc functions, with signatures and tests (CF-15); the envelope table and producer EXECUTE rule (CF-16); the suspension summary limited to Q13 and S11a (CF-18); stale statements fixed and the pins table with exact heads (CF-13); P11 removed from producers |
 | 3f | 2026-11-30 | Reviewer's 30 Nov verdict (register §11, `9e44a16`): the `jobs.enqueue_event` contract in full (§6.5); P10's envelope adopted as the one table with P12's corrections (§19.6); every `jobs.*` function with caller, grant and lock category (§20.2); pins by path and last-change commit (§22.2) |
+| 3g | 2026-11-30 | Reviewer's way-forward (register §12, `0d0341f`): strict duplicate policy with the conflict counter withdrawn, consistency not entitlement, a dense sequence rule, the version never encoded twice (X-01 to X-03, §6.5, §19.6); scheduler and relay reach internal functions only through named `jobs` entry points (X-06, §20.2); P11's requests accepted or declined (X-07, §20.3); pins by full path hash with present or absent (X-20, §22.2) |
 
 
 ## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)
@@ -1199,28 +1200,30 @@ Exact-once delivery to a person is not achievable without the provider's help. T
 
 The owner decides S11b; **nothing is inferred** (standing rule). P10 prepares that owner form with the narrow option, the suspension notice only, as the default until it is answered.
 
-### 22.2 Pins (register §5, CF-13 and §11 priority 5), by path and last-change commit
+### 22.2 Pins (register §5, CF-13, §11 priority 5 and X-20), by path and last-change commit
 
-A pin is a reviewed baseline, not the newest SHA, and **it does not put that code in this tree**. **P12's own tree is `main` at `031e4db`** plus this lane's documents: none of the rows marked "not in P12's tree" exists in it, nothing is rebased, and the branch structure does not change. Per register §11, documents are pinned **by path and the commit that last changed them**, with the branch head at which they were read. Heads read on 30 November 2026: P9 `9e44a16`, P10 `655b168`, P11 `8c204b9`, P15 `db92819`. P9's own head is 64 commits past `7a80448` with documents-only changes, so P10's and P15's documents are to be reconciled with P9's current contracts, not rebased. **P12 re-pins only to heads the reviewer has seen**, in a commit that says so.
+A pin is a reviewed baseline, not the newest SHA, and **it does not put that code in this tree**. **P12's own tree is `main` at `031e4db`** plus this lane's documents. Each row below gives the path, the full hash from `git log -1 --format=%H -- <path>` at the head read, and says whether the path is **present or absent in this branch**. Heads read on 30 November 2026 (refreshed from §11 to §12): P9 `0d0341f`, P10 `4ba39e9`, P11 `4652c74`, P15 `82024af`. Nothing is rebased and no branch structure changes. **P12 re-pins only to heads the reviewer has seen**, in a commit that says so.
 
-| Upstream path | Last-change commit (date) | Read at head | Relied on | Class | In P12's tree? | Would invalidate it |
-|---|---|---|---|---|---|---|
-| `main` | `031e4db` | `031e4db` | P0 to P8 and TransactPay P9: worker entry, lease pattern, P5 catalogs and tests, identity, tenancy | implementation-required (steps 1 to 11) | **yes** | a change to those on `main` |
-| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `9e44a16` (2026-11-30) | P9 `9e44a16` | D-01 to D-11; lock map §10.1; privileges §10.2; envelope §10.3; verdict §11 | planning-only | no | a revised register |
-| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` | `1277975` (2026-11-29) | P9 `9e44a16` | the hook (row 14, `planned`), typed refusals, tests P9 owns | planning-only until `available` | no | the hook's status or call sites |
-| `docs/architecture/P9_CROSS_PHASE_CONTRACT.md` | `13f551a` (2026-11-28) | P9 `9e44a16` | the cross-phase ownership contract | planning-only | no | a revision |
-| P9 code (Paystack adapter, signed webhook, switches, identity gate) | `7a80448` is an ancestor of P9's head | P9 `9e44a16` | the webhook pattern, `PAYSTACK_PAYOUTS`, the identity gate | planning-only | no | P9's published hook |
-| `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` | `655b168` (2026-11-29) | P10 `655b168` | the WAT functions (§23.12, step 0a, signatures confirmed at this commit); the restriction record; the lock footprint `14, 18, 19, 23, 27` | planning-only; the WAT functions implementation-required | no | P10 changing a name, signature or footprint |
-| `docs/architecture/BILLING_EVENT_REGISTRY.md` | `8acdb88` (2026-11-29) | P10 `655b168` | the eight billing events (§19.3), the envelope (§19.6) and the producing functions | planning-only | no | P10's answers to §19.4 |
-| `docs/architecture/SUSPENSION_SEMANTICS.md` | `f5f897f` (2026-11-29) | P10 `655b168` | the operation categories S11a and S11b, restriction semantics (§22.1) | planning-only | no | the owner's S11b answer |
-| `docs/architecture/P10_P9_CONTRACT_REQUESTS.md` | `96ff04c` (2026-11-29) | P10 `655b168` | P10's requests of P9 on the payment path | planning-only | no | P9's reply |
-| `docs/architecture/P11_IMPLEMENTATION_PLAN.md` | `8c204b9` (2026-11-29) | P11 `8c204b9` | lock categories 20 and 21; states no events; the requests of §19.7 | planning-only | no | P11 stating events or footprints |
-| `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` | `9d9bb3f` (2026-11-29) | P15 `db92819` | runtime identities (§20); K1 to K3 and the `jobs.*` rows to be corrected from §20.1 and §20.2 | planning-only; implementation-required for any grant | no | approval of the matrix or its rows changing |
-| `docs/architecture/P15_IMPLEMENTATION_PLAN.md` | `db92819` (2026-11-29) | P15 `db92819` | the runtime and deployment assumptions of §16.4 | planning-only | no | a revision |
-| P13 frontend, P14 validation | head `397b3cb`, head `8ce7f8b` as last read on 29 November; **not re-read for this revision** | | consumers of P12's contracts; the producer-consumer validation | planning-only | no | |
-| Paystack's written answer on identity | not received | | gates enabling any identity purpose | gate | | |
+| Path (at head read) | Full last-change hash (date) | In this branch | Relied on | Class |
+|---|---|---|---|---|
+| `apps/api/src/worker.ts` (`main` `031e4db`) | `d7a37afe9f566dad4cfa47bc319dc43650a3fcff` (2026-10-31) | **present** | the worker entry point P12's passes join | implementation-required |
+| `apps/api/src/platform/email.ts` (`main`) | `225132e3a7b37098b36228513ba0ae5754ce0e8d` (2026-10-04) | **present** | the email port and `Mailer` | implementation-required |
+| `packages/db/test/support/lock-analysis.ts` and `packages/db/sql/bootstrap/roles.sql` (`main`) | `426fc437e9257c3b1ed528c06aab9e498016e5e9` (2026-10-31) | **present** | the lock-order guard and its category map; the roles | implementation-required |
+| `apps/api/src/modules/audit/purge-host.ts` (`main`) | `29352608a55bea3362e4b9fe32b53b42afa8aab7` (2026-10-19) | **present** | the purge's operator-machine binding (§4.7) | planning-only |
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` (P9 `0d0341f`) | `0d0341f0cab2e87be2233a79d094f3db20fe30b8` (2026-11-30) | **absent** | D-01 to D-11; lock map §10.1; privileges §10.2; envelope §10.3; §11 and §12 decisions X-01 to X-20 | planning-only |
+| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` (P9 `0d0341f`) | `540532b343d8c76f59776f62cc5295fffa9ace40` (2026-11-30) | **absent** | the hook (row 14), typed refusals, tests P9 owns | planning-only until `available` |
+| `docs/architecture/P9_CROSS_PHASE_CONTRACT.md` (P9 `0d0341f`) | `13f551a5cd8b161d795ed75d708a86cca9d183b8` (2026-11-28) | **absent** | the cross-phase ownership contract | planning-only |
+| `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` (P10 `4ba39e9`) | `4ba39e9909abe50f6f4472fc037f7b722b5d41bc` (2026-11-30) | **absent** | the WAT functions (§23.12, step 0a); the restriction record; the footprint `14, 18, 19, 23, 27` | planning-only; WAT functions implementation-required |
+| `docs/architecture/BILLING_EVENT_REGISTRY.md` (P10 `4ba39e9`) | `8acdb88557186c14d76af819941c9e78df2ae860` (2026-11-29) | **absent** | the eight events, the envelope and producing functions (§19.3, §19.6) | planning-only |
+| `docs/architecture/SUSPENSION_SEMANTICS.md` (P10 `4ba39e9`) | `f5f897fd0e7ee639ca308570f0eb245844957a1c` (2026-11-29) | **absent** | S11a and S11b, restriction semantics (§22.1) | planning-only |
+| `docs/architecture/P10_P9_CONTRACT_REQUESTS.md` (P10 `4ba39e9`) | `96ff04cdf2127bf59a8097b8a7e21bd432cd1b1d` (2026-11-29) | **absent** | P10's requests of P9 | planning-only |
+| `docs/architecture/P11_IMPLEMENTATION_PLAN.md` (P11 `4652c74`) | `4652c7450b5963a895d34a1bfb833ac0c5039659` (2026-11-30) | **absent** | lock categories 20, 21; states no events; the requests of §20.3 | planning-only |
+| `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` (P15 `82024af`) | `87f3c33bc664eb2a119ca25963b0214eae3f4e41` (2026-11-30) | **absent** | the runtime identities; rows to be corrected from §20.1 to §20.3 | planning-only; implementation-required for any grant |
+| `docs/architecture/P15_IMPLEMENTATION_PLAN.md` (P15 `82024af`) | `82024afa83507a90f94cfd8c532cb8f268fbf334` (2026-11-30) | **absent** | the runtime and deployment assumptions of §16.4 | planning-only |
+| P13 and P14 documents | not re-read for this revision (last read on 29 November at `397b3cb` and `8ce7f8b`) | **absent** | consumers of P12's contracts; producer-consumer validation | planning-only |
+| Paystack's written answer on identity | not received | | gates enabling any identity purpose | gate |
 
-**One stale statement of P15's, for the parent to pass on:** P15's matrix (`9d9bb3f`, line 253 at `db92819`) says "P12's plan grants them to `alphakolect_worker`". That was revised in P12's rev 3 and is false: §20.1 grants the payments runtime nothing, and §20.2 names every function and its caller.
+**Invalidation:** each row is invalid if its path changes at a later head in a way that touches what is relied on (a renamed function, a changed signature, a changed footprint or status); P12 is told through the parent. **A stale statement of P15's:** its matrix (`87f3c33`) and §4C may still describe P12's older head `7c5c4f4`; the current contract is §6.5, §20.1, §20.2 and §20.3 of this plan, as updated in this revision.
 
 ### 22.3 Revision 3 log
 

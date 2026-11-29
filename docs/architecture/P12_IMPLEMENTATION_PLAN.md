@@ -553,9 +553,9 @@ P12 is **technically complete** when every item below is true on one head of PR 
 | Depends on | State at 2026-11-28 | Pinned |
 |---|---|---|
 | P5 audit and authorization foundation | closed; `feat/p5-authorization-audit` is an ancestor of `main` (verified) | on `main`, base `031e4db` |
-| P9 payments (the worker pattern, `payments.create_order`, the order states, the webhook pattern) | TransactPay version **merged** in `main`; the **Paystack switch is PR #13, a draft**, head `7a80448` (`feat/p9-paystack`); P9 itself is not formally closed by the project lead | `031e4db` for the merged code; `7a80448` for Paystack assumptions |
-| P10 billing (its reservation change to `create_order` is now a contract request to P9, D-04; owns billing event meaning and wording) | plan and work in `feat/p10-billing-paystack`, head `ee42e1d`; unmerged | `ee42e1d` |
-| P11 loans and investments (a documents purpose for loan papers; loan-decision notifications) | branch `feat/p11-loans-investments` at `63a8b79` carries **no P11 plan yet** (the tree holds P5 to P9 plans only) | `63a8b79` |
+| P9 payments (the worker pattern, `payments.create_order`, the order states, the webhook pattern) | TransactPay version **merged** in `main`. P9's **dependency and cross-phase contracts now exist** at `cc71cea` (hook `planned`); they are not in P12's tree. P9 Paystack code is PR #13 (`7a80448` is an ancestor of its current head) | `031e4db` (merged code); `cc71cea` (contracts); see §22.2 |
+| P10 billing (its reservation change to `create_order` is now a contract request to P9, D-04; owns billing event meaning and wording) | plan, event registry and the WAT functions at `3cec97d`; unmerged; its tree descends from P9 `7a80448`, not from the current contracts | `3cec97d` |
+| P11 loans and investments (a documents purpose for loan papers; loan-decision notifications) | **P11's plan now exists** at `89b29b8`; it states **no events** and makes two requests of P12 (§19.7) | `89b29b8` |
 | Email provider and storage provider (E9) | **not chosen** | Q1, Q2 |
 | Paystack's written answer on identity | requested 2026-11-28, **reply awaited** (`docs/business/P9_PAYSTACK_REQUIREMENTS_REQUEST.md` on the Paystack branch) | gates identity collection only |
 
@@ -665,12 +665,12 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | 3b | 2026-11-29 | Second reviewer assessment (register §8, `ec9c131`): canonical event convention restored and every event given the full field set (§19); P10's names kept with structure-correct forms asked (§19.3, §19.4); registry contract tests (§19.5); the three limit functions by exact name (§20.1); confirmation of no edit of `payments` (§18.8); suspension state per O-1 (§22.1); CF-03 noted (§15.2) |
 | 3c | 2026-11-29 | P10's revised registry (`048936d`) taken verbatim under P10's names; six differences asked of P10; the recipient resolver (§19.3, §19.4, §20) |
 | 3d | 2026-11-29 | Lock categories 22 to 27 claimed (renumbered in 3e), the transactions that take them listed, the guard check before build (§5.1, register §9.1 X-1); billing rows confirmed on P10's final names |
-| 3e | 2026-11-29 | Reviewer verdict (register §10): lock map renumbered to 22, 24 to 28 with P10 keeping 23 (CF-14); P11 removed from producers |
+| 3e | 2026-11-29 | Reviewer verdict (register §10, `cc71cea`): lock map renumbered to 22, 24 to 28 with P10 keeping 23 and P9 asked to declare nested footprints (CF-14); no direct EXECUTE on the three kyc functions, with signatures and tests (CF-15); the envelope table and producer EXECUTE rule (CF-16); the suspension summary limited to Q13 and S11a (CF-18); stale statements fixed and the pins table with exact heads (CF-13); P11 removed from producers |
 
 
 ## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)
 
-A pinned SHA records which version P12 relies on; it does **not** put that code on this branch. P12 branches from `main` (`031e4db`), which holds P0 to P8 and the **TransactPay** P9. It lacks P9 Paystack (PR #13, `7a80448`), P10 (`ee42e1d`) and P11 (`63a8b79`). This branch's structure is not changed by this plan.
+A pinned SHA records which version P12 relies on; it does **not** put that code on this branch. P12 branches from `main` (`031e4db`), which holds P0 to P8 and the **TransactPay** P9. It lacks P9 Paystack (PR #13), P10 (`3cec97d`) and P11 (`89b29b8`), and none of the current P9 contracts (`cc71cea`) is in this tree. This branch's structure is not changed by this plan; the exact pins are in §22.2.
 
 ### 16.1 Every dependency, classified
 
@@ -681,9 +681,9 @@ A pinned SHA records which version P12 relies on; it does **not** put that code 
 | P5 audit and authorization | **(b)** | On `main` `031e4db`: the closed permission catalog and its tests, `assert_authority`, the closed audit-event catalog and writer guard, the sensitive-read class, the route registry and the authorization-matrix, route-parity, declarations and tenant-isolation tests; the purge's request and handover rows (read-only, §4.7) | Nothing to wait for. Additive migrations through the same catalogs |
 | P3, P4 identity and tenancy | **(b)** | On `main`: identities, merchants, memberships and roles, session context, the rate-limit helper (`identity/rate-limits.ts`), `secret-box`; the `Mailer` and its six call sites | Nothing to wait for |
 | P9 TransactPay (merged) | **(b)** | On `main`: `worker.ts`, the lease pattern (P9-1, P9-R3), the `payments` schema and order states as *context*. P12 reads nothing in `payments` and edits nothing in it | Steps 1 to 11 need only the worker entry point and the lease pattern. **Database roles for P12's passes wait for the role matrix (D-02, D-07, §20)** |
-| P9 Paystack (PR #13, `7a80448`) | **(a)**, until P9 publishes the hook | the signed-webhook pattern (P9-15), the `PAYSTACK_PAYOUTS` and `PAYSTACK_WALLET_CREATION` switches, the identity gate (P9-23, condition 3). **(b) later:** the published hook and dependency contract (D-04, P9 work order) | P12 builds against a contract double; re-pins to the hook's SHA once the reviewer has seen it |
-| P10 billing (`ee42e1d`; head since moved, re-pin pending) | **(a)** | which notifications P10 needs; billing meaning, event names and language are P10's (D-03); the event registry (§19) is written with P10. The order kind marking a subscription charge reaches P12 only through P9's hook contract (§18) | P12 provides `Outbox.enqueueWithin`, the registry, the templates engine and the invoice document purpose; P10 adds its events by reviewed change |
-| P11 loans and investments (`63a8b79`) | **(a)** | P11 has no plan yet. Needs P12 will serve: a loan-paper documents purpose and loan-decision notifications | P11 enables its purpose and adds its events by reviewed change after its plan exists |
+| P9 Paystack (PR #13; code `7a80448`; contracts `cc71cea`) | **(a)**, until P9's hook is `available` | the signed-webhook pattern (P9-15), the `PAYSTACK_PAYOUTS` and `PAYSTACK_WALLET_CREATION` switches, the identity gate (P9-23, condition 3). **(b) later:** the hook | P12 builds against a contract double; re-pins to the hook's SHA once the reviewer has seen it |
+| P10 billing (`3cec97d`) | **(a)**, apart from the WAT functions (b) | the billing needs; billing meaning, event names and language are P10's (D-03); the registry (§19). The order kind marking a subscription charge reaches P12 only through P9's hook contract (§18) | P12 provides `Outbox.enqueueWithin`, the registry, the templates engine and the invoice document purpose; P10 adds its events by reviewed change |
+| P11 loans and investments (`89b29b8`) | **(a)** | P11's plan exists and states no events. Needs P12 might serve: a loan-paper documents purpose, due and overdue notices, a nightly verification run (§19.7) | P11 enables its purpose and adds events by reviewed change; the nightly run is an open question |
 | P7 customers | **(a)** | The SMS sign-in remark and customer KYC (OPEN-13) are cited, built by nobody in P12 | none |
 | P13 frontend, P15 infrastructure | **(a)** | P13 consumes the contracts and must escape support text. P15 provides the bucket, DNS, secrets, alert rules and deploys the worker | contracts from P12; runbook entries from P12 |
 | Paystack's written answer on identity | gate | arrives after 28 Nov; only gates enabling an identity purpose | none for P12's build |
@@ -876,7 +876,7 @@ P12 publishes, in its own tests, **one case list** both sides run: CT-1 allow be
 
 ### 18.7 What P12 needs from P9 (stated, not assumed)
 
-The hook's call sites and transaction; the class names; the balance definition passed to `record_inflow`; that P9 settles every reservation it creates; P9's own retry of `record_inflow`; and the SHA and status (`available`, `available-with-constraints`, `planned`, `unresolved`, `not-authorized`) of each, in P9's dependency contract. Until that contract exists P12 treats all of it as `planned`.
+The hook's call sites and transaction; the class names; the balance definition passed to `record_inflow`; that P9 settles every reservation it creates; P9's own retry of `record_inflow`; and the SHA and status (`available`, `available-with-constraints`, `planned`, `unresolved`, `not-authorized`) of each, in P9's dependency contract. **Update (CF-13):** P9's dependency contract now exists (`P9_DEPENDENCY_CONTRACT.md` at `cc71cea`, hook row 14, status `planned`, and a typed refusal list of `insufficient`, `limit`, `suspended`, `policy_unavailable`, `duplicate`). It is **not in P12's tree**. P12's codes `LIMIT_EXCEEDED` and `POLICY_UNAVAILABLE` (§18.5) correspond to P9's `limit` and `policy_unavailable`; **the final spelling is P9's**, and P12 adopts it when the hook is `available`. Until then P12 treats the hook as `planned`.
 
 ### 18.8 Confirmation: P12 edits nothing in `payments`
 
@@ -1135,37 +1135,45 @@ Exact-once delivery to a person is not achievable without the provider's help. T
 
 ## 22. Suspension classification and the pin policy (revision 3, decisions D-05 and §5 of the register)
 
-### 22.1 Suspension (D-05, O-1)
+### 22.1 Suspension (D-05, O-1; reworded for CF-18)
 
-**Where the state lives (register §8.3, for the reviewer's confirmation).** There is **one authoritative business restriction state**, in the tenancy domain that owns the merchant's status (P4, `tenancy.set_merchant_status`), evaluated through the authorization path P5 owns (`tenancy.assert_authority`) and enforced by every domain through that path. A restriction is a record (id, business, type, scope, status, effective time, expiry, issuing authority, audit reference), not one Boolean. P10 originates *billing* restrictions; other types have their own authorities. **P12 does not own suspension, keeps no copy of it, and caches none:** nothing in `jobs`, `notifications`, `documents`, `kyc` or `support` stores a restricted flag. A restricted business may still read history, contact support, receive system notices and finish an identity review as the operation-category table says; an operation with no classification is **refused** (fail closed); queued operations are re-checked when they run, at the next operation boundary; in-flight transactions complete.
+**Where the state lives (register §8.3, for the reviewer's confirmation).** There is **one authoritative business restriction state**, in the tenancy domain that owns the merchant's status (P4, `tenancy.set_merchant_status`), evaluated through the authorization path P5 owns (`tenancy.assert_authority`) and enforced by every domain through that path. A restriction is a record, not one Boolean. P10 originates *billing* restrictions and, under the project lead's assignment, builds the record and the `assert_authority` change as reviewed forward migrations (register §9.4, CF-19). **P12 does not own suspension, keeps no copy and caches none:** nothing in `jobs`, `notifications`, `documents`, `kyc` or `support` stores a restricted flag. An operation with no classification is **refused** (fail closed); queued operations are re-checked when they run; in-flight transactions complete.
 
-**P12's part.** P12 adds no `x-while-suspended` marking now and treats an unmarked operation as unclassified, not permitted. P10 aligns `SUSPENSION_SEMANTICS.md` to the above and publishes the operation-category table; **P12 then classifies its operations in one small commit.** The operations awaiting classification, with the question each puts to that table:
+**What is in force for a billing-restricted business, and what is not.** Only two things are in force today: **the owner's Q13 scope** (a billing-suspended business sees the Subscription page, its invoices and its wallet details, and nothing else) **and S11a** (the suspension and restore notices). **S11b is not in force until the owner answers** (register §9.3, §10.5): support, announcements, invoice documents and identity review. The earlier sentence that a restricted business "may still read history, contact support, receive system notices and finish an identity review" is **withdrawn**: it described what the operation-category table might allow, not what the owner has approved. Nothing P12 builds assumes S11b.
 
-| P12 operation | Question for the table |
-|---|---|
-| Notification list and mark read | may a restricted business read its notices? (it must at least receive a restriction notice) |
-| Delivery of a restriction notice by the relay | a **job**, not a user operation: it must run for a restricted business; the table says how a job queued before the restriction is treated; the relay reads no tenant state, so the re-check at run time is of the **recipient's** operation category, which P5's path answers, not a P12 copy |
-| Support: open a ticket, reply, read | likely allowed ("contact support"); the table decides |
-| Documents: upload, signed read | uploads while restricted; reads of own invoices and statements |
-| KYC: read tier, submit a request | allowed for a compliance or identity restriction ("finish an identity review"); the table decides for a billing one |
-| Announcements and FAQs, read | read-only content |
-| Limit calls (§18) | not a business operation; they follow the payment operation's classification |
-| Platform-staff operations | not subject to a business's restriction; confirmed by the table |
+**P12's part.** P12 adds no `x-while-suspended` marking now and treats an unmarked operation as unclassified, not permitted. P10 publishes the operation-category table; P12 classifies its operations in one small commit **after it is approved**. Until then, and **until the owner answers S11b**, the safe reading for a billing-restricted business is:
 
-### 22.2 Pins (the register's pin policy)
+| P12 operation | In force today (Q13 + S11a) | Not in force until S11b is answered |
+|---|---|---|
+| Receiving the suspension and restore notices (in-app row and email, §19.3) | **yes**: S11a. Whether reading the notification list is how a restricted business sees the notice is a question to P10 (the notice is also on the Subscription page) | the rest of the notification list |
+| Support: open, reply, read | no | **S11b** |
+| Documents: upload, signed read (including invoice documents) | no | **S11b** (invoice documents) |
+| KYC: read tier, submit a request | no | S11b (identity review) |
+| Announcements and FAQs, read | no | **S11b** |
+| Delivery of the suspension notice by the relay | a **job**, not a user operation: it must run for a restricted business; the relay reads no tenant state, and the re-check at run time is of the recipient's category through P5's path, not a P12 copy | |
+| Limit calls (§18) | not a business operation; they follow the payment operation's classification | |
+| Platform-staff operations | not subject to a business's restriction; the table confirms | |
 
-A pin is a reviewed baseline, not the newest SHA. **P12 re-pins only to heads the reviewer has seen**, in a commit that says so. Current state:
+The owner decides S11b; **nothing is inferred** (standing rule). P10 prepares that owner form with the narrow option, the suspension notice only, as the default until it is answered.
 
-| Upstream | Commit relied on | Relied on | Class | Would invalidate it | How P12 is told |
-|---|---|---|---|---|---|
-| `main` (the branch base) | `031e4db` | P0 to P8 and TransactPay P9 as built: worker entry point, lease pattern, P5 catalogs and tests, identity and tenancy | implementation-required (steps 1 to 11) | any change to those on `main` | the parent's re-pin message |
-| Cross-phase decisions | `ec9c131` on `origin/feat/p9-paystack` (`CROSS_PHASE_DECISIONS.md`, §8 added; `3965061` was the first version relied on) | D-01 to D-11, the ownership rules, the work orders | planning-only | a revised register | the parent |
-| P9 Paystack | `7a80448` as read in revision 1, **not re-pinned** | the signed-webhook pattern, the switches, the identity gate | planning-only | the published hook and dependency contract (not yet published) | the parent; P9's contract |
-| P10 | `ee42e1d` as read in revision 1, **stale** (the register says P10's head is `a87efbf`, which this lane has not read) | which notifications P10 needs | planning-only | P10's registry rows and suspension table | the parent; **no re-pin until the reviewer has seen the head** |
-| P10 billing event registry | `048936d` (was `7104662`) on `origin/feat/p10-billing-paystack`, file `docs/architecture/BILLING_EVENT_REGISTRY.md` | the eight billing events and their dedupe identities (§19.3) | planning-only | P10's answers to §19.4 or a revised registry | the parent. **Taken at the parent's instruction** (the producer's names stand); whether the reviewer has seen this head is not known to this lane |
-| P11 | `63a8b79`, no plan | none yet | planning-only | P11's plan | the parent |
-| P10's WAT functions `util.wat_date(timestamptz)` and `util.wat_midnight(date)` and their first migration | `3cec97d` on `origin/feat/p10-billing-paystack`, `P10_IMPLEMENTATION_PLAN_REV9.md` §23.12 and step 0a | the day and month limit windows, retention and scheduler rules (§5.2) | implementation-required (class b) | P10 renaming or changing either signature | the parent |
-| P15 role matrix | not yet written | the runtime identity (§20) | implementation-required for any grant | the matrix | P15 |
+### 22.2 Pins (register §5 and CF-13), with exact heads
+
+A pin is a reviewed baseline, not the newest SHA, and **it does not put that code in this tree**. **P12's own tree is `main` at `031e4db`** plus this lane's documents: *none* of the rows marked "not in P12's tree" below exists in it, nothing is rebased, and the branch structure does not change. P10's and P15's heads descend from P9 `7a80448`, **not** from `ae3e7cf` (register CF-13: 49 documents-only commits behind), so their trees lack P9's current contracts too; **this plan relies on P9's contract revision at `cc71cea`** and says plainly that it is not in any of those trees. Heads below are those this lane read on 29 November 2026; **P12 re-pins only to heads the reviewer has seen**, in a commit that says so.
+
+| Upstream | Exact head | Relied on | Class | In P12's tree? | Would invalidate it | How P12 is told |
+|---|---|---|---|---|---|---|
+| `main` (branch base) | `031e4db` | P0 to P8 and TransactPay P9 as built: worker entry, lease pattern, P5 catalogs and tests, identity, tenancy | implementation-required (steps 1 to 11) | **yes** | any change to those on `main` | the parent |
+| Decisions register | `cc71cea` on `origin/feat/p9-paystack`, `CROSS_PHASE_DECISIONS.md` (§10 verdict; §8 and §9 at `ec9c131`, `f7cf725`, `ae3e7cf`) | D-01 to D-11, the ownership rules, the lock map (§10.1), privileges (§10.2), the envelope (§10.3) | planning-only | no | a revised register | the parent |
+| P9 dependency and cross-phase contracts | `cc71cea`: `P9_DEPENDENCY_CONTRACT.md` (hook row 14: `planned`; policy, failure and test statements at §4) and `P9_CROSS_PHASE_CONTRACT.md` | the hook P9 publishes for the policy calls (§18); typed refusal reasons `insufficient`, `limit`, `suspended`, `policy_unavailable`, `duplicate` | planning-only until the hook is `available`; then implementation-required | no | the hook's status or call sites changing | the parent |
+| P9 code | `7a80448` (Paystack adapter, signed webhook, switches, identity gate), an ancestor of P9's current head | the webhook pattern, `PAYSTACK_PAYOUTS`, the identity gate | planning-only | no | P9's published hook | the parent |
+| P10 plan | `3cec97d`, `P10_IMPLEMENTATION_PLAN_REV9.md` | the billing needs; the WAT functions (§23.12, step 0a); the restriction record; its lock footprint `14, 18, 19, 23, 27` | planning-only; the WAT functions implementation-required | no | P10 changing a name, signature or footprint | the parent |
+| P10 event registry | `048936d` and `3cec97d` (the same blob), `BILLING_EVENT_REGISTRY.md` | the eight billing events (§19.3) | planning-only | no | P10's answers to §19.4 or §19.6 | the parent |
+| P10's WAT functions | `3cec97d`: `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date` (`STABLE`), `util.wat_midnight(p_date date) RETURNS timestamptz` (`IMMUTABLE`), created by P10's first migration | the day and month limit windows, retention and scheduler rules (§5.2) | implementation-required (class b) | no | a rename or signature change; the register's CF-04 conditions (migration reviewed and present on the integration base first; boundary tests against the real functions) | the parent |
+| P11 plan | `89b29b8`, `P11_IMPLEMENTATION_PLAN.md` | lock categories 20 and 21; **states no events**; requests of P12 (§19.7) | planning-only | no | P11 stating events or footprints | the parent |
+| P15 role and runtime matrix | `67f2e96`, `P15_ROLE_RUNTIME_MATRIX.md` (draft 2, **not complete**, platform role name not approved) | the runtime identities (§20); its rows K1 to K3 to be removed (§20.1) | planning-only; implementation-required for any grant | no | the matrix being approved or its rows changing | the parent |
+| P13 frontend | `397b3cb` | consumes P12's contracts; must escape support text | planning-only | no | | the parent |
+| P14 validation | `8ce7f8b` | validates the producer-consumer contract and deployed identities | planning-only | no | | the parent |
+| Paystack's written answer on identity | not received | gates enabling any identity purpose | gate | | | the parent |
 
 ### 22.3 Revision 3 log
 

@@ -908,7 +908,7 @@ P10 does not infer what 1100 means. **The gate covers exactly the work that post
 
 ### 23.6 Payment orders and the credit path (D-04)
 
-P10 does not edit `payments.create_order` or the credit path. The reservation (rev 8's P10-17 and P10-14) is **withdrawn**, not moved (`P10_P9_CONTRACT_REQUESTS.md` §1). A subscription posts through the ledger core as an internal book entry; request R3 asks P9 to confirm that this is outside "financial credit posting". **Open point O-2 for the reviewer:** is an internal transfer between two shares P10's to post, or must it go through a P9 interface?
+P10 does not edit `payments.create_order` or the credit path. The reservation (rev 8's P10-17 and P10-14) is **withdrawn**, not moved (`P10_P9_CONTRACT_REQUESTS.md` §1). A subscription posts through the ledger core as an internal book entry; request R3 asks P9 to confirm that this is outside "financial credit posting". **Open point O-2 for the reviewer:** is an internal transfer between two shares P10's to post, or must it go through a P9 interface? **[O-2 answered in §23.10: yes, an internal transfer posted by P10 through P6's core.]**
 
 ### 23.7 Chart and templates (D-06)
 

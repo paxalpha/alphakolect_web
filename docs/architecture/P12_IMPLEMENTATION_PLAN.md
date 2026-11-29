@@ -867,6 +867,19 @@ P10 owns what each event **means** and its billing wording; P12 owns persistence
 | `billing.invoice_waived.v1` | an exemption waives an invoice | `merchant_id` + `billing_on` | merchant id, billing date | in-app + email; **`hold`**; max age 7 days |
 
 **P12 mechanics these rows rely on (P12's to build, stated so P10 can check them):** the event is written by P10's function **in the same transaction** through `jobs.enqueue_event` (P12 publishes it; P10's functions are granted EXECUTE on it, by the role matrix, D-07); the dedupe identity is P10's and is stored durably (§21); unknown payload keys are rejected by the allow-list, so P10's payload fields enter the catalog with it; wording is a template P10's owner reviews before it ships (P10 §3, kept as written: exact naira amount and date, no wallet account number or balance, a held month never described as the business's fault, a restore notice says only that access is back, a reversal notice names the invoice and says it is owed again); and the **supersession rule** proposed above: when a later-state event for the same invoice exists, an earlier notice not yet sent is dropped as superseded, **decided from the event rows alone, because the relay reads no tenant table**.
+### 19.4 Mismatches and questions to P10 (not changed by P12; each is P10's to answer)
+
+| # | Observation | Question to P10 |
+|---|---|---|
+| P10-Q1 | P10's draft says its convention is `billing.<subject>_<past tense>.v<N>` and its rows follow it; P12's earlier three-part form differed. P12 has **adopted P10's form** (§19) | confirm the convention is final for every domain, including P11's |
+| P10-Q2 | `billing.invoice_issued.v1` carries a **`version`** in its payload but its dedupe identity is `merchant_id` + `billing_on` only. A re-issued invoice (a new version) would be suppressed as a duplicate | should the identity include the version, or is a re-issue a different event? |
+| P10-Q3 | `billing.suspended.v1` is keyed on `merchant_id` + the causing invoice date. A business that is suspended, restored and suspended again for the **same** invoice date would not be told the second time | is a second suspension for the same date possible, and if so what distinguishes it (a suspension sequence)? |
+| P10-Q4 | `billing.charge_upcoming.v1` and `invoice_issued.v1` share an identity shape; they differ by type, so no clash. The payload field `awaitingPrice` is camel case; the other keys are described in words | confirm the payload key style (P12 allow-lists exact key names; snake case is the codebase's) |
+| P10-Q5 | **Recipients are not stated.** "Consumers: P12 (email), P13 (page)" says who consumes the event, not who is mailed | who receives each notice: the business owner only, owner and staff with a billing permission, or both? Which platform staff permission receives `invoice_held`? P12's catalog has no billing permission; P10 owns adding one |
+| P10-Q6 | P13 is listed as a consumer ("page"). A page reads billing **state** through the API; the outbox is not a read path for a page | confirm P13 reads state, not events |
+| P10-Q7 | The registry says the activity-record events and these are different things | confirm: P12's outbox events are never an audit record and are purged on the schedule of §4.1, while billing's audit events stay in P5's catalog |
+| P10-Q8 | Supersession (proposed above) needs an order among the events of one invoice | confirm the order `charge_upcoming` < `invoice_issued` < `invoice_paid` / `invoice_waived` / `invoice_held`, and whether `charge_reversed` returns the invoice to an earlier state |
+| P10-Q9 | `billing.suspended.v1` states "months owed" and "total owed"; P10's content rules forbid a shortfall figure not on the invoice | confirm both figures appear on the invoice, so the template may state them |
 
 ## 20. Runtime identity and the inputs P12 gives the role matrix (revision 3, decisions D-02, D-07)
 

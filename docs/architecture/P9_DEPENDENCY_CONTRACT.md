@@ -153,6 +153,8 @@ Paystack's reply. **Consequence for others:** P10 postings that post to, rely on
 
 **As built [V]:** `create_order(from_wallet, to_wallet, to_bank, amount, reference, purpose, ledger, posting_template, posting_subjects)` is a definer function called by definer functions and tests only; no application role may execute it, and nothing creates an order in P9. `record_order` posts one ledger entry on success.
 
+**Amended by O-2 (section 7): the "book transfer" kind below is withdrawn; this entry point covers payouts and external orders only.**
+
 **The proposed operation, one P9-owned entry point** (name and signature to be fixed in review): *request a movement from a business's wallet*, with a purpose, of two kinds: a **book transfer** to the platform (a subscription; no provider call; two ledgers in one transaction) and a **payout** (a provider call; `not-authorized`). Inputs: the business, the source wallet, the destination, the amount in kobo, **a caller-supplied idempotency key** unique per purpose, subject and period (P10 supplies one per subscription and period, D-01), and the purpose with its posting template.
 
 | Question (D-04) | Contract |

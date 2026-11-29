@@ -432,3 +432,62 @@ Every figure is **read from Paystack's confirmed transaction**, never typed, est
 | P9 code | `7a80448` (unchanged since; the commits after it are documents only) | everything built |
 
 Pins in the earlier sections of this file that name a head (§8 and §11) are replaced by this table for any lane that wants a path-and-commit pin.
+
+
+## 14. P9-35: settlement sources and the per-business settled share (X-08, X-09)
+
+**Status: DESIGN, UNDECIDED, UNBUILT. Nothing here is adopted, authorized or in the code.** It answers the reviewer's request for the candidate sources, what each would prove, which is undecided and why, and a per-business figure derivable from **one** pooled provider balance. P10 needs it to return `awaiting_settlement`.
+
+### 14.1 Three amounts, kept apart
+
+| Amount | Meaning | Where it comes from | Scope |
+|---|---|---|---|
+| **L**, the confirmed ledger share | What AlphaKolect has confirmed Paystack received for the business, net of the fee, less what has left it: the balance of the business's **1100** | The books | per business (and the platform) |
+| **S**, the settled share | The part of L that is backed by **settled** funds, and so may be withdrawn or relied on for an operation that needs settlement | **P9's own settlement state per transaction** (14.3), not the ledger and not the provider balance | per business |
+| **A**, the provider's available balance | What Paystack says may be withdrawn from the one balance | Paystack (`GET /balance`) | **one pool**, the whole integration |
+
+Paystack has one balance and **no per-business figure**, so **S cannot be read from A**. It is computed from P9's records, and A is used to **check** the sum of the S figures, never to derive one business's S. No amount stands in for another: L is not S, S is not A, and no ledger entry is made, delayed or adjusted because of S or A.
+
+### 14.2 The candidate sources
+
+| # | Candidate source | What it would prove | What it would not prove | Status |
+|---|---|---|---|---|
+| 1 | **A transaction's status** (the confirmation `GET /transaction/verify/{reference}` returns success) | That Paystack has accepted the payment. It is the credit trigger (S1) | **Nothing about settlement**: a successful transaction may be unsettled. Using it as proof of settlement is the error P9-35 exists to prevent | Built (credit only). **Rejected as a settlement source** |
+| 2 | **A settlement report or settlement response**, listing the transactions of a settlement and its date, if Paystack offers one | That a named transaction was included in a settlement, and when: **the only candidate that proves settlement per transaction** | Whether the money is already in the available balance (a report can lead or lag the balance); completeness (a missing line is not proof of non-settlement) | **Not read or tried by P9.** Whether such a report exists for dedicated-account deposits, its fields and its lag are unknown [A] and are item 6 of the email sent on 28 November |
+| 3 | **Another Paystack response**: a settlement-related field on the transaction object, or the balance response's own breakdown, if any | A field on the transaction would prove settlement for it; a balance breakdown would prove the pool's pending portion | A pool figure does not say **which** transactions are settled; a field's meaning is unseen | **Unseen:** no real deposit has been made (D2c), so no response with settlement data has been observed |
+| 4 | **A T+1 rule** (a transaction settles the next business day, from Paystack's published terms) | Nothing: it is a **model**, not an observation. It gives an *expected* date | That settlement happened; it fails on a holiday, a hold, a changed schedule or a dispute | A rule published in Paystack's documentation (the DVA research); **may only set an expectation and a staleness bound, never mark a transaction settled** |
+
+**Which is undecided, and why.** The source is **undecided**, because (i) no real deposit has been made, so no response containing settlement data has been seen (condition 4, D2c); (ii) Paystack's reply to item 6 of the sent email is awaited; (iii) the choice, and its staleness bound, is the reviewer's. **P9's recommendation [R, NOT ADOPTED]:** source 2 if Paystack offers a per-transaction settlement listing for these deposits, cross-checked at pool level by source 3's balance; source 4 only for the staleness bound; source 1 never. If no per-transaction source exists, a business's S cannot be proven and **S must stay 0 for any amount until the pool's A has risen to cover it and a person (or a rule the reviewer accepts) attributes it**: that case is conservative and slow, and it needs the reviewer's decision.
+
+### 14.3 How S is computed
+
+1. **State per transaction** in P9's payments tables, beside the transaction and not in the ledger: `pending` (credited, not settled), `settled` (source 2 or 3 says so), `held` (a contradiction or reversal reported: the `review` state of §2.1). A `settled_at` and the source's reference are recorded with the state.
+2. For a business: **P** = the sum of its credited deposits (net) in `pending`; **D** = the sum in `held`. **S = max(0, L − P − D).**
+   This is the **conservative rule**: spending consumes settled money first, so pending and held money is never treated as spendable. If L is smaller than P + D (spent more than settled; possible only after a reversal, or under alternative 1 of §2.5) S is 0 and the shortfall is a **finding**.
+3. **The pool check:** the sum of every S (businesses and platform) plus **U** (unmatched money at Paystack, not yet in the books) equals **A**. A difference is a finding (§2.3), changing nothing.
+4. **Lag.** S lags real settlement by the polling interval plus Paystack's reporting delay; the lag **only makes S smaller**, which fails safe. A source that is unavailable leaves S unchanged and the pass reports "unknown", never a guess.
+5. **Who may read it:** one P9 definer function returns `(L, S, P, D)` for a business, taking the business from the caller's session or order and never from an argument (the P9-9 rule); it is the only way another phase reads them.
+
+### 14.4 What the interface returns to P10
+
+| Result | When | P10's behaviour |
+|---|---|---|
+| `ok` | S is at least the amount asked | may proceed |
+| **`awaiting_settlement`** | L is at least the amount asked, S is less | **not a suspension and not a failure:** the charge waits; the business is not restricted for it |
+| `insufficient` | L is less than the amount asked | the ordinary shortage |
+| `unknown` | the settlement source is unavailable or undecided | fail closed: treated as `awaiting_settlement`, never as `ok` |
+
+Under the planning default (§2.5 alternative 3), **every operation that spends a business's share uses S**, not L.
+
+### 14.5 How unmatched money and a late reversal appear
+
+| Case | L | S | P / D | Pool check |
+|---|---|---|---|---|
+| A deposit credited, not settled (990,000 net) | 990,000 | 0 | P 990,000 | A + P covers it; no finding |
+| It settles | 990,000 | 990,000 | P 0 | agrees |
+| **Unmatched** deposit (198,000 net) | not in any business's L | not in any S | not in P or D | counted in **U**, so the pool check agrees; a person resolves it, and then it enters that business's L with the state the transaction already has (settled if it settled) |
+| **A reversal reported after a subscription of 500,000** (L 490,000, deposit 990,000 now `held`) | 490,000 | max(0, 490,000 − 990,000) = **0** | D 990,000 | A has fallen; the shortfall (L − D < 0) is a **finding** for the platform team; **no automatic entry**. What happens to the subscription is the decision in 14.6 |
+
+### 14.6 A late deposit reversal after a subscription charge (X-10)
+
+Unchanged: the **three alternatives of §2.5** stand, none adopted: (1) the subscription stays posted and the business owes AlphaKolect (a negative 1100, which conflicts with P6's non-negative invariant unless P6 approves it); (2) the subscription is reversed and the invoice reopens; (3) a subscription cannot draw on unsettled money. **The reviewer, P6's owner and the project lead decide.** P10's recommendation is **alternative 2 (reverse and reopen)**; P9's planning default stays **alternative 3** (§10.4 of the register), which makes the question arise only if an unsettled deposit was drawn on. P9 states no preference between 1 and 2 beyond what 2.5 records, and holds the facts: the finding, the figures L, S, P and D, and the `held` state.

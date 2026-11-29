@@ -137,3 +137,23 @@ A pin is a **reviewed, intentional baseline**, never merely the newest SHA. Each
 | Release | custody confirmation | blocks live-money readiness only |
 
 P12's email and document design, and P11's loan accounting and lifecycle, proceed without waiting for Paystack. **P9 is a financial-integration dependency, not a development lock.** The hostile-validation rows have not all been read by the parent; completeness is for the reviewer, who judges each high-risk row on trigger, path, invariant, evidence tied to the exact SHA, and whether the test would fail if the control were removed.
+
+## 8. Second reviewer assessment (29 November 2026)
+
+The reviewer's verdict on the revised plans: **conditional, not ready for sign-off; substantial progress; no implementation authorization.** The remaining gaps are integration contracts, privilege boundaries and ownership of financial operations. A decision being made, a plan reflecting it, the contract being precise, and the control being demonstrated are four different things; this register claims only the first two for most items.
+
+| Decision | Status | Remaining requirement |
+|---|---|---|
+| D-01 concurrency | plan resolved | inspect P10's concurrency test bodies when built |
+| D-02 identities | open | P12's three kyc functions into P15's matrix, with exact names |
+| D-03 notifications | partially resolved | one canonical event registry (section 8.1) |
+| D-04 payment path | plan resolved | confirm P12 holds no conflicting `create_order` edit |
+| D-05 suspension | open | O-1 below |
+| D-06 accounting | partially resolved | P11 and P6 alignment |
+| D-07 privileges | open | per-role excess-privilege rejection (section 8.2) |
+| D-08 settlement | open | O-3 below; P9-35 unresolved |
+| D-09 money | needs confirmation | P14 inventory names the owner |
+| D-10 outbox restore | needs evidence | dedupe and recovery tests |
+| D-11 integration branch | deferred | when the first implementation units exist |
+
+Findings: **CF-01** event registry naming and content mismatch; **CF-02** P12's three kyc functions absent from the role matrix; **CF-03** intermittent `transaction-classes.test.ts` failure. A green re-run is not a root-cause analysis.

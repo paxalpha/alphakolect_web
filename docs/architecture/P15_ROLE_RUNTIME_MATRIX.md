@@ -196,8 +196,8 @@ Each test runs in CI (plan §13 job I3) against a migrated database, as the role
 
 | Role | Must be denied | Why it matters |
 |---|---|---|
-| `alphakolect_app` | all ten of the worker's `payments.*` functions; the three `kyc.*` functions [U]; every `jobs.*` function [U] | A flaw in the API must not fabricate a confirmed credit, decide a limit or release an outbox row |
-| `alphakolect_worker` (payments runtime) | every `alphakolect_app` function in `payments`, identity, tenancy, audit and other schemas; every `jobs.*` function [U]; **every `kyc.*` function except the three listed** [U]; every function in a schema no row names | The strongest runtime role must hold only what it needs |
+| `alphakolect_app` | all ten of the worker's `payments.*` functions; **all three `kyc.*` functions**; every `jobs.*` function [U] | A flaw in the API must not fabricate a confirmed credit, decide a limit or release an outbox row |
+| `alphakolect_worker` (payments runtime) | every `alphakolect_app` function in `payments`, identity, tenancy, audit and other schemas; every `jobs.*` function [U]; **every `kyc.*` function, all three included (CF-15)**; every function in a schema no row names | The strongest runtime role must hold only what it needs; a direct call to the limit functions would bypass P9's own checks |
 | `<platform-role>` [not approved] | every `payments.*` function; **all three `kyc.*` functions** [U]; every app function; every function in a schema no row names | The mail and notification runtime must never reach money or policy |
 | `alphakolect_readonly` | every function not on its own short list, and every raw table it has no grant on (`provider_events`) | Reporting must not write or read raw provider text |
 | PUBLIC | every function the migrator creates | Default privileges (`database.sql`) make EXECUTE opt-in |
@@ -223,6 +223,20 @@ Two further tests protect the matrix itself: **a function added by a later migra
 **The final assertion:** the **effective grants equal the matrix**. The check computes, per principal, the exact set of functions it can execute and fails on any difference in either direction: a missing function and an extra one are both failures. A function created by a later migration and granted to no row fails the check, so a lane cannot add a grant silently.
 
 **Who does what:** P9 owns the bootstrap and the script; **P15 owns this matrix, its runtime-to-role mapping and the CI job (I3) that runs the check with mutations**; P12 proposes the privileges of its own functions; **P14 verifies the deployed identities in each environment against the matrix, using the actual grants** (the same effective-grant query, run against the live database by someone other than the author). A failed negative test is a finding (plan §21.9) and is never weakened.
+
+### 7.3 Condition from P14 (H-33): the deployed runtime must hold the tenant boundary CI proved
+
+P14's register (`CROSS_PHASE_PAIR_REGISTER.md` at P14's `feat/p14-validation`, scenario **H-33**) names a risk that sits at the border of this matrix and P15's runtime [U: read there by this lane at `8ce7f8b`]. P4's tenant isolation relies on the transaction-local setting `set_config('app.merchant_id', …, true)` (`apps/api/src/platform/tenant.ts`) and on `alphakolect_app` being subject to row-level security. P15 introduces a pooler, perhaps a managed Postgres and perhaps a different owning role. **This is a condition of this matrix and of the deployment:**
+
+1. **Tenant RLS and the transaction-local setting are tested through the pooler mode that is actually deployed**, not only over a direct connection (P14 found direct-connection tests only and no pooler test). CI runs the existing isolation matrix and `row-level-security.test.ts` through a pooler service container **in the mode the deployment will use**; if the mode is undecided, the tests run in each candidate mode, and **a mode that drops the transaction-local setting (statement mode) is refused** as a deployment choice, since it would leave the setting unset or carry another tenant's value on a pooled connection. Whether the API uses a pooler at all is a P15 decision recorded in the plan (§6, §13) and is **not made yet**.
+2. **A role-attribute mutation test:** grant `BYPASSRLS` to the app role in a CI database and require the startup check to refuse it.
+3. **Startup identity check (the same control as plan H-F10):** at start each process confirms `current_user` is the role it expects and that the role **cannot bypass RLS and is not a table owner**; otherwise it refuses to start. The matrix names the expected role per runtime (§2).
+4. A query with no tenant setting returns no rows (P4's behaviour; P14 re-runs it through the pooler).
+5. Read replicas, if ever used, must carry the same policies; none is planned, and the per-role check runs against any replica before it takes traffic.
+6. In each real environment P14 verifies, by the effective-grant query of §7.2 and a RLS attribute query, that the API's role is the only role in the API's configuration, has no `BYPASSRLS`, owns nothing and sees only its tenant.
+
+This is added to the plan's hostile validation as row **H-B6** (§21.3), owned by P4/P5 for the controls and by P15 for the runtime.
+
 
 ## 8. Rotation and revocation
 

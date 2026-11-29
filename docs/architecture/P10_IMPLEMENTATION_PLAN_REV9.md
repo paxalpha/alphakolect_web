@@ -930,3 +930,7 @@ The VAT account and the payout-fee accounts and templates are **not** added by P
 | AC-28 | No gated function (§23.5) is built before P9 documents 1100 and resolves P9-35; the ungated work proceeds |
 
 **Questions to the reviewer:** O-1 (where the suspension state lives), O-2 (the posting path for an internal transfer), and whether `7a80448` is a head the reviewer has seen.
+
+### 23.10 The second assessment applied (`CROSS_PHASE_DECISIONS.md` §8 at `ec9c131`)
+
+**CF-01, event names and fields.** `BILLING_EVENT_REGISTRY.md` is rewritten to the project convention `<domain>.<subject>.<event>.vN` (for example `billing.invoice.issued.v1`), with a rename map, the full set of required fields (canonical name, producer, consumer, subject, trigger, schema version, a **separate event id and deduplication key**, delivery policy, retention, owner) and answers to P12's nine questions. `suspension_seq` joins the suspended and restored identities. Final names are P10's and P12's to agree; any change after agreement is a new version.

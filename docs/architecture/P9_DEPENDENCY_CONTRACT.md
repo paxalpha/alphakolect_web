@@ -139,7 +139,36 @@ The provider's available balance is written **A**, the provider's amount credite
 
 **Recommendation [R]: A, provisionally,** as the parent recorded. The reason is the dependence row: the ledger should record what AlphaKolect has confirmed, and a provider's settlement report should decide whether money can be withdrawn, not what the books say. **B is the right answer only if the reviewer wants the ledger itself to show spendable money,** and then it needs: an accounting rationale, the settlement source decided, P6's chart and template additions, a rule for a settlement signal that never arrives, and the migration order of `CROSS_PHASE_DECISIONS.md` §4.
 
-**Open point for the reviewer: may a subscription draw on pending-settlement money?** Under A the book entry moves AlphaKolect's own share inside one balance and no money leaves Paystack, so it does not need settlement; the risk is that a later reversal of the deposit leaves a business's 1100 negative. P9 recommends allowing it against the ledger share only, with P10 handling a negative 1100 as a finding. This is a P10 and reviewer decision, and **unresolved**.
+### DECISION REQUIRED (product and accounting, not arithmetic): may a subscription draw on money that has not settled?
+
+**Status: OPEN. NOT ADOPTED. Nobody has decided it, and the worked entries in 2.2 show arithmetic only, not policy** (reviewer, `CROSS_PHASE_DECISIONS.md` §9.5). It belongs to the owner and the reviewer, with P10 (billing) and P9 (what the ledger and balance can show). P9 sets out the options and their consequences. The same decision governs any later operation that spends a business's share.
+
+**The five questions, and the options for each**
+
+| Question | Option 1 | Option 2 |
+|---|---|---|
+| **Q-a. What does a business's 1100 mean?** | **Confirmed entitlement:** AlphaKolect has confirmed with Paystack that the deposit happened; the business is *owed* that share. It may be pending at Paystack | **Settled funds:** only money Paystack has made available counts as the business's share |
+| **Q-b. May a subscription take effect before the deposit settles?** | **Yes**, against the ledger share: the book entry (Dr 5100 / Cr 1100; Dr 1100 / Cr 4100) posts at once | **No**: it waits until the deposit has settled; the business stays unpaid or in grace meanwhile |
+| **Q-c. What if the deposit is reversed, refunded or never settles?** | The subscription stays posted and the business's 1100 can go **negative** (a debt of the business to AlphaKolect); platform income was recognised on money that did not arrive | Nothing was drawn, so nothing to unwind; the subscription is simply unpaid |
+| **Q-d. May the same balance be spent twice in the meantime?** | Only if every operation reads the same figure. A payout or any spend would need the **available** amount (P9-35); a subscription would be the one operation allowed against the ledger share | Every operation reads one figure (settled), so no double spend between operations |
+| **Q-e. How does reconciliation tell pending from settled?** | P9's settlement state beside the ledger (`P`, 2.3); 1100 includes pending money | The ledger itself separates them: the pending-settlement account of 2.5 option B, or a computed settled share from P9's state |
+
+**Consequences of the combinations**
+
+| | Subscription before settlement | Subscription only after settlement |
+|---|---|---|
+| **1100 means entitlement** (single account, 2.5 option A) | Fastest for the business. If a deposit later reverses, 1100 goes negative and P10 holds a **receivable from the business**; someone must resolve it (below). Needs a rule for a negative 1100 | Inconsistent unless P10 consults P9's settled figure for every charge. Safe, slower, and the ledger share shows more than may be used |
+| **1100 means settled funds** (option B, or a computed settled share) | Not coherent: a subscription would draw on money not in 1100 | Simplest to explain and to reconcile; a business with only pending money cannot pay; needs P6's chart addition and a trustworthy settlement signal (2.5) |
+
+**If 1100 goes negative, who resolves it.** Not the reconciler, which changes nothing (Q5). Proposed, for the reviewer: the negative is recorded as a finding for the platform team; P10 treats the business as owing and decides whether to collect, write off or restrict (a billing restriction under D-05 / O-1, the tenancy state P4 owns); the correction is **a person's** ledger entry with a reason. P9 provides the fact and the finding; **the treatment is P10's and the owner's, and unsettled**. If a deposit never settles, the same path applies, and Paystack's decision (the reply on settlement and custody, item 6 of the sent email) is an input not yet received.
+
+**What each choice needs from P9 and P10**
+
+- *Any option that reads settlement:* P9-35 resolved and built (settlement source decided, state tracked, bounds for staleness), and a settled or available figure P10 can ask for.
+- *Entitlement with subscription before settlement:* a rule for a negative 1100 and for a reversal after a charge; P10's collection and restriction policy; the reconciler must still report the difference a reversal causes.
+- *Settled-only:* either P6's second account or a computed settled share; P10's grace behaviour for a business with only pending money.
+
+**Recommendation (P9's, a recommendation only; NOT ADOPTED).** Keep the **entitlement** meaning for 1100 and let a subscription draw on the **ledger share**, but only where P10 has stated (a) how a reversal that leaves 1100 negative is collected, written off or restricted, and (b) that the owner accepts platform income being recognised on money that has not settled. **If the owner will not accept (b), the alternative is settled-only**, and that needs the settlement signal and, for the ledger to show it, P6's second account (2.5 option B). P9 does not recommend deciding this before Paystack's reply on settlement and custody, since the reply may make the question moot or harder. Until it is decided, **no lane may rely on either answer**: P10's postings to 1100 stay gated (O-3).
 
 ## 3. P9-35, settlement-aware reconciliation: **unresolved**
 

@@ -49,3 +49,62 @@
 | Q9 | Do `total owed` and `months owed` appear on the invoice? | **Yes, both** are on the Subscription and invoices pages (total of the non-held months, held months shown apart), so a template may state them |
 
 **P12's classification questions (its §22.1)** are answered in `SUSPENSION_SEMANTICS.md` §4.
+
+## 5. The envelope table (CF-16): one table for every billing event
+
+**Proposed by P10; P12 confirms or corrects, and the two tables must be the same before either plan is final.** Applies to every event in §2. Names are closed (the reviewer's CF-16): they are not renamed again.
+
+**Envelope fields supplied by the producer, identical for every event:**
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `event_name` | string | yes | one of §2's canonical names |
+| `schema_version` | integer | yes | `1`; accepted versions at enqueue: `1` only |
+| `subject_ref` | string | yes | what the event is about, built by the producer: `invoice:<merchant_id>:<billing_on>` for invoice and charge events; `merchant:<merchant_id>` for subscription events |
+| `sequence` | integer, ≥ 0 | yes | the producer's order **within one `subject_ref`**, no clock involved. Invoice subject: `(charge_seq - 1) * 100 + rank`, rank 10 upcoming, 20 issued, 30 paid, waived or held, 40 reversed. Merchant subject: `2 * suspension_seq - 1` for suspended, `2 * suspension_seq` for restored. A later event for the same subject always has a higher sequence |
+| `dedupe_key` | string | yes | §2's key, joined with `:` and prefixed by the event name; stable across retries and re-deliveries |
+| `occurred_on` | date `YYYY-MM-DD` (WAT, from `util.wat_date()`) | yes | not a timestamp |
+| `payload` | object | yes | per event, below |
+
+**Unknown fields in the envelope or the payload are rejected at enqueue** (P12's allow-list; the enqueue fails and the producer's transaction fails with it, so nothing is half emitted). **Consumers ignore unknown fields** so a later version can add one. A payload field of the wrong type is rejected at enqueue.
+
+**Payload fields** (snake_case; `uuid` is the canonical lower-case text; `kobo` is a JSON integer, 1 to 9007199254740991):
+
+| Event | Field | Type | Null | Required |
+|---|---|---|---|---|
+| all | `merchant_id` | uuid | no | yes |
+| `billing.charge.upcoming.v1` | `billing_on` | date | no | yes |
+| | `price_band` | string, one of `1-3`, `4-6`, `7-10`, `11-20`, `21+` | no | yes |
+| | `agents_estimate` | integer ≥ 0 | no | yes |
+| | `price_minor` | kobo | **yes** (null exactly when `awaiting_price` is true) | yes |
+| | `awaiting_price` | boolean | no | yes |
+| `billing.invoice.issued.v1` | `billing_on` | date | no | yes |
+| | `price_list_version` | integer ≥ 1 | no | yes |
+| | `price_band` | as above | no | yes |
+| | `agents_counted` | integer ≥ 0 | no | yes |
+| | `price_minor` | kobo | no | yes |
+| `billing.invoice.paid.v1` | the `issued` fields, plus `charge_seq` (integer ≥ 1) and `paid_on` (date) | | no | yes |
+| `billing.subscription.suspended.v1` | `suspension_seq` | integer ≥ 1 | no | yes |
+| | `total_owed_minor` | kobo | no | yes |
+| | `months_owed` | integer ≥ 1 | no | yes |
+| `billing.subscription.restored.v1` | `suspension_seq` | integer ≥ 1 | no | yes |
+| `billing.invoice.held.v1` | `billing_on` | date | no | yes |
+| | `charge_seq` | integer ≥ 1 | no | yes |
+| | `reason_code` | string, one of `faults`, `reversed`, `integrity` | no | yes |
+| `billing.charge.reversed.v1` | `billing_on`, `charge_seq` | date, integer ≥ 1 | no | yes |
+| | `amount_minor` | kobo | no | yes |
+| `billing.invoice.waived.v1` | `billing_on` | date | no | yes |
+| | `reason_code` | string, one of `exempt` | no | **optional** |
+
+**The producing functions and their privilege.** Each event is enqueued by the billing function in this table, as the last acquisition of its transaction (category 27), by calling `jobs.enqueue_event`. **EXECUTE on `jobs.enqueue_event`:** the billing functions are `SECURITY DEFINER` and owned by the migrator, so they need it **as that owner**; P10 asks P12 and P15's matrix for that one row, `PUBLIC` revoked, and **grants nothing itself and gives the worker role no direct EXECUTE**.
+
+| Event | Producing function |
+|---|---|
+| `charge.upcoming` | `billing.warn_upcoming` (a worker pass that runs once a day) |
+| `invoice.issued` | `billing.run_business` |
+| `invoice.paid`, `subscription.suspended`, `subscription.restored` | `billing.settle_merchant` |
+| `invoice.held` | `billing.record_fault`, `billing.reverse_charge` (reason `reversed`), the integrity path of `settle_merchant` |
+| `charge.reversed` | `billing.reverse_charge` |
+| `invoice.waived` | `billing.set_exemption` |
+
+**P11 has no billing event.** P11's events are its own and are not in this table.

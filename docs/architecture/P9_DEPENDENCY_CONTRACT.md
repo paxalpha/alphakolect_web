@@ -81,6 +81,44 @@ cleaner for statements but needs a P6 chart addition and a second posting per de
 
 Settlement states live in P9's payments tables, **not in the ledger**. No ledger entry is made, delayed or adjusted because of a settlement state. The source that sets S2 and S3 (a Paystack field, a settlement report, or a rule of T+1) is undecided: it is P9-35's open question.
 
+
+## 2.2 Worked examples, one per state
+
+**Illustration, with invented amounts; not a test and not evidence.** Amounts in kobo (₦1 = 100). A deposit of ₦10,000.00 = 1,000,000. Paystack's fee is taken here as 1% (10,000), the published figure used for preliminary modelling only (P9-34); its allocation and any VAT are unconfirmed, and **Paystack's balance behaviour at settlement is assumed, not seen (condition 4)**.
+The provider's available balance is written **A**, the provider's amount credited but not yet settled **P** (computed from P9's own settlement state), and the sum of every ledger's 1100 **Σ**.
+
+| State | Ledger entries (business B; platform PL) | After: Σ | A | P | What reconciliation says |
+|---|---|---|---|---|---|
+| S0 notification arrives | none | 0 | 0 | 0 | nothing to compare |
+| S1 confirmed | **B: Dr 1100 990,000 / Cr 2290 990,000** | 990,000 | 0 | 990,000 | A + P = Σ: **agrees** (today, with no settlement state: a difference of 990,000) |
+| S2 settlement pending | none | 990,000 | 0 | 990,000 | agrees, shown as "990,000 pending" |
+| S3 settled | none | 990,000 | 990,000 | 0 | agrees, nothing pending |
+| Classified by the business | **B: Dr 2290 990,000 / Cr 3xxx (the account it picks) 990,000** | 990,000 | 990,000 | 0 | unchanged: 1100 is untouched |
+| S4 an unmatched deposit of ₦2,000 (gross 200,000, fee 2,000, net 198,000) | none (stored `unmatched`) | 990,000 | 1,188,000 | 0 | A is 198,000 above Σ: **explained by the unmatched list**, not a difference. A person resolves it: then **B2: Dr 1100 198,000 / Cr 2290 198,000** |
+| A subscription of ₦5,000 (500,000), P10 | **B: Dr 5100 500,000 / Cr 1100 500,000; PL: Dr 1100 500,000 / Cr 4100 500,000** | 990,000 | 990,000 | 0 | **Σ unchanged**: one share moved to another inside the same balance. Provider untouched |
+| S5 a reversal reported after S1 (before any classification) | none by P9; the transaction goes to `review`, a finding opens | 990,000 | falls to 0 at the provider | n/a | **A + P is 990,000 below Σ: a difference**, recorded and shown, nothing changed. A person's correction **B: Dr 2290 990,000 / Cr 1100 990,000** restores equality |
+| S5' the same reversal after classification | the person first reverses the classification (Dr chosen / Cr 2290), then the entry above | | | | the same difference until posted. **P10 decides** how a reversal that follows a payout is posted (condition 13) |
+| A payout of ₦3,000 (300,000), illustrative, `not-authorized` | **Cr 1100 for 300,000 + the fee + the stamp duty (Paystack's figures)**; debit side P10's | falls by that total | falls by the same total at creation | | The books must post all three or the difference is permanent (this is why P9-22 keeps payouts off) |
+
+**What the examples show.** A subscription never moves Σ. A deposit moves Σ at S1 and the provider's A + P at the same moment, because P is P9's own state, so the reconciler can tell "waiting for settlement" from "missing money". An unmatched deposit is in Paystack's balance and not in the books: today that also reads as a difference, and **the reconciler's rule must list unmatched money as an explained item** (2.3).
+
+## 2.3 Reconciliation rules (proposed; unbuilt; P9-35)
+
+1. **What is compared:** Paystack's one balance **A** against Σ (every ledger's 1100, businesses and platform), adjusted by items P9 itself can name: `A + P = Σ + U`, where **P** is credited-not-settled and **U** is unmatched money held at Paystack and not yet in the books. A payout in flight, once payouts exist, is another named item.
+2. **A difference** is `A + P − Σ − U` not equal to zero. It is recorded as a finding and shown to the platform team at once; **nothing is changed automatically** (Q5). P and U are shown as amounts, never as findings.
+3. **Staleness:** a transaction in P longer than a stated bound, or an item in U longer than a stated bound, raises its own finding. The bound is a decision for the reviewer and Paystack's settlement terms (not yet known).
+4. **No answer from Paystack is not a difference**; the next pass compares again (as built).
+5. The ledger is **never adjusted to match a balance**; a balance is never adjusted to match the ledger. A finding is resolved by establishing which record is wrong, and a correction is a person's entry with a reason.
+6. **Authority:** what was received is Paystack's confirmed transaction record; who owns it is the ledger; what can be withdrawn is Paystack's available balance. A notification is proof of none of these.
+7. **Gate on withdrawals:** nothing leaves on a ledger credit alone. The available check lives in the payout path (section 4), and is a P10 dependency only for work that sends money out.
+
+## 2.4 Reversal and refund treatment
+
+- A **reversal or a changed status after confirmation** is a contradiction: the wallet and entry stay, the transaction goes to `review`, nothing posts or unposts automatically (plan §3.3, E1; reviewer ruling 2: the review list is monitored so a reversal cannot hide because the aggregate happens to reconcile).
+- A **correction** is a person's manual entry (the worked S5 and S5' rows), recorded with the finding it resolves.
+- A **refund** to a payer: **no flow exists**. It would be a payout (external), therefore `not-authorized`, and P10's to define with the fee and stamp duty.
+- A **payout reversed after success** (condition 13): unresolved, P10's.
+
 ## 3. P9-35, settlement-aware reconciliation: **unresolved**
 
 **Status: `unresolved`.** Not designed to a decision, not built, not authorized to build. What is known **[V in code at `7a80448`]**: the reconciler reads one Paystack balance and compares it with the sum of every wallet's 1100 (`worker-tasks.ts`, `perAccountBalance` false), so a credited-but-unsettled deposit

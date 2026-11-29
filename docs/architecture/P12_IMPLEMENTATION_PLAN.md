@@ -1081,6 +1081,49 @@ For P15's matrix. Schema, names and parameter types are proposed by P12 and fixe
 
 The read `kyc.policy_status(p_merchant_id uuid)` (§18.1) is not one of the three. It is executable by `alphakolect_app`, which answers business and platform reads, and by no worker role.
 
+### 20.2 Every `jobs.*` function, and the other P12 functions the matrix must list (register §11, priority 2)
+
+For P15's matrix rows. All are `SECURITY DEFINER`, owned by the migrator, fixed `search_path`, `PUBLIC` revoked. Parameter lists are P12's proposal and are fixed in the first migration commit that creates each function; names and schemas are final here. "Platform runtime" is the role P15's matrix names (`<platform-role>`, name not approved). "Operator" is the role or procedure P15 defines for restore and recovery. **No P12 function is granted to `alphakolect_worker` in its payments role** (the payments runtime holds no P12 function at all, §20.1). Lock categories are §5.1's; a claim (`SKIP LOCKED`, one row) takes none inside a business transaction.
+
+**`jobs` schema**
+
+| Function | Caller | Grant | Lock category | State change | Purpose |
+|---|---|---|---|---|---|
+| `jobs.enqueue_event(…)` (§6.5) | producers' definer functions only | none (owner path) | 27, last | yes | write an outbox event and its dedupe key |
+| `jobs.claim_events(p_limit integer, p_lease_seconds integer)` | platform runtime | platform runtime | 27 (`SKIP LOCKED`, one row) | yes (lease) | claim a due event; refuses while the relay is held or the epoch differs |
+| `jobs.record_event_dispatched(p_event_id uuid, p_lease_token uuid, p_deliveries jsonb)` | platform runtime | platform runtime | 27 then 28 | yes | create the deliveries and mark the event dispatched, atomically |
+| `jobs.claim_deliveries(p_limit integer, p_lease_seconds integer)` | platform runtime | platform runtime | 28 (`SKIP LOCKED`) | yes (lease) | claim a due delivery |
+| `jobs.record_delivery_result(p_delivery_id uuid, p_lease_token uuid, p_outcome text, p_provider_message_id text, p_error_code text)` | platform runtime | platform runtime | 28 | yes | record accepted, rejected, unknown or dead; codes only |
+| `jobs.claim_schedule(p_lease_seconds integer)` | platform runtime | platform runtime | 26 (`SKIP LOCKED`) | yes (lease) | claim a due scheduled task |
+| `jobs.record_schedule_run(p_task text, p_lease_token uuid, p_result text)` | platform runtime | platform runtime | 26 | yes | record the run and set `next_run_at` |
+| `jobs.purge_terminal(p_batch integer)` | platform runtime | platform runtime | 27, 28 (bounded batches) | yes (deletes terminal rows only) | retention of outbox, delivery and expired notification rows |
+| `jobs.purge_dedupe_keys(p_batch integer)` | platform runtime | platform runtime | 27 | yes (deletes past `dedupe_ttl`) | retention of dedupe keys |
+| `jobs.relay_state()` | platform runtime; operator | both | 26 (`FOR SHARE`) | no | read hold and epoch |
+| `jobs.relay_hold(p_reason text)` · `jobs.relay_release(p_epoch bigint)` | **operator only** | operator | 26 | yes | hold the relay after a restore and release it |
+| `jobs.reconcile_after_restore(p_restored_to timestamptz, p_sent_keys jsonb)` | **operator only** | operator | 26, 27, 28 | yes | re-create dedupe keys and mark deliveries sent from the sent-key log (§21) |
+| `jobs.relay_health()` | API role (platform staff route, `assert_authority`) | API role | none | no | counts for the operations page |
+| `jobs.requeue_delivery(p_delivery_id uuid)` | API role (platform staff route, `platform.notifications.operate`) | API role | 28 | yes | re-queue a dead delivery; audited |
+
+**Other worker-called P12 functions** (the platform runtime, nothing else):
+
+| Function | Lock category | State change | Purpose |
+|---|---|---|---|
+| `notifications.resolve_recipients(p_event_id uuid)` | none (reads, no lock) | no | identity ids and mailing addresses for the permission a rule names; takes the business from the event row; returns nothing else |
+| `documents.claim_validation(p_limit integer, p_lease_seconds integer)` · `documents.record_validation(p_document_id uuid, p_lease_token uuid, p_result jsonb)` | 24 (claim `SKIP LOCKED`) | yes | validate and promote or reject an upload |
+| `documents.claim_erasure(p_limit integer, p_lease_seconds integer)` · `documents.record_erased(p_document_id uuid, p_lease_token uuid)` | 24 | yes | delete an object and mark the row erased |
+| `documents.expire_uploads(p_batch integer)` | 24 | yes | expire stale uploads |
+| `kyc.recheck_usage(p_batch integer)` | 22, then 27 on a mismatch | no (alerts only) | compare usage with reservations |
+| `kyc.release_stale_reviews(p_batch integer)` | 22 | yes | return an idle review to the queue |
+| `support.close_resolved(p_batch integer)` | 25 | yes | close tickets 14 WAT days after resolved |
+| `support.fan_out_announcement(p_announcement_id uuid, p_batch integer)` | 25, then 27 | yes | bounded, batched announcement events |
+| `jobs.purge_reminder_state()` | none (reads P5's purge request and handover rows; edits nothing) | no | the state the purge reminder and its two alerts are derived from |
+
+**API-role functions** (called by the API for signed-in users, each re-validating the session and calling `assert_authority`; exact names and signatures are fixed in each migration commit and listed in the matrix then): the notification reads and mark-read (`notifications.*`), the document upload request, completion and access issue (`documents.*`), the KYC request and review transitions and tier edits (`kyc.*`, apart from the three limit functions of §20.1, which no runtime role calls), the support tickets and messages and announcements (`support.*`), `kyc.policy_status`, `jobs.relay_health` and `jobs.requeue_delivery`. **None of these is granted to a worker role.**
+
+**Read-only role:** no `jobs.*`, `notifications.*`, `documents.*`, `kyc.*` or `support.*` function and no table in those schemas. **Migrator:** owns them. **P9's definer functions** hold the right to call the three limit functions by being owned by the migrator, not by a grant.
+
+**Tests** (extending §20): for each role in the matrix, every function in these tables outside its row is denied and the listed ones succeed; the effective executable set of each role equals this table once P15's matrix names the roles; no function here is executable by `PUBLIC`.
+
 ## 21. Durable deduplication, and a restore that must not replay sent mail (revision 3, decision D-10)
 
 **Position.** The outbox is **safe at-least-once with durable deduplication**. It never promises exactly-once. P12 owns durable event and delivery deduplication and states where it happens and how long its state lives. P15 owns the restore and replay procedure and never replays pending rows blindly. P14 validates duplicate delivery after a restore.

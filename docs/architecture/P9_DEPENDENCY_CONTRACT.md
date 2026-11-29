@@ -105,3 +105,18 @@ The revised check, once the matrix exists:
 6. The existing `function-grants.test.ts` inventory is the starting list; the matrix replaces it as the source, and the two must agree.
 
 **Owner split.** Matrix and runtime mapping: P15. The grants for P9's own functions and the check's P9 rows: P9. Verification of deployed identities against actual grants: P14. P12's relay grants: P12.
+
+## 6.1 The least-privilege check, stated as two-sided (D-07, CF-02)
+
+**Label: WORK TO DO, NOT A CONTROL.** Today's `worker-role.sql` (at `7a80448` and unchanged since) does **not** reject excess function privilege. It is not described anywhere as a least-privilege check until the work below exists and its tests pass in CI on a named head.
+
+| Side | The check must | Failing it means |
+|---|---|---|
+| **Positive** | Each role in the matrix can execute **every function it is listed for** (schema-qualified name, signature) | A listed function the role cannot execute: the runtime fails in production |
+| **Negative, functions** | **No function outside the matrix is executable** by the role: not by direct grant, not through `PUBLIC`, not through any role it inherits from | An unrelated sensitive function executable by the worker, or a worker function executable by the API's role |
+| **Negative, schema and tables** | No `CREATE` on any schema or the database; no `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE` or `REFERENCES` on any table, view or sequence use beyond what the matrix lists (today none) | Any mutation privilege the matrix does not document |
+| **Inheritance** | The role has **no membership** and no role is a member of it; effective privileges are computed with inheritance, never from direct grants alone | A broader privilege arriving through a membership |
+| **Equality** | The **effective grants equal the documented matrix**: the matrix lists exactly what is granted, in both directions; a difference either way fails | A drift between the document and the database |
+
+The check stays read-only, prints no password or connection detail, runs per environment, and is **tested in CI by making it fail**: one extra function granted to each role; a needed function revoked; a membership; `PUBLIC` execute; a table privilege; a schema-create right. A check that cannot be made to fail is not a check.
+**Owners:** P9 the check and the bootstrap; P15 the runtime-to-role mapping and the matrix; P12 proposes its own functions' privileges (CF-02: the exact names of its three KYC functions are P12's to supply); P14 verifies the deployed identities against actual grants. No P9 or other function is granted to `alphakolect_worker` in any plan until the matrix is complete.

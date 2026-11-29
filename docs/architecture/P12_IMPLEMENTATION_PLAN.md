@@ -871,3 +871,37 @@ Adding a row to this registry is a **reviewed change** touching `jobs.event_type
 **The purge reminder.** P12 owns the reminder **logic and policy** (when it is due, the two alerts, their wording and the registry rows of §19); P15 owns only the transport that executes delivery (D-10). The purge itself stays an operator command (§4.7).
 
 **Until the matrix exists:** P12's migrations create the functions and **grant them to no runtime role**; tests call them through the migrator or a test-only role created by the test harness, never through `alphakolect_worker`. The first grant is a small reviewed commit after the matrix is approved.
+
+
+## 21. Durable deduplication, and a restore that must not replay sent mail (revision 3, decision D-10)
+
+**Position.** The outbox is **safe at-least-once with durable deduplication**. It never promises exactly-once. P12 owns durable event and delivery deduplication and states where it happens and how long its state lives. P15 owns the restore and replay procedure and never replays pending rows blindly. P14 validates duplicate delivery after a restore.
+
+### 21.1 Where deduplication happens, and how long it lives
+
+| Layer | Where | Key | Lives for |
+|---|---|---|---|
+| Event | `jobs.enqueue_event`: unique `(event_type, dedupe_key)` in `jobs.outbox_events`, **and** an insert-only table `jobs.dedupe_keys(event_type, key_hash, event_id, first_seen_at)` | the producer's business-fact key (§17 C1, §19) | the event row: 30 days after its terminal state. The **dedupe key row outlives it**: `dedupe_ttl` per event type, default **400 days**, and for an event keyed to a billing period at least the period plus 90 days. Hash and ids only, so it holds no personal data |
+| Delivery | unique `(event_id, rule_id, recipient)` in `notifications.deliveries` | event, rule, recipient | the delivery row's life (30 days after terminal) |
+| Provider | the **delivery id** sent as the provider's idempotency key where the provider offers one (A1), and as a tag, with a hash of the dedupe key | delivery id | the provider's own window (unknown until chosen; the plan assumes no more than a day) |
+| Relay claim | lease and the unique delivery key | row | the lease |
+
+A producer's retry after the event row is purged but inside `dedupe_ttl` finds the dedupe key and **creates nothing**; it is told the event was already seen. After `dedupe_ttl` an identical key is a new fact by definition.
+
+### 21.2 What a restore does to this
+
+A restore to time T returns the database to a state in which mail sent after T looks unsent: the events and deliveries are `pending` again, and the dedupe keys written after T are gone, so upstream retries would enqueue them anew. **Three controls, none of which relies on the restored state being right:**
+
+1. **A hold and an epoch.** `jobs.relay_state(epoch, state)`: the relay claims only rows of the **current epoch** and only while `state = running`. A restore **bumps the epoch and sets `held`**; the relay does nothing, and every row carries the epoch it was created in, so rows restored from before are held until released. The procedure (P15's) must keep the relay held until step 3 is done.
+2. **An outside record of what was sent.** For every provider send the worker emits one structured log line with the delivery id, the template id and a **hash of the dedupe key and of the recipient** (no address, no body), and tags the provider message the same way. Logs and the provider's send log are **outside the database** and survive a restore.
+3. **Reconciliation before release.** P12 provides `jobs.reconcile_after_restore(restored_to T, sent_keys)`: given the keys sent after T (from the log lines or the provider's log), it inserts the missing dedupe keys, marks the matching deliveries `sent` with `restored_reconciled`, and for deliveries it cannot match applies each template's policy: `retry` templates are released (a duplicate reset link is harmless), `hold` templates (anything stating money) stay held for a person, and any delivery past its `max_age` is dropped as expired. Only then does P15's procedure set `running`.
+
+If neither the logs nor the provider can say what was sent after T (a gap), the procedure releases only `retry` templates that are inside `max_age` and holds the rest. P15 writes the procedure; P12 supplies the hold, the epoch, the function, the log line and the policy per template; **P14 validates** it with a restore test that sends mail, restores to before it, and asserts no second send of a `hold` template and no second send of any template whose key was reconciled.
+
+### 21.3 Tests P12 provides (all in CI, synthetic)
+
+Replay of the same key within and beyond the event row's retention; purge then retry inside `dedupe_ttl` creates nothing; delivery uniqueness under double dispatch; a simulated restore (truncate rows newer than T, bump the epoch) with the relay refusing to claim while held; reconciliation from a supplied list of sent keys; the `retry` and `hold` policies after a gap; a log-capture test that the sent-key line carries hashes and ids only.
+
+### 21.4 Limits stated
+
+Exact-once delivery to a person is not achievable without the provider's help. The worst case after a restore with an unreadable provider log is one duplicate of a `retry` template, never a duplicate or a late `hold` template. `dedupe_ttl` is a cost and a risk trade-off the reviewer may change.

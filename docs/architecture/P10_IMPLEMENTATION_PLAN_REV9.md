@@ -1094,3 +1094,26 @@ P10 states no more than this; every "Q" is a question to P12, answered by P12's 
 **WAT functions: explicit grants and volatility (register §11 priority 2).** Confirmed from §23.12 and §23.13: **`util.wat_date` is `STABLE`; `util.wat_midnight` is `IMMUTABLE`** (P15's matrix wrongly described both as immutable and is being fixed there). **Explicit grants: none.** The migration revokes everything from `PUBLIC`; no role holds `EXECUTE` directly; every caller is a definer function owned by the same migrator. Any direct caller is a reviewed exception in P15's matrix, proposed by that lane, not granted by P10. A test reads `pg_proc` for the two volatilities and `proacl` for the absence of a `PUBLIC` entry and of any role entry.
 
 **Unsettled-funds charging (priority 4).** The reviewer says it is a recommendation, not policy. **The planning default is unchanged: no drawing on unsettled money** (alternative 3 of §23.13); P10's recommendation of alternative 2 remains a recommendation, and nothing is built on it.
+
+**Pins by path and the commit that last changed it (register §11 priority 5; CF-13).** A branch head is not a pin. Each row is read with `git show <commit>:<path>` from the named branch; "In P10's tree" says whether the file is present on this branch.
+
+| Path | Last-change commit | Branch | In P10's tree? | Class |
+|---|---|---|---|---|
+| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` | `1277975` | `feat/p9-paystack` | No | (a) planning-only |
+| `docs/architecture/P9_CROSS_PHASE_CONTRACT.md` | `13f551a` | `feat/p9-paystack` | No | (a) |
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `9e44a16` | `feat/p9-paystack` | No | (a) |
+| `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `7c5c4f4` | `feat/p12-platform-services` | No | (a) |
+| `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` | `9d9bb3f` | `feat/p15-infrastructure` | No | (a) |
+| `docs/architecture/P9_IMPLEMENTATION_PLAN.md` (§16) | `7a80448` | in P10's tree | Yes | (a) |
+| `packages/db/prisma/migrations/20261023000100_ledger_core` | `f2f2557` | in P10's tree | Yes | (b) |
+| `packages/db/prisma/migrations/20261027000300_savings_review` (the `_locked` posting core) | `8d272f0` | in P10's tree | Yes | (b) |
+| `packages/db/prisma/migrations/20261028000100_payments_core` (`live_wallets`) | `426fc43` | in P10's tree | Yes | (b) |
+| `packages/db/prisma/migrations/20261028000200_payments_functions` (`reconcile_wallets`) | `426fc43` | in P10's tree | Yes | (b) |
+| `apps/api/src/modules/payments/worker-tasks.ts` (the pooled comparison) | `3a162bb` | in P10's tree | Yes | (b) |
+| `packages/db/prisma/migrations/20261013000600_assert_authority`, `…001100_authority` | `a68cece`, `50bcdc8` | in P10's tree | Yes | (b), modified by K4 and K6 |
+| `packages/db/test/support/lock-plan.ts` | `426fc43` | in P10's tree | Yes | (b) |
+| `docs/business/BUSINESS_RULES.md` | `d4e5c01` | in P10's tree | Yes | (a) |
+
+Branch heads at the time of writing (for orientation only, not pins): P9 `9e44a16`, P12 `7c5c4f4`, P15 `db92819`. P10 re-pins a row only when the file's last-change commit changes and the reviewer has seen the new one.
+
+**The compatibility analysis** of the restriction record against P4 and P5 is `P10_RESTRICTION_COMPATIBILITY.md`; the reviewer is asked to approve it (CF-19), and then each of K1 to K6 separately.

@@ -36,6 +36,15 @@ The restructuring map (P15 row, `RESTRUCTURING_MAP.md` §7.2) gives P15: "dedica
 | CI on `3957d98` | **All three jobs completed with SUCCESS**: "Format, lint, typecheck, test, build", "API contract (breaking-change check)", "Secret scan (gitleaks)"; run `46095171652` (finished 28 November 2026 01:56 UTC) [V] | `gh pr view 19 --json statusCheckRollup` |
 | What that CI result proves | That the lane's five documentation commits changed nothing in the code. P15 has built nothing yet, so it proves nothing about infrastructure [V] | the five commits are `docs(p15)` only |
 
+### Dependency pins (policy: a reviewed, intentional baseline, never merely the newest head)
+
+| Upstream | Commit relied on | Path relied on | Class | What invalidates it | How P15 learns of a change |
+|---|---|---|---|---|---|
+| P9 | `7a80448022bd88d4c34d99645b4066f0b18aaf9d` (the base of this branch) | `apps/api/src/worker.ts`, `platform/config.ts`, `packages/db/sql/**`, the payments migrations, `docs/architecture/P9_IMPLEMENTATION_PLAN.md` §16 | implementation-required | any change to the worker's startup, role grants, bootstrap or configuration schema | the parent's notice; P15 re-reads those paths at each re-pin |
+| The decision register | `3965061` on `feat/p9-paystack` (read in this lane) | `docs/architecture/CROSS_PHASE_DECISIONS.md` | planning-only | a changed decision | the parent |
+
+**This lane has not re-pinned.** `feat/p9-paystack` has moved past `7a80448` (the head read on 29 November was `322135d`, which this lane has not read). This plan's code facts were read at `7a80448` and stay pinned there **until the reviewer names a head they have seen**; then the changed files are re-read and the pin is moved by a commit saying so. The other lanes' SHAs in §20.1 (P10 `ee42e1d`, whose head is now later; P11, P12, P13, P14) are **stale reading records, not pins**.
+
 The P9 baseline is a moving target (P9 is open, with a closure roadmap in its §16.12–§16.14). Everything below that depends on a P9 file names it; when the P9 branch moves, the changed files are re-read and this baseline is re-pinned by a commit that says so. **P15 builds on the P9 branch, not on `main`**, so a P9 change that alters the worker, its role or its configuration changes this plan.
 
 ### What exists today (read, not assumed)

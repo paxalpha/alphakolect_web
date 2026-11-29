@@ -814,29 +814,36 @@ P12 publishes, in its own tests, **one case list** both sides run: CT-1 allow be
 The hook's call sites and transaction; the class names; the balance definition passed to `record_inflow`; that P9 settles every reservation it creates; P9's own retry of `record_inflow`; and the SHA and status (`available`, `available-with-constraints`, `planned`, `unresolved`, `not-authorized`) of each, in P9's dependency contract. Until that contract exists P12 treats all of it as `planned`.
 
 
-## 19. The event registry (revision 3, decision D-03; to be agreed with P10)
+## 19. The event registry (revision 3, decision D-03; canonical form from register §8.1)
 
-P12 owns persistence, retry and delivery of any event and the template engine. The **producing domain owns what an event means**. This registry is the one list; it is written to be merged with P10's, and **neither plan is final until the names match**. P12 does not invent billing language or billing event meaning.
+P12 owns the registry, the outbox, the relay and delivery, and the template engine. The **producing domain owns what an event means** and the contract's changes. P10 owns billing meaning and production; P15 the runtime; P14 validates the producer-consumer contract. P12 does not invent billing language.
 
-**Naming convention (agreed in form with P10's draft registry, read at `7104662`):** `<domain>.<subject>_<past-tense event>.v<N>`, lower-case, the version in the name; a payload change that is not backward compatible is a new `v`; consumers ignore unknown fields. P12 first proposed a three-part form and **adopted P10's two-part form** so one convention covers both; this changes only P12's own names. The names in §4.2 are **superseded by this table**.
+**One convention project-wide (register §8.1): `<domain>.<subject>.<event>.vN`**, lower case, dot separated, the version in the name. A payload change that is not backward compatible is a new `v`; consumers ignore unknown fields and may reject an unknown version. **Revision 3 had adopted P10's two-part form; that was wrong and is reverted here:** P12's own names below use the canonical form, and P10's names are *not* renamed by P12 (§19.4).
 
-**Fields:** *dedupe identity* is built from the business fact (C1) and never random or time-based; *delivery policy* is channels, `duplicate_policy` (`retry` where a duplicate is harmless; `hold` where a duplicate or a late send could mislead and a person decides), `max_age`, and priority (`security`, `transactional`, `informational`).
+**Every event carries these fields** (register §8.1). Two are easy to confuse and are separate:
+
+- **Event id**: identifies one *instance*. It is the outbox row's UUIDv7, assigned by P12 when the event is persisted. A producer never supplies it.
+- **Deduplication key**: identifies the *logical effect* that must not happen twice. It is built by the producer from business facts, is **stable across retries and re-deliveries**, and a new delivery attempt never creates a new one (§21).
+
+The fields: canonical name; producer; consumer; subject; trigger (the exact domain condition); schema version; event id; deduplication key; delivery policy and retry behaviour; retention; owner of contract changes. In the tables, *event id* is the same for every row (a P12-assigned UUIDv7) and is not repeated.
 
 ### 19.1 P12-produced events (P12 owns meaning, payload and templates)
 
-| Event | Payload (ids and codes) | Dedupe identity | Delivery policy |
-|---|---|---|---|
-| `support.ticket_opened.v1` | ticket id, merchant id, category | ticket id | in-app to staff; `retry`; informational |
-| `support.ticket_reply_added.v1` | ticket id, message id | message id | in-app, email to requester; `retry`; transactional; 7 days |
-| `support.ticket_status_changed.v1` | ticket id, status, sequence | ticket id + sequence | in-app; `retry`; informational |
-| `kyc.request_submitted.v1` | request id, submission number | request id + number | in-app to reviewers; `retry` |
-| `kyc.request_decided.v1` | request id, decision, reason code | request id | in-app, email to owner; `retry`; transactional |
-| `kyc.limit_exceeded.v1` | merchant id, limit name, event ref | event ref | in-app, email to staff; `retry`; transactional |
-| `document.upload_rejected.v1` | document id, reason code | document id | in-app; `retry` |
-| `announcement.published.v1` | announcement id, merchant id | announcement id + merchant id | in-app; `retry`; informational |
-| `ops.audit_purge_due.v1` | month | `YYYY-MM` | in-app, email to super admin; `retry`; transactional |
-| `ops.audit_purge_copy_awaited.v1` / `ops.audit_purge_copy_waiting_7d.v1` | request id | request id + day | as above |
-| `ops.delivery_dead.v1` | delivery id, template id | delivery id | in-app to operators; `retry` |
+Retention: the outbox row lives 30 days after its terminal state, the dedupe key `dedupe_ttl` (default 400 days, §21), in-app rows 90 days after read (180 unread), delivery rows 30 days (D11). Contract owner for every row: **P12**. Delivery policy is channels, `duplicate_policy` (`retry` | `hold`, §19.3), `max_age`, priority; retry follows §4.1 (30 s, 2 min, 10 min, 1 h, 6 h, then `dead`).
+
+| Canonical name | Producer | Consumers | Subject | Trigger | v | Deduplication key | Delivery policy |
+|---|---|---|---|---|---|---|---|
+| `support.ticket.opened.v1` | support | P12 dispatcher; platform staff (in-app) | ticket | a ticket is created | 1 | ticket id | in-app; `retry`; informational |
+| `support.message.added.v1` | support | requester (in-app, email); assignee | message | a message is added to a ticket | 1 | message id | in-app + email; `retry`; transactional; 7 days |
+| `support.ticket.status_changed.v1` | support | requester (in-app) | ticket | a legal status transition commits | 1 | ticket id + transition sequence | in-app; `retry`; informational |
+| `kyc.request.submitted.v1` | kyc | reviewers (in-app) | request | a request moves to `submitted` | 1 | request id + submission number | in-app; `retry` |
+| `kyc.request.decided.v1` | kyc | the business owner (in-app, email) | request | approve, reject or ask for information commits | 1 | request id + decision sequence | in-app + email; `retry`; transactional |
+| `kyc.limit.exceeded.v1` | kyc | owner (in-app); reviewers (in-app, email) | business | `record_inflow` sets `over_limit` | 1 | event ref passed by P9 | in-app + email to staff; `retry`; transactional |
+| `document.upload.rejected.v1` | documents | uploader (in-app) | document | validation rejects the object | 1 | document id | in-app; `retry` |
+| `announcement.published.v1` | support | each targeted business owner (in-app) | announcement | the publish time is reached | 1 | announcement id + business id | in-app; `retry`; informational |
+| `ops.audit_purge.due.v1` | scheduler | super admin (in-app, email) | month | first working day of a month | 1 | `YYYY-MM` | in-app + email; `retry`; transactional |
+| `ops.audit_purge.copy_awaited.v1` / `ops.audit_purge.copy_waiting_7d.v1` | scheduler | super admin | purge request | the purge's own state shows a copy awaited / 7 days waiting | 1 | request id + day | as above |
+| `ops.delivery.dead.v1` | relay | operators (in-app) | delivery | a delivery or event reaches `dead` | 1 | delivery id | in-app; `retry` |
 
 ### 19.2 Events owned by other domains (P12 delivers; the owner defines)
 
@@ -853,6 +860,8 @@ Adding a row to this registry is a **reviewed change** touching `jobs.event_type
 ### 19.3 Billing events (owned by P10; copied from P10's draft registry read at `7104662`)
 
 P10 owns what each event **means** and its billing wording; P12 owns persistence, retry, delivery and the template engine. The rows below are P10's, unchanged in meaning. *P12 delivery policy* is **P12's proposal** for the column P10 left to P12, and each proposal is open to P10's review.
+
+**Names are P10's, unchanged.** They do not follow the canonical `<domain>.<subject>.<event>.vN` (register §8.1), so P12 does not use them as canonical and **does not rename them**. The structure-correct forms P12 proposes, for P10 and P12 to agree (illustration, register §8.1): `billing.charge.upcoming.v1`, `billing.invoice.issued.v1`, `billing.invoice.paid.v1`, `billing.business.suspended.v1`, `billing.business.restored.v1`, `billing.invoice.held.v1`, `billing.charge.reversed.v1`, `billing.invoice.waived.v1`. Until agreed, P12's registry holds P10's names as *proposed by the producer, not canonical*, and nothing is built on either.
 
 `duplicate_policy`: `retry` = an unknown outcome may be retried and a restore may release the delivery; `hold` = never auto-retried after an unknown outcome and never auto-released after a restore gap, a person decides (§21). The **in-app** notification is a database row, has no unknown outcome, and is always created; `hold` therefore governs only the **email**.
 
@@ -872,7 +881,7 @@ P10 owns what each event **means** and its billing wording; P12 owns persistence
 
 | # | Observation | Question to P10 |
 |---|---|---|
-| P10-Q1 | P10's draft says its convention is `billing.<subject>_<past tense>.v<N>` and its rows follow it; P12's earlier three-part form differed. P12 has **adopted P10's form** (§19) | confirm the convention is final for every domain, including P11's |
+| P10-Q1 | P10's names (`billing.invoice_issued.v1`) put subject and event in one segment; the canonical form is `<domain>.<subject>.<event>.vN` (register §8.1). **An earlier P12 revision adopted P10's form; that is reverted** | agree the final names, for example the eight proposed in §19.3; P10 renames in its registry, P12 does not rename for it |
 | P10-Q2 | `billing.invoice_issued.v1` carries a **`version`** in its payload but its dedupe identity is `merchant_id` + `billing_on` only. A re-issued invoice (a new version) would be suppressed as a duplicate | should the identity include the version, or is a re-issue a different event? |
 | P10-Q3 | `billing.suspended.v1` is keyed on `merchant_id` + the causing invoice date. A business that is suspended, restored and suspended again for the **same** invoice date would not be told the second time | is a second suspension for the same date possible, and if so what distinguishes it (a suspension sequence)? |
 | P10-Q4 | `billing.charge_upcoming.v1` and `invoice_issued.v1` share an identity shape; they differ by type, so no clash. The payload field `awaitingPrice` is camel case; the other keys are described in words | confirm the payload key style (P12 allow-lists exact key names; snake case is the codebase's) |
@@ -881,6 +890,7 @@ P10 owns what each event **means** and its billing wording; P12 owns persistence
 | P10-Q7 | The registry says the activity-record events and these are different things | confirm: P12's outbox events are never an audit record and are purged on the schedule of §4.1, while billing's audit events stay in P5's catalog |
 | P10-Q8 | Supersession (proposed above) needs an order among the events of one invoice | confirm the order `charge_upcoming` < `invoice_issued` < `invoice_paid` / `invoice_waived` / `invoice_held`, and whether `charge_reversed` returns the invoice to an earlier state |
 | P10-Q9 | `billing.suspended.v1` states "months owed" and "total owed"; P10's content rules forbid a shortfall figure not on the invoice | confirm both figures appear on the invoice, so the template may state them |
+| P10-Q10 | P10's registry gives a **dedupe identity** but no separate **event id**, **trigger** stated as a domain condition, **retention** or **contract owner** (register §8.1 requires all) | P12 assigns the event id at persistence and states retention (§19.1); P10 supplies the exact trigger and the contract owner for each row, and confirms the dedupe identity is stable across a retried charge step |
 
 ## 20. Runtime identity and the inputs P12 gives the role matrix (revision 3, decisions D-02, D-07)
 

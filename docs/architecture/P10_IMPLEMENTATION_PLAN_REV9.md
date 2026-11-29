@@ -604,8 +604,8 @@ P10 is pinned at the P9 commit above, and nothing in P10 is written until the pl
 
 | Step | What | Depends on | Proven by (in CI) |
 |---|---|---|---|
-| 0a | **The WAT calendar function** (§23.12): the first migration P10 writes, `util.wat_date` and `util.wat_midnight`, and their boundary tests; P11 and P12 depend on it | 0 | the boundary tests in CI |
 | 0 | The reviewer approves this plan; the lead authorizes; the owner's H1 to H7 are answered or their recommended options confirmed as working assumptions | | the written approval |
+| 0a | **The WAT calendar function** (§23.12): the first migration P10 writes, `util.wat_date` and `util.wat_midnight`, and their boundary tests; P11 and P12 depend on it | 0 | the boundary tests in CI |
 | 1 | **Migration `billing_core`:** the `billing` schema; the tables of §5 and their constraints, triggers, row-level security and grants; the price seed; the permission flag; the rows for existing businesses; the VAT account and template (unused); histories; `billing.settings` and `release_approvals` | 0 | schema, constraint, trigger, grant and RLS tests; the migration test with its listing of created rows |
 | 2 | **Prices, agents, dates and the run:** the functions of §5.2 to §5.4 and `run_business`; the guard test of §5.3; the preview | 1 | the date, price, agent, trial and history tests of §13 |
 | 3 | **Lifecycle and `verify_email`:** the billing row on first activation, the history and the mirror | 1 | the existing P3 and P4 suites extended; the race with the first switch-on |

@@ -810,3 +810,39 @@ P12 publishes, in its own tests, **one case list** both sides run: CT-1 allow be
 ### 18.7 What P12 needs from P9 (stated, not assumed)
 
 The hook's call sites and transaction; the class names; the balance definition passed to `record_inflow`; that P9 settles every reservation it creates; P9's own retry of `record_inflow`; and the SHA and status (`available`, `available-with-constraints`, `planned`, `unresolved`, `not-authorized`) of each, in P9's dependency contract. Until that contract exists P12 treats all of it as `planned`.
+
+
+## 19. The event registry (revision 3, decision D-03; to be agreed with P10)
+
+P12 owns persistence, retry and delivery of any event and the template engine. The **producing domain owns what an event means**. This registry is the one list; it is written to be merged with P10's, and **neither plan is final until the names match**. P12 does not invent billing language or billing event meaning.
+
+**Naming convention (proposed):** `<domain>.<subject>.<event>.v<N>`, lower-case, dot-separated, the version in the name; a payload change that is not backward compatible is a new `v`. The earlier names in §4.2 (`support.ticket_opened` and so on) are **superseded by this table**.
+
+**Fields:** *dedupe identity* is built from the business fact (C1) and never random or time-based; *delivery policy* is channels, `duplicate_policy` (`retry` where a duplicate is harmless; `hold` where a duplicate or a late send could mislead and a person decides), `max_age`, and priority (`security`, `transactional`, `informational`).
+
+### 19.1 P12-produced events (P12 owns meaning, payload and templates)
+
+| Event | Payload (ids and codes) | Dedupe identity | Delivery policy |
+|---|---|---|---|
+| `support.ticket.opened.v1` | ticket id, merchant id, category | ticket id | in-app to staff; `retry`; informational |
+| `support.ticket.reply_added.v1` | ticket id, message id | message id | in-app, email to requester; `retry`; transactional; 7 days |
+| `support.ticket.status_changed.v1` | ticket id, status, sequence | ticket id + sequence | in-app; `retry`; informational |
+| `kyc.request.submitted.v1` | request id, submission number | request id + number | in-app to reviewers; `retry` |
+| `kyc.request.decided.v1` | request id, decision, reason code | request id | in-app, email to owner; `retry`; transactional |
+| `kyc.limit.exceeded.v1` | merchant id, limit name, event ref | event ref | in-app, email to staff; `retry`; transactional |
+| `document.upload.rejected.v1` | document id, reason code | document id | in-app; `retry` |
+| `announcement.published.v1` | announcement id, merchant id | announcement id + merchant id | in-app; `retry`; informational |
+| `ops.audit_purge.due.v1` | month | `YYYY-MM` | in-app, email to super admin; `retry`; transactional |
+| `ops.audit_purge.copy_awaited.v1` / `.copy_waiting_7d.v1` | request id | request id + day | as above |
+| `ops.delivery.dead.v1` | delivery id, template id | delivery id | in-app to operators; `retry` |
+
+### 19.2 Events owned by other domains (P12 delivers; the owner defines)
+
+| Domain | State | What is known |
+|---|---|---|
+| Billing (P10) | **names, payloads and wording not supplied; P12 invents none** | P10's plan needs: the warning before a billing date, the suspension, the restore, a held invoice, and invoice documents. P10 supplies for each: name, payload version, dedupe identity (invoice and period, for example), delivery policy (a money notice is `hold`, never auto-duplicated), and wording for P10's review. P12 supplies the engine and reviews only the mechanics |
+| Loans and investments (P11) | no plan yet | to be supplied by P11 |
+| Identity emails (verification, reset, setup, invitations, app invitations) | stay on `Mailer.dispatch` (R1, Q-R1) | they join the registry only if the reviewer rules R1 option (b) |
+| Payments (P9) | none requested | if P9 wants a deposit or payout notice it supplies the event |
+
+Adding a row to this registry is a **reviewed change** touching `jobs.event_types` and `notifications/rules.ts`, with the guard tests of §9 applying to it.

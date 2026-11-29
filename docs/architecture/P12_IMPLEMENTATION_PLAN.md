@@ -338,6 +338,37 @@ Conventions (TARGET_ARCHITECTURE §19, as P9 follows): snake_case, UUIDv7 keys, 
 
 **Reversal.** Migrations are forward-only (as the repository's). A rollback is the previous release tag with the new tables unused, which is safe because every new route is additive and every table is new; one exception is `create_order`, which gains a call (§11.2) and is therefore gated behind a switch (`KYC_LIMITS=off|enforce`, default **off** until the owner supplies real tier figures).
 
+### 5.1 Lock categories (revision 3d, register §9.1, X-1)
+
+The project's lock-order guard (`packages/db/test/support/lock-analysis.ts`, P5 plan §7.2) is the authority. It maps **tables** to numbered categories, requires every transaction to take its waiting locks in ascending category, and treats a lock on or a write to a table **with no category** as a finding. At `031e4db` it knows 0 to 18 (payments is 18). The register adds billing 19, P11's loans 20 and investments 21. **P12 claims 22 to 27**; every P12 table that a function locks or writes needs one. P12 proposes, and the guard's map is edited in the commit that adds each table.
+
+| Category | Tables | Why this place |
+|---|---|---|
+| **22** limits and policy | `kyc.tiers`, `kyc.tier_versions`, `kyc.requests`, `kyc.request_items`, `kyc.subject_tiers`, `kyc.usage`, `kyc.reservations` | after payments (18), so an order holds its own rows and then the usage row. **Within 22, in this order:** tiers, tier versions, requests, request items, subject tiers, usage (**the day row, then the month row**), reservations |
+| **23** documents | `documents.documents` | after the business categories; a rejection enqueues (26) after it |
+| **24** support | `support.tickets`, `support.messages`, `support.message_attachments`, `support.announcements`, `support.faqs` | likewise: a reply enqueues (26) after it |
+| **25** schedules and relay state | `jobs.schedules`, `jobs.relay_state` | a scheduled task and a restore reconciliation each lock their row, then enqueue or write dedupe keys (26) |
+| **26** outbox ingress | `jobs.outbox_events`, `jobs.dedupe_keys` | **the highest a producer reaches.** Every producer, in any phase, enqueues last in its transaction: P7 (16), P10 billing (19), P11 (20, 21), P12 (22 to 25), P9 (18, 22). The insert is a contested unique key (`event_type`, `dedupe_key`), so it counts as a waiting acquisition and must come last |
+| **27** delivery side | `notifications.deliveries`, `notifications.notifications`, `notifications.suppressions`, `notifications.provider_events` | written by the relay after it holds the event (26): `record_event_dispatched` takes 26 then 27; the webhook and mark-read take 27 only |
+
+**Every transaction that takes category 22, and what it already holds at that point**
+
+| Transaction | Held before 22 | Takes in 22 | Then |
+|---|---|---|---|
+| `kyc.decide_outflow`, inside **P9's order creation** | identity and tenancy categories of `assert_authority` (1 to 10), the idempotency record (12) and ledger rows (13 to 15) if P9 posts in the same transaction, then **payments (18)**: wallet, order | subject tier (read, `FOR SHARE`), usage day, usage month (`FOR UPDATE`, fixed order), reservation insert | nothing (no enqueue) |
+| `kyc.settle_outflow`, inside **P9's order completion** | the same, with the order and provider rows (18) | the reservation, then the usage rows (day, month) | nothing |
+| `kyc.record_inflow`, inside **P9's credit path** | 12 to 15 (the credit's posting) and 18 (event, transaction, receipt) | subject tier, usage day, usage month; sets `over_limit` | **26**: enqueue `kyc.limit.exceeded.v1` when flagged |
+| Review: claim, approve, reject, ask for information (`platform.kyc.review`) | 1 to 10 (`assert_authority`) | request, its items, subject tier (on approve) | **26** enqueue |
+| Tier edit (`platform.kyc.tiers.manage`) and clearing a flag | 1 to 10 | tier and version rows; subject tier | **26** on clearing |
+| Nightly `kyc.recheck_usage` | nothing | usage rows, `FOR SHARE`, day then month, one business at a time | **26** if it raises a mismatch |
+| `kyc.policy_status` | nothing | **no lock** (a plain read) | |
+
+**Rules that follow.** (1) No `kyc` function ever locks a `payments` row or any category below 22 that P9 did not already hold; P12 never takes 18 after 22, so it cannot deadlock with P9. (2) **No `kyc` function writes a table of category 23 or higher before its own category 22 work is done.** (3) The three limit functions run in **P9's** transaction, so the order P9's hook expects is part of the contract (§18): **18, then 22, then 26 at most**; P9's hook states the same.
+
+**Claim-style functions take no category inside a business transaction.** `jobs.claim_events`, `jobs.claim_deliveries`, `documents.claim_validation`, `documents.claim_erasure` and `jobs.claim_schedule` are never called from a domain transaction. Each runs alone in its own short transaction, selects **one row** `FOR NO KEY UPDATE SKIP LOCKED` (which never waits and is not counted as a waiting acquisition), and then writes only to rows it has claimed and to categories **above** the claimed row's (a claimed event 26 then deliveries 27). A lease expiry and a later claim take no lock on anything held by a business transaction. The relay, delivery and document functions therefore **hold no category while a business transaction is open**, and a business transaction never waits on them.
+
+**Pre-build step, before any P12 migration is written.** Run the lock-order guard **against the tips of the P9, P10 and P11 branches** (and against `main`), with P12's categories added to the map, and record each tip SHA and the result in the commit that adds the first P12 table: the same check P11 plans as its A2. A function of any lane that locks 22 to 27 out of order, or that writes a P12 table without a category, is a finding for the lane that wrote it, and P12 does not build until the guard is clean at the tips it relies on. The guard's map and tests are P5's; P12 changes them only by a reviewed addition of its tables.
+
 ## 6. Interfaces
 
 ### 6.1 Permissions and audit events (through the P5 catalog; no side doors)

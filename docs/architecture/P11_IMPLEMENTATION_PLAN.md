@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 2 (2026-11-28), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 3 (2026-11-29), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -503,7 +503,7 @@ categories 20 and 21 are added to it — the guard is the reviewer's evidence, n
 
 ### 8.4 The worker task
 
-`investments.mature_due()` is registered like P9's `worker-tasks.ts`: a periodic task, idempotent, run under the worker's
+**Superseded by §20.3 (no worker grant until the role matrix exists; maturity is a staff command meanwhile).** `investments.mature_due()` would be registered like P9's `worker-tasks.ts`: a periodic task, idempotent, run under the worker's
 own role (which needs execute on this one function and nothing else: a grants-inventory entry and a worker-role test,
 as P9 did). Loans have **no worker task**: "overdue" is a read, and nothing posts on the passage of time (§5.6).
 
@@ -573,7 +573,7 @@ P11 may be proposed for closure only when **all** of these hold, each by a resul
 | AC-9 | The secret scan is green and no credential is in any file | the gitleaks job |
 | AC-10 | The independent reviewer's verdict is recorded; the project lead's approval is recorded | the plan's §13 |
 | AC-11 | The release record names what stays blocked: wallet and bank disbursement (P9-22), Live-wallet repayment (OPEN-12, P9 Paystack), write-off if Q10 is no | §13 |
-| AC-12 | **Every hostile scenario of §19 has its named test and a result read from CI on the exact head recorded in §17**; none was weakened or skipped; any failure is recorded as a finding (H6 first); the cross-phase sheet of §18 is current and each (b) dependency has its agreed strategy | the CI run; §17; §18 |
+| AC-12 | **Every hostile scenario of §19 has its named test and a result read from CI on the exact head recorded in §17**; none was weakened or skipped; **T-1 to T-9 of §20.2 are green**; any failure is recorded as a finding (H6 first); the cross-phase sheet of §18 is current and each (b) dependency has its agreed strategy | the CI run; §17; §18 |
 
 ## 11. Implementation sequence (after the plan is reviewed **and** implementation is authorized; none of it starts before)
 
@@ -595,7 +595,7 @@ needs the owner's answers last, so a late answer delays only that step.
 | 9 | Migration `…_investments_core` and `…_investments_functions`; products, applications, funding, `mature_due`, withdrawal, funding reversal; category 21; the worker task and its role test | 8; Q11–Q13 |
 | 10 | The investments API module and the customer's reads; matrices | 9 |
 | 11 | The property run, the seven races, the static guards, the anonymisation tests; the whole-phase gate in CI | 10 |
-| 12 | **Only if Q10 is yes:** the chart's `5400 Bad debts`, the two write-off templates, `write_off`, its permission and tests, as one forward migration and its own review | 11; accountant (OPEN-8) |
+| 12 | **Only if Q10 is yes, and only after P6 accepts the submission of §20.1 (S-1 to S-3):** `write_off`, its permission and tests. P11 writes no chart or template migration | 11; accountant (OPEN-8) |
 | 13 | The plan's build record (§17) and the closure request to the reviewer | 11 |
 
 A step that finds the plan wrong **stops and amends the plan first** (revision log), as P6 and P8 did.
@@ -741,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 3 | 2026-11-29 | The cross-phase decisions (register at `3965061`) applied as §20: chart and template additions are a submission to P6 (D-06); duplicate-event safety specified and tested, T-1 to T-9 (D-01); no worker grants, one function listed (D-07); suspension classification awaits P10, nothing added (D-05); approval, obligation and disbursement kept distinct; pins kept and flagged; §20.7 lists what is superseded. No code |
 | 2 | 2026-11-28 | The parent's review requests: §18 (every dependency classed planning-only or implementation-required, what P11 owns, the worker's integration strategy) and §19 (hostile validation); AC-12 added. No other section changed |
 | 1 | 2026-11-28 | First plan, for the independent reviewer. The owner's form (`P11_OWNER_LOANS_INVESTMENTS.md`) is written and unanswered; no code |
 

@@ -83,7 +83,7 @@ A cell marked **no** is a test (plan §13 jobs I2 and I4), not an intention. Thi
 
 ## 7. The check: reject excess, not only confirm sufficiency (D-07)
 
-`worker-role.sql` today checks attributes, memberships, table/view/sequence privileges and create rights for the worker [V]. **It does not list the functions the worker can execute, so an extra EXECUTE grant would pass it** (finding HV-6 in the plan). The revised check, one parameterised script per role:
+**This is required work, not an existing control.** `worker-role.sql` today checks attributes, memberships, table/view/sequence privileges and create rights for the worker [V]. **It does not reject excess function privilege**: it does not list the functions the worker can execute, so an extra EXECUTE grant would pass it (finding HV-6 in the plan). P9's own dependency contract (item 7) says the same [U: stated by the parent, not re-read here]. Until the per-role check below is built and green in CI, **no statement in this document that a role holds only its listed functions is a verified control**; it is the intended state. The revised check, one parameterised script per role:
 
 1. For the role, enumerate every function in every non-system schema whose EXECUTE the role holds (directly or through PUBLIC) and **compare the set to the list in §4**: a missing function is a failure, **an extra function is a failure**.
 2. The same attribute, membership, table, sequence and create checks, per role.

@@ -1,6 +1,6 @@
 # Role and runtime matrix
 
-**Status:** draft 1, for the independent reviewer. **Owner:** P15, with P9 (cross-phase decisions D-02 and D-07, `CROSS_PHASE_DECISIONS.md` on `feat/p9-paystack` at `3965061`). **Written:** 28 November 2026. **Nothing here is implemented, granted or provisioned.** No lane grants EXECUTE to `alphakolect_worker`, and no lane adds a role, until this matrix is approved (D-07).
+**Status:** draft 2, for the independent reviewer. **NOT COMPLETE** (§4A.4 lists what is missing, including P12's exact `kyc.*` names); the platform role's name is **not approved**. **Owner:** P15, with P9 (cross-phase decisions D-02 and D-07, `CROSS_PHASE_DECISIONS.md` on `feat/p9-paystack` at `3965061`). **Written:** 28 November 2026. **Nothing here is implemented, granted or provisioned.** No lane grants EXECUTE to `alphakolect_worker`, and no lane adds a role, until this matrix is approved (D-07).
 
 **What it is for.** One place that says which job runs in which runtime, which database role each runtime uses, what each role may execute or touch, which credentials each runtime receives, how roles are provisioned per environment, and how each statement is tested, rotated and revoked. P9, P12 and the other lanes revise their grants to it; P14 verifies deployed identities against it.
 
@@ -99,6 +99,36 @@ The API's grants in identity, tenancy, audit, customers, ledger and other schema
 | A10 | `payments.resolve_unmatched(uuid, uuid, text, uuid, text, text, text, text)` | Credit unmatched money to a business's active wallet, or mark it returned or dismissed | amounts; **posts to the ledger** | **yes** | a person resolves unmatched money |
 
 Argument lists above are abbreviated where long; the check uses the full signature from `pg_proc`. The API has **no** privilege on any raw payments table (`REVOKE ALL … FROM alphakolect_app`, `…000100`) and **cannot execute W1–W10**.
+
+### 4A.3 P12's three limit functions: proposed for the payments runtime [U]
+
+Names, arguments and behaviour are taken from P12's plan (PR #16, §18 and §20, at `feat/p12-platform-services`), which this lane read in part and **has not re-read since the cross-phase decisions**. P12 is to confirm the exact schema-qualified names and argument types; until it does, the argument types below are **placeholders** and the register is not complete. They are **proposals**: no migration may grant them until this matrix is approved (D-07) and the D-04 contract (what is evaluated, for which business and operation, how staleness is handled, fail closed when the policy is unavailable) exists.
+
+| # | Function [U] | Principal | Purpose | Sensitive data | Modifies state | Why the payments runtime needs it |
+|---|---|---|---|---|---|---|
+| K1 | `kyc.decide_outflow(merchant_id, operation_class, amount_minor, order_ref)` | `alphakolect_worker` (payments) | Decide whether an outflow is allowed under the business's tier limits; on allow, a `reservation_id` and the policy version; on deny, a code and the name of the limit hit; **fail closed** (`POLICY_UNAVAILABLE`) | the business's limits and recent volume | yes: creates a reservation | P9's order creation calls it before an order row is written |
+| K2 | `kyc.settle_outflow(order_ref, outcome)` | `alphakolect_worker` (payments) | Turn the reservation into use, or release it, when an order ends (`succeeded`, `failed`, `cancelled`); idempotent on `order_ref` | order outcome | yes | P9 ends the order |
+| K3 | `kyc.record_inflow(merchant_id, amount_minor, balance_after_minor, event_ref)` | `alphakolect_worker` (payments) | Record a confirmed credit against inflow limits; returns `ok` or `flagged`, never a refusal; idempotent on `event_ref` | amounts and the balance after | yes | P9's credit path calls it after a credit is confirmed |
+
+**The platform runtime and the API must be denied all three.** Their only caller is the payments runtime's path.
+
+**An open least-privilege question for P9 and P12 (Q-M1):** if `kyc.decide_outflow` is called **from inside** a `SECURITY DEFINER` function (order creation) and `kyc.record_inflow` from inside `payments.record_event` (W6), the definer's rights run the call and **the runtime's role needs no direct EXECUTE on any `kyc.*` function at all**, which is stricter and preferred. The worker needs a direct grant only if its own code calls a `kyc.*` function. The matrix records the grants as P12 states them and asks the contract to say which is true.
+
+### 4A.4 What the register does not yet contain: the matrix is NOT complete
+
+| Missing | Owner who must supply it | State |
+|---|---|---|
+| Exact schema-qualified names and argument types of K1–K3 | P12 | requested by the second reviewer assessment; not received |
+| The platform runtime's functions (`jobs.*`: claim, record, purge) with their rows | P12 | not given; the platform role's name stays unapproved |
+| P10's worker functions (charges, decisions) | P10 | none granted until this matrix is approved |
+| P11's maturity-posting function | P11 | same |
+| The event-redaction function (plan §12) | P15 with P9 | proposal only |
+| The monitor's counts-only function (plan §9.1) | P15 with P9 | proposal only |
+| `alphakolect_app`'s grants outside `payments` (identity, tenancy, audit, customers, ledger, savings, loans, …) | each owning phase | not enumerated here; the check needs them to prove "effective grants equal the matrix" for the API |
+| `alphakolect_readonly`'s function and table list | P9 / P5 | in §4 in words only |
+| The migrator's and operator's rows | P15 | in §2 and §5 |
+
+**Until every row above is present, this matrix is a draft and no statement in it that a role holds only its listed functions is a verified control.**
 
 ## 5. Credentials per runtime
 

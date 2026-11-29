@@ -1,6 +1,6 @@
 # P10 implementation plan, revision 9: billing on Paystack
 
-**Status: revision 9 (28 November 2026), a draft for the independent reviewer's plan review. Nothing is built. No code is written until the reviewer approves this plan and the project lead authorizes the build.**
+**Status: revision 9 (28 November 2026), a draft for the independent reviewer's plan review. Nothing is built. No code is written until the reviewer approves this plan and the project lead authorizes the build.** **Revision 10 (29 November 2026) applies the cross-phase decisions D-01 to D-11: see §23, which governs where it conflicts with earlier sections.**
 
 This document is complete on its own: it is the plan the reviewer reads. Revision 8 (`P10_IMPLEMENTATION_PLAN.md`, 1,283 lines, written around TransactPay) stays in the repository as history. Where this plan says a rev 8 section "stands", it means the rule is carried here in a summary and rev 8 holds the long reasoning and the race arguments behind it.
 

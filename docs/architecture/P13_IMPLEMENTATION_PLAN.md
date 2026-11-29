@@ -805,3 +805,44 @@ Further rules for the mapping:
 - A mutation has three client phases: *submitting*, *accepted* (the API returned the resulting entity), *refused*. The success message is written only after *accepted* and is worded from the returned entity ("Remittance created", with its id), not from the form.
 - After every mutation the affected queries are refetched; no cached balance is edited by the client.
 - States are tested by name: `states.<module>.pending|completed|failed|unavailable` in component tests, and one end-to-end path per module for pending to completed (for savings: record via the agent API, see "pending", approve, see "completed", balance changes only then).
+
+### 17.3 A screen is never the source of truth for a ledger credit
+
+1. **No screen computes, previews or posts an amount that becomes a credit.** Fees, cycle figures, balances, totals, reversals and settlement are calculated and validated by the API (D-09). The amount a user types in a withdrawal or a journal line is *an intent*; the API validates it, applies the rules and returns the result, which the screen shows.
+2. **No fee or balance preview is built in the browser.** If the owner wants a preview ("you will pay a fee of ..."), that needs an API preview operation; none exists, so none is shown (this is a request to P8 if wanted, not a workaround).
+3. **No optimistic balance.** The web waits for the returned entity and refetches the balance and movements.
+4. **A credit is shown only from a ledger-backed field** the API returns (a savings summary, a statement, a wallet balance). A screen never infers a credit from a notification, a redirect, a toast, a webhook-like callback, or the user's own action. For payments (P9), a receipt is shown in the state the API reports, and **a payment notification is not proof of availability** (D-08): the web labels money by the API's state and does not call it available until the API says so.
+5. **Request amounts are strings from a validated input** (digits, at most two decimals converted to a kobo string by the input component); the web does no arithmetic on them.
+6. **Retries reuse the same idempotency key for the same intent** and never create a second posting; the API is the guard (P8, P6); the web's job is to not make it easy.
+7. These rules are enforced by tests: lint (no arithmetic on money), component (no balance change before the refetch), end to end (hostile rows C1 to C3, D3, H7).
+
+### 17.4 Authorization failure and business-state restrictions
+
+Two different refusals look alike to a user and are handled differently.
+
+| Case | Signal (verify exact codes in each module's schema) | What the web does |
+|---|---|---|
+| No session, or the session expired or was revoked | 401, `UNAUTHENTICATED`, `INVALID_OR_EXPIRED_TOKEN` on refresh | Refresh once (§5.3), else sign-in with a validated `next` |
+| Wrong audience | 403 `WRONG_AUDIENCE` | The wrong-audience page with a sign-out; no data |
+| Known resource of the caller's business, missing permission | 403 `FORBIDDEN` | Show the API's refusal message in place; the control remains hidden or disabled; the session is refetched, since the role may have changed |
+| Another business's or a nonexistent resource | 404 | One neutral not-found page (no existence leak) |
+| CSRF failure | 403 `CSRF_FAILED` | "Reload and try again"; one session refetch; no silent retry |
+| **Business-state restriction**: the action is valid for the user but not for the thing's current state (a collection already approved or cancelled, a customer deactivated, an enrolment cycle closed, a merchant deactivated or not yet verified, insufficient balance, a role archived) | 409 or 422 style business codes from P4 to P8 (the exact codes are read from each module's schema at its start; P8 refusals have owner-approved wording) | Show the API's message; **keep the form and its input**; refetch the thing so the screen shows its real state; offer the next valid step; never present it as a permissions problem |
+| Platform-level restrictions: merchant `deactivated` (T6), membership deactivated | 401 or the module's business code on the next request | Sign-out with a plain explanation from the API's message |
+| Suspension (BR-10.4) | Unpublished | §17.5 |
+| Rate limited | 429, `RATE_LIMITED` | Cool-down message; no automatic resubmit |
+
+Unknown codes render a generic message with the request id and the HTTP status class; the web never maps an unknown code to a more permissive state. The distinction between "you may not" and "this cannot be done now" is carried by the code, not by the wording, and tested for each module (hostile rows B4, B5, C6).
+
+### 17.5 Consumption of suspension behaviour (classified once P10 publishes the table)
+
+Decision D-05: P10 owns the semantics and publishes a classification by operation category; P11, P12 and P13 then classify their own operations against it, and **until then no lane adds the `x-while-suspended` extension**. P13 defines no API operation, so it adds the extension nowhere. What P13 classifies is its **consumption**.
+
+| Item | Class | State |
+|---|---|---|
+| The suspension semantics (business-wide or subscription-wide; requests, jobs or both; default when absent; what remains readable; effect on queued work; immediate or at the next boundary) | (b) implementation-required, **unresolved** | P10 has not published it; nothing exists on any branch the web consumes |
+| The signal the web reads (an error code on refused operations and/or a status field in the session or merchant profile), plus the amount owed (G4) | (b), **unresolved** | Needs P10's contract on `main` |
+| The web's own table "operation category → what a suspended business sees" (sign-in and sign-out, change password, reads, ledger writes, savings writes, team administration, payments, billing payment, platform console) | Template only | Filled when P10 publishes; each row records the P10 table's SHA |
+| Screens: the subscription landing page, the redirect, the banner | Not built | Gated (P13.7); the map's exit item "suspension redirect" stays open |
+
+Until then the web: shows no suspended state, writes no suspension code, treats any unexpected 403 as an ordinary refusal (§17.4), and adds nothing to any manifest entry about suspension. When P10 publishes, the web follows the table exactly: an operation classified "allowed while suspended" is not hidden by the web, and one classified restricted is shown as restricted from the API's refusal, not from a client flag. A missing classification fails closed: the web shows the operation as unavailable and the lane raises it with P10. The middleware never decides suspension (§5.5).

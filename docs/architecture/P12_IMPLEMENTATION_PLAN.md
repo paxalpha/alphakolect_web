@@ -759,3 +759,54 @@ Owner column: the phase that owns the control. "P12" means built and tested here
 ### 17.9 Acceptance addition
 
 **AC17.** Every row of §17.1 to §17.7 marked "P12" or "P12 + Pn" has a named test in CI, and the test is shown to fail against a deliberately broken control (a test-local broken stand-in for the control, run in CI; no throwaway commits, and no test is ever weakened), and the closure record lists each row with the head SHA and the CI run that evidenced it. Rows that depend on step 12 (C4, C5) are listed as open until it is built. A hostile test that fails is a recorded finding and the control is fixed.
+
+
+## 18. The P9/P12 limits-policy contract (revision 3, decision D-04)
+
+**Ownership.** P9 owns payment-order creation, provider state, confirmation and credit posting, and so owns **the hook**: where a limit decision is requested and what is done with the answer. P12 owns the **policy** (tiers, versions, limits, usage, flags, reviews) and the functions that answer. Enforcement is in the backend operation, never in a client. P12 edits no `payments` object; P9 calls P12's functions from its own code. Until P9 publishes the hook, P12 builds and proves its side against a **contract double** and a shared case list (§18.6).
+
+### 18.1 The calls P12 provides
+
+| Call | Made by | When | Returns |
+|---|---|---|---|
+| `kyc.decide_outflow(merchant_id, operation_class, amount_minor, order_ref)` | P9, inside the transaction that creates the order | before the order row is written | `allow` or `deny`; on allow a `reservation_id` and the `policy_version`; on deny a code and the **name** of the limit hit (never others' values) |
+| `kyc.settle_outflow(order_ref, outcome)` | P9, in the transaction that ends the order | `succeeded`, `failed`, `cancelled` (an `unknown` order calls nothing) | the reservation turns into use, or is released. Idempotent on `order_ref` |
+| `kyc.record_inflow(merchant_id, amount_minor, balance_after_minor, event_ref)` | P9, in or beside the credit-posting transaction | after a credit is confirmed | `ok` or `flagged`; **never a refusal**. Idempotent on `event_ref` |
+| `kyc.policy_status(merchant_id)` | P9 or the API | reads | tier, version, `over_limit`, the limits the business may see |
+
+The merchant is **always taken from P9's row** (the wallet debited or credited), never from a request. The two decision calls are one operation each, so a check and its reservation cannot be separated by a race (D7).
+
+### 18.2 What is evaluated
+
+- **Operation classes** are a closed list owned jointly: `payout_external`, `wallet_transfer_out`, `subscription_charge` (**exempt**, D8), `deposit_in`. P9 names the class of each of its operations; **an unknown class is refused (fail closed)**. A class P9 later adds needs a reviewed addition to the list.
+- **Outflow limits:** per transaction, per WAT day, per WAT month. **Inflow limits and the maximum balance** are flags (§4.5.4), evaluated from `amount` and the `balance_after_minor` that **P9 supplies**; what that balance means (settled, available, or ledger) is P9's definition (D-08, P9-35), and P12 uses the figure it is given and records which kind P9 declared.
+- **Which tier:** the business's current `subject_tiers` row at the instant of the call.
+
+### 18.3 Staleness
+
+A decision is valid **only inside the transaction that asked for it** and carries the `policy_version` it used; the reservation stores that version. P9 must not cache a decision, reuse it for another order, or ask earlier than order creation. A decision never "expires": it is either inside its transaction or it is not a decision. A reservation that outlives its order's lifecycle (a created order never confirmed or cancelled) is found by P12's nightly recheck and reported to P9; **P9 settles it**, because only P9 knows the order's fate.
+
+### 18.4 A policy change while an operation is in progress
+
+- A tier assignment or a limit edit applies to decisions made **after it commits**. A reservation already granted is **not revoked or re-evaluated**; it counts toward use.
+- Lowering a limit below current use refuses new outflows and leaves existing orders alone.
+- Setting `over_limit` or a restriction does not cancel an order in flight. Whether P9 holds a not-yet-submitted order is **P9's decision**, taken from `policy_status`.
+- An `unknown` order keeps its reservation until P9 resolves it (TA-8).
+- Tier edits are audited, versioned and never rewrite history (§4.5.1).
+
+### 18.5 When the policy is unavailable: fail closed
+
+| Situation | Outflow | Inflow |
+|---|---|---|
+| The call errors, a lock times out, the business has no tier row, the class is unknown, the policy version cannot be read | **deny** with the retryable code `POLICY_UNAVAILABLE`; no order is created | the credit is **still posted** (money that arrived cannot be refused); P9 retries `record_inflow` from its own queue and P12 counts calls pending |
+| `KYC_LIMITS=off` | `allow` with `policy_version` null, recorded as **unenforced**, never silent | recorded, no flag |
+| `KYC_LIMITS=enforce` and tiers still at their zero seed | every non-exempt outflow is denied `LIMIT_EXCEEDED` (the safe unfinished state) | recorded |
+| Production with `KYC_LIMITS=off` and a non-exempt outflow switch on | refuses to boot (§6.4), a P9 and P12 shared startup check | |
+
+### 18.6 The contract double and the shared case list
+
+P12 publishes, in its own tests, **one case list** both sides run: CT-1 allow below limit; CT-2 deny at the limit and name only that limit; CT-3 exemption of `subscription_charge`; CT-4 unknown class denied; CT-5 day and month windows at WAT boundaries; CT-6 N parallel decisions at limit N−1 yield N−1; CT-7 settle idempotent; CT-8 `unknown` holds; CT-9 inflow never refused, flag set past a limit; CT-10 `record_inflow` idempotent on `event_ref`; CT-11 policy unavailable denies an outflow and not an inflow; CT-12 a policy edit does not revoke a granted reservation; CT-13 off mode is recorded unenforced. The **double** implements the same signatures with scripted outcomes so P9 can build its hook without P12's tables; P12's real functions must pass the same list. When P9 publishes its hook the same list is run against the wired code in P9's CI.
+
+### 18.7 What P12 needs from P9 (stated, not assumed)
+
+The hook's call sites and transaction; the class names; the balance definition passed to `record_inflow`; that P9 settles every reservation it creates; P9's own retry of `record_inflow`; and the SHA and status (`available`, `available-with-constraints`, `planned`, `unresolved`, `not-authorized`) of each, in P9's dependency contract. Until that contract exists P12 treats all of it as `planned`.

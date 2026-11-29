@@ -402,3 +402,33 @@ Every figure is **read from Paystack's confirmed transaction**, never typed, est
 | (c) | Business: Dr 5100 / Cr 1100. Platform: Dr 1100 / Cr 4100. **One transaction, two ledgers** | none | none | Σ unchanged |
 
 **Wording the project must correct (reviewer, priority 4).** Any business-rules or plan text describing a wallet-to-wallet movement as if money moved between provider accounts is wrong in the model P9 builds. P9's own text: `P9_IMPLEMENTATION_PLAN.md` §3.5 and §16.6 already say a subscription is a book entry, which agrees; **`BUSINESS_RULES.md` was not read by me for this revision**, so I cannot say where its wording needs changing. The owner's confirmation (Q1 to Q4 of the form) is what lets the documents be reconciled.
+
+
+## 13. Pins by path and by the commit that last changed each document (reviewer, 30 November 2026)
+
+**Verified by me [V]** with `git log -1 --format=%h -- <path>` on the branch at its state when this section was written. A pin is a document and the commit that last changed it, **not a branch head**: a later commit to another file does not move it. The two files this revision changed, the contract and the matrix, are pinned by the commit that carries this section, which a commit cannot name itself; it is reported in the PR comment and in the lane's report.
+
+| Path (all on `feat/p9-paystack`) | Last changed by | Use |
+|---|---|---|
+| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` | the commit carrying section 13 | what downstream lanes pin |
+| `docs/architecture/P9_MONEY_FLOW_MATRIX.md` | the commit carrying its §9 | scenarios and the three operations |
+| `docs/architecture/P9_CROSS_PHASE_CONTRACT.md` | `13f551a` | object inventory (§1 and §5 superseded in part, §8) |
+| `docs/architecture/P9_HOSTILE_VALIDATION.md` | `379830e` | threat tables |
+| `docs/architecture/P9_STATUS_AND_CLOSING_PLAN.md` | `47a0532` | status and remaining work |
+| `docs/architecture/P9_IMPLEMENTATION_PLAN.md` | `0225ce9` | plan revision 8 |
+| `docs/architecture/P9_LOCAL_READINESS_REPORT.md` | `0dbcea5` | environment readiness |
+| `docs/architecture/P9_PAYOUT_DEPENDENCY_RECORD.md` | `3433929` | what payouts need |
+| `docs/architecture/P9_PAYSTACK_DVA_RESEARCH.md` | `a87c47f` | the research |
+| `docs/architecture/P9_SANDBOX_IN_CI.md` | `ea0402a` | running the sandbox in CI |
+| `docs/business/P9_PAYSTACK_REQUIREMENTS_SENT.md` | `1ab10a8` | the email sent on 28 November |
+| `docs/business/P9_OWNER_PAYSTACK.md` | `1081e2c` | the owner's Paystack answers |
+| `docs/business/P9_CUSTODY_CONFIRMATION_REQUEST.md` | `b22abf0` | custody request, not sent |
+| `docs/business/P9_TRANSACTPAY_CLOSURE_CHECKLIST.md` | `c26b61d` | closure checklist, nothing done |
+| `docs/business/P9_OWNER_WALLET_FLOW_CONFIRMATION.md` | `2db8230` | the owner's confirmation of the wallet-flow reading, unanswered |
+| `docs/business/P9_PAYSTACK_FOLLOWUP_VA_TRANSFER.md` | `3b0dec7` | unsent draft |
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` (the parent's) | `9e44a16` | D-01 to D-11, §8 to §11 |
+| `docs/architecture/CROSS_PHASE_HEAD_UPDATE.md` (the parent's) | `c94848f` | head update |
+| `docs/architecture/CROSS_PHASE_REVIEW_PACKAGE.md` (the parent's) | `7511faa` | the review package |
+| P9 code | `7a80448` (unchanged since; the commits after it are documents only) | everything built |
+
+Pins in the earlier sections of this file that name a head (§8 and §11) are replaced by this table for any lane that wants a path-and-commit pin.

@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 6 (2026-11-29), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 7 (2026-11-29), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -583,7 +583,7 @@ needs the owner's answers last, so a late answer delays only that step.
 
 | Step | What | Needs |
 |---|---|---|
-| 0 | **Preconditions, no code**: the reviewer's plan verdict; the owner's answers to `P11_OWNER_LOANS_INVESTMENTS.md` (at least Q1–Q9 for loans; Q11–Q13 before investments); the owner's approval of the permissions' wording (Q14); the lock categories checked against the branch tips (A2); the project lead's authorization to implement | reviewer; owner; project lead |
+| 0 | **Preconditions, no code** (rev 7: the owner's answers are in except Q4, §22): the reviewer's plan verdict; the owner's answers to `P11_OWNER_LOANS_INVESTMENTS.md` (at least Q1–Q9 for loans; Q11–Q13 before investments); the owner's approval of the permissions' wording (Q14); the lock categories checked against the branch tips (A2); the project lead's authorization to implement | reviewer; owner; project lead |
 | 1 | `packages/contracts`: the new permissions, the endpoint set of §7, the errors; OpenAPI regenerated; the registry-parity test | step 0 |
 | 2 | Migration `…_loans_core`: the `loans` tables of §4.1, composite FKs, RLS with no app privilege, the partial unique indexes (running loan, one pending), immutable-terms triggers; Prisma models; the RLS, grants and migrations-table guards | 1 |
 | 3 | Migration `…_loans_functions` (products, applications, approval): the permissions' catalog rows and descriptions, the events, `create_product`, `update_product`, `create_application`, `decide_application`, `cancel_application` and the reads | 2 |
@@ -595,7 +595,7 @@ needs the owner's answers last, so a late answer delays only that step.
 | 9 | Migration `…_investments_core` and `…_investments_functions`; products, applications, funding, `mature_due`, withdrawal, funding reversal; category 21; the worker task and its role test | 8; Q11–Q13 |
 | 10 | The investments API module and the customer's reads; matrices | 9 |
 | 11 | The property run, the seven races, the static guards, the anonymisation tests; the whole-phase gate in CI | 10 |
-| 12 | **Only if Q10 is yes, and only after P6 accepts the submission of §20.1 (S-1 to S-3):** `write_off`, its permission and tests. P11 writes no chart or template migration | 11; accountant (OPEN-8) |
+| 12 | **Write-off (Q10 answered yes, §22), only after P6 accepts the submission of §20.1 (S-1 to S-3):** `write_off`, its permission and tests. P11 writes no chart or template migration | 11; accountant (OPEN-8) |
 | 13 | The plan's build record (§17) and the closure request to the reviewer | 11 |
 
 A step that finds the plan wrong **stops and amends the plan first** (revision log), as P6 and P8 did.
@@ -641,7 +641,7 @@ what stays blocked (AC-11).
 |---|---|
 | Loan disbursement by wallet or bank transfer (a payout) | P9-22 (off, refused in production), the owner's explicit approval, and P10's fee and stamp-duty posting |
 | Loan repayment from a customer's Live wallet (BR 8.2) | OPEN-12 (customer Live wallets feature-gated), the P9 Paystack branch's merge, P12's KYC limits |
-| Write-off, if the owner answers Q10 no | the owner |
+| ~~Write-off, if the owner answers Q10 no~~ (Q10 is yes, §22: write-off waits only for P6's submission) | P6 |
 | Customer self-application and agent-collected repayments | the owner (Q7, Q8, Q13) |
 
 **Obligations passed on:** P12 — run `ledger.verify_projections()` and `loans.verify_balances()` nightly and alert;
@@ -686,7 +686,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 | A9 | The P12 documents module's contract will exist before loan forms are wanted | P12 plan; not needed for P11 |
 | A10 | Customers' bank details are not held anywhere (P7), so a bank disbursement could not be addressed even if payouts were on | Read the P7 plan and the customers schema (no bank column was seen) |
 
-### 14.3 Owner questions (Q) — in `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **all unanswered**
+### 14.3 Owner questions (Q) — in `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`; **answered 2026-11-29 (§22): Q1–Q3 and Q5–Q14 as suggested; Q4's marked choice differs from the suggestion and from the sign-off and is open (§22.2)**
 
 | Q | Subject | Plan's dependence |
 |---|---|---|
@@ -741,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 7 | 2026-11-29 | The owner's answers (form signed 2026-11-29) recorded as §22: Q1–Q3, Q5–Q14 as suggested; **Q4's marked choice contradicts both the suggestion and the sign-off**, so a one-question clarification form is written and the disbursement step waits; both accountings carried (new template S-6 if the charge comes out of the cash handed over); write-off now in scope |
 | 6 | 2026-11-29 | P10 named the functions (`util.wat_date`, `util.wat_midnight`, plan §23.12, head `3cec97d`): "name pending P10" replaced, pinned, class (b); `wat_midnight` for instalment and maturity cutoffs |
 | 5 | 2026-11-29 | Register §9.6: ADR-11 already fixes WAT (the "no business time zone" statements corrected); the shared date function is name pending P10, a class (b) dependency, and P11 writes no inline `AT TIME ZONE`; boundary tests kept with controlled instants |
 | 4 | 2026-11-29 | The consistency pass (register at `f7cf725`): §21.1 WAT business calendar and its boundary tests (A3, G-11 superseded); §21.2 A7 withdrawn, operations proposed against S1–S11; §21.3 lock categories 20 and 21 checked at the branch tips (documents, not the guard). Docs only |

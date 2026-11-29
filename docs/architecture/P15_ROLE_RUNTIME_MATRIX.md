@@ -125,24 +125,27 @@ The signatures below are **those P12 gave**, as recorded in the register (§10.2
 
 ### 4A.4 What the register does not yet contain: the matrix is NOT complete
 
-Each missing item has its own line. **"Missing" means there is no function-level row in §4A** (schema, name and signature, runtime, principal, privilege, purpose, sensitive data, modifies state, why, test).
+Each item has its own line. **MISSING** means no function-level row in §4A with all nine facts (schema and name, signature, runtime, principal, privilege, purpose, sensitive data, modifies state, why, test).
 
-| # | Item | State | What exists | Owner who must supply the rows |
+| # | Item | State | What exists | Owner who must supply it |
 |---|---|---|---|---|
-| 1 | **P12 `jobs.*`** | **MISSING** | P12's plan names `jobs.enqueue_event` (§4C), `jobs.claim_events`, `jobs.claim_deliveries`, `jobs.claim_schedule`, `record_event_dispatched`, `record_delivery_result` and "the purge functions" (unnamed), plus `documents.claim_validation`, `documents.claim_erasure` and the nightly `kyc.recheck_usage`, **without signatures, and with the runtime's role "pending the role matrix"**. **`kyc.recheck_usage` is a conflict:** a scheduler in the platform runtime would run it, but this matrix denies the platform role every `kyc.*` function (§4A.3) | P12 |
-| 2 | **P10 billing functions** | **MISSING** | P10 lists `settle_merchant`, `record_fault`, `run_business`, `warn_upcoming`, the hold retry and `verify_charges` (rev 9, §23.13), to be listed here with the eight columns; none is granted until this matrix is approved | P10 |
-| 3 | **P11 maturity function** | **MISSING** | the investment maturity posting task is named in P11's plan; no function is named for the matrix | P11 |
-| 4 | **`alphakolect_app` beyond `payments`** | **MISSING** | the ten `payments.*` rows are in §4A.2; identity, tenancy, audit, customers, ledger, savings and other schemas are not enumerated | each owning phase (P3, P4, P5, P6, P7, P8) |
-| 5 | **`alphakolect_readonly`** | **MISSING** (the full list) | §4 gives five readable payments tables and the absence of `provider_events`, in words; no function or table list for other schemas | P9 / P5 |
-| 6 | **`alphakolect_migrator`** | **MISSING** (function and table rows) | described in §2 and §5 | P15 |
-| 7 | **The operator** | **MISSING** (function and table rows) | described in §2; the audit purge uses the migrator on the operator machine (`AUDIT_PURGE.md`) | P15 |
-| 8 | **The monitor** | **MISSING, and proposal only** | the counts-only function and narrow role of plan §9.1 M4–M5 are a proposal, not agreed with P9 | P15 with P9 |
-| 9 | The event-redaction function (plan §12) | **MISSING, proposal only** | one definer function proposed for the payments runtime | P15 with P9 |
-| 10 | `payments.create_order` and any other P9 function not yet in §4A | **MISSING** | P9's contract lists `create_order` among the order functions (item 5); the matrix lists the worker's ten and the API's ten only | P9 |
-| 11 | The WAT functions | **Rows present, in §4B** | `util.wat_date`, `util.wat_midnight`, no login role holds EXECUTE | P10 |
-| 12 | P12's three `kyc.*` limit functions | **Rows present, in §4A.3** | signatures as P12 gave them; no direct grant | P12 |
+| 1 | **P12 `jobs.*` and `notifications`/`documents`/`support` worker functions** | **Rows present as [U] proposals (§4A.5)**; the platform role's name is not approved; parameter lists are fixed only in each function's first migration | P12's plan at `a16f9f2` §20.2 | P12 (confirm); P15 (role name, operator) |
+| 2 | **P12's API-role functions** (notification reads, document upload and access, KYC requests and reviews, support, `kyc.policy_status`) | **MISSING**: P12 says names are "fixed in each migration commit" | none named | P12 |
+| 3 | **Scheduler entry points for `kyc.recheck_usage` and `kyc.release_stale_reviews`** (X-06) | **MISSING**: no entry point named; P12's §20.2 still lists direct platform-runtime EXECUTE on both, against the register | none | P12 |
+| 4 | **P10 billing functions** | **MISSING**: P10 lists `settle_merchant`, `record_fault`, `run_business`, `warn_upcoming`, the hold retry and `verify_charges` (rev 9, read at `655b168`, changed since), with no signatures, runtime or tests | names only | P10 |
+| 5 | **P11 maturity function** | **MISSING**: P11 has not named it (X-07 requires schema, signature, owner and security context) | none | P11 |
+| 6 | **`payments.create_order` and other P9 call paths** (order creation, the hook to `kyc.decide_outflow` and `settle_outflow`, anything P10 calls) | **MISSING**: P9's contract lists `create_order` (order functions, item 5); §4A has only the worker's ten and the API's ten | P9's contract (not in this tree) | P9 |
+| 7 | **`alphakolect_app` beyond `payments`** (identity, tenancy, audit, customers, ledger, savings, loans, and P12's J12 and API functions) | **MISSING** | the ten `payments.*` rows only | P3, P4, P5, P6, P7, P8, P12 |
+| 8 | **`alphakolect_readonly`** (the full function and table list) | **MISSING**: §4 states five readable payments tables, no `provider_events`, and P12's "none of its schemas", in words | words only | P9 / P5 / P12 |
+| 9 | **`alphakolect_migrator`** | **MISSING** as function and table rows | §2 and §5 in words | P15 |
+| 10 | **The operator** (P12's J10 and J11 need an operator principal; the audit purge needs the migrator on the operator machine) | **MISSING, and a decision is needed**: whether the operator is the migrator or a dedicated narrow role | §2 in words | P15 (decision Q-M2, §9) |
+| 11 | **The monitor** | **MISSING, proposal only** (a counts-only function and narrow role, plan §9.1 M4 and M5, not agreed with P9) | proposal | P15 with P9 |
+| 12 | The event-redaction function (plan §12) | **MISSING, proposal only** | proposal | P15 with P9 |
+| 13 | `util.wat_date`, `util.wat_midnight` | **Rows present, §4B** (principal none) | read at P10 `655b168`; file changed since | P10 (confirm) |
+| 14 | `kyc.decide_outflow`, `settle_outflow`, `record_inflow` | **Rows present, §4A.3** (no direct grant) | signatures from the register | P12 (confirm) |
+| 15 | `jobs.enqueue_event` | **Contract present, §4C** | P12 `a16f9f2` §6.5 | P12, P10 (align the duplicate policy) |
 
-**Until every row above is present, effective grants cannot be claimed to equal the approved ones.** Equality is the final assertion of the per-role check (§7.2), and a check cannot assert equality against a list that lacks the API's grants beyond payments, readonly's full list, the migrator, the operator, P12's `jobs.*`, P10's billing functions, P11's maturity function and the monitor. This matrix is a draft, **not complete**, and no statement in it that a role holds only its listed functions is a verified control.
+**Until every MISSING item is filled, effective grants cannot be claimed to equal the approved ones.** Equality is the last assertion of the per-role check (§7.2) and cannot be asserted against a list that lacks the API's grants beyond payments, readonly's list, the migrator, the operator, the monitor, P10's billing functions, P11's maturity function, P12's API-role functions and the scheduler entry points. This matrix is a draft, **not complete**, and no statement in it that a role holds only its listed functions is a verified control.
 
 ### 4A.5 P12's `jobs.*` and other platform functions: proposals from P12's plan [U]
 

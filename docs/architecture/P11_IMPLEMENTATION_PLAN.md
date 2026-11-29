@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 7 (2026-11-29), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 8 (2026-11-29), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -741,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 8 | 2026-11-29 | The reviewer's package verdict (register §10 at `cc71cea`): §23.1 categories 20/21 stand, P12 not yet renumbered at its head `1c1d6df`; §23.2 P11 produces **no** outbox events yet; §23.3 the repayments endpoint stays one S5 operation with a recommended split (cash S6, savings S5) for the reviewer; §23.4 pins replaced by the package's heads and the documents not in this tree listed. Q4 untouched |
 | 7 | 2026-11-29 | The owner's answers (form signed 2026-11-29) recorded as §22: Q1–Q3, Q5–Q14 as suggested; **Q4's marked choice contradicts both the suggestion and the sign-off**, so a one-question clarification form is written and the disbursement step waits; both accountings carried (new template S-6 if the charge comes out of the cash handed over); write-off now in scope |
 | 6 | 2026-11-29 | P10 named the functions (`util.wat_date`, `util.wat_midnight`, plan §23.12, head `3cec97d`): "name pending P10" replaced, pinned, class (b); `wat_midnight` for instalment and maturity cutoffs |
 | 5 | 2026-11-29 | Register §9.6: ADR-11 already fixes WAT (the "no business time zone" statements corrected); the shared date function is name pending P10, a class (b) dependency, and P11 writes no inline `AT TIME ZONE`; boundary tests kept with controlled instants |

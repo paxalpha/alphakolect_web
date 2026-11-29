@@ -43,26 +43,27 @@ The restructuring map (P15 row, `RESTRUCTURING_MAP.md` §7.2) gives P15: "dedica
 | P9 | `7a80448022bd88d4c34d99645b4066f0b18aaf9d` (the base of this branch) | `apps/api/src/worker.ts`, `platform/config.ts`, `packages/db/sql/**`, the payments migrations, `docs/architecture/P9_IMPLEMENTATION_PLAN.md` §16 | implementation-required | any change to the worker's startup, role grants, bootstrap or configuration schema | the parent's notice; P15 re-reads those paths at each re-pin |
 | The decision register | `3965061` on `feat/p9-paystack` (read in this lane) | `docs/architecture/CROSS_PHASE_DECISIONS.md` | planning-only | a changed decision | the parent |
 
-### The pin table by path and last-change commit (CF-13; revised 30 November)
+### The pin table by path and last-change commit (X-20, refreshed 30 November)
 
-**A pin names the path and the commit that last changed it, not a branch head**, so a later unrelated commit to the same branch does not move it, and a change to the file does. The "last change" column was read with `git log -1 -- <path>` on the named branch on 30 November 2026. This branch descends from P9 `7a80448` and **does not contain** the later P9, P10, P12 or P14 documents; they were read with `git show`, nothing was rebased, and no branch structure changed.
+**A pin names the path and the commit that last changed it** (`git log -1 --format=%H -- <path>` on the named branch, run on 30 November 2026 after `git fetch`), not a branch head. "In tree" says whether the path is present in **this** branch (`git ls-tree HEAD`). "Read at" is the commit this lane actually read; where it differs from "last change", **the file has changed since this lane read it and statements here about it may be out of date**. Nothing was rebased or merged; documents from other branches were read with `git show`.
 
-| Path | Branch | Last-change commit | Used for | Class | In this tree? | Read? |
-|---|---|---|---|---|---|---|
-| `apps/api/src/worker.ts` | this branch (P9 base) | `0c39db468316c73a9b5b92c548d8718b72770b71` | the worker's startup (§5) | implementation-required | yes | yes |
-| `apps/api/src/platform/config.ts` | this branch | `2477c03a26184a80bc514299185a57f9a861f55f` | the configuration schema (F1) | implementation-required | yes | yes |
-| `packages/db/sql/bootstrap/roles.sql` | this branch | `dc3934eae817342c1a46b9a3cadebd9a671d1ea1` | roles (matrix §1) | implementation-required | yes | yes |
-| `packages/db/sql/checks/worker-role.sql` | this branch | `d3391ff01e30b240ab4483cc640b6caba5cf687a` | the check, which does not reject excess function privilege (matrix §7) | implementation-required | yes | yes |
-| `packages/db/prisma/migrations/20261028000200_payments_functions/migration.sql` | this branch | `426fc437e9257c3b1ed528c06aab9e498016e5e9` | the worker's and the API's payments functions (matrix §4A) | implementation-required | yes | yes (grants and the comments above each function) |
-| `packages/db/prisma/migrations/20261119000100_payments_provider_scoped_claims/migration.sql` | this branch | `c5a66885ed22e8efef3ec976e2d62546711b89bb` | the provider-scoped claims and the dropped overloads | implementation-required | yes | yes |
-| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` | `feat/p9-paystack` | `12779758d1bc127a5279d83e6522f34b8b9de97b` | §5, §6, §6.1 (planned per-role check) | planning-only | **no** | read at the earlier `ae3e7cf`; **the file has changed since; not re-read at this commit** |
-| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `feat/p9-paystack` | `9e44a16c356a508ae47cac0a9844a0d66ec94043` | D-01 to D-11, §8, §10 | planning-only | **no** | read at `cc71cea`; **§11 (30 November) is not read by this lane** and is known only from the parent's message |
-| `docs/architecture/P9_HOSTILE_VALIDATION.md` | `feat/p9-paystack` | `379830ee34b9ca83a367d0a27b434cccc4f7ca24` | named only | planning-only | **no** | **not read** |
-| `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` | `feat/p10-billing-paystack` | `655b16893d39346c1e32f3ab9ad65460bb50fd9c` | the WAT functions and P10's function names (matrix §4B, §4A.4) | planning-only | **no** | yes, §23.12, §23.13 (the CF-15 paragraph) |
-| `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `feat/p12-platform-services` | `7c5c4f4d132ea9dc72c3456e7c0bf2760a2cb08b` | `jobs.enqueue_event`, the relay, the scheduler (matrix §4C, §4A.4) | planning-only | **no** | yes, §4.1, §5.1, §19.6, §20.1, §21 and the `jobs` object table; **not read end to end** |
-| `docs/validation/CROSS_PHASE_PAIR_REGISTER.md` | `feat/p14-validation` | `d6c09cec07508d46c2b7ef7deadde96609599aaa` | scenario H-33 | planning-only | **no** | read at `8ce7f8b`; the file has changed since; **not re-read at this commit** |
+| Path | Branch | Last change now | In tree | Read at | Used for |
+|---|---|---|---|---|---|
+| `apps/api/src/worker.ts` | this branch | `0c39db468316c73a9b5b92c548d8718b72770b71` | **yes** | same | the worker's startup (§5) |
+| `apps/api/src/platform/config.ts` | this branch | `2477c03a26184a80bc514299185a57f9a861f55f` | **yes** | same | the configuration schema (F1) |
+| `packages/db/sql/bootstrap/roles.sql` | this branch | `dc3934eae817342c1a46b9a3cadebd9a671d1ea1` | **yes** | same | roles |
+| `packages/db/sql/checks/worker-role.sql` | this branch | `d3391ff01e30b240ab4483cc640b6caba5cf687a` | **yes** | same | the check, which does not reject excess function privilege |
+| `packages/db/prisma/migrations/20261028000200_payments_functions/migration.sql` | this branch | `426fc437e9257c3b1ed528c06aab9e498016e5e9` | **yes** | same | the payments functions and their grants |
+| `packages/db/prisma/migrations/20261119000100_payments_provider_scoped_claims/migration.sql` | this branch | `c5a66885ed22e8efef3ec976e2d62546711b89bb` | **yes** | same | provider-scoped claims; dropped overloads |
+| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` | `feat/p9-paystack` | `540532b343d8c76f59776f62cc5295fffa9ace40` | **absent** | read at `ae3e7cf`; **changed since** | §5, §6, §6.1 (the planned per-role check) |
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `feat/p9-paystack` | `0d0341f0cab2e87be2233a79d094f3db20fe30b8` | **absent** | §12 read at this commit; §10 read at `cc71cea`; **§11 not read** | decisions D-01 to D-11, X-01 to X-21 |
+| `docs/architecture/P9_HOSTILE_VALIDATION.md` | `feat/p9-paystack` | `379830ee34b9ca83a367d0a27b434cccc4f7ca24` | **absent** | **not read** | named only |
+| `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` | `feat/p10-billing-paystack` | `4ba39e9909abe50f6f4472fc037f7b722b5d41bc` | **absent** | read at `655b168`; **changed since** | the WAT functions (§4B) and P10's function names (§4A.4) |
+| `docs/architecture/P11_IMPLEMENTATION_PLAN.md` | `feat/p11-loans-investments` | `4652c7450b5963a895d34a1bfb833ac0c5039659` | **absent** | **not read for this matrix**; P11 has not named its maturity function | the maturity function (a MISSING row) |
+| `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `feat/p12-platform-services` | `a16f9f21a7deae446cd1ad51291b43cdc3ce7670` | **absent** | **read at this commit** (§4.1, §6.5, §20.1, §20.2 and parts of §21) | `jobs.enqueue_event`, the relay, the scheduler, P12's function rows (§4C, §4A.5) |
+| `docs/validation/CROSS_PHASE_PAIR_REGISTER.md` | `feat/p14-validation` | `fa926d68b64ca56e41cc1597a687afffd9340743` | **absent** | read at an earlier commit (`8ce7f8b` branch head); **changed since** | scenario H-33 |
 
-**Plainly:** wherever this lane's documents say "P9's contract", "P10's plan" or "P12's plan", that document is **not in this branch** and the statement is from a read through `git show`; a "not re-read at this commit" entry means a statement here about it may be out of date. Pins move only to a commit the reviewer has seen, by a commit that says so.
+**Plainly:** every "absent" document is not in this lane's tree; each statement here about it is from a read through `git show`. Three files this lane relied on (P9's dependency contract, P10's revision 9, P14's pair register) **changed after this lane read them**; their rows are marked, and the statements that rest on them (the per-role check design, §4B, the H-33 condition) are to be re-read before the reviewer relies on them. Pins move only to a commit the reviewer has seen, by a commit that says so.
 
 **Earlier note:** this lane had not re-pinned. `feat/p9-paystack` has moved past `7a80448` (the head read on 29 November was `322135d`, which this lane has not read). This plan's code facts were read at `7a80448` and stay pinned there **until the reviewer names a head they have seen**; then the changed files are re-read and the pin is moved by a commit saying so. The other lanes' SHAs in §20.1 (P10 `ee42e1d`, whose head is now later; P11, P12, P13, P14) are **stale reading records, not pins**.
 

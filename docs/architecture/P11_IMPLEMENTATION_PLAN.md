@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 8 (2026-11-29), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 9 (2026-11-30), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -741,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 9 | 2026-11-30 | The reviewer's 30 November verdict (register §11 at `9e44a16`): §24.1 the repayment split kept, an owner form on whether a suspended business may record a cash repayment written and unanswered (strict S5 stands until then); §24.2 Q4 untouched; §24.3 pins by path and last-change commit for P9, P10, P12 and P15; §24.4 P12's renumbering re-read at `7c5c4f4`. Docs only |
 | 8 | 2026-11-29 | The reviewer's package verdict (register §10 at `cc71cea`): §23.1 categories 20/21 stand, P12 not yet renumbered at its head `1c1d6df`; §23.2 P11 produces **no** outbox events yet; §23.3 the repayments endpoint stays one S5 operation with a recommended split (cash S6, savings S5) for the reviewer; §23.4 pins replaced by the package's heads and the documents not in this tree listed. Q4 untouched |
 | 7 | 2026-11-29 | The owner's answers (form signed 2026-11-29) recorded as §22: Q1–Q3, Q5–Q14 as suggested; **Q4's marked choice contradicts both the suggestion and the sign-off**, so a one-question clarification form is written and the disbursement step waits; both accountings carried (new template S-6 if the charge comes out of the cash handed over); write-off now in scope |
 | 6 | 2026-11-29 | P10 named the functions (`util.wat_date`, `util.wat_midnight`, plan §23.12, head `3cec97d`): "name pending P10" replaced, pinned, class (b); `wat_midnight` for instalment and maturity cutoffs |
@@ -1357,8 +1358,16 @@ Per the register (§11, priority 5): documents are pinned **by path and the comm
 | | `docs/architecture/SUSPENSION_SEMANTICS.md` | `f5f897f` | categories S1–S11; S11a in force, S11b refused until the owner answers J1 |
 | | `docs/architecture/BILLING_EVENT_REGISTRY.md` | `8acdb88` | event names (P11 produces none) |
 | | `docs/business/P10_OWNER_SUSPENSION_ACCESS.md` | (path only; J1 form) | the owner's Q13 scope as P10 states it |
-| P12 `feat/p12-platform-services` tip `7c5c4f4d132ea9dc72c3456e7c0bf2760a2cb08b` | `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `7c5c4f4` | lock categories and the producer list (P11 "none yet"); **I have not re-read it at this commit for the renumbering of §23.1: the check below** |
+| P12 `feat/p12-platform-services` tip `7c5c4f4d132ea9dc72c3456e7c0bf2760a2cb08b` | `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `7c5c4f4` | the lock categories (§24.4) and the producer list: **P11 removed** |
 | P15 `feat/p15-infrastructure` tip `db92819` | `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` | `9d9bb3f` | the "P11 maturity-posting function" rows, no grant |
 
-The P12 plan changed since §23.1 read it at `1c1d6df`; the renumbering check against `7c5c4f4` is recorded in §24.4.
+### 24.4 P12 has renumbered: re-read at `7c5c4f4`
 
+Read on 2026-11-30 (`docs/architecture/P12_IMPLEMENTATION_PLAN.md`, last changed by `7c5c4f4`): P12 now follows the register's §10.1 map:
+**20, 21 loans and investments (P11)**, 22 limits, 24 documents, 25 support, 26 schedules and relay state, 27 outbox ingress
+("the highest any producer reaches; every producer enqueues last"), 28 delivery. Its plan states **"P11 states no events and
+is removed from the producer list"**, which matches §23.2 (none yet). P11's categories 20 and 21 stand, and the collision on 23 is
+resolved on P12's side. Two small leftovers in P12's plan are **P12's to fix, not P11's**: line 184 still says P10's and P11's events
+"are added by their lanes" (P11 adds none now), and P12 asks that the guard be run against the tips of `main` and the P9, P10 and
+P11 branches before any P12 migration (P11's branch carries no migration, so there is nothing of P11's for it to read).
+The guard has still **not** been run by this lane (§23.1).

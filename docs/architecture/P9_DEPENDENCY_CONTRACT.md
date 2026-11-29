@@ -507,3 +507,17 @@ Unchanged: the **three alternatives of §2.5** stand, none adopted: (1) the subs
 
 The operations under test belong to P10 (c) and the P8b/P11 destination domains (b); **P9 provides the double and the boundary test, and each of those lanes supplies its operation.** (b) cannot be tested before customer wallets exist.
 
+### 15.2 O5: a fee that is missing, invalid or inconsistent never produces a credit
+
+**Finding F-1 (verified by me, reading `apps/api/src/integrations/payments/paystack-provider.ts` at `7a80448`, unchanged since): the transaction lookup treats a `fees` field that is missing or `null` as a fee of `0`** (`const fee = data.fees === null || data.fees === undefined ? 0n : kobo(...)`). A response without a fee would therefore be **credited at the gross amount**, which is an **assumed fee of zero**, against the rule that no fee is assumed. This is recorded as a finding, **not changed here (docs only)**. Whether a null fee can legitimately mean "no fee" for a dedicated-account deposit is unknown and is for Paystack's reply and a real deposit (D2c); until then the conservative rule is not to credit.
+
+| Test | Input | Expected |
+|---|---|---|
+| Fee **missing** | response with no `fees` | **no credit**; the event stays pending or goes to review; **F-1 makes this fail today** |
+| Fee **null** | `fees: null` | no credit (same) |
+| Fee **invalid** | negative, a decimal, a non-digit string, an object or array, a number beyond a safe integer, `NaN`, a string of more than 19 digits | no credit; refused as an invalid event |
+| Fee **inconsistent with the response** | fee greater than the gross; a currency other than NGN; any further inconsistency a real response shows (to be added after D2c, from the real shape) | no credit |
+| **Correct** gross, fee, net | **property-based:** random gross and fee with 0 ≤ fee ≤ gross | credited exactly `gross − fee`, in one balanced entry (Dr 1100 / Cr 2290), once; the pool's A rises by the same net in the stand-in |
+| **No credit when the fee data is invalid** | each invalid case through the worker and `record_event` | zero journal entries, zero receipts, a finding or a retry, never a credit |
+| Settlement | the net is credited as `pending` until settled (P9-35) | no ledger difference from the state |
+

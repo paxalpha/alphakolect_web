@@ -1426,3 +1426,76 @@ projections to lock are known before any row lock.
 
 **Not P11's:** loans have **no** time-driven function at all (§5.6).
 
+### 25.2 (X-13) Q4 is isolated; the first slice that needs neither Q4 nor a payout
+
+Two owner decisions stay unanswered and block only what they touch: **Q4** (the loan charge, §22.2) and **a suspended business's cash
+repayment** (§24.1). **Q4 is isolated by construction:** the first slice has **no loan-charge column, no charge leg and no
+`charge.*` posting at all**; the charge arrives as **one later forward migration** (the product's `charge_minor`, the
+charge leg of `disburse_loan`, and S-6 if the owner chooses the cash-deduction option). Nothing in the first slice has to be
+undone when Q4 is answered, either way. Payouts are never in a slice.
+
+**First slice (loans, cash only), by step, with what each waits for.** *Nothing is authorized yet; "can start" means "once the plan
+is approved and the project lead authorizes the build".*
+
+| # | Item (the §11 steps in brackets) | Needs Q4? | Needs a payout? | Also waits for |
+|---|---|---|---|---|
+| 1 | Contracts, permissions, error codes, OpenAPI (1) | no | no | the owner's permission wording sight (accepted in Q14) |
+| 2 | Tables: products (no charge), applications, loans, instalments, repayments, allocations; RLS, composite FKs, unique indexes, immutable-terms triggers (2) | no | no | — |
+| 3 | Products and applications: create, edit, cancel, reject, list; the **approval decision's state change** (3) | no | no | — (the terms' arithmetic below waits for P6) |
+| 4 | **Terms, schedule and interest arithmetic** (flat interest, instalment split) (4) | no | no | **P6's shared arithmetic (X-16, §25.3)** and **P10's `util.wat_date`/`util.wat_midnight` on the integration base** |
+| 5 | **Disbursement, cash only, no charge leg:** principal and interest entries; `PAYOUTS_OFF` for wallet and bank (4) | **no** (charge leg excluded) | **no** (cash only) | step 4; office cash needs `cash.drawn_from_bank` (S-4) only for bank-funded cash, otherwise remittances |
+| 6 | **Repayment posting from cash** and **from savings**, interest recognition, completion (5, 6) | no | no | step 4; **P6 arithmetic** for recognition; the cash operation's suspension class waits for the owner (strict S5 until then) |
+| 7 | **Repayment reversal, disbursement reversal, default,** reads, overdue read, customer reads, `loans.verify_balances` (7) | no | no | — |
+| 8 | API module, audit catalog mirror, matrices, races T-1…T-9 for the loan functions, property run (8, 11) | no | no | the suspension table's approval (S-classes added once approved, §21.2) |
+| 9 | **Investments** (all of §5.7), the two maturity entry points and the staff command (9, 10) | no | no | step 4's arithmetic and WAT; no scheduler needed, the staff command suffices |
+
+**Not in the first slice, and why:**
+
+| Deferred | Waiting for |
+|---|---|
+| The loan charge (leg, column, S-6) | **Q4** |
+| Write-off, `5400`, S-1 to S-3 | P6's acceptance of the submission (§20.1) |
+| `cash.drawn_from_bank` (S-4) | the reviewer's ruling (G-1) and P6 |
+| Cash repayment recordable by a suspended business | the owner (§24.1) |
+| Wallet or bank disbursement; Live-wallet repayment | payouts off (P9-22), OPEN-12, the P9 dependency contract |
+| Scheduler wiring, reminders, any P11 outbox event | P12's acceptance of §25.1, the P15 matrix, a reviewed event |
+| Platform-staff reads (G-8) | the owner |
+
+### 25.3 (X-16) Arithmetic and rounding: P11 states needs, not a private rule
+
+**P6 owns shared money and rounding** (one SQL function set, one TypeScript module). This plan therefore **fixes no private
+rounding rule for interest and instalments**. §5.3, P11-3, P11-4 and P11-5 are restated as **requirements P11 places on P6's
+function set, offered as acceptance vectors**, and P11 conforms to whatever P6 provides:
+
+| P11 needs (from the owner's answers and §5) | As a P6 function (names are P6's) | Vectors P11 will test through it |
+|---|---|---|
+| Flat interest on a principal at a rate in basis points, **to the kobo, rounded down** (the P8 precedent, owner Q2 "to the kobo"; Q2 here: flat, fixed at approval) | a rate-times-amount function | ₦100,000 at 1,000 bps = ₦10,000; a case that does not divide; ₦0.01 |
+| Proportional recognition: `earned_to_date(paid) = floor(paid × interest / total)`, **cumulative**, so the last repayment completes the interest exactly (owner Q3) | a proportion function, **with an intermediate wider than 64 bits** (`numeric`) | the worked example of §5.3; completion equals the interest for 500 random loans; a value at the range's top |
+| An amount divided into equal instalments, the odd kobo in the last, parts summing to the whole (owner Q5) | an allocation function | sums equal the total for any count; last differs by less than the count |
+| Validation of an amount and the **one range rule** | the shared validator | see below |
+
+**Range.** The register's X-16 aligns every lane to the wire contract (19 digits) as the reference. P8's table CHECK is `BETWEEN 1 AND
+10^13` kobo; **P11's tables follow the shared range rule P6 publishes**, and a narrower product bound (a loan product's minimum and
+maximum) is a *business* bound, not the range. P11 tests the range in the three places the register names (provider parser is P9's;
+TypeScript validation and SQL are P11's) once P6's module exists. Until then no P11 migration or contract hard-codes a numeric bound
+beyond what P6 publishes; the 10^13 in earlier sections is **P8's existing bound, cited, not a P11 decision** (and `A8` is withdrawn
+as a P11 assumption: P6's rule replaces it).
+
+### 25.4 (X-20) Pins refreshed from `git log -1 --format=%H -- <path>`
+
+Read on 2026-11-30 at the tips below. **Every path is absent from this branch's tree** (this lane is cut from `main` `031e4db`, and no
+branch is rebased). This table **replaces §24.3's**.
+
+| Path (on branch @ tip) | Last-changing commit |
+|---|---|
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` (`feat/p9-paystack` @ `0d0341f0cab2e87be2233a79d094f3db20fe30b8`) | `0d0341f0cab2e87be2233a79d094f3db20fe30b8` |
+| `docs/architecture/P9_CROSS_PHASE_CONTRACT.md` (same) | `13f551a5cd8b161d795ed75d708a86cca9d183b8` |
+| `docs/architecture/P9_PAYOUT_DEPENDENCY_RECORD.md` (same) | `3433929f0b7c6df729466fc9af9f6569bacd458b` |
+| `docs/architecture/P9_IMPLEMENTATION_PLAN.md` (same) | `0225ce97d6df4d61ff5cc2eb1ece1f0cfc702726` |
+| `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` (`feat/p10-billing-paystack` @ `4ba39e9909abe50f6f4472fc037f7b722b5d41bc`) | `4ba39e9909abe50f6f4472fc037f7b722b5d41bc` (the WAT functions' §23.12 re-read for the names; unchanged) |
+| `docs/architecture/SUSPENSION_SEMANTICS.md` (same) | `f5f897fd0e7ee639ca308570f0eb245844957a1c` |
+| `docs/architecture/BILLING_EVENT_REGISTRY.md` (same) | `8acdb88557186c14d76af819941c9e78df2ae860` |
+| `docs/business/P10_OWNER_SUSPENSION_ACCESS.md` (same) | `0834133d7fc6f5d4d4cf73991a6aa5209fe258d4` |
+| `docs/architecture/P12_IMPLEMENTATION_PLAN.md` (`feat/p12-platform-services` @ `a16f9f21a7deae446cd1ad51291b43cdc3ce7670`) | `a16f9f21a7deae446cd1ad51291b43cdc3ce7670` (changed since `7c5c4f4`; **not re-read for P11 this revision: the §24.4 reading stands as of `7c5c4f4` only**) |
+| `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` (`feat/p15-infrastructure` @ `82024afa83507a90f94cfd8c532cb8f268fbf334`) | `87f3c33bc664eb2a119ca25963b0214eae3f4e41` (changed since `9d9bb3f`; **not re-read**) |
+

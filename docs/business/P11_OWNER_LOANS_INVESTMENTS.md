@@ -20,7 +20,7 @@ cash, and the system records that it was.
 until the custody and regulation question (OPEN-12) is settled in writing, so this stage records repayments in cash and from
 the Collection or Target Savings wallet. The Live-wallet repayment is built after that, and the books for it are ready.
 
-**Answered by:** ______________________ **Date:** ______________________
+**Answered by:** Mayowa Edward Fadahunsi **Date:** 29th of November, 2026
 
 ---
 
@@ -30,7 +30,7 @@ the Collection or Target Savings wallet. The Live-wallet repayment is built afte
 
 - ☐ **Cash only for now: the business hands the customer the cash and the system records it; handing over by wallet or
   bank transfer is designed and recorded but refused until payouts are approved** *(Our suggestion: it is the only way
-  that needs no payout, and the books for the others are ready.)*
+  that needs no payout, and the books for the others are ready.)* - I choose this
 - ☐ Cash, and also by wallet or bank transfer as soon as payouts are approved
 - ☐ Other: ______
 - ☐ Not sure
@@ -42,7 +42,7 @@ The old system took the interest as a flat percentage of the amount borrowed, on
 
 - ☐ **A flat percentage of the amount borrowed, for the whole loan, fixed when the loan is approved and never
   recalculated** *(Our suggestion: it is what the old system did when it created a loan, and it is what your ledger
-  answer (₦110 = ₦100 + ₦10) assumes.)*
+  answer (₦110 = ₦100 + ₦10) assumes.)* - I choose this
 - ☐ A flat amount set by the loan package
 - ☐ Other: ______
 - ☐ Not sure
@@ -54,7 +54,7 @@ You decided that interest counts as income as it is repaid. If a customer repays
 
 - ☐ **In proportion: each repayment counts as interest by the same share the interest has in the whole amount (here one
   eleventh, ₦1,000), to the kobo, and the last repayment takes whatever is left** *(Our suggestion: it is fair and
-  needs no choice between principal and interest.)*
+  needs no choice between principal and interest.)* -  I choose this
 - ☐ Interest first: repayments count as interest until all the interest is earned
 - ☐ Principal first: interest counts only once the amount borrowed is repaid
 - ☐ Other: ______
@@ -67,7 +67,7 @@ The old system took a loan charge out of the customer's Collection wallet when t
 - ☐ **A charge set on the loan package, taken from the customer's Collection wallet when the loan is handed over; if the
   wallet does not hold enough, the loan is not handed over until it does** *(Our suggestion: it matches the old system
   and the "Loan application charges" income account you approved.)*
-- ☐ The charge is taken out of the cash handed over (the customer receives less)
+- ☐ The charge is taken out of the cash handed over (the customer receives less) - I choose this
 - ☐ No loan charge
 - ☐ Other: ______
 - ☐ Not sure
@@ -76,7 +76,7 @@ The old system took a loan charge out of the customer's Collection wallet when t
 
 - ☐ **Each loan package sets the repayment frequency (daily, weekly or monthly) and the number of repayments; the
   total to repay is divided into equal instalments, any odd kobo in the last one** *(Our suggestion: it gives each
-  customer a clear schedule and the business a clear "overdue".)*
+  customer a clear schedule and the business a clear "overdue".)* - I choose this
 - ☐ One due date at the end only (as the old system did)
 - ☐ Other: ______
 - ☐ Not sure
@@ -85,7 +85,7 @@ The old system took a loan charge out of the customer's Collection wallet when t
 
 The old system allowed one running loan per customer account.
 
-- ☐ **One running loan per customer; a new one only when the last is fully repaid** *(Our suggestion: as before.)*
+- ☐ **One running loan per customer; a new one only when the last is fully repaid** *(Our suggestion: as before.)* - I choose this
 - ☐ Several at once
 - ☐ Not sure
 
@@ -94,7 +94,7 @@ The old system allowed one running loan per customer account.
 - ☐ **Three separate permissions the owner grants as wished: *apply* (staff apply on a customer's behalf), *approve or
   reject*, and *hand over the money*. One person may hold more than one if the owner grants them** *(Our suggestion: like
   withdrawals, you decide how strict each business is. Customers apply through staff for now; applying from the customer
-  app comes later.)*
+  app comes later.)* - I choose this
 - ☐ The person who approves can never be the person who hands over the money (always two people)
 - ☐ Other: ______
 - ☐ Not sure
@@ -103,7 +103,7 @@ The old system allowed one running loan per customer account.
 
 - ☐ **Staff with the repayment permission record cash repayments at the office; agents do not (rule 3 says agents record
   collections only)** *(Our suggestion: it keeps rule 3 as you signed it. Agents collecting loan repayments in the field
-  can be added later if you want it.)*
+  can be added later if you want it.)* - I choose this
 - ☐ Agents may also record a customer's loan repayment, confirmed by the business like a collection
 - ☐ Other: ______
 - ☐ Not sure
@@ -111,7 +111,7 @@ The old system allowed one running loan per customer account.
 ## Q9. Repaying early, and paying too much
 
 - ☐ **A customer may settle early but still owes the whole interest (no discount); a repayment above what is owed is
-  refused** *(Our suggestion: the simplest, and it never creates money that belongs to nobody.)*
+  refused** *(Our suggestion: the simplest, and it never creates money that belongs to nobody.)* - I choose this
 - ☐ Early settlement earns a discount on the interest (you set how)
 - ☐ Other: ______
 - ☐ Not sure
@@ -121,7 +121,7 @@ The old system allowed one running loan per customer account.
 - ☐ **No late penalty for now. The system shows which instalments are overdue. Staff may mark a loan *defaulted* by
   hand. Writing a loan off (giving up on the balance) is a separate permission, recorded as a visible entry against a new
   "Bad debts" expense account that your accountant approves** *(Our suggestion: the old system had a "Defaulted" status
-  and nothing else; a write-off needs a new account the chart does not have.)*
+  and nothing else; a write-off needs a new account the chart does not have.)* - I choose this
 - ☐ A late penalty (you set how it is worked out)
 - ☐ No write-off at all for now
 - ☐ Other: ______
@@ -138,14 +138,14 @@ interest, withdrawal) — and no investment has ever been made.
   term at its flat rate; the interest is recorded when the investment matures; at maturity the amount and interest wait
   in the customer's investment record until staff move them back to the Collection wallet, from where the customer
   withdraws as usual** *(Our suggestion: it is the smallest design that matches your ledger answers (investment
-  created, interest, withdrawn) and needs no money to move out of a Live wallet.)*
+  created, interest, withdrawn) and needs no money to move out of a Live wallet.)* - I choose this
 - ☐ Also allow topping up an investment before it matures
 - ☐ Other: ______
 - ☐ Not sure
 
 ## Q12. Withdrawing before maturity
 
-- ☐ **Not allowed; the investment is withdrawn at maturity** *(Our suggestion: no early-withdrawal rule has been given.)*
+- ☐ **Not allowed; the investment is withdrawn at maturity** *(Our suggestion: no early-withdrawal rule has been given.)* - I choose this
 - ☐ Allowed, with no interest
 - ☐ Allowed, with a penalty (you set how)
 - ☐ Other: ______
@@ -155,7 +155,7 @@ interest, withdrawal) — and no investment has ever been made.
 
 - ☐ **Staff apply on the customer's behalf, and staff with the approval permission fund it (taking the amount from the
   customer's Collection wallet); the customer cannot invest more than the Collection wallet holds** *(Our suggestion:
-  the same shape as loans and as withdrawals.)*
+  the same shape as loans and as withdrawals.)* - I choose this
 - ☐ The customer invests from their own app
 - ☐ Other: ______
 - ☐ Not sure
@@ -169,7 +169,7 @@ are proposed as: **view loans · manage loan packages · apply for a loan · app
 record or reverse a repayment · write a loan off · view investments · manage investment packages · approve or fund an
 investment · withdraw a matured investment.**
 
-- ☐ **All can be given to staff by the business owner, none to agents, as with the savings permissions** *(Our suggestion.)*
+- ☐ **All can be given to staff by the business owner, none to agents, as with the savings permissions** *(Our suggestion.)* - I choose this
 - ☐ Some are only for you (the platform), the rest for businesses: ______
 - ☐ Other: ______
 - ☐ Not sure
@@ -178,7 +178,7 @@ investment · withdraw a matured investment.**
 
 ## Your sign-off
 
-- ☐ **All suggestions are accepted.**
+- ☐ **All suggestions are accepted.** - Yes all are accepted
 - ☐ **Accepted except** (write the question numbers and what should change):
 
 > Answer:

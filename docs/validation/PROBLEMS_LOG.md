@@ -121,3 +121,7 @@ Both occurrences are **attempt 1 on PR #16** (`feat/p12-platform-services`): `f2
 8. Count how often it fails across many repeated runs of the unchanged `main` tree (a manual dispatch loop), so the base rate is known: two failures in how many runs?
 
 **Severity (P14's):** raised to **recurring**. A guard that has now failed twice without a code change cannot be called stable; scenarios H-06 and H-30 and any use of the lock-order guard as evidence stay "single run passed" until closed. The owner is asked to treat it as a defect of the test harness, not of the product, until a cause is shown.
+
+**P-25, reviewer's ruling (29 November 2026, decisions §10):** both failures are retained; successful re-runs are separate evidence, not a fix; P-25 stays **recurring and unexplained**; **no re-run is made merely to obtain green**; and **the lock-order guard (the lock analysis) is not reliable evidence until P-25 is understood or its owner accepts the risk in writing.** P14 therefore cites the guard in no row of the hostile register as proof (H-34, H-06, H-30 are class 3 or lower for that reason). The parent made one re-run of run `46232889157` before the ruling; it is recorded, not counted as resolution.
+
+**P-23 update:** the stale pins are replaced by the reviewed heads in plan §6 (commit "dependency table refreshed"). The P10 and P15 ancestry fact is recorded there (CF-13).

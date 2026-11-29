@@ -127,7 +127,7 @@ The questions for the owner are in `docs/business/P12_OWNER_PLATFORM_SERVICES.md
 
 **What it does.** A domain change that must cause a notification writes an **outbox event** in the same transaction (E1). The worker's relay claims events, the dispatcher turns each into deliveries, and delivery attempts are tracked. Nothing leaves the process while a transaction is open (TA-10).
 
-**Writing an event.** A function `jobs.enqueue_event(event_type, merchant_id, payload jsonb, dedupe_key)`, executable only by the **producer functions** (definer functions owned by the migrator: P12's own, P10's billing functions, P9's `record_event` through `record_inflow`) and callable only inside the caller's transaction; **no runtime role gets `EXECUTE`** (§19.6, CF-16):
+**Writing an event.** A function `jobs.enqueue_event` (exact signature and contract in §6.5), executable only by the **producer functions** (definer functions owned by the migrator: P12's own, P10's billing functions, P9's `record_event` through `record_inflow`) and callable only inside the caller's transaction; **no runtime role gets `EXECUTE`** (§19.6, CF-16):
 
 - `event_type` must exist in the closed event catalog (`jobs.event_types`, seeded by migration, one row per type with its payload allow-list). An unknown type or a payload key outside the allow-list raises. This is the same discipline as the audit catalog (ADR-16).
 - `merchant_id` is taken from the session context for tenant events (the caller cannot name another business), and is null for platform events.
@@ -444,6 +444,23 @@ Every new route is declared in the route registry and so enters the **route-pari
 ### 6.4 Configuration (validated at startup with zod; a missing secret refuses to boot, §22)
 
 `MAIL_PROVIDER` (`smtp` | the chosen provider's name | `memory` for tests), its credentials and webhook secret; `MAIL_FROM`; `STORAGE_*` as in §4.4; `DOCUMENTS` (`off` | `on`); `KYC_LIMITS` (`off` | `enforce`); `OUTBOX_POLL_MS`, `OUTBOX_BATCH`, per-recipient email cap. In production `MAIL_PROVIDER=smtp` pointing at anything but a provider is refused, `DOCUMENTS=on` without storage is refused, and **`KYC_LIMITS=off` is refused whenever a non-exempt outflow switch (`PAYSTACK_PAYOUTS`) is on**. The worker needs the same mail and storage settings, and still **never** shares the API's database credentials (P9 ruling 4).
+
+### 6.5 The `jobs.enqueue_event` contract (register §11, priority 2)
+
+One exact contract, for P10, P15's matrix and the guard.
+
+| | |
+|---|---|
+| **Signature** | `jobs.enqueue_event(p_event_name text, p_schema_version integer, p_merchant_id uuid, p_subject_ref text, p_sequence integer, p_dedupe_key text, p_occurred_on date, p_payload jsonb) RETURNS TABLE (event_id uuid, outcome text)` |
+| **Owner, security** | owned by the migrator; `SECURITY DEFINER`; fixed `search_path`; language plpgsql; `REVOKE ALL … FROM PUBLIC` |
+| **Intended callers** | **the producing domains' own definer functions** (P10's six billing functions, P12's own functions, P9's `payments.record_event` only through `kyc.record_inflow`), as the **last statement** of their transaction. **Not the worker, not the API, not any runtime role.** A worker pass that produces an event (P10's `billing.warn_upcoming`) calls P10's definer function, and the enqueue happens inside it; the worker role needs `EXECUTE` on `billing.warn_upcoming`, never on `jobs.enqueue_event` |
+| **EXECUTE grant** | **none to any role.** The callers are migrator-owned, so the owner's implicit privilege is the only one; `proacl` holds the owner entry and nothing else. This is the one matrix row P10 asked for: "owner path only, `PUBLIC` revoked, no runtime role" |
+| **Lock category** | **27**, always the last acquisition of a producer's transaction, **after every producer category** (18 payments, 19 billing, 20 and 21 P11, 22 kyc, 23 restriction rows, 24 documents, 25 support, 26 schedules). Within 27: `jobs.dedupe_keys` first, then `jobs.outbox_events`. It takes nothing in 28 |
+| **Which tenant** | `p_merchant_id` must exist, **must equal `payload.merchant_id`**, and the `subject_ref` must name the same merchant (`invoice:<merchant_id>:…` or `merchant:<merchant_id>`); where the transaction carries an API tenant session (`app.merchant_id` is set), it must equal `p_merchant_id`, else the call raises. **Honest limit:** under a definer chain with no API session (a worker pass), the database cannot know which business the producer is acting for. The control there is that no runtime role can call the function (so a flaw in the API or the worker cannot enqueue for another tenant) plus a **per-producer cross-tenant test** (a producer run for business A creates no event for B) and the static check of §19.6 item 5 |
+| **Duplicate event id** | the producer never supplies one; the outbox assigns a UUIDv7 as the primary key, so a collision is impossible in operation, and a forced duplicate insert (RC-3, harness only) fails on the key and changes nothing |
+| **Duplicate dedupe key** | the same `(p_event_name, p_dedupe_key)`: **nothing is created**, the first event's id is returned with `outcome = 'duplicate'`, even when the payload differs. A differing payload under a seen key increments a conflict counter on the dedupe row and logs a code (never the payload); it does **not** raise, because a notification discrepancy must not fail a retried business step. The dedupe row outlives the event row (`dedupe_ttl`, §21) |
+| **Rejections (raise, rolling back the producer's transaction)** | unknown event name; unsupported `schema_version`; an unknown, missing or wrongly typed envelope or payload field; a merchant mismatch; `p_sequence` < 0 |
+| **Tests (CI)** | *Positive:* a producer definer function enqueues (P10's functions in P10's suite once they exist; until then a P12 harness definer function stands in) and the row, dedupe key and clear `subject_ref` and `sequence` are as expected. *Negative:* the worker role, `alphakolect_app`, `alphakolect_readonly`, a fresh role and `PUBLIC` each get `permission denied` calling it directly, and through `SET ROLE`. *Catalogue:* `proacl` has only the owner; `prosecdef`; `proowner` is the migrator; the `search_path` is fixed. *Behaviour:* RC-1 to RC-7 (§19.5); a merchant mismatch; a rollback of the producer leaves no event and no dedupe row; a duplicate key with a different payload returns the first id and counts a conflict. *Lock order:* the guard shows 27 last in every producer. *Static:* each producer calls it only with its own event names (§19.6 item 5) |
 
 ## 7. Security and privacy
 
@@ -944,7 +961,7 @@ Adding a row to this registry is a **reviewed change** touching `jobs.event_type
 
 **Content requirements (P10 §3, kept):** the exact amount in naira and the billing date; a suspension notice states total owed and months owed, says nothing is owed beyond what is shown, points to the Subscription page and carries no wallet account number or balance; a held month is never described as the business's fault; a restore notice confirms access and nothing else; a reversal notice names the invoice and says it is owed again; no wallet balance, no other business's name, no figure not on an invoice. P10's owner reviews every template before it ships.
 
-**Ordering (P10's answer to Q8):** `charge.upcoming` < `invoice.issued` < `invoice.paid` / `invoice.waived` / `invoice.held`; a `charge.reversed` supersedes the `invoice.paid` of the **same `charge_seq`**; a later charge has a higher `charge_seq`; suspension events order by `suspension_seq`. P12 applies this **from the event rows alone**, because the relay reads no tenant table. P12 therefore adds a producer-supplied, non-hashed **`subject_ref`** and integer **`sequence`** to `jobs.enqueue_event`, held in the clear on the outbox row (an invoice reference such as `merchant_id:billing_on`, and `charge_seq` or `suspension_seq`), so supersession needs no payload parsing.
+**Ordering (P10's answer to Q8):** `charge.upcoming` < `invoice.issued` < `invoice.paid` / `invoice.waived` / `invoice.held`; a `charge.reversed` supersedes the `invoice.paid` of the **same `charge_seq`**; a later charge has a higher `charge_seq`; suspension events order by `suspension_seq`. P12 applies this **from the event rows alone**, because the relay reads no tenant table. P12 therefore adds a producer-supplied, non-hashed **`subject_ref`** and integer **`sequence`** to `jobs.enqueue_event`, held in the clear on the outbox row (P10's `subject_ref` and its `sequence`, §19.6), so supersession needs no payload parsing.
 
 **P12 mechanics these rows rely on (stated so P10 can check them):** written by P10's function in the same transaction through `jobs.enqueue_event` (P12 publishes it; P10's functions are granted EXECUTE by the role matrix, D-07); the dedupe key is P10's and is stored durably (§21); unknown payload keys are rejected by the allow-list, so P10's payload fields enter the catalog with it; a rolled-back or retried charge emits nothing a second time (P10's rule, proved by P10's tests and by RC-2 and RC-4); these events are never an audit record and are purged on P12's schedule; until P12's interface exists no billing notification is sent.
 
@@ -986,56 +1003,21 @@ One suite, run in CI against the real database and the stand-in provider, that e
 
 Each producer's own suite (P10, P11, P7) must show that a **retried business step** produces the same deduplication key (RC-4's precondition) and that a **rolled-back step** produces no event (RC-2's converse). P14 validates the producer-consumer contract across lanes.
 
-### 19.6 The shared envelope table (register §10.3, CF-16)
+### 19.6 The shared envelope table (register §10.3, CF-16; confirmed against P10's §5)
 
-One table that P10 and P12 agree for **every** billing event. **Everything marked "proposed" is P12's proposal and is not agreed until P10 confirms it in its registry**; P12's test that wrong types are rejected is written only against the confirmed types.
+**One table.** P10's registry now carries the envelope table proposed for CF-16 (`BILLING_EVENT_REGISTRY.md` §5, `655b168`; last change to that file `8acdb88`). **P12 adopts it as the single shared table, unchanged**: P12's `jobs.event_types` catalog migration encodes P10's envelope, payload field names, types, nullability, required against optional, enumerations (`price_band`: `1-3`, `4-6`, `7-10`, `11-20`, `21+`; `reason_code` for `invoice.held`: `faults`, `reversed`, `integrity`; for `invoice.waived`: optional, `exempt`), and kobo range (1 to 9007199254740991) **verbatim**, and any difference between the catalog and P10's table is a defect found by a test that reads both. P12's earlier proposed types are withdrawn. This section records only what P12 confirms, corrects or adds. The names of the producing functions are P10's (§5 of its registry): `billing.warn_upcoming`, `billing.run_business`, `billing.settle_merchant`, `billing.record_fault`, `billing.reverse_charge`, `billing.set_exemption`.
 
-**Envelope (every event, set by the producer's call to `jobs.enqueue_event`):**
+**Confirmed from P10's table:** the envelope fields `event_name`, `schema_version` (accepted: `1` only), `subject_ref` (`invoice:<merchant_id>:<billing_on>` or `merchant:<merchant_id>`), `sequence` (integer ≥ 0, ordered within one `subject_ref`, no clock), `dedupe_key` (prefixed by the event name, stable across retries), `occurred_on` (date, WAT, from `util.wat_date()`), `payload`; unknown fields in the envelope or payload **rejected at enqueue**, ignored by consumers; the event id assigned by the outbox, never supplied.
 
-| Field | Type | Null | Rule |
-|---|---|---|---|
-| `event_type` | text, `<domain>.<subject>.<event>.v<N>` | no | must exist in `jobs.event_types`; unknown name rejected (RC-2) |
-| `merchant_id` | uuid | no for tenant events | taken from the producer's row, never an argument the caller chooses freely |
-| `dedupe_key` | text | no | the producer's key (§19.3), stable across retries |
-| `subject_ref` | text | no | cleartext, not hashed: an invoice is `<merchant_id>:<billing_on>`; a business is `<merchant_id>` |
-| `sequence` | integer ≥ 1 | yes | cleartext: `charge_seq` for `invoice.paid`, `invoice.held`, `charge.reversed`; `suspension_seq` for `subscription.suspended`, `subscription.restored`; **null** for `charge.upcoming`, `invoice.issued`, `invoice.waived` |
-| `payload` | jsonb | no | exactly the fields below; **an unknown producer field is rejected at enqueue**, a missing required field is rejected, a wrong type is rejected (RC-6, RC-7); **consumers ignore unknown fields** and may reject an unknown version |
-| accepted versions | `v1` only | | a new shape is a new version added to the catalog by a reviewed change |
-| event id | uuid (UUIDv7) | no | assigned by the outbox; **never supplied by the producer** |
+**P12's use of `sequence` (replaces §19.3's earlier wording):** a pending delivery is dropped as `superseded` when an event with a **higher `sequence` exists for the same `subject_ref`**. P10's ranks give exactly P10's order: `upcoming` (10) is superseded by `issued` (20), `issued` by `paid`, `waived` or `held` (30), `paid` by `reversed` (40) of the same charge; a `restored` (`2n`) is never delivered after a later `suspended` (`2n+1`). `paid`, `waived` and `held` share rank 30 and do not supersede each other. P12 stores `subject_ref` and `sequence` in the clear on the outbox row (§19.3), so this is decided from event rows alone.
 
-**Payload fields, exact types (proposed; dates are `YYYY-MM-DD` WAT strings, amounts are integer kobo, keys snake_case):**
+**Corrections and additions by P12:**
 
-| Event | Field | Type | Required | Null |
-|---|---|---|---|---|
-| `billing.charge.upcoming.v1` | `merchant_id` | uuid | yes | no |
-| | `billing_on` | date | yes | no |
-| | `price_band` | text, one of the band codes P10 lists | yes | no |
-| | `agents_estimate` | integer ≥ 0 | yes | no |
-| | `price_minor` | bigint ≥ 0 | **yes** | **yes, null exactly when `awaiting_price` is true** (P10-N2) |
-| | `awaiting_price` | boolean | yes | no |
-| `billing.invoice.issued.v1` | `merchant_id`, `billing_on` | as above | yes | no |
-| | `price_list_version` | integer ≥ 1 (**type to be confirmed by P10**) | yes | no |
-| | `price_band` | text | yes | no |
-| | `agents_counted` | integer ≥ 0 | yes | no |
-| | `price_minor` | bigint ≥ 0 | yes | no |
-| `billing.invoice.paid.v1` | the `issued` fields plus `paid_on` | date | yes | no |
-| | `charge_seq` | integer ≥ 1 | yes (P10-N1) | no |
-| `billing.subscription.suspended.v1` | `merchant_id` | uuid | yes | no |
-| | `suspension_seq` | integer ≥ 1 | yes | no |
-| | `total_owed_minor` | bigint ≥ 0 | yes | no |
-| | `months_owed` | integer ≥ 1 | yes | no |
-| `billing.subscription.restored.v1` | `merchant_id`, `suspension_seq` | uuid, integer ≥ 1 | yes | no |
-| `billing.invoice.held.v1` | `merchant_id`, `billing_on` | as above | yes | no |
-| | `reason_code` | text, one of the codes P10 lists | yes | no |
-| | `charge_seq` | integer ≥ 1 | yes (P10-N1) | no |
-| `billing.charge.reversed.v1` | `merchant_id`, `billing_on` | as above | yes | no |
-| | `amount_minor` | bigint > 0 | yes | no |
-| | `charge_seq` | integer ≥ 1 | yes (P10-N1) | no |
-| `billing.invoice.waived.v1` | `merchant_id`, `billing_on` | as above | yes | no |
-
-**Producer function and EXECUTE.** The producer is a **P10 definer function** (owned by the migrator) that calls `jobs.enqueue_event(...)` as its last statement (lock category 27, §5.1). **P10 names each function** (name pending P10); the EXECUTE on `jobs.enqueue_event` is held by the owner path only, consistent with §20.1: **no runtime role is granted it**. P10's functions are listed in the matrix's P10 rows; `jobs.enqueue_event`'s `proacl` holds no `PUBLIC` entry. A producer that is not a listed definer function is refused by privilege. A test proves a runtime role and `alphakolect_app` are refused, and that each P10 function can enqueue only its own eight types (the catalog row names the allowed producer).
-
-**P12's own events** (§19.1) follow the same envelope; their payload types are in the P12 catalog migration and are listed in the build step's first commit.
+1. **The enqueue signature changes** to carry P10's envelope: `jobs.enqueue_event(p_event_name text, p_schema_version integer, p_merchant_id uuid, p_subject_ref text, p_sequence integer, p_dedupe_key text, p_occurred_on date, p_payload jsonb)` (§6.5). `p_sequence` is **not null** (P12's own events use 0).
+2. **`merchant_id` appears twice** (argument and payload); the function rejects a mismatch.
+3. **P10's answers close P12's questions** P10-N1 (`charge_seq` is now in the paid, held and reversed payloads), N2 (`price_minor` null exactly when `awaiting_price`), N3 (the `reason_code` list). P10-N4 (supersession of `upcoming`) is answered by the rank rule above. P10-N5 (permissions in `main`'s catalog) and P10-N6 (priority class) stay open.
+4. **A risk P12 records for P10 (new, P10-N7).** A rejected enqueue fails the producer's transaction (P10's §5: "nothing is half emitted"). That is the reviewer's rule and P12 keeps it, but it means **a catalog that lags a producer's enumerations fails a charge in production**, for example a new price band added in P10's price list. Mitigation proposed: an enumeration changes in the **same reviewed migration** as the catalog row, and P10 supplies a test that reads its price-band and reason-code enumerations and compares them with the catalog.
+5. **Per-producer restriction is a static check, not a database privilege.** The functions that call `jobs.enqueue_event` are all migrator-owned definer functions, so the database sees the same caller for each; PostgreSQL gives the callee no identity of the calling function. The earlier claim that "each P10 function can enqueue only its own eight types" was **a statement P12 cannot enforce at run time and is withdrawn**. The control is a static check in the guard suite that reads each producer function's definition (`pg_get_functiondef`, as the lock analysis does) and fails the build if it calls `jobs.enqueue_event` with an event name other than its own row in P10's producer table (§19.6 above) or in the P12 catalog.
 
 ### 19.7 P11 and the platform runtime (questions, not accepted)
 

@@ -894,7 +894,7 @@ P10 owns what a billing event means; P12 persists and delivers; P15 runs deliver
 
 ### 23.4 Suspension (D-05)
 
-Semantics and the operation-category table are in `SUSPENSION_SEMANTICS.md`: business-wide; API and jobs; default fail closed (blocked, or deferred); the next operation boundary; in-flight transactions complete; money arriving is never blocked; what a suspended business may read. **Rev 9 §8's rule that every operation of every lane gains `x-while-suspended` is amended:** the extension is **not required of other lanes until the table is approved and published**, and the registry's build check turns on only then. **Open point O-1 for the reviewer:** suspension state lives in billing's table, not P4's status (P4's holds only `pending_verification`, `active`, `deactivated`); the semantics document explains why and offers the alternative.
+Semantics and the operation-category table are in `SUSPENSION_SEMANTICS.md`: business-wide; API and jobs; default fail closed (blocked, or deferred); the next operation boundary; in-flight transactions complete; money arriving is never blocked; what a suspended business may read. **Rev 9 §8's rule that every operation of every lane gains `x-while-suspended` is amended:** the extension is **not required of other lanes until the table is approved and published**, and the registry's build check turns on only then. **Open point O-1 for the reviewer:** suspension state lives in billing's table, not P4's status (P4's holds only `pending_verification`, `active`, `deactivated`); the semantics document explains why and offers the alternative. **[O-1 answered in §23.10: the state is one tenancy restriction record; billing's state is its cause.]**
 
 ### 23.5 Account 1100 and P9-35 (D-08)
 

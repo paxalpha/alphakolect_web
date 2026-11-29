@@ -694,6 +694,7 @@ The owner's questions are put in **plain language, with tick boxes, in `docs/bus
 
 | Rev | Date | Change |
 |---|---|---|
+| 3 | 2026-11-29 | Applies the cross-phase decisions (`CROSS_PHASE_DECISIONS.md` at `3965061`): D-11 integration proposal rewritten as a later, parent-owned step; D-01 billing limit temporary and per workload; D-02 and D-07 role and runtime matrix written (`P15_ROLE_RUNTIME_MATRIX.md`), role name not approved; D-10 restore and replay procedure (§8.9); pin record and no re-pin (§2); HV-6 |
 | 2 | 2026-11-28 | Adds §20 (dependency classification, integration proposal, worker ownership, shared services) and §21 (hostile validation) at the parent's and reviewer's request; amends M11 ownership and adds M15 |
 | 1 | 2026-11-28 | First complete draft, written from the recovery of §2 at P9 `7a80448` and this branch at `3957d98` |
 

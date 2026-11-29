@@ -313,7 +313,8 @@ Conventions (TARGET_ARCHITECTURE §19, as P9 follows): snake_case, UUIDv7 keys, 
 
 | Schema | Table | Holds | Tenant | Written by |
 |---|---|---|---|---|
-| `jobs` | `event_types` | the closed catalog: type, payload allow-list, owning module | — | migration only |
+| `jobs` | `event_types` | the closed catalog: name, version, envelope and payload field types, `superseded_by`, owning module |
+| `jobs` | `subject_sequences` | `subject_ref`, `last_sequence`: the dense per-subject sequence (§6.5) | — | migration only |
 | `jobs` | `outbox_events` | `id`, `event_type`, `merchant_id` (null for platform), `payload` (allow-listed), `dedupe_key`, `state` (`pending`, `dispatched`, `dead`), `attempts`, `lease_until`, `due_at`, `error_code`, timestamps; unique `(event_type, dedupe_key)` | RLS | `enqueue_event` (app); worker functions |
 | `jobs` | `schedules` | task, cadence, `next_run_at`, `lease_until`, `last_result`, `last_run_at` | — | migration seeds; worker functions |
 | `notifications` | `deliveries` | `id`, `event_id`, `rule_id`, `recipient` (identity id, or an address for pre-account mail), `channel` (`in_app`, `email`), `template_id`, `template_version`, `params` (allow-listed), `state` (`pending`, `sending`, `sent`, `delivered`, `rejected`, `unknown`, `bounced`, `dead`), `attempts`, `lease_until`, `provider_message_id`, `error_code`, `max_age_at`; unique `(event_id, rule_id, recipient)` | RLS | dispatcher function; worker functions; the webhook function |
@@ -352,7 +353,7 @@ The project's lock-order guard (`packages/db/test/support/lock-analysis.ts`, P5 
 | **24** | documents: `documents.documents` | **P12** |
 | **25** | support: `support.tickets`, `support.messages`, `support.message_attachments`, `support.announcements`, `support.faqs` | **P12** |
 | **26** | schedules and relay state: `jobs.schedules`, `jobs.relay_state` | **P12** |
-| **27** | outbox ingress and dedupe keys: `jobs.outbox_events`, `jobs.dedupe_keys`. **The highest any producer reaches; every producer enqueues last** | **P12** |
+| **27** | outbox ingress and dedupe keys: `jobs.subject_sequences`, `jobs.dedupe_keys`, `jobs.outbox_events` (in that order within 27). **The highest any producer reaches; every producer enqueues last** | **P12** |
 | **28** | delivery side: `notifications.deliveries`, `notifications.notifications`, `notifications.suppressions`, `notifications.provider_events` | **P12** |
 
 **Within 22, in this order:** tiers, tier versions, requests, request items, subject tiers, usage (**the day row, then the month row**), reservations.
@@ -1014,14 +1015,15 @@ Each producer's own suite (P10, P11, P7) must show that a **retried business ste
 
 **Confirmed from P10's table:** the envelope fields `event_name`, `schema_version` (accepted: `1` only), `subject_ref` (`invoice:<merchant_id>:<billing_on>` or `merchant:<merchant_id>`), `sequence` (integer ≥ 0, ordered within one `subject_ref`, no clock), `dedupe_key` (prefixed by the event name, stable across retries), `occurred_on` (date, WAT, from `util.wat_date()`), `payload`; unknown fields in the envelope or payload **rejected at enqueue**, ignored by consumers; the event id assigned by the outbox, never supplied.
 
-**P12's use of `sequence` (replaces §19.3's earlier wording):** a pending delivery is dropped as `superseded` when an event with a **higher `sequence` exists for the same `subject_ref`**. P10's ranks give exactly P10's order: `upcoming` (10) is superseded by `issued` (20), `issued` by `paid`, `waived` or `held` (30), `paid` by `reversed` (40) of the same charge; a `restored` (`2n`) is never delivered after a later `suspended` (`2n+1`). `paid`, `waived` and `held` share rank 30 and do not supersede each other. P12 stores `subject_ref` and `sequence` in the clear on the outbox row (§19.3), so this is decided from event rows alone.
+**P12's use of `sequence` (replaces the earlier wording; see §6.5):** P12 requires a **dense per-subject sequence** (`last + 1`, first event 1, allocated by the producer under its subject-row lock) and decides supersession from the **catalog** (`jobs.event_types.superseded_by`) with the rule "a pending delivery is dropped as `superseded` when an event of a listed name with a higher sequence exists for the same `subject_ref`". **P10's rank-encoded `sequence` (`(charge_seq - 1) * 100 + rank`, and `2n-1` and `2n` for suspension) is not accepted**: it has gaps by design, which a verified sequence cannot allow, and it regresses on a reversal (`charge.reversed` is rank 40 and the `invoice.held` it causes is rank 30 for the same `charge_seq`). P10's supersession lists are kept and move into the catalog. P12 stores `subject_ref` and `sequence` in the clear on the outbox row (§19.3).
 
 **Corrections and additions by P12:**
 
-1. **The enqueue signature changes** to carry P10's envelope: `jobs.enqueue_event(p_event_name text, p_schema_version integer, p_merchant_id uuid, p_subject_ref text, p_sequence integer, p_dedupe_key text, p_occurred_on date, p_payload jsonb)` (§6.5). `p_sequence` is **not null** (P12's own events use 0).
+1. **The enqueue signature changes** to carry P10's envelope: the eight arguments of §6.5, with `p_event_name` written **without** the `.vN` suffix and `p_schema_version` separate (a version is never encoded twice, X-01), and `p_sequence` a dense per-subject integer starting at 1 (P12's own events use the same rule).
 2. **`merchant_id` appears twice** (argument and payload); the function rejects a mismatch.
 3. **P10's answers close P12's questions** P10-N1 (`charge_seq` is now in the paid, held and reversed payloads), N2 (`price_minor` null exactly when `awaiting_price`), N3 (the `reason_code` list). P10-N4 (supersession of `upcoming`) is answered by the rank rule above. P10-N5 (permissions in `main`'s catalog) and P10-N6 (priority class) stay open.
 4. **A risk P12 records for P10 (new, P10-N7).** A rejected enqueue fails the producer's transaction (P10's §5: "nothing is half emitted"). That is the reviewer's rule and P12 keeps it, but it means **a catalog that lags a producer's enumerations fails a charge in production**, for example a new price band added in P10's price list. Mitigation proposed: an enumeration changes in the **same reviewed migration** as the catalog row, and P10 supplies a test that reads its price-band and reason-code enumerations and compares them with the catalog.
+4a. **Two more questions to P10 (P10-N8, P10-N9).** P10-N8: the envelope writes `event_name` as `billing.invoice.paid.v1` beside `schema_version = 1`, which encodes the version twice; the name argument is to be `billing.invoice.paid`. P10-N9: P10's rank-encoded sequence is not accepted (gaps by design, and a regress on reversal then held); P10 is asked to allocate a dense per-subject sequence under its own subject-row lock (the business, invoice or period row it already locks) and to state that for each of its six functions.
 5. **Per-producer restriction is a static check, not a database privilege.** The functions that call `jobs.enqueue_event` are all migrator-owned definer functions, so the database sees the same caller for each; PostgreSQL gives the callee no identity of the calling function. The earlier claim that "each P10 function can enqueue only its own eight types" was **a statement P12 cannot enforce at run time and is withdrawn**. The control is a static check in the guard suite that reads each producer function's definition (`pg_get_functiondef`, as the lock analysis does) and fails the build if it calls `jobs.enqueue_event` with an event name other than its own row in P10's producer table (§19.6 above) or in the P12 catalog.
 
 ### 19.7 P11 and the platform runtime (questions, not accepted)
@@ -1094,7 +1096,7 @@ For P15's matrix rows. All are `SECURITY DEFINER`, owned by the migrator, fixed 
 
 | Function | Caller | Grant | Lock category | State change | Purpose |
 |---|---|---|---|---|---|
-| `jobs.enqueue_event(…)` (§6.5) | producers' definer functions only | none (owner path) | 27, last | yes | write an outbox event and its dedupe key |
+| `jobs.enqueue_event(…)` (§6.5) | producers' definer functions only | none (owner path) | 27, last | yes | write an outbox event, its dedupe key and its sequence |
 | `jobs.claim_events(p_limit integer, p_lease_seconds integer)` | platform runtime | platform runtime | 27 (`SKIP LOCKED`, one row) | yes (lease) | claim a due event; refuses while the relay is held or the epoch differs |
 | `jobs.record_event_dispatched(p_event_id uuid, p_lease_token uuid, p_deliveries jsonb)` | platform runtime | platform runtime | 27 then 28 | yes | create the deliveries and mark the event dispatched, atomically |
 | `jobs.claim_deliveries(p_limit integer, p_lease_seconds integer)` | platform runtime | platform runtime | 28 (`SKIP LOCKED`) | yes (lease) | claim a due delivery |

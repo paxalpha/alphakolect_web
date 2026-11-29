@@ -937,6 +937,19 @@ Each producer's own suite (P10, P11, P7) must show that a **retried business ste
 
 **Until the matrix exists:** P12's migrations create the functions and **grant them to no runtime role**; tests call them through the migrator or a test-only role created by the test harness, never through `alphakolect_worker`. The first grant is a small reviewed commit after the matrix is approved.
 
+### 20.1 The three limit functions, exactly (CF-02, register §8.2)
+
+For P15's matrix. Schema, names and parameter types are proposed by P12 and fixed once P9 agrees the hook (§18); return shapes are in §18.1. **All three: `SECURITY DEFINER`, owned by the migrator, fixed `search_path`, `REVOKE ALL … FROM PUBLIC`, language plpgsql.**
+
+| Function (schema-qualified, with parameter types) | Intended caller | Business purpose | Required privilege | Sensitive data | Modifies state | Why the payments runtime needs it | How the privilege is tested |
+|---|---|---|---|---|---|---|---|
+| `kyc.decide_outflow(p_merchant_id uuid, p_operation_class text, p_amount_minor bigint, p_order_ref text)` | P9's order creation, inside its own transaction | decide whether an outflow is within the business's tier limits and reserve the amount in one atomic step | `EXECUTE` on this function only; no table privilege | the business's tier, limits and use (business-confidential financial data; **no personal data**) | **yes**: writes a reservation and the usage row | the limits policy must be evaluated by the backend payment operation before an order exists (D-04); the check and reservation cannot be separated from order creation | positive: the caller role executes it; negative: no other runtime role, `PUBLIC`, the API role (unless the matrix names it) or the readonly role can |
+| `kyc.settle_outflow(p_order_ref text, p_outcome text)` | P9's order-completion path | turn a reservation into use (succeeded) or release it (failed or cancelled); idempotent on `p_order_ref` | `EXECUTE` on this function only | order reference, amount (no personal data) | **yes**: updates the reservation and usage | only P9 knows an order's fate (§18.3); an unsettled reservation would hold headroom for ever | as above |
+| `kyc.record_inflow(p_merchant_id uuid, p_amount_minor bigint, p_balance_after_minor bigint, p_event_ref text)` | P9's credit-confirmation path | record a confirmed deposit against the business's inflow limits and flag it past a limit; **never refuses**; idempotent on `p_event_ref` | `EXECUTE` on this function only | amount, balance after (business financial data; no personal data) | **yes**: writes usage; may set `over_limit`; enqueues `kyc.limit.exceeded.v1` | the credit is P9's (D-04, §8.4 of the register); only P9 sees the confirmed event and the balance it defines | as above |
+
+**One question P12 cannot settle alone (to P9 and P15).** If P9's hook is called **from inside P9's own `SECURITY DEFINER` functions** (`payments.create_order`, the completion and credit functions, which run as their owner), then **no runtime role needs `EXECUTE` on these three at all**, and the least-privilege answer is that the matrix grants them to *no* runtime role. Only if a payments **runtime** role calls them directly does that role need `EXECUTE`, on exactly the functions it calls. P12 recommends the nested form, so the matrix lists these rows with "granted to: none directly" unless P9's contract says otherwise. P12 will not grant before the matrix is approved (§20), and will test whichever the matrix says.
+
+The read `kyc.policy_status(p_merchant_id uuid)` (§18.1) is not in the payments runtime's list: it is granted to the API role, which answers business and platform reads.
 
 ## 21. Durable deduplication, and a restore that must not replay sent mail (revision 3, decision D-10)
 

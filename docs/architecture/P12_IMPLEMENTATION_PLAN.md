@@ -939,3 +939,13 @@ A pin is a reviewed baseline, not the newest SHA. **P12 re-pins only to heads th
 | P11 | `63a8b79`, no plan | none yet | planning-only | P11's plan | the parent |
 | P15 role matrix | not yet written | the runtime identity (§20) | implementation-required for any grant | the matrix | P15 |
 
+### 22.3 Revision 3 log
+
+| What changed | Decision |
+|---|---|
+| P12 no longer edits `create_order` or the credit path; policy contract and contract double (§18); step 12 removed; G8, AC11, Q-R3, §11.2, §16 revised | D-04 |
+| Relay grants name no role and are made only after the matrix (§20; §4.1, §5, §16 text revised) | D-02, D-07 |
+| Event registry and naming convention, billing rows left to P10 (§19) | D-03 |
+| Durable deduplication, its lifetime, and restore without replay (§21); purge-reminder logic owned by P12, transport by P15 (§20) | D-10 |
+| Operations listed for suspension classification, none marked (§22.1) | D-05 |
+| Pins stated; none moved (§22.2) | register §5 |

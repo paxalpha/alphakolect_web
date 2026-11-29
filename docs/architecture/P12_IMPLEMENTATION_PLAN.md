@@ -591,6 +591,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 - Any provider's or storage's actual features (A1, A2).
 - Whether P5's Part 2 retention design touches the notification or document tables (nothing in P5's plan names them; to be confirmed at the first migration review).
 - The P11 branch carries no plan yet, so loan documents and loan notifications are listed as needs, not read requirements.
+- **CF-03, not P12's and not understood:** on head `f2f28b5` attempt 1 of run 46228214842 failed `apps/api/test/locks/transaction-classes.test.ts` (`lock-analysis.ts:452`, a function definition read as null) and attempt 2 passed. P12 changed only documents. The root cause is **unconfirmed**; the register (§8.6) assigns it to the lock analysis's owner through P14. P12 does not treat a green re-run as an explanation, does not skip or weaken the test, and its own new database tests must not share mutable function state with it (they run against the same disposable database: a P12 migration must not drop or replace a function another suite reads).
 - Local test runs: none. Nothing in this plan has been run; CI on this PR covers format, lint, typecheck, the existing tests, build, the contract check and the secret scan against these documents only.
 
 ### 15.3 Revision log
@@ -601,6 +602,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | 2 | 2026-11-28 | §16 cross-phase architecture (every dependency classified planning-only or implementation-required, ownership of shared services) and §17 hostile validation with AC17, both at the parent's and reviewer's request |
 | 3 | 2026-11-29 | Orders from `CROSS_PHASE_DECISIONS.md` (`3965061`): D-04, D-02, D-07, D-03, D-10, D-05; §18 to §22; see §22.3 |
 | 3a | 2026-11-29 | §19.3 and §19.4: P10's billing events and the mismatches found; P12 event names adopt P10's form |
+| 3b | 2026-11-29 | Second reviewer assessment (register §8, `ec9c131`): canonical event convention restored and every event given the full field set (§19); P10's names kept with structure-correct forms asked (§19.3, §19.4); registry contract tests (§19.5); the three limit functions by exact name (§20.1); confirmation of no edit of `payments` (§18.8); suspension state per O-1 (§22.1); CF-03 noted (§15.2) |
 
 
 ## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)
@@ -1014,7 +1016,7 @@ A pin is a reviewed baseline, not the newest SHA. **P12 re-pins only to heads th
 | Upstream | Commit relied on | Relied on | Class | Would invalidate it | How P12 is told |
 |---|---|---|---|---|---|
 | `main` (the branch base) | `031e4db` | P0 to P8 and TransactPay P9 as built: worker entry point, lease pattern, P5 catalogs and tests, identity and tenancy | implementation-required (steps 1 to 11) | any change to those on `main` | the parent's re-pin message |
-| Cross-phase decisions | `3965061` on `origin/feat/p9-paystack` (`CROSS_PHASE_DECISIONS.md`) | D-01 to D-11, the ownership rules, the work orders | planning-only | a revised register | the parent |
+| Cross-phase decisions | `ec9c131` on `origin/feat/p9-paystack` (`CROSS_PHASE_DECISIONS.md`, §8 added; `3965061` was the first version relied on) | D-01 to D-11, the ownership rules, the work orders | planning-only | a revised register | the parent |
 | P9 Paystack | `7a80448` as read in revision 1, **not re-pinned** | the signed-webhook pattern, the switches, the identity gate | planning-only | the published hook and dependency contract (not yet published) | the parent; P9's contract |
 | P10 | `ee42e1d` as read in revision 1, **stale** (the register says P10's head is `a87efbf`, which this lane has not read) | which notifications P10 needs | planning-only | P10's registry rows and suspension table | the parent; **no re-pin until the reviewer has seen the head** |
 | P10 billing event registry | `7104662` on `origin/feat/p10-billing-paystack`, file `docs/architecture/BILLING_EVENT_REGISTRY.md` | the eight billing events and their dedupe identities (§19.3) | planning-only | P10's answers to §19.4 or a revised registry | the parent. **Read, not a re-pin**: whether the reviewer has seen this head is not known to this lane |

@@ -33,3 +33,19 @@
 - A restore notice confirms access is back and nothing else; a reversal notice names the invoice and states it is owed again.
 - No notice includes a wallet balance, another business's name, or a figure not on an invoice.
 - Wording is reviewed by P10's owner before a template ships; P12 does not invent billing language.
+
+## 4. Answers to P12's questions (P12 plan §19.4, P10-Q1 to Q9; P12 head `813f67e`)
+
+| # | P12's question | P10's answer |
+|---|---|---|
+| Q1 | Is the naming convention final for every domain? | **The convention is the project's, set by the reviewer (CF-01): `<domain>.<subject>.<event>.vN`.** It supersedes P10's first draft, which P12 had adopted. Rename map in §1. P11 follows the same rule |
+| Q2 | `invoice.issued` carries `version` but its identity is `merchant_id` + `billing_on` only; a re-issue would be suppressed | An invoice is never re-issued: a period row is immutable once written (plan §5.1), so one invoice per `(merchant_id, billing_on)`. The field was ambiguous, not the identity: it is the **price list's** version, renamed `price_list_version` |
+| Q3 | A business suspended, restored, then suspended again for the same invoice date would not be told twice | Possible (for example after a reversal or a lifted exemption). **The identity now carries `suspension_seq`**, a per-business count held on the restriction record, so each suspension and its restore are distinct and stable across retries |
+| Q4 | Payload key style | **snake_case**, as the codebase (`awaiting_price`, `price_minor`, `paid_on`) |
+| Q5 | Recipients | The business notices (`upcoming`, `issued`, `paid`, `suspended`, `restored`, `reversed`, `waived`) go to the **owner and to staff holding `merchant.subscription.read`**. `invoice.held` goes to **platform staff holding `platform.billing.read`**. **No new permission is needed** |
+| Q6 | Does P13 read events? | **No.** P13 reads billing **state** through the API; the outbox is not a read path for a page |
+| Q7 | Are outbox events audit records? | **No.** Outbox events are never an audit record and are purged on P12's schedule; billing's audit events stay in P5's catalog |
+| Q8 | The order among one invoice's events | `charge.upcoming` < `invoice.issued` < `invoice.paid` or `invoice.waived` or `invoice.held`. A `charge.reversed` supersedes the `invoice.paid` of the **same `charge_seq`** and returns the invoice to held; a later charge has a higher `charge_seq`, which starts a new chain. Suspension events order by `suspension_seq` |
+| Q9 | Do `total owed` and `months owed` appear on the invoice? | **Yes, both** are on the Subscription and invoices pages (total of the non-held months, held months shown apart), so a template may state them |
+
+**P12's classification questions (its §22.1)** are answered in `SUSPENSION_SEMANTICS.md` §4.

@@ -1215,3 +1215,88 @@ disbursement's footprint (§8.3); under **A** they stay. The reviewer should see
 is yes"); §13's "Write-off, if the owner answers Q10 no" row; §19's "Q7's second option" (not chosen); the plan header's
 "unanswered". Each is marked in place.
 
+
+## 23. Revision 8: the reviewer's verdict on the package (register §10 at `cc71cea`)
+
+Source: `CROSS_PHASE_DECISIONS.md` §10 and `CROSS_PHASE_REVIEW_PACKAGE.md` §1 on `feat/p9-paystack` (read with `git show`,
+2026-11-29). The reviewer classed P11 **B/C**; none of the four items below changes the design. **Q4 stays blocked on the
+owner; this revision chooses nothing on it (§22.2).** Docs only.
+
+### 23.1 (CF-14) Lock categories 20 and 21 stand; re-checked against the §10.1 map and P12's current head
+
+The register's §10.1 map is the single source until the guard's own map is edited by reviewed change:
+
+| Category | Owner | P11 |
+|---|---|---|
+| 18 payments · 19 billing | P9 · P10 | never taken by P11 |
+| **20 loans · 21 investments** | **P11** | **ours; unchanged** |
+| 22 limits and policy · 23 restriction rows · 24 documents · 25 support · 26 schedules and relay · 27 outbox ingress ("the highest any producer reaches; every producer enqueues last") · 28 delivery | P12 / P10 / P12 … | never taken by P11 (§23.2) |
+
+**P12's current head** is `1c1d6dfc9b5178aea79f4dc5332ec3b3a00c5392` (the package's pin; the branch tip I read on 2026-11-29 is
+the same). Its plan **still uses the old numbering** (22 limits, **23 documents**, **26 outbox ingress**), so P12 has **not yet
+renumbered** to the §10.1 map; the collision on 23 with P10 is therefore still present at that head, **not mine**. Nothing in
+P12's plan at that head uses 20 or 21. P11's categories stand under both the old and the §10.1 numbering. As the register
+says, a category map is not a substitute for the guard passing on the branch tips, and the guard is not evidence until P-25
+is understood: **A2 stays "confirmed by documents, not by the guard"**.
+
+### 23.2 (CF-16) Does P11 produce any P12 outbox event? **None yet.**
+
+**P11 produces no P12 outbox event in this plan.** It never calls `jobs.enqueue_event` and takes **no** category 27. Its
+only outward signals are the activity-record events of §7.3 (written atomically in the same transaction by the audit
+catalog, not by the outbox) and the `overdue` read. **P12 can drop P11 from its producer list** (its plan §4 says P10's and
+P11's events, including "loan decisions", are "added by their lanes"; none is added now). *No footprint ends at 27 for P11.*
+
+If a later reviewed change adds one (a loan became overdue; an investment matured; a loan decision), it is a **separate
+change with its own plan revision**, and its footprint would be stated then in the form the register requires: the
+existing footprint of §8.3 followed by the producer's enqueue, `… 14, 16, 20|21, +15, 27`, with `subject_ref` and `sequence`
+supplied by P11, exact payload types, unknown fields rejected at enqueue, and the producer's EXECUTE on `jobs.enqueue_event`
+named in P15's matrix. None of that is written now, so none can be wrong.
+
+P12's registered `loan_supporting_document` (disabled; "P11's lane enables it by its own review") is **not enabled here**; P11
+has no document feature (§1).
+
+### 23.3 (CF-18) The repayments endpoint: the strict S5 stands; my recommendation is to split it
+
+**In force until the reviewer rules:** `POST …/loans/{loanId}/repayments` is **one operation classified S5**. That is a
+**safe refusal, and it may not be the right business rule**: a suspended business could not record cash it has **already
+received** (the reviewer's CF-18).
+
+**Recommendation to the reviewer — split by source into two operations, each classified and tested:**
+
+| Operation | Source | Proposed class | Why | Test (CI) |
+|---|---|---|---|---|
+| `POST …/loans/{loanId}/repayments` (**cash received and recorded**) | cash at the office, already handed over | **S6**, inbound money and its bookkeeping, *continues* while suspended | the money is already in the business's hands; refusing the record leaves a customer's payment unrecorded and the books wrong; it posts `loan.repaid_cash` + interest earned and moves no customer wallet | a restricted business records a cash repayment: accepted, entries posted, `1300` falls; the same call from a customer or agent audience: `403`; replay idempotent |
+| `POST …/loans/{loanId}/repayments/from-savings` (**savings-funded**) | Collection or Target Savings wallet | **S5**, customer-visible money movement initiated by the business, *refused* (defer) | it **moves a customer's wallet** on the business's decision | a restricted business: refused with the S5 outcome, **no entry, no wallet change**; unrestricted: as §5.2 |
+
+**What this needs from P10, stated plainly:** P10's table describes S6 as "not an API operation of the business". A staff
+member recording a receipt **is** an API operation. The split is therefore sound only if P10's table says so for a
+*staff-recorded receipt of money already received* (and which restriction outcome it returns). P11 does **not** assume it; if the
+reviewer rules the other way, the two operations stay and **both** are S5 (the safe default), or the single endpoint remains.
+
+Counts if the split is accepted (from §7.1 and §21.2): **32** merchant operations — 11 S3 reads, 16 S4 writes, **4 S5**
+(disburse, repay from savings, fund an investment, withdraw an investment), **1 S6** (cash repayment) — plus the staff
+`maturity` command (S8) and 4 customer reads (S10). Reversing a cash repayment stays S4 (a correction, not a receipt).
+
+### 23.4 (CF-13) Pins refreshed to the package's heads; which documents are not in this tree
+
+The package's §1 heads (read from GitHub by the parent on 2026-11-29). **None of these is in this branch.** Rows marked **relied**
+are what P11's plan uses; the rest are listed so nothing is assumed:
+
+| PR / lane | Exact head | Relied on by P11 | Class |
+|---|---|---|---|
+| #13 P9 | `ae3e7cf35b4219171385ef76cc0070478e022119` (package); **tip now `cc71cea9932b82b5cdb9204a4c68dc59db8fca93`**, a later documents-only commit | the register (§9, §10) and `P9_CROSS_PHASE_CONTRACT.md`, whose row for P11 reads *planning-only* and *May read `payments.receipts` classification only through P9's functions*: **P11 reads no payments object** | planning-only |
+| #14 P10 | `3cec97d1eeb227aad7d3b8ff3ad28ae662326a3e` | `util.wat_date`, `util.wat_midnight` (§12), `SUSPENSION_SEMANTICS.md`, `BILLING_EVENT_REGISTRY.md` | WAT functions **implementation-required (b)**; the rest planning-only |
+| #15 P11 | this branch (base `main` `031e4db`) | — | — |
+| #16 P12 | `1c1d6dfc9b5178aea79f4dc5332ec3b3a00c5392` | the lock categories (§23.1) and the event catalog (§23.2) | planning-only |
+| #17 P13 | `397b3cb8be1fc43ee5afd5ffde54becdf84bd3a9` | consumes P11's contracts later | none |
+| #18 P14 | `8ce7f8beb8365dec5500d030f5333b97a68545a3` | the parity report later | none |
+| #19 P15 | `67f2e96e601c396701d8806c2ad61e5354ba1e5a` | `P15_ROLE_RUNTIME_MATRIX.md`: its rows 41 and 124 already list "P11's maturity-posting function" with no grant (consistent with §20.3) | planning-only |
+
+**Documents the plan cites that are *not in this tree* (only on the named branch):** on `feat/p9-paystack` —
+`CROSS_PHASE_DECISIONS.md`, `CROSS_PHASE_REVIEW_PACKAGE.md`, `P9_CROSS_PHASE_CONTRACT.md`, `P9_IMPLEMENTATION_PLAN.md` rev 8,
+`P9_PAYOUT_DEPENDENCY_RECORD.md`; on `feat/p10-billing-paystack` — `P10_IMPLEMENTATION_PLAN.md`,
+`P10_IMPLEMENTATION_PLAN_REV9.md`, `SUSPENSION_SEMANTICS.md`, `BILLING_EVENT_REGISTRY.md`, `P10_OWNER_SUSPENSION_ACCESS.md`;
+on `feat/p12-platform-services` — `P12_IMPLEMENTATION_PLAN.md`; on `feat/p15-infrastructure` — `P15_ROLE_RUNTIME_MATRIX.md`.
+**Code in none of them is on this branch**; `main` holds only the TransactPay-era P9. The branch structure is unchanged and
+nothing is rebased or merged by this lane. The earlier pins of §12 and §20.6 (`7a80448`, `ee42e1d`) are **replaced by this table**.
+

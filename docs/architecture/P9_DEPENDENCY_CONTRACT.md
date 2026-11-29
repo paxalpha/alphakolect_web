@@ -306,3 +306,17 @@ The check stays read-only, prints no password or connection detail, runs per env
 | P6 | `20261023000100_ledger_core` (accounts and templates P9 uses) | 1100, 2290, 4100, 5100, templates | implementation | a chart change by P6 |
 
 P9 depends on no other lane's code. It depends on P6 for the posting core and chart, P5 and P4 for sessions, permissions and tenancy status, and P15 and P14 only for operating and verifying the worker, as `P9_HOSTILE_VALIDATION.md` §6 states. **Downstream lanes re-pin only to a head the reviewer has seen**, and say so in the commit that re-pins.
+
+
+## 9. Nested lock footprints P9 declares (CF-14)
+
+**Status: `planned`. Nothing in `lock-plan.ts` has changed; the entries below are declared here, as the register's §10.1 asks the owner of the calling function to do, and go into `lock-plan.ts` only with the code, after authorization.** The category map is the register's §10.1 (18 payments, 19 billing, 20 loans, 21 investments, **22 limits and policy `kyc.*`**, 23 restriction rows, 24 documents, 25 support, 26 schedules and relay state, **27 outbox ingress and dedupe keys, the highest any producer reaches**, 28 delivery). Locks are taken in ascending category. For the ledger categories I use the guard's own (12 idempotency claim, 14 balance projections, 15 journal entries, 16 customer, 18 payments).
+
+| Function | In `lock-plan.ts` today **[V, `packages/db/test/support/lock-plan.ts`, head `cc71cea`]** | Declared footprint, planned | What adds the new categories |
+|---|---|---|---|
+| `payments.create_order` | `planned: ['+18']` (one contested insert into `payment_orders`) | **18, then 22**, then the contested insert `+18` last (L3) | `kyc.decide_outflow` (P12) locks the business's usage row inside this transaction (P12's D7). The exact tokens and modes are set by running the guard on the branch tips |
+| `payments.record_order` (order completion) | `['14:NKU', '18:NKU', '+15']` | **14, 18, then 22**, then `+15` | `kyc.settle_outflow` settles the reservation under the usage row |
+| `payments.record_event` (a confirmed deposit) | `['14:NKU', '18:NKU', '18:W', '+15', '+18']` | **14, 18, then 22**, then `+15` and `+18`, and **27 last, only when an inflow that exceeds a limit enqueues** an event | `kyc.record_inflow` updates the usage row; `jobs.enqueue_event` (P12) takes 27, the highest, last |
+| `payments.claim_*`, `store_event`, `record_finding` | unchanged | unchanged; none calls `kyc` or enqueues | |
+
+**Differences I could not reconcile, stated rather than hidden.** (1) The register's order for `record_event` reads "12 to 15, 18, 22, then 27". **The plan at `cc71cea` shows no category 12 for `record_event`**; I have taken 14, 15 and 18 from the guard and not added 12. If the reviewer expects the idempotency claim (12), that is a question about the deposit's key, which P9 holds as a unique index on `(provider, provider_tx_id)`, not as a ledger claim. (2) The `+18` contested insert stays last per the guard's L3, which means 22 is taken **before** the insert; the register says "18 then 22", and the two agree only if 18 means the rows read and locked before the insert. Neither is proven by anything I ran. **The guard is not run here (tests run in CI only), and it is not treated as evidence until P-25 is understood (register §10).** The lock-plan edit, the migration and its test come after an authorization that does not exist.

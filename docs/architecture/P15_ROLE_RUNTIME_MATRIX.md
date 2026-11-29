@@ -140,21 +140,22 @@ The signatures below are **those P12 gave**, as recorded in the register (§10.2
 
 **Until every row above is present, effective grants cannot be claimed to equal the approved ones.** Equality is the final assertion of the per-role check (§7.2), and a check cannot assert equality with a list that is missing the API's grants beyond payments, readonly's full function and table list, the migrator, the operator, P12's `jobs.*`, P10's billing functions and P11's maturity function. This matrix is a draft, **not complete**, and no statement in it that a role holds only its listed functions is a verified control.
 
-## 4B. The WAT functions: PUBLIC EXECUTE against this matrix's rule (CF-15, CF-04)
+## 4B. The WAT functions (P10 revision 9, CF-04, CF-15): no PUBLIC EXECUTE
 
-**The conflict.** P10 proposes `PUBLIC` EXECUTE on the West Africa Time (WAT) date and time functions it adds (P10's plan, as the register reports it, §10.2 [U]; this lane has not read the migration, which does not yet exist). This matrix's rule is that **PUBLIC holds no EXECUTE on any function the migrator creates**, so that every grant is explicit and the per-role check can assert equality (`database.sql` makes EXECUTE opt-in through default privileges [V]). The two cannot both stand.
+**Corrected from P10's revision 9** (`docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md`, last changed at `655b16893d39346c1e32f3ab9ad65460bb50fd9c`, PR #14; §23.12 and §23.13 CF-15) [V: read in this lane by `git show`]. An earlier draft of this section described a conflict over PUBLIC EXECUTE and a possible exception list. **That description is stale and is withdrawn:** P10 withdrew its PUBLIC proposal, and this matrix keeps its rule that PUBLIC holds no EXECUTE on any function the migrator creates.
 
-**Where it is decided.** In **this matrix**, not by P10 (the reviewer's order). CF-04 (the WAT functions) is approved with conditions: P10 implements; the migration is reviewed and present on the integration base before any dependent migration; P11 and P12 write none of their own; a clean install applies it first; boundary tests run against the real functions [U, `CROSS_PHASE_DECISIONS.md` §10].
+| Function (schema.name(args)) | Volatility | Security context | `search_path` | Reads tables or takes locks | EXECUTE |
+|---|---|---|---|---|---|
+| `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date` | **`STABLE`** (not `IMMUTABLE`: the default `now()` is read at call time) | `SECURITY INVOKER` | pinned to `pg_catalog, pg_temp` | no table, no lock | **none to PUBLIC** (`REVOKE ALL … FROM PUBLIC`); no login role |
+| `util.wat_midnight(p_date date) RETURNS timestamptz` | **`IMMUTABLE`** (the only one) | `SECURITY INVOKER` | pinned to `pg_catalog, pg_temp` | no table, no lock | **none to PUBLIC**; no login role |
 
-**The two ways to resolve it, and the recommendation [R]:**
+**Explicit grants P10 lists: none.** P10's words (§23.13 CF-15): "Who needs them: nobody directly. Every caller in this plan is a `SECURITY DEFINER` function owned by the same migrator that owns" the two functions, so the definer's privileges apply and **no grant is required for billing**, and "P11's and P12's definer functions are the same". Any lane that needs an invoker-rights or application-role call (P10's example: a read the API role makes outside a definer function) **lists the role and the function in this matrix, and it is recorded as a reviewed exception**; P10 does not add the grant itself. **No such exception exists today.**
 
-| Option | What it means | Effect on the check |
-|---|---|---|
-| **1. Explicit grants (recommended)** | P10 lists the WAT functions and the roles that need them; each is `REVOKE`d from PUBLIC and `GRANT`ed to exactly those roles (the API, and the payments and platform runtimes if their code calls them) | the rule holds without exception; each function gets a row in §4A with its principal |
-| 2. A reviewed exception | The WAT functions are `IMMUTABLE`, take no table access and touch no data, so PUBLIC EXECUTE is harmless in itself; the matrix records one named exception | the check carries a **named exception list** of function names, which a reviewer must approve each time it grows; any function not on the list still fails |
+**Tests (P10's, plus the matrix's):** positive: the function is reached through a billing function (and through any P11 or P12 definer function that uses it); negative: `alphakolect_app` and the worker roles cannot call either function directly; per-role check: neither appears in any login role's effective EXECUTE set; and `has_function_privilege('public', …)` is false.
 
-**Recommendation: option 1.** Pure functions still have to be callable by whichever login roles need them, a short explicit list costs nothing, and an exception list is exactly where a later, less innocent function would hide. **Until the project lead and the reviewer decide, the matrix records no exception, and the WAT functions are a missing row (§4A.4).** If a function is genuinely side-effect-free **and** inlined into SQL by the migrator's own definer functions, option 1 may need no runtime grant at all, which P10 must say.
+**One check this lane adds (not in P10's plan):** because the functions are `SECURITY INVOKER` and PUBLIC is revoked, **a column `DEFAULT`, a `CHECK` constraint, an index expression or a generated column that calls them runs with the *caller's* rights** and would fail for any role without EXECUTE. P10's guard test scans billing functions and migrations for inline time-zone expressions; the matrix asks that the same scan confirm **no table definition uses these two functions** (or else the using role is listed here as an explicit grant). Status: a request to P10, not yet confirmed.
 
+**Register entries:** the two rows in the table above are these functions' entries (principal: none, definer chain only). That no login role holds EXECUTE on either is an assertion of the per-role check.
 
 ## 5. Credentials per runtime
 

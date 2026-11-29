@@ -144,6 +144,37 @@ Each missing item has its own line. **"Missing" means there is no function-level
 
 **Until every row above is present, effective grants cannot be claimed to equal the approved ones.** Equality is the final assertion of the per-role check (§7.2), and a check cannot assert equality against a list that lacks the API's grants beyond payments, readonly's full list, the migrator, the operator, P12's `jobs.*`, P10's billing functions, P11's maturity function and the monitor. This matrix is a draft, **not complete**, and no statement in it that a role holds only its listed functions is a verified control.
 
+### 4A.5 P12's `jobs.*` and other platform functions: proposals from P12's plan [U]
+
+Taken from P12's plan at `a16f9f2`, §20.2 [V: read]. **Every row is a proposal**: the names and schemas are P12's "final here", the parameter lists are fixed only in each function's first migration commit, and the **role is the platform role, whose name is not approved**. All are `SECURITY DEFINER`, migrator-owned, fixed `search_path`, PUBLIC revoked [U: P12's statement; not yet verifiable in a tree]. **P12 grants none of them to `alphakolect_worker`.** For every row the test is the same triple: positive (the named principal succeeds), negative (every other login role is refused, directly and through `SET ROLE`) and effective-grants (the per-role check lists it for that principal only). Columns not repeated per row: sensitive data (recipient addresses, event payloads without personal detail, document and ticket state); why that runtime needs it (the platform runtime is the only process that relays, delivers and schedules).
+
+| # | Function (P12's parameters, proposed) | Principal (proposed) | Modifies state | Purpose |
+|---|---|---|---|---|
+| J1 | `jobs.claim_events(p_limit integer, p_lease_seconds integer)` | platform role | yes (lease) | claim a due event; refuses while the relay is held or the epoch differs |
+| J2 | `jobs.record_event_dispatched(p_event_id uuid, p_lease_token uuid, p_deliveries jsonb)` | platform role | yes | create deliveries and mark the event dispatched, atomically |
+| J3 | `jobs.claim_deliveries(p_limit integer, p_lease_seconds integer)` | platform role | yes (lease) | claim a due delivery |
+| J4 | `jobs.record_delivery_result(p_delivery_id uuid, p_lease_token uuid, p_outcome text, p_provider_message_id text, p_error_code text)` | platform role | yes | record accepted, rejected, unknown or dead; codes only |
+| J5 | `jobs.claim_schedule(p_lease_seconds integer)` | platform role | yes (lease) | claim a due scheduled task |
+| J6 | `jobs.record_schedule_run(p_task text, p_lease_token uuid, p_result text)` | platform role | yes | record a run and set the next |
+| J7 | `jobs.purge_terminal(p_batch integer)` | platform role | yes (deletes terminal rows only) | retention of outbox, delivery and expired notification rows |
+| J8 | `jobs.purge_dedupe_keys(p_batch integer)` | platform role | yes (deletes past `dedupe_ttl`) | retention of dedupe keys |
+| J9 | `jobs.relay_state()` | platform role; operator | no | read hold and epoch |
+| J10 | `jobs.relay_hold(p_reason text)`, `jobs.relay_release(p_epoch bigint)` | **operator only** | yes | hold the relay after a restore and release it (plan §8.9) |
+| J11 | `jobs.reconcile_after_restore(p_restored_to timestamptz, p_sent_keys jsonb)` | **operator only** | yes | re-create dedupe keys and mark deliveries sent from the sent-key log |
+| J12 | `jobs.relay_health()`, `jobs.requeue_delivery(p_delivery_id uuid)` | `alphakolect_app` (platform-staff routes) | no / yes (audited) | the operations page and re-queueing a dead delivery |
+| J13 | `jobs.purge_reminder_state()` | platform role | no | the state the purge reminder and its two alerts derive from (P12 owns the logic; P15 only the transport) |
+| N1 | `notifications.resolve_recipients(p_event_id uuid)` | platform role | no | recipients for the permission a rule names; takes the business from the event row |
+| D1 | `documents.claim_validation(p_limit integer, p_lease_seconds integer)`, `documents.record_validation(p_document_id uuid, p_lease_token uuid, p_result jsonb)` | platform role | yes | validate and promote or reject an upload |
+| D2 | `documents.claim_erasure(p_limit integer, p_lease_seconds integer)`, `documents.record_erased(p_document_id uuid, p_lease_token uuid)` | platform role | yes | delete an object and mark the row erased (needs the storage credential) |
+| D3 | `documents.expire_uploads(p_batch integer)` | platform role | yes | expire stale uploads |
+| S1 | `support.close_resolved(p_batch integer)` | platform role | yes | close tickets 14 WAT days after resolved |
+| S2 | `support.fan_out_announcement(p_announcement_id uuid, p_batch integer)` | platform role | yes | bounded, batched announcement events |
+| **X-06 rows** | `kyc.recheck_usage(p_batch integer)`, `kyc.release_stale_reviews(p_batch integer)` | **no direct role grant**: reached only through a **narrow definer-owned scheduler entry point** (name and owner for P12 to state) | no / yes | compare usage with reservations; return an idle review to the queue |
+
+**X-06 conflict to resolve (decision X-06, `CROSS_PHASE_DECISIONS.md` §12.2):** P12's §20.2 still lists `kyc.recheck_usage` and `kyc.release_stale_reviews` among the functions the platform runtime executes directly. The register says no runtime role receives direct EXECUTE on the `kyc` schema; they run through a scheduler entry point. **The matrix follows the register**: the platform role is denied every `kyc.*` function and must reach these two only through the named entry point. The register asks the same pattern of every scheduler and relay function: **P12 names the entry point, its owner, its caller and its grant**; until it does, the rows above for J5, J6 and the scheduled tasks are provisional.
+
+**The API-role functions of P12** (notification reads and mark-read, document upload request, completion and access issue, KYC request and review transitions and tier edits, support tickets, messages and announcements, `kyc.policy_status`) have **no names yet** ("fixed in each migration commit"); they are MISSING lines in §4A.4 until named. **Read-only role:** per P12 no `jobs.*`, `notifications.*`, `documents.*`, `kyc.*` or `support.*` function and no table in those schemas (a statement to test, not yet a verified fact).
+
 ## 4B. The WAT functions (P10 revision 9, CF-04, CF-15): no PUBLIC EXECUTE
 
 **Corrected from P10's revision 9** (`docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md`, last changed at `655b16893d39346c1e32f3ab9ad65460bb50fd9c`, PR #14; §23.12 and §23.13 CF-15) [V: read in this lane by `git show`]. An earlier draft of this section described a conflict over PUBLIC EXECUTE and a possible exception list. **That description is stale and is withdrawn:** P10 withdrew its PUBLIC proposal, and this matrix keeps its rule that PUBLIC holds no EXECUTE on any function the migrator creates.

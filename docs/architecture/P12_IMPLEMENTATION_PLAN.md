@@ -1,6 +1,6 @@
 # P12 implementation plan — platform services
 
-**Status: revision 2 (2026-11-28), a draft for the independent reviewer. No code exists and none starts until the reviewer rules and the project lead authorises implementation. Not approved for production or for any identity collection.**
+**Status: revision 3 (2026-11-29), a draft for the independent reviewer. No code exists and none starts until the reviewer rules and the project lead authorises implementation. Not approved for production or for any identity collection.**
 
 | | |
 |---|---|
@@ -599,6 +599,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 |---|---|---|
 | 1 | 2026-11-28 | First complete draft for the independent reviewer |
 | 2 | 2026-11-28 | §16 cross-phase architecture (every dependency classified planning-only or implementation-required, ownership of shared services) and §17 hostile validation with AC17, both at the parent's and reviewer's request |
+| 3 | 2026-11-29 | Orders from `CROSS_PHASE_DECISIONS.md` (`3965061`): D-04, D-02, D-07, D-03, D-10, D-05; §18 to §22; see §22.3 |
 
 
 ## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)

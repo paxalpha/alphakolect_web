@@ -58,6 +58,48 @@ Each lane writes its own rows in `infrastructure/worker-duties.md`; this table i
 
 **The rule every row obeys:** a function is executable by a role only if this document lists it for that role. PUBLIC has no EXECUTE on any function the migrator creates (`database.sql` default privileges) [V].
 
+## 4A. The function-level register (decision 8.2)
+
+**One row per function, with its full signature.** For every function: schema and name; the intended runtime; the database principal; the privilege required; the business purpose; the sensitive data it touches; whether it modifies state; why that runtime needs it; and how the privilege is tested. Signatures, behaviour and comments are **[V]** from `20261028000200_payments_functions` and `20261119000100_payments_provider_scoped_claims` at `7a80448`, which the parent confirms is an ancestor of the current P9 head `322135d` with documents-only differences (`CROSS_PHASE_DECISIONS.md` §8.5, [U] from the parent, not re-diffed here). Several were seen to be `SECURITY DEFINER` with a pinned `search_path` [V for those inspected; **[A] for the rest**: the check must verify it for all, as a row attribute]. **Privilege** is always `EXECUTE`; every function is `REVOKE`d from PUBLIC.
+
+**Testing, for every row:** *positive*, the principal calls the function and gets the documented outcome (the existing P9 suites do this for the worker's functions; P15's job I3 repeats it from the release image); *negative*, every other principal is refused with SQLSTATE 42501 (§7.1); *effective-grants*, the per-role check of §7 lists the principal's effective EXECUTE set and it equals this table. **The negative and effective-grant halves are not yet built (§7).**
+
+### 4A.1 The payments runtime: principal `alphakolect_worker`
+
+| # | Function (schema.name(args)) | Purpose | Sensitive data | Modifies state | Why the payments runtime needs it |
+|---|---|---|---|---|---|
+| W1 | `payments.request_wallets(text)` | Request a wallet for every active business that has none; the alias is fixed per owner. Returns how many | business identity (alias source) | yes: inserts `live_wallets` rows | the worker's sweep (P9-8) |
+| W2 | `payments.claim_wallets(integer, integer, text)` | Lease the wallets due for creation to this worker, for one provider; the token fences the lease | wallet and business ids | yes: lease columns | the worker creates the account at the provider |
+| W3 | `payments.record_wallet_created(uuid, uuid, text, text, text, text)` | Record the account the provider created (or already had) | **account number and name, bank** | yes: sets the wallet active | the answer of W2's provider call |
+| W4 | `payments.record_wallet_failed(uuid, uuid, text, integer)` | Record a refusal or unknown outcome; retry later with growing delay, `failed` after the maximum | error text from the provider (may carry detail) | yes: attempts, delay, state | the worker's retry path |
+| W5 | `payments.claim_events(integer, integer, text)` | Lease the stored notifications due for checking, for one provider | **raw provider event bodies and headers** (payer details, A7) | yes: lease columns | the worker confirms each event with the provider |
+| W6 | `payments.record_event(uuid, uuid, boolean, text, text, bigint, text, text, timestamptz, …)` | Record what the provider says the transaction is, and **credit** a matching wallet's business once, keyed by the provider reference | **transaction amounts, account numbers; posts to the ledger** | **yes: ledger entries and receipts** | the only path by which a confirmed deposit becomes a credit. **The most sensitive function the worker holds** |
+| W7 | `payments.claim_orders(integer, integer, text)` | Lease payment orders due; a `created` order becomes `unknown` as it is claimed, so a worker that dies after sending leaves it to be looked up, not sent twice | order amounts, destination references | yes: lease and state | the worker sends or looks up orders |
+| W8 | `payments.record_order(uuid, uuid, text, text, text, text)` | Record what the provider said about an unfinished order; success posts the order's template once, keyed by the order | amounts; **posts to the ledger on success** | **yes: ledger entries** | the answer of W7's provider call. Payouts are off in production (E17) so no order is sent today |
+| W9 | `payments.reconcile_wallets()` | Every active wallet with the balance of the account it mirrors (1100), for the reconciler | per-business balances | no (reads) | the reconciler compares them with Paystack's balance |
+| W10 | `payments.record_finding(text, uuid, bigint, bigint)` | Keep a difference between provider and books open for the platform team; update if seen again | balances | yes: `reconciliation_findings` | the reconciler's output |
+
+**Also on this principal, proposed and not granted** (§4A.3 and §4A.4): P12's three `kyc.*` functions [U]; the event-redaction function (plan §12) [proposal]. **Nothing else.**
+
+### 4A.2 The API: principal `alphakolect_app` (payments functions only)
+
+The API's grants in identity, tenancy, audit, customers, ledger and other schemas belong to the phases that own them and are **not yet in this register** (§4A.4). For `payments`:
+
+| # | Function | Purpose | Sensitive data | Modifies state | Why the API needs it |
+|---|---|---|---|---|---|
+| A1 | `payments.store_event(text, jsonb, text, text)` | Store a notification exactly as received, before acknowledging it; the reference is a lead only | **raw body and headers** (it writes them; the API cannot read them back) | yes: inserts a `provider_events` row | the webhook route, after the signature is checked (P9-15) |
+| A2 | `payments.merchant_wallet(uuid)` | The business's wallet: account, name, bank, balance, "being set up" | account number, balance | no | `GET /v1/merchant/wallet` |
+| A3 | `payments.list_receipts(uuid, boolean, integer, timestamptz, …)` | A page of money received, filtered by classified or not | amounts, payer references | no | the business's receipts screen |
+| A4 | `payments.classify_receipt(uuid, uuid, uuid, text, text, text, text)` | Record what money received was for (Dr 2290 / Cr a business account) | amounts; **posts to the ledger**; client address and user agent passed for the audit | **yes** | the business classifies a receipt |
+| A5 | `payments.request_platform_wallet(uuid, text, text, text, text)` | The super admin requests the Platform Live wallet (once) | platform identity | yes: one row | the platform wallet request (`platform.wallet.create`) |
+| A6 | `payments.platform_list_wallets(uuid, integer, timestamptz, uuid, …)` | Every Live wallet with its balance | all businesses' account numbers and balances; **a sensitive read, audited** | no | the platform team's view |
+| A7 | `payments.platform_list_findings(uuid, integer, boolean, …)` | Reconciliation differences | balances | no | the platform team's view |
+| A8 | `payments.platform_list_unmatched(uuid, integer, …)` | Provider transactions nobody's books hold, and those under review | transaction details | no | the platform team's view |
+| A9 | `payments.resolve_finding(uuid, uuid, text, text, text, text)` | A difference understood, with a note | note text | yes: closes a finding | a person resolves a finding |
+| A10 | `payments.resolve_unmatched(uuid, uuid, text, uuid, text, text, text, text)` | Credit unmatched money to a business's active wallet, or mark it returned or dismissed | amounts; **posts to the ledger** | **yes** | a person resolves unmatched money |
+
+Argument lists above are abbreviated where long; the check uses the full signature from `pg_proc`. The API has **no** privilege on any raw payments table (`REVOKE ALL … FROM alphakolect_app`, `…000100`) and **cannot execute W1–W10**.
+
 ## 5. Credentials per runtime
 
 | Credential | API | Payments | Platform | Migrate | Operator |

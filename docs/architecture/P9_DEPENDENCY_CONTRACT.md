@@ -521,3 +521,25 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 | **No credit when the fee data is invalid** | each invalid case through the worker and `record_event` | zero journal entries, zero receipts, a finding or a retry, never a credit |
 | Settlement | the net is credited as `pending` until settled (P9-35) | no ledger difference from the state |
 
+### 15.3 X-16: the range rule for amounts, and its test in three places
+
+**What each layer accepts today [V]:**
+
+| Layer | Rule today |
+|---|---|
+| Provider parser `kobo()` (`paystack-provider.ts`) | a JSON number that is a safe integer (at most 2^53 − 1, 9,007,199,254,740,991) and not negative; or a string matching `^\d{1,18}$` (**up to 18 digits, leading zeros allowed**) |
+| Wire contract `AmountMinor` (`packages/contracts/openapi/v1.json`) | a string matching `^(0\|[1-9][0-9]{0,18})$`: **up to 19 digits, no leading zero** |
+| SQL (`amount_minor bigint`) | at most **9,223,372,036,854,775,807** (19 digits) |
+
+**Two differences, and one fact the reference does not state.** The parser accepts 18 digits and the wire contract 19. **The wire contract's 19-digit pattern admits values from 9,223,372,036,854,775,808 to 9,999,999,999,999,999,999, which a `bigint` column cannot hold:** the wire contract alone would let an amount through that SQL rejects with an overflow error.
+
+**The rule P9 will align to.** The **wire contract is the reference for the form** (a non-negative decimal digit string, **no leading zeros**, at most 19 digits). **The effective upper bound is the largest `bigint`, 9,223,372,036,854,775,807**, in all three places. The wire contract does not state that bound; **I ask P2 and P6 to add it to the contract**, since P6 will own shared arithmetic and P9 will not decide a bound alone. For a JSON number P9 keeps the stricter safe-integer limit, because a larger number has already lost precision. Until P6 publishes the shared module, **P9 changes no code**.
+
+**Tests (CI, when authorized), in each place and across them:**
+
+| Place | Boundary tests |
+|---|---|
+| **Parser** | `0`, `"0"`; `"00"`, `"01"` (leading zero: refused once aligned); `-1`; `1.5`; `"1.0"`; 18, 19 and 20 digits; `9223372036854775807` (accepted); `9223372036854775808` (refused); `9999999999999999999` (refused); a number above 2^53 − 1 (refused) |
+| **TypeScript validation** (the contract schema and request validators) | the same strings, each accepted or refused identically, with the bound stated |
+| **SQL** | `bigint` maximum stored and read back exactly; maximum plus one rejected in `record_event`, `create_order` and the posting core, with a clear error and no partial write |
+| **Across all three (property-based)** | a random value in range round-trips through parser, validator and database unchanged; a random value out of range is refused **in every layer, never accepted by one and refused by another** |

@@ -339,6 +339,28 @@ P14's register (`CROSS_PHASE_PAIR_REGISTER.md` at P14's `feat/p14-validation`, s
 This is added to the plan's hostile validation as row **H-B6** (§21.3), owned by P4/P5 for the controls and by P15 for the runtime.
 
 
+### 7.4 The pooler mode assumed, and the startup identity checks (X-19, P14 H-33)
+
+**Assumed deployed mode: transaction pooling, if an external pooler is used at all.** The first release is also allowed to run with **no external pooler** (the API's own connection pool to the database), which needs no mode decision; this is the preferred starting point and the decision to add a pooler is P15's, recorded in the plan when made.
+
+**Why transaction mode and not another:**
+- **Statement mode is rejected.** It ends the server connection's association after each statement, so the transaction-local tenant setting (`set_config('app.merchant_id', …, true)`) set in one statement is gone before the next, and a multi-statement transaction cannot be held. That would leave tenant row-level security either unset (no rows) or, worse, inherited by another tenant's request.
+- **Session mode** keeps one server connection for a client's whole session; it is safe for the tenant setting if every setting is transaction-local, but it **gives no pooling benefit** for many short API requests, which is the only reason to add a pooler. It remains the fallback and is tested.
+- **Transaction mode** keeps one server connection for the duration of a transaction, so a **transaction-local** setting is correct and is cleared at commit or rollback, and a connection returned to the pool carries no tenant. **It requires that no code relies on session state.**
+
+**Evidence this lane has [V by search, not by test]:** in `apps/api/src` and the migrations every `set_config(` call that was found passes `true` (transaction-local), and no session-level advisory lock (`pg_advisory_lock`, `pg_try_advisory_lock`) is taken in application code (they appear only in test support). **Not yet checked [A]:** session-level `SET` statements, `LISTEN`/`NOTIFY`, temporary tables, and prepared statements named by the driver; each is incompatible with transaction pooling and each must be searched for and tested before the mode is final. The pooler and mode that are **deployed** are the ones tested (condition 1 of §7.3).
+
+**Startup identity checks (every process, before it serves or claims anything).** Each refuses to start, naming what is wrong and never a credential, unless **all** hold for its own connection:
+1. `current_user` **and** `session_user` equal the role that runtime expects (API: `alphakolect_app`; payments runtime: `alphakolect_worker`; platform runtime: its role once named);
+2. the role has **no `BYPASSRLS`** and is not a superuser;
+3. the role **owns no object** (no row in `pg_class`, `pg_proc` or `pg_namespace` with it as owner), so row security cannot be bypassed as an owner;
+4. the role is a member of **no role** and no role is a member of it;
+5. the connection is **TLS** where the environment requires it;
+6. for the API, the worker's connection string is **absent** (existing production rule); for a worker, the API's secrets are absent (plan §5.3);
+7. for a connection through a pooler, a **round-trip probe**: inside one transaction the process sets a probe value with `set_config(…, true)`, reads it back, and in the next transaction confirms it is unset.
+
+The checks are tested in CI with a role-attribute mutation (grant `BYPASSRLS`; make the role an owner; connect as the wrong role) and, for item 7, through a pooler container in each mode (statement mode must fail the probe). They are the same controls as plan H-F10 and H-B6.
+
 ## 8. Rotation and revocation
 
 | Event | What happens | Proof |
@@ -348,9 +370,19 @@ This is added to the plan's hostile validation as row **H-B6** (§21.3), owned b
 | A runtime is retired | `REVOKE` its functions, `ALTER ROLE … NOLOGIN`, remove its env file and secret entries; the check then expects the role locked | check variant |
 | A duty moves from one runtime to another | a reviewed change to §3 and §4 first, then the grants, then the registry, in that order | review |
 
-## 9. Open points
+## 9. Open points: what P15 needs decided
 
-- **Q-L10 (project lead):** the platform role's name, and whether it is approved at all after the matrix review.
-- P12 must list the exact `jobs.*` functions and say which role calls each; its plan grants them to `alphakolect_worker`, which D-02 says it must revise.
-- Whether the API sends mail directly (today, after commit) or only through the outbox once P12 exists decides whether the API keeps `SMTP_URL`.
-- The monitor's counts-only function (plan §9.1 M4, M5) needs its own row once approved.
+The platform role's **name stays unapproved**. To finish the matrix P15 needs these decisions, each from the person named:
+
+| # | Decision | From | Why it blocks |
+|---|---|---|---|
+| **Q-L10** | Approve a second runtime role at all (D-02 approved the principle) and its **name**; until then the matrix says `<platform-role>` | project lead (the parent's register) | P12's grants, the provisioning and the per-role check name it |
+| **Q-M2** | The **operator principal**: the migrator (as the audit purge uses today) or a dedicated narrow role that holds only `jobs.relay_hold`, `relay_release`, `reconcile_after_restore` and `relay_state` | project lead | the restore procedure (§8.9) and P12's operator-only functions need an identity; the migrator is too powerful for them |
+| **Q-M3** | The **scheduler entry points** (X-06): name, owner, caller and grant for the entry point(s) that reach `kyc.recheck_usage`, `kyc.release_stale_reviews` and the other scheduled functions | P12 | the platform role may not hold direct `kyc.*` EXECUTE |
+| **Q-M4** | Whether the **API keeps `SMTP_URL`** (sends mail directly after commit, as today) or only enqueues through the outbox | P12 / project lead | the API's credential row (§5) |
+| **Q-M5** | Whether the **platform runtime holds a storage credential** (P12's `documents.claim_erasure` deletes objects) | P12 | the platform runtime's credential row; a separate storage runtime is the alternative |
+| **Q-M6** | Whether **P11 is a producer** and which function matures an investment (X-07) | P11 | a MISSING row and a producer list entry |
+| **Q-M7** | P10's six billing function **signatures** and which runtime each uses | P10 | MISSING rows; P12's per-event-type producer list |
+| **Q-M8** | Whether the first release uses an **external pooler** (§7.4) | P15, with the project lead | the mode tests |
+
+Other open points carried over: P12 must state the exact `jobs.*` parameter lists in its migration commits; the monitor's counts-only function (plan §9.1 M4, M5) needs its own row once approved.

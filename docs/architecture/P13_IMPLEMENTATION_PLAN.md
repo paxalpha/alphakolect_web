@@ -1,6 +1,6 @@
 # P13 implementation plan — frontend
 
-**Status: revision 2, DRAFT for the independent reviewer (rev 1: 2026-11-28; rev 2: cross-phase decisions D-05 and D-09 applied, §17 and §18 added). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
+**Status: revision 3, DRAFT for the independent reviewer (rev 1: 2026-11-28; rev 2: cross-phase decisions D-05 and D-09 applied, §17 and §18 added; rev 3: 2026-11-30, pins re-made by path and last-change commit, §19). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
 
 | | |
 |---|---|
@@ -433,6 +433,9 @@ All must be shown by a CI run on the exact head, read and quoted. "Per module" c
 
 ## 10. Dependencies and pinned commits
 
+**Superseded in revision 3:** every SHA below that differs from the table in §19 is historical and is not relied on; §19 pins by path and last-change commit.
+
+
 Rule: a screen is built against a **commit**, not against a branch name. Each pin below is the SHA read on 2026-11-28; the pin is re-read and recorded in the port ledger when the module starts, and again when it is reported complete.
 
 | Dependency | What P13 needs | Pin (read 2026-11-28) | State |
@@ -584,6 +587,9 @@ Found while reading; none was waiting to be told. Each has an owner and what hap
 5. May implementation begin with P13.1 and P13.2 once authorised in writing, with the checkpoint structure of §11?
 
 ## 15. Cross-phase architecture review: dependency classes, contracts, artefacts, shared services, deployment
+
+**Superseded in revision 3:** every SHA below that differs from the table in §19 is historical and is not relied on; §19 pins by path and last-change commit.
+
 
 Added at the reviewer's request (via the parent, 2026-11-28). A pin (§10) records which version this plan relies on; it does **not** put that code on this branch. `feat/p13-frontend` branches from `main` (`031e4db`) and has no P9-Paystack, P10, P11 or P12 commit. This section does not change the branch structure.
 
@@ -848,6 +854,9 @@ Decision D-05: P10 owns the semantics and publishes a classification by operatio
 Until then the web: shows no suspended state, writes no suspension code, treats any unexpected 403 as an ordinary refusal (§17.4), and adds nothing to any manifest entry about suspension. When P10 publishes, the web follows the table exactly: an operation classified "allowed while suspended" is not hidden by the web, and one classified restricted is shown as restricted from the API's refusal, not from a client flag. A missing classification fails closed: the web shows the operation as unavailable and the lane raises it with P10. The middleware never decides suspension (§5.5).
 
 ## 18. Cross-phase decisions applied, and pins
+
+**Superseded in revision 3:** every SHA below that differs from the table in §19 is historical and is not relied on; §19 pins by path and last-change commit.
+
 
 Source: `docs/architecture/CROSS_PHASE_DECISIONS.md` on `feat/p9-paystack` at `3965061` (read with `git show`; it is not on this branch). Status of every decision there: adopted as recommended, subject to the reviewer's confirmation and the lead's right to overturn. This plan follows them without reading them as an authorisation of anything.
 

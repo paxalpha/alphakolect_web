@@ -1,0 +1,7 @@
+P-25 run metadata (read 30 November 2026)
+
+run 46228214842: head f2f28b5e6f4d77ed7439321554d9e4db6981477d branch feat/p12-platform-services attempts now 2 latest conclusion success
+  attempt 1: failure, started 2026-11-29T05:13:40Z
+
+run 46232889157: head 1c1d6dfc9b5178aea79f4dc5332ec3b3a00c5392 branch feat/p12-platform-services attempts now 2 latest conclusion success
+  attempt 1: failure, started 2026-11-29T06:18:32Z

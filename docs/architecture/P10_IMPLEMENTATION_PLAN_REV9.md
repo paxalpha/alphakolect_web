@@ -491,7 +491,7 @@ The business's 1100 falls by A + F + D, as does Paystack's one balance, so the *
 
 **Activity events** (atomic; identifiers and amounts only): `billing.invoice_issued`, `billing.date_unbilled`, `billing.release_approved`, `billing.charge_requested` (a "pay now"), `billing.invoice_paid`, `billing.invoice_waived`, `billing.suspended`, `billing.restored`, `billing.charge_faulted`, `billing.charge_held`, `billing.hold_released`, `billing.charge_reversed`, `billing.prices_set`, `billing.prices_withdrawn`, `billing.custom_price_set`, `billing.switched`, `billing.exempted`, `billing.exemption_lifted`. Rev 8's `billing.charge_cancelled` and `payments.order_finding_recorded` are void. **Sensitive reads** are recorded once per page, as in P9. The P9 Live-wallet read (`GET /v1/merchant/wallet`) is declared allowed while suspended; this is a change to that route's declaration in the registry, not to its code or its database function.
 
-**Contracts.** `x-while-suspended` on every existing operation and every new one; the OpenAPI spec regenerated; CI's breaking-change check on the pull request.
+**Contracts.** `x-while-suspended` on every existing operation and every new one; the OpenAPI spec regenerated; CI's breaking-change check on the pull request. **[Amended by §23.4.]**
 
 ## 13. Tests
 

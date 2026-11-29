@@ -458,7 +458,7 @@ This is also the answer to a deposit reversed after a charge (H4): a person deci
 
 Owner Q9 **[O]**: the business bears the transfer fee and the stamp duty; its wallet is debited the amount, the fee and the stamp duty. P9 left the posting to P10 (P9-22, §16.4 item 8) and kept payouts **off**. The recovery review asked P10 to build the posting. **This plan designs it and builds only its ledger side, with payouts staying off**, because:
 
-- the merchant chart has **no account for provider charges** (`5100` there is the platform subscription, **[V]** `ledger_core`, line 84), so a payout's fee has nowhere to post. A new account and templates are needed;
+- the merchant chart has **no account for provider charges** (`5100` there is the platform subscription, **[V]** `ledger_core`, line 84), so a payout's fee has nowhere to post. A new account and templates are needed; **[Amended by §23.7: accounts and templates are submitted to P6.]**
 - there is **no payout path** in P9 or P10 to call them (`PAYSTACK_PAYOUTS` off, refused in production, P9-22), so they cannot be exercised end to end;
 - two P9 statements disagree about the *deposit* fee (§1, C9), and the payout posting should be written once that is settled.
 

@@ -92,6 +92,22 @@ A cell marked **no** is a test (plan §13 jobs I2 and I4), not an intention. Thi
 
 Test strategy (CI, plan §13 job I3): bootstrap and migrate a clean database; the check passes; then **mutate** (grant one extra function, a PUBLIC execute, a membership, a table privilege, a create right, revoke one required function) and require the check to fail each time with the right reason. P14 verifies a deployed environment's actual grants against this document. Changes to `worker-role.sql` and `roles.sql` are P9-area edits and go to the P9 lane as a reviewed contract change (plan §17).
 
+### 7.1 Negative tests this matrix implies
+
+Each test runs in CI (plan §13 job I3) against a migrated database, as the role named, through `has_function_privilege` **and** by actually calling the function, and expects a refusal (SQLSTATE 42501). The rule is one sentence: **each role is denied every function outside its own row.**
+
+| Role | Must be denied | Why it matters |
+|---|---|---|
+| `alphakolect_app` | all ten of the worker's `payments.*` functions; the three `kyc.*` functions [U]; every `jobs.*` function [U] | A flaw in the API must not fabricate a confirmed credit, decide a limit or release an outbox row |
+| `alphakolect_worker` (payments runtime) | every `alphakolect_app` function in `payments`, identity, tenancy, audit and other schemas; every `jobs.*` function [U]; **every `kyc.*` function except the three listed** [U]; every function in a schema no row names | The strongest runtime role must hold only what it needs |
+| `<platform-role>` [not approved] | every `payments.*` function; **all three `kyc.*` functions** [U]; every app function; every function in a schema no row names | The mail and notification runtime must never reach money or policy |
+| `alphakolect_readonly` | every function not on its own short list, and every raw table it has no grant on (`provider_events`) | Reporting must not write or read raw provider text |
+| PUBLIC | every function the migrator creates | Default privileges (`database.sql`) make EXECUTE opt-in |
+| Every role | any create right in any schema or the database; any membership either way; any table, view or sequence privilege not in its row | Existing checks, applied per role |
+
+Two further tests protect the matrix itself: **a function added by a later migration and granted to no row fails the check** (a lane cannot add a grant silently), and **the allowed list in the check is generated from or compared against this document's tables**, so the document and the database cannot drift apart unnoticed. A failed negative test is a finding (plan §21.9) and is never weakened.
+
+
 ## 8. Rotation and revocation
 
 | Event | What happens | Proof |

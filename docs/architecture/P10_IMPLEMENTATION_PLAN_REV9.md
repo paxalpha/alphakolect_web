@@ -1070,3 +1070,27 @@ Further tests: the result is identical when the session `TimeZone` is `UTC`, `Af
 | P6 ledger functions and charts | in `7a80448` | the posting core | **Yes** | (b) |
 
 **What would change this:** any P9 code change after `7a80448` (the impact assessment of §15.3); the approval of P9's contract; the reviewer re-pinning P10 to a head they name. P10 re-pins only to heads the reviewer has seen, in a commit that says so.
+
+### 23.14 The 30 November verdict applied (register §11 at `9e44a16`)
+
+**One exact `jobs.enqueue_event` contract (with P12; read at P12's plan `7c5c4f4`, path `docs/architecture/P12_IMPLEMENTATION_PLAN.md`, last changed at that commit).** What P12's plan says today, what P10 needs, and where they differ:
+
+| Item | P12's plan today **[V]** | P10's requirement, and the question where P12 is silent |
+|---|---|---|
+| **Schema-qualified signature** | `jobs.enqueue_event(event_type, merchant_id, payload jsonb, dedupe_key)`: four arguments | P10's envelope (`BILLING_EVENT_REGISTRY.md` §5) also carries `subject_ref`, `sequence`, `schema_version` and `occurred_on`. **Q1 to P12:** are they arguments (P10 proposes `jobs.enqueue_event(p_event_type text, p_merchant_id uuid, p_subject_ref text, p_sequence integer, p_payload jsonb, p_dedupe_key text) RETURNS TABLE(outcome text, event_id uuid)`, with `schema_version` carried in the type name and `occurred_on` in the payload), or derived? P10 does not assume |
+| **Owner** | P12 (migrator-owned definer function) | agreed |
+| **Intended caller** | the producer definer functions, "P10's billing functions" | P10's: `billing.warn_upcoming`, `run_business`, `settle_merchant`, `record_fault`, `reverse_charge`, `set_exemption` (registry §5, one event type each; **a function enqueues only its own types**, which P12's catalog row names as the allowed producer) |
+| **EXECUTE grant** | "no runtime role gets `EXECUTE`"; owner path only; no `PUBLIC` | agreed: P10's functions are definer functions owned by the migrator, so they run it as the owner; **P10 grants nothing**, and the worker and application roles hold none |
+| **Lock category and order** | category 27, last (P12 §5.1) | agreed: a producer takes 27 **after 23 and after every P10 category**; the enqueue is the last statement (§23.13) |
+| **Cannot enqueue for another tenant** | "`merchant_id` is taken from the session context for tenant events (the caller cannot name another business)"; elsewhere "taken from the producer's row" (§19.6 table) | **Q2 to P12:** the two statements differ, and a worker-run billing function has **no session context**. P10 passes `merchant_id` read from the business row the function holds under lock, never from a request. How does the enqueue refuse a `merchant_id` that is not the caller's subject? P10 suggests it checks that `subject_ref` embeds the same merchant id and that the type's catalog row allows the caller as producer |
+| **Duplicate event id** | not stated | The event id is assigned inside the outbox; P10 supplies none, so a producer cannot collide. **Q3:** confirm, and the id's generator (uuid v7) |
+| **Duplicate dedupe key** | unique `(event_type, dedupe_key)`; "the same business fact enqueued twice makes one event" | **Q4:** P10 requires the second call with the same payload to return `outcome = 'duplicate'` and the first `event_id`, **without error**; and the same key with a **different** payload to **raise** (an integrity fault, never silently dropped). Is that P12's behaviour? |
+| **Failure** | not stated | **Q5:** P10 requires that a rejected enqueue (unknown type, key outside the allow-list, wrong type, unknown field) **raises, failing the producer's transaction**, so no state change commits without its event |
+| **Sequence stored** | not stated | **Q6:** `sequence` is stored on the event row, because P12's supersession rule decides from event rows alone |
+| **Test** | "a runtime role and `alphakolect_app` are refused; each P10 function can enqueue only its own eight types" | agreed, and P10 owns these: **T1** a billing function enqueues inside its transaction and a rollback removes the event; **T2** the worker role and the application role calling `jobs.enqueue_event` directly are refused by privilege; **T3** a P10 function enqueueing another function's type is refused; **T4** an enqueue naming another tenant's `merchant_id` is refused; **T5** the duplicate-key outcomes of Q4; **T6** a malformed envelope raises and rolls back the producer |
+
+P10 states no more than this; every "Q" is a question to P12, answered by P12's plan or its owner, and none is assumed.
+
+**WAT functions: explicit grants and volatility (register §11 priority 2).** Confirmed from §23.12 and §23.13: **`util.wat_date` is `STABLE`; `util.wat_midnight` is `IMMUTABLE`** (P15's matrix wrongly described both as immutable and is being fixed there). **Explicit grants: none.** The migration revokes everything from `PUBLIC`; no role holds `EXECUTE` directly; every caller is a definer function owned by the same migrator. Any direct caller is a reviewed exception in P15's matrix, proposed by that lane, not granted by P10. A test reads `pg_proc` for the two volatilities and `proacl` for the absence of a `PUBLIC` entry and of any role entry.
+
+**Unsettled-funds charging (priority 4).** The reviewer says it is a recommendation, not policy. **The planning default is unchanged: no drawing on unsettled money** (alternative 3 of §23.13); P10's recommendation of alternative 2 remains a recommendation, and nothing is built on it.

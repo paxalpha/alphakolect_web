@@ -176,3 +176,16 @@ P12 gives the **exact schema-qualified names** of the three kyc functions the pa
 **Decision (parent, recommended option; for the reviewer's confirmation).** There is **one authoritative business restriction state**, in the tenancy domain that already owns the merchant's status (P4: `tenancy.set_merchant_status`), evaluated through the authorization path P5 owns (`tenancy.assert_authority`) and enforced by every domain through that path. **No domain keeps a contradictory copy.** A restriction is a record, not one universal Boolean: restriction id, business, **type** (billing, compliance, identity, risk, administrative, security), **scope** (which operation categories), status (active, lifted, expired), effective time, expiry, issuing authority (domain), audit reference.
 Origin is distinct from state: P10 originates *billing* restrictions (its billing lifecycle fact `suspended` is the cause; the restriction record is the state); compliance, identity and risk restrictions have their own origin authorities. A restricted business may still be allowed to read history, download statements, contact support, finish an identity review and receive system notices, as the operation-category table states. Default: an operation with no classification is **refused** (fail closed). Operations already queued are re-checked when they run, at the next operation boundary; in-flight transactions complete.
 **Work.** P10 aligns `SUSPENSION_SEMANTICS.md` to this; P5/P4 owners' functions are modified only by reviewed forward migration. Other lanes classify their operations after P10 publishes the aligned table.
+### 8.4 O-2 Internal transfers and "financial credit posting" (decision)
+
+**Decision.** P9 owns **external provider-originated credits** (a confirmed Paystack deposit) and the order and payout path, not every credit entry in the books. Classification:
+
+| Operation | Class | Owner of the operation |
+|---|---|---|
+| Paystack deposit confirmed and credited | external payment credit | P9 |
+| Internal transfer between two shares (the subscription book entry) | internal ledger transfer | the originating domain (P10), through the shared posting primitive |
+| Loan disbursement, investment maturity | domain financial posting | P11 |
+| Billing charge against an internal wallet | billing internal posting | P10 |
+| Payout to an external bank account | external payout | P9 |
+
+The shared ledger posting core and its accounting invariants are P6's; every domain posts through it with balanced entries; no domain adds a second posting mechanism. P9's ownership contract defines "financial credit posting" as the external class only. P10's request R3 is answered on this basis; P9 confirms it in its dependency contract.

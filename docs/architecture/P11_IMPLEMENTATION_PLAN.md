@@ -1371,3 +1371,58 @@ resolved on P12's side. Two small leftovers in P12's plan are **P12's to fix, no
 "are added by their lanes" (P11 adds none now), and P12 asks that the guard be run against the tips of `main` and the P9, P10 and
 P11 branches before any P12 migration (P11's branch carries no migration, so there is nothing of P11's for it to read).
 The guard has still **not** been run by this lane (§23.1).
+
+## 25. Revision 10: the way-forward (register §12 at `0d0341f`)
+
+Source: `CROSS_PHASE_DECISIONS.md` §12, items X-07, X-13, X-16, X-20, on `feat/p9-paystack` at `0d0341f0cab2e87be2233a79d094f3db20fe30b8`
+(read 2026-11-30). Docs only; **nothing is authorized to build**. Q4 and the suspended-business cash repayment stay with the owner.
+
+### 25.1 (X-07) The scheduler contract: P12 orchestrates, P11 owns the financial logic
+
+**The division.** P12's scheduler decides *when to call*; **P11 decides what is due, calculates it, and posts it.** P11 provides
+narrow definer entry points; P12 never reads or writes a P11 table, and P11 never reads P12's.
+
+| Question | Answer |
+|---|---|
+| **Who decides an instalment is due or overdue?** | **P11, in the database, at read time; no job decides it.** Due when `util.wat_date() >= due_date`; **overdue** when `now() >= util.wat_midnight(due_date + 1)` and `paid_minor < due_minor` (§21.1). Nothing is stored or flagged; a late or missed scheduler run therefore changes nothing |
+| **Who creates a due or overdue notification event?** | **Nobody. P11 publishes no event today** (§23.2), takes no category 27, and calls no `jobs.enqueue_event`. If P12 wants reminders it may ask (§25.1 requests R4); an event is then a reviewed change with its footprint stated, as the register requires |
+| **Who owns the maturity calculation?** | **P11.** The interest is computed once at approval (`interest_minor`, stored, never recomputed); maturity applies the stored amount. The *arithmetic* (rounding) is P6's shared function set (§25.3) |
+| **Who posts investment maturity?** | **P11**, through P6's posting core and the `investment.interest` template, inside its own definer function (§20.2, §5.7). P12 never posts |
+| **Which runtime triggers it?** | **P12's scheduler**, on the platform runtime, calling the two entry points below once per WAT day (at least; more often is harmless). Until the P15 role matrix and P12's scheduler exist, the staff command is the only caller (§20.3) |
+
+**The functions P11 will provide (names fixed now so P15 can add them; this supersedes the earlier single name `investments.mature_due`, §20.3):**
+
+| Function | Signature | Owner | Security | Grant path | Does |
+|---|---|---|---|---|---|
+| `investments.list_due_maturities` | `(p_limit integer DEFAULT 100) RETURNS TABLE(investment_id uuid)` | the migrator role | `SECURITY DEFINER`, `search_path` pinned, `PUBLIC` revoked | **no runtime role receives EXECUTE.** P12's definer scheduler entry point (owner path) calls it; if the matrix needs a grant it is the one P15 names for that owner path | Read-only: ids of `active` investments with `now() >= util.wat_midnight(matures_on)`, oldest first, no lock held. Names no merchant, customer or amount |
+| `investments.mature_investment` | `(p_investment_id uuid) RETURNS TABLE(outcome text, entry_id uuid)` | the migrator role | `SECURITY DEFINER`, `search_path` pinned, `PUBLIC` revoked | as above | Matures **one** investment in its own transaction; `outcome` ∈ `ok`, `already_matured`, `not_due`, `not_found`; actor is the system (`system:scheduler`) on the activity event, no session |
+| `investments.mature_now` (session) | `(p_session_id uuid, p_investment_id uuid) RETURNS TABLE(outcome text, entry_id uuid)` | the migrator role | `SECURITY DEFINER`; checks `investments.approve` and branch scope | the API's application role (as P8's commands) | The staff command (the fallback of §20.3); calls the same internal core |
+
+**Why one investment per call, not a batch:** a batch in one transaction would hold the first investment's row lock (category 21)
+while taking the next one's projections (category 14), which breaks the ascending order. One call, one transaction, one footprint.
+
+**Lock footprint of `mature_investment` and `mature_now`** (categories as the register's §10.1 map): the investment's customer
+and the business's `2120` customer sub-account and `5300` projections **14:NKU** (one sorted acquisition), then the investment row
+**21:NKU** (`SKIP LOCKED`, status re-checked under it), then the inserts `+15` (entry and lines) — **ends at 15; no category 27**.
+`mature_now` adds the session prefix (`2:S`, `A3:NKU`) as P8's commands do. The candidate list is read unlocked, so the
+projections to lock are known before any row lock.
+
+**How a late or doubled scheduler run is absorbed:** by the investment's own status and keys, never by the scheduler (§20.2).
+- *Late* (the scheduler was down for days): `list_due_maturities` returns everything overdue; each posts the same stored amount once.
+- *Doubled* (two runs, two schedulers, a retry after a timeout): the second call finds `status <> 'active'`, returns `already_matured`
+  and writes nothing; a concurrent call on the same row skips or waits and then no-ops. Tests T-1 to T-9 apply to these two functions.
+- *Interrupted:* the transaction rolls back, the investment stays `active`, the next run completes it.
+- *The scheduler's own record* (which run, when, with what result) is **P12's**, kept in its own transaction after P11's returns.
+
+**Requests to P12 (requests, not facts; P12 states which it accepts):**
+- **R1** Call `investments.list_due_maturities`, then `investments.mature_investment` once per id, each in its own transaction, at least once per WAT day.
+- **R2** Own retry, backoff, and the run record; treat `already_matured` and `not_due` as success, `not_found` as a finding to log.
+- **R3** Reach P11 only through these functions; no grant to a runtime role on any P11 table or function.
+- **R4** *If* due or overdue reminders are wanted, ask P11 for a reviewed read entry point (candidate:
+  `loans.list_overdue_for_notice(p_as_of timestamptz, p_limit integer, p_after uuid)`, read-only, returning loan, instalment and merchant
+  **ids only**) and a reviewed event; none is designed or built now.
+- **R5** Keep P11 off the producer list until a P11 event is reviewed (it already is, `7c5c4f4`).
+- **R6** Correct P12's plan line 184 ("P11's events … added by their lanes") to say none exist yet.
+
+**Not P11's:** loans have **no** time-driven function at all (§5.6).
+

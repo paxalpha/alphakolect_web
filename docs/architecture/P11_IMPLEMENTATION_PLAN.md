@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 10 (2026-11-30), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 11 (2026-12-01), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -339,7 +339,7 @@ sequence of repayments and newest-first reversals returns every account to its e
 | L-6 | A loan is `completed` exactly when `paid_minor = total_minor`; a `completed` loan's `earned` = `interest_minor` |
 
 `loans.verify_balances()` (operator, read-only, returns the differences) checks L-1 to L-6 in the same way as P6's
-`ledger.verify_projections()`; running it nightly and alerting is **P12's obligation** (passed on, §13).
+`ledger.verify_projections()`; running it nightly and alerting was proposed as P12's obligation; **revised in §26: `loans.verify_balances` is an operator function (P15's operator row), not a P12 scheduler task, and P12 has not accepted it**.
 
 ## 6. Permissions and tenant isolation
 
@@ -477,7 +477,7 @@ the posting's locks; entry keys derive from the command (§5).
 | A product is archived after approval | No effect: the loan holds its snapshot of the terms |
 | A payout (wallet or bank) is requested | `422 PAYOUTS_OFF` before any lock; nothing created, nothing sent (§5.5) |
 | The maturity worker crashes or runs late | Idempotent per investment (`investment:{id}:interest`); due rows are claimed `SKIP LOCKED`; a late run catches up everything with `matures_on ≤ today`; a double run posts once |
-| A projection drifts from its lines | `ledger.verify_projections()` (P6) and `loans.verify_balances()` (§5.9) report it; the nightly run is P12's |
+| A projection drifts from its lines | `ledger.verify_projections()` (P6) and `loans.verify_balances()` (§5.9) report it; the nightly run is an operator duty (§26.2), not accepted by P12 |
 | A loan's `paid` disagrees with the ledger | L-1 to L-6 fail the invariant tests in CI; nothing repairs silently — a correction is a reversal plus a new entry (BR 11.1) |
 
 ### 8.3 Lock order (P8's discipline, L3/L6; **the numbers are an assumption (A2)** until the guard is run against the branch tips)
@@ -644,7 +644,7 @@ what stays blocked (AC-11).
 | ~~Write-off, if the owner answers Q10 no~~ (Q10 is yes, §22: write-off waits only for P6's submission) | P6 |
 | Customer self-application and agent-collected repayments | the owner (Q7, Q8, Q13) |
 
-**Obligations passed on:** P12 — run `ledger.verify_projections()` and `loans.verify_balances()` nightly and alert;
+**Obligations passed on (revised in §26):** the operator (P15's operator row) — run `ledger.verify_projections()` and `loans.verify_balances()` nightly and alert (P12 has not accepted this as its task);
 notifications for due and overdue instalments; loan documents. P10/P9 — the wallet disbursement and wallet repayment
 paths above, and the fee and stamp-duty posting. P13 — the screens, with the legacy page/API naming confusion fixed. P14 —
 the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
@@ -741,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 11 | 2026-12-01 | The last reconciliation round (register §14 at `c0cd988`): §26.1 P12 and P15 re-read, pins from the register; §26.2 the maturity entry points as one table (scheduler path versus staff command; definer-only versus API grant) and `loans.verify_balances` as an operator function; §26.3 P12's allow-list does not name P11's functions, P12 asked; §26.4 first slice restated; §26.5 strict default and no producer role kept; §26.6 six gaps found in a whole re-read and fixed (old function name left live, system actor column, the nightly check's owner, the F1 test, a renamed contract path) |
 | 10 | 2026-11-30 | The way-forward (register §12 at `0d0341f`): §25.1 the scheduler contract and the named functions (`investments.list_due_maturities`, `investments.mature_investment`, `investments.mature_now`), requests R1–R6 to P12, no P11 event; §25.2 Q4 isolated and the first slice listed; §25.3 arithmetic as needs on P6's shared functions, A8 withdrawn; §25.4 pins from `git log` of each path. Docs only |
 | 9 | 2026-11-30 | The reviewer's 30 November verdict (register §11 at `9e44a16`): §24.1 the repayment split kept, an owner form on whether a suspended business may record a cash repayment written and unanswered (strict S5 stands until then); §24.2 Q4 untouched; §24.3 pins by path and last-change commit for P9, P10, P12 and P15; §24.4 P12's renumbering re-read at `7c5c4f4`. Docs only |
 | 8 | 2026-11-29 | The reviewer's package verdict (register §10 at `cc71cea`): §23.1 categories 20/21 stand, P12 not yet renumbered at its head `1c1d6df`; §23.2 P11 produces **no** outbox events yet; §23.3 the repayments endpoint stays one S5 operation with a recommended split (cash S6, savings S5) for the reviewer; §23.4 pins replaced by the package's heads and the documents not in this tree listed. Q4 untouched |

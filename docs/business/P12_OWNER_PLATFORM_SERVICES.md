@@ -6,7 +6,7 @@
 
 As before, **"Not sure" is a fine answer**. Nothing is assumed from a blank.
 
-**Answered by:** ______ **Date:** ______
+**Answered by:** Mayowa Edward Fadahunsi **Date:** 30th of November, 2026
 
 ---
 
@@ -18,7 +18,7 @@ Emails (verification, password reset, replies from support, notices) should come
 - ☐ A different service: ______
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with your suggestions
 
 ## Q2. Where are uploaded files stored, and are they scanned for viruses?
 
@@ -29,7 +29,7 @@ Files (support attachments now; documents later) are kept in a private store tha
 - ☐ Other: ______
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with your suggestions
 
 ## Q3. The levels (tiers) and their limits
 
@@ -54,7 +54,7 @@ Level names and figures: ______
 - ☐ No, the same limit applies
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with your suggestions
 
 ## Q4. How long are things kept?
 
@@ -72,7 +72,7 @@ Your signed rule keeps money records for ever and the activity record for two ye
 - ☐ Change: ______
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with your suggestions
 
 ## Q5. Announcements and FAQs
 
@@ -82,7 +82,7 @@ Your rules keep both (rule 9.1). They are small: you or a permitted team member 
 - ☐ Leave them until after launch
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with your suggestions
 
 ## Q6. Who approves a business's move to a higher level?
 
@@ -90,7 +90,7 @@ Your rules keep both (rule 9.1). They are small: you or a permitted team member 
 - ☐ Two people must agree (slower, safer)
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with your suggestions
 
 ## Q7. Who can open a support ticket?
 
@@ -98,7 +98,7 @@ Your rules keep both (rule 9.1). They are small: you or a permitted team member 
 - ☐ Agents and customers can also contact AlphaKolect support
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with your suggestions
 
 ## Q8. Speed of messages, and text messages
 
@@ -108,7 +108,7 @@ Emails and in-app messages leave within about a minute of the event, and are ret
 - ☐ Text-message sign-in is needed before launch
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with your suggestions
 
 ## Q9. The monthly clean-up of the activity record
 
@@ -122,7 +122,7 @@ A "working day" is Monday to Friday. Public holidays count as working days.
 
 - ☐ **Accept.** ☐ Change: ______
 
-> Answer:
+> Answer: I go with your suggestions
 
 ## Q10. Data protection
 
@@ -132,4 +132,7 @@ The system will hold email addresses, support messages and, later, documents. Ni
 - ☐ We have already done this: ______
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with your suggestions
+
+
+Mote: I go with all your suggestions and recomendations

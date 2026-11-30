@@ -768,3 +768,12 @@ The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pi
 | Dependency | `util.wat_date` is P10's migration and must be **present on the integration base before this change** (CF-04); P9 writes no WAT function of its own. The change rides with the option B migration of `record_event` if both are authorized |
 | Boundary test (CI), with **controlled timestamps, never the machine's date** | a deposit confirmed at 22:59:59 UTC and one at 23:00:00 UTC (23:59:59 and 00:00:00 WAT) get **different** entry dates; one just before and after midnight UTC gets the same WAT date; the entry date never depends on the server's time zone setting; a replay of the same transaction keeps its first date |
 | What it changes | the date on new entries only; **no posted entry is altered** |
+
+
+### 21.1 Which instant, and the fallback is recorded (register §17.1); the ceiling is P6's
+
+**The instant (recommended; for the reviewer): the provider's paid time** (`paid_at`), the business fact of when the money arrived; **the confirmation time only when the provider supplies none, and then the fallback is recorded.** **Found by reading [V]:** the adapter today does `new Date(paid_at ?? created_at ?? Date.now())` and, if the result is not a date, `new Date()`: **a missing or unusable time silently becomes "now", with no record of it.** So the fallback exists, unrecorded (**F-9**, `P9_HOSTILE_VALIDATION.md` §8). The correction: the answer carries **which source gave the instant** (`paid_at`, `created_at`, or `confirmation`) and the posting and the transaction record keep it, so a statement can say when the date was not the provider's.
+
+**Boundary tests (CI), controlled timestamps only:** `paid_at` 22:59:59 UTC and 23:00:00 UTC give different WAT dates; `paid_at` absent uses `created_at`; both absent uses the confirmation time **and records that**; an unparseable value is refused or recorded as a fallback, never silently replaced; the date never depends on the server's time zone.
+
+**The 10^13 kobo ceiling** (the table `CHECK` of §15.3) **is P6's shared money-range rule** (register §17.1): P9 does not decide it inside this lane, and a change of it is P6's.

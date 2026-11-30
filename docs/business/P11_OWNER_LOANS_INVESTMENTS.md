@@ -66,8 +66,8 @@ The old system took a loan charge out of the customer's Collection wallet when t
 
 - ☐ **A charge set on the loan package, taken from the customer's Collection wallet when the loan is handed over; if the
   wallet does not hold enough, the loan is not handed over until it does** *(Our suggestion: it matches the old system
-  and the "Loan application charges" income account you approved.)*
-- ☐ The charge is taken out of the cash handed over (the customer receives less) - I choose this
+  and the "Loan application charges" income account you approved.)* - I choose this
+- ☐ The charge is taken out of the cash handed over (the customer receives less)
 - ☐ No loan charge
 - ☐ Other: ______
 - ☐ Not sure

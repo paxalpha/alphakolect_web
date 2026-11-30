@@ -433,7 +433,7 @@ All must be shown by a CI run on the exact head, read and quoted. "Per module" c
 
 ## 10. Dependencies and pinned commits
 
-**Superseded in revision 3:** every SHA below that differs from the table in §19 is historical and is not relied on; §19 pins by path and last-change commit.
+**Superseded in revision 5 by §20:** other lanes' pins are in `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`; a mark "[pin register]" below points there, and nothing below is a pin.
 
 
 Rule: a screen is built against a **commit**, not against a branch name. Each pin below is the SHA read on 2026-11-28; the pin is re-read and recorded in the port ledger when the module starts, and again when it is reported complete.
@@ -588,7 +588,7 @@ Found while reading; none was waiting to be told. Each has an owner and what hap
 
 ## 15. Cross-phase architecture review: dependency classes, contracts, artefacts, shared services, deployment
 
-**Superseded in revision 3:** every SHA below that differs from the table in §19 is historical and is not relied on; §19 pins by path and last-change commit.
+**Superseded in revision 5 by §20:** other lanes' pins are in `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`; a mark "[pin register]" below points there, and nothing below is a pin.
 
 
 Added at the reviewer's request (via the parent, 2026-11-28). A pin (§10) records which version this plan relies on; it does **not** put that code on this branch. `feat/p13-frontend` branches from `main` (`031e4db`) and has no P9-Paystack, P10, P11 or P12 commit. This section does not change the branch structure.
@@ -882,7 +882,7 @@ Tests when the module starts: one render test per state above showing distinct c
 
 ## 18. Cross-phase decisions applied, and pins
 
-**Superseded in revision 3:** every SHA below that differs from the table in §19 is historical and is not relied on; §19 pins by path and last-change commit.
+**Superseded in revision 5 by §20:** other lanes' pins are in `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`; a mark "[pin register]" below points there, and nothing below is a pin.
 
 
 Source: `docs/architecture/CROSS_PHASE_DECISIONS.md` on `feat/p9-paystack` at [pin register] (read with `git show`; it is not on this branch). Status of every decision there: adopted as recommended, subject to the reviewer's confirmation and the lead's right to overturn. This plan follows them without reading them as an authorisation of anything.

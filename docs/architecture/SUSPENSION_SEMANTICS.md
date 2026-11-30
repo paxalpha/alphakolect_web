@@ -100,3 +100,9 @@ Each operation, in the API or a job, belongs to exactly one category. A lane cla
 | `billing.run_pass`, `sweep_pass`, `warn_pass`, `settle_merchant` | P10 | S7 (billing's own jobs; settle is the cure) | **continue** | none: a restriction must not block the charge that lifts it |
 
 Whether pure record-keeping at maturity may continue for a restricted business remains the reviewer's ruling (S8's exception).
+
+## 9. Register §17: the settlement exception, and the existing S5 operations
+
+- **`billing.settle_merchant` is an intentional S7 exception.** It moves a business's own share to the platform, which is an obligation to the platform and **how a billing restriction ends**. It is **not blocked by** a restriction and takes **no `FOR SHARE`** on the restriction state row; where it **raises or lifts** a restriction it takes the row **`FOR NO KEY UPDATE`** (category 23, after 19), which serializes it with every S5 operation. A restriction that blocked the charge that lifts it could never end, and a share-then-update upgrade in one transaction would deadlock against another. Tests and reasons: plan rev 9 §23.19.
+- **The money-moving operations that exist today** (P8 savings collections, cancellation, remittance approval and withdrawals and moves; P6 manual entries and reversals as candidates; P9's receipt classification, and payouts when enabled) are listed with their present lock footprints in plan §23.19 for P14 to verify against the code. Each gains `23:S` by a **forward migration of its owner**; none is changed by P10's own migration unless the lead assigns it.
+- **Inbound money** (`payments.record_event`) is S6 and continues: money arriving is never blocked.

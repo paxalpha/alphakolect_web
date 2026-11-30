@@ -1243,7 +1243,7 @@ Superseding §5's field names and the sequence rule. **One contract, P12's eight
 | K3 | `tenancy.lift_restriction` | P4 | the same, for lifting |
 | K4 | `assert_authority` returns the new outcome `restricted`, same signature, no overload (`P10_RESTRICTION_COMPATIBILITY.md` §6); and the job-side `is_category_blocked` | P5 (authorization) | one new return value; all 49 call sites unchanged because each tests `<> 'ok'`; one decision function with two call shapes |
 | K5 | the permission catalog's operation category column, defaulting to blocked | P5 | that an unclassified permission is refused under a restriction, and the descriptions test is extended not loosened |
-| K6 | `identity.verify_email` and `tenancy.set_merchant_status` extended (billing row; lifecycle history and mirror) | P3, P4 | additions to two closed phases' functions with their existing outcomes and audit events unchanged |
+| K6 | `identity.verify_email` and `tenancy.set_merchant_status` extended (billing row; lifecycle history and mirror); `identity.signup_merchant_owner` creates the restriction state row | P3, P4 | additions to two closed phases' functions with their existing outcomes and audit events unchanged |
 | K7 | the S5 recheck rule: money-moving operations recheck the restriction in their own transaction after their existing locks, no new category | P5 and each S5 owner | the rule itself (§14.3) |
 
 **S11 stays isolated.** The owner's Q13 scope is in force: a billing-suspended business sees the subscription, the amount owed, its invoices and its wallet details, and the suspension and restore notices (S11a). **S11b (support, announcements, invoice documents, identity review) is refused until the owner answers form J1**; nothing in this plan assumes it.

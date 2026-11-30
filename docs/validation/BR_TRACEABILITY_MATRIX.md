@@ -173,18 +173,18 @@ Counted from the table above by a script that read the Status column (50 rows):
 This list is what the reviewer should extend: it comes from the documents read in this session (P5 and P8 forms, the map's P5
 record), not from all of `docs/business/`. WP-2 reads the rest (P5, P6, P7, P9 owner forms) and completes the register.
 
-## 6. Owner decisions: what is answered, what is not (checked against the forms on each branch, 30 November 2026)
+## 6. Owner decisions: what is answered, what is not (checked against the forms on each branch at the heads of 30 November 2026; re-read after the fourth verdict)
 
 Nothing below is called confirmed unless its form is **answered in the repository**. "Reported" means the parent told me; I did not
 find the answer in the branch I read, so it is **not treated as in force**.
 
 | Decision | Form and branch head read | State | Effect on rows |
 |---|---|---|---|
-| Loan charge (P11 Q4) | `P11_OWNER_Q4_CLARIFICATION.md`, P11 `5137bda` | **Answered** 30 November 2026 ("I go with your suggestions"); the file's status line is stale | Amendment recorded above; rows 8.x stay NOT BUILT |
-| Cash repayment while suspended (P11) | `P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md`, P11 `5137bda` | **Ambiguous, so unresolved.** Neither option is marked as recommended, the answer reads "I go with what you recommend best", and the file's status says NOT ANSWERED and **the stricter rule applies (refused)** | Row 10.4 and scenario H-38: the refusal stands; not confirmed |
+| Loan charge (P11 Q4) | `P11_OWNER_Q4_CLARIFICATION.md`, P11 `d9ad774` | **Answered and resolved** 30 November 2026 ("I go with your suggestions": the Collection wallet; P11's plan §14.3 records it). The file's header still says "NOT ANSWERED": stale documentation, the owner's words untouched (P-26) | Amendment recorded above; rows 8.x stay NOT BUILT |
+| Cash repayment while suspended (P11) | `P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md`, P11 `d9ad774` | **Ambiguous, so unresolved.** Neither option is marked as recommended, the answer reads "I go with what you recommend best", and the file's status says NOT ANSWERED and **the stricter rule applies (refused)** | Row 10.4 and scenario H-38: the refusal stands; not confirmed |
 | Wallet flow (P9) | `P9_OWNER_WALLET_FLOW_CONFIRMATION.md`, P9 `bfa338a` | **Unanswered** ("not answered yet") | Rows 4.1, 5.4, 8.2, 10.3, T1 and 3.0 stay flagged REWORDING |
 | Suspension access (P10 S11) | `P10_OWNER_SUSPENSION_ACCESS.md`, P10 `3cc3f91` | **Unanswered** (blank) | Rows 10.4, 10.5; scenario H-38; no S11b behaviour in force |
-| P12 platform services | `P12_OWNER_PLATFORM_SERVICES.md`, P12 `06840f2` | Reported answered (all suggestions); **blank in the repository at the head I read** | Rows 9.1 (KYC, support, notifications): not treated as decided |
-| P13 frontend | `P13_OWNER_FRONTEND.md`, P13 `a2df99c` | Reported answered (suggested options); **blank in the repository at the head I read** | UI-dependent rows and scripts: not treated as decided |
+| P12 platform services | `P12_OWNER_PLATFORM_SERVICES.md`, P12 `18e2268` | **Answered** 30 November 2026: "I go with your suggestions" on every question | Row 9.1 (KYC, support, notifications): decided as suggested; the build is still P12's (not built) |
+| P13 frontend | `P13_OWNER_FRONTEND.md`, P13 `df8a3fa` | **Answered** 30 November 2026 ("I choose this" on Q1 to Q5: charges left out; agents record on the phone and the website only approves; supported phones and browsers; screens; exports). **Q6 (anything else on the first screens) is open** | UI-dependent rows and scripts are no longer blocked on the form; the legacy charges routes are DROPPED by this decision |
 | P11 loans and investments (29 November) | `P11_OWNER_LOANS_INVESTMENTS.md`, P11 `5137bda` | Answered 29 November 2026, with choices marked per question (for example one running loan per customer). I read only part of it | WP-2 reads it in full and adds each answer to the register |
 | P14's own form | `P14_OWNER_UAT.md` | **Unanswered** | UAT scope, volumes and sign-off arrangement are open |

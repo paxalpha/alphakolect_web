@@ -38,10 +38,10 @@ which form it waits for; nothing is scripted on a guess, and **an unanswered for
 |---|---|---|---|
 | S-02 (wallet), S-13 (monthly charge), S-15 (Live-wallet payment, loans) | P9 wallet-flow confirmation (Q1 to Q4 of that form): funding via the customer's account; Ajo contribution and subscription as ledger movements | **Unanswered** | The expected steps and fees cannot be written; these scripts stay blocked |
 | S-12, S-13 (suspension: what the owner, staff, agents, customers see) | P10 S11 form (`P10_OWNER_SUSPENSION_ACCESS.md`) | **Unanswered** | The "what a suspended business may use" steps stay blocked; only the Q13 scope already recorded is scriptable |
-| S-15 (loans) | P11 Q4 (loan charge from the customer's Collection wallet) | **Answered** 30 November 2026 | The loan-handover step may be scripted on that rule |
+| S-15 (loans) | P11 Q4 (loan charge from the customer's Collection wallet) | **Answered and resolved** 30 November 2026 | The loan-handover step may be scripted on that rule (the charge still waits for P6's confirmation of the accounts and template) |
 | S-15 (a cash repayment recorded while the business is suspended) | P11 cash-repayment form | **Ambiguous, unresolved**; the stricter rule applies | The script asserts the **refusal** as the behaviour in force and says it is not a confirmed business rule |
-| S-16 (support, KYC, notifications, uploads) | P12 platform-services form | Reported answered; **blank in the repository at the head I read** | Blocked until the answered form is on the branch |
-| Screens (every script on the web) | P13 frontend form | Reported answered; **blank in the repository at the head I read** | Blocked until the answered form is on the branch |
+| S-16 (support, KYC, notifications, uploads) | P12 platform-services form | **Answered** 30 November 2026 ("I go with your suggestions" throughout) | May be scripted on the suggestions; the features are not built |
+| Screens (every script on the web) | P13 frontend form | **Answered** 30 November 2026 (Q1 to Q5); **Q6 open** | May be scripted on the answers: agents record on the phone, the website only approves; charges are not a screen |
 | Scope, volumes, who signs | `P14_OWNER_UAT.md` | **Unanswered** | The sign-off arrangement is open |
 
 ## 3. People

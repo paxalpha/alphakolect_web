@@ -29,6 +29,21 @@ UAT needs complete features and an environment the owner can use. It **cannot fi
 **What can start now:** writing the scripts (§4) in the owner's language; dry-running the scripts that touch only built features
 (S-01 to S-09) through the API in CI, so the scripts are known to work before the owner sees them; fixing the sign-off form.
 
+## 2a. Owner decisions that scripts depend on (checked against the forms on each branch, 30 November 2026)
+
+A script is written only against a decision that is **answered in the repository**. Where it is not, the script is **blocked** and says
+which form it waits for; nothing is scripted on a guess, and **an unanswered form is never called confirmed**. Detail: matrix §6.
+
+| Script | Depends on | State | Consequence |
+|---|---|---|---|
+| S-02 (wallet), S-13 (monthly charge), S-15 (Live-wallet payment, loans) | P9 wallet-flow confirmation (Q1 to Q4 of that form): funding via the customer's account; Ajo contribution and subscription as ledger movements | **Unanswered** | The expected steps and fees cannot be written; these scripts stay blocked |
+| S-12, S-13 (suspension: what the owner, staff, agents, customers see) | P10 S11 form (`P10_OWNER_SUSPENSION_ACCESS.md`) | **Unanswered** | The "what a suspended business may use" steps stay blocked; only the Q13 scope already recorded is scriptable |
+| S-15 (loans) | P11 Q4 (loan charge from the customer's Collection wallet) | **Answered** 30 November 2026 | The loan-handover step may be scripted on that rule |
+| S-15 (a cash repayment recorded while the business is suspended) | P11 cash-repayment form | **Ambiguous, unresolved**; the stricter rule applies | The script asserts the **refusal** as the behaviour in force and says it is not a confirmed business rule |
+| S-16 (support, KYC, notifications, uploads) | P12 platform-services form | Reported answered; **blank in the repository at the head I read** | Blocked until the answered form is on the branch |
+| Screens (every script on the web) | P13 frontend form | Reported answered; **blank in the repository at the head I read** | Blocked until the answered form is on the branch |
+| Scope, volumes, who signs | `P14_OWNER_UAT.md` | **Unanswered** | The sign-off arrangement is open |
+
 ## 3. People
 
 | Role | Who | Does |

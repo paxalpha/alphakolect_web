@@ -168,13 +168,12 @@ Counted from the table above by a script that read the Status column (50 rows):
 | 6.2 | A percentage fee is rounded down to the kobo, in the customer's favour | `P8_OWNER_SAVINGS.md` Q2 | Row 6.2 |
 | 11.2 | The activity record is kept two years, then deleted in full | Owner decision D9, 12 October 2026 | Written into the rule; row 11.2 |
 | 11.4 | The business's activity record is owner-only; platform sees all; reads audited | ADR-16, owner D8′ and O3 | Row 11.4 |
-
 | 8, 9.1 (loans) | **The loan charge is taken from the customer's Collection wallet when the loan is handed over; if the wallet holds less than the charge, the loan is not handed over until it does.** Answered "I go with your suggestions" by the owner on 30 November 2026 | `P11_OWNER_Q4_CLARIFICATION.md` at P11 `5137bda` (verified in the file; its **header still says "Status: NOT ANSWERED"**, a stale line against the answer below it) | Rows 8.1 to 8.3: NOT BUILT (P11); the charge is a P11 design input, not a tested behaviour |
 
 This list is what the reviewer should extend: it comes from the documents read in this session (P5 and P8 forms, the map's P5
 record), not from all of `docs/business/`. WP-2 reads the rest (P5, P6, P7, P9 owner forms) and completes the register.
 
-## 6. Owner decisions: what is answered, what is not (checked against the forms on each branch, 1 December 2026)
+## 6. Owner decisions: what is answered, what is not (checked against the forms on each branch, 30 November 2026)
 
 Nothing below is called confirmed unless its form is **answered in the repository**. "Reported" means the parent told me; I did not
 find the answer in the branch I read, so it is **not treated as in force**.

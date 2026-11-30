@@ -148,3 +148,12 @@ Both occurrences are **attempt 1 on PR #16** (`feat/p12-platform-services`): `f2
 
 **Tests for F-1 and F-2 and the cross-phase O4 and O5:** `X_ACTION_TESTS.md` §4 and §5.
 
+## H. Found while checking the owner forms (30 November 2026)
+
+| ID | Kind | Problem | Source | Effect | Treatment | Status |
+|---|---|---|---|---|---|---|
+| P-26 | C | The P11 Q4 clarification file's header says "**Status: NOT ANSWERED**" and that nothing is built on the loan charge, while the same file carries the owner's answer ("I go with your suggestions", 30 November 2026) | `P11_OWNER_Q4_CLARIFICATION.md` at P11 `5137bda` | A reader who stops at the header would think the decision is open | P11 to correct the status line; P14 treats the answer as given because it is in the file | open (P11) |
+| P-27 | C | The P11 cash-repayment-while-suspended form has no option marked recommended, its answer reads "I go with what you recommend best", and its status says NOT ANSWERED with the stricter rule applying | `P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md` at P11 `5137bda` | An answer that picks no option cannot be applied | Treated as **unresolved**: refusal stands; the owner is asked again by whoever owns the form | open (P11 and the owner) |
+| P-28 | S | The parent reports that the owner answered the P12 and P13 forms (suggested options), but both forms show blank answer fields at P12 `06840f2` and P13 `a2df99c` | the two forms | The answers are not in the repository the reviewer reads | Not treated as in force until the answered forms are committed on the branches | open (P12, P13) |
+| P-29 | C | `P14_OWNER_UAT.md` Q9 (separate "charges") asks the same question as the P13 form's charges question ("Leave it out: package fees cover it") | both forms | The owner could answer twice, differently | One answer: Q9 points to the P13 form once that is answered; until then both stay unanswered | open |
+

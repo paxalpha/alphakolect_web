@@ -628,10 +628,10 @@ All of stage R and S accepted by the independent reviewer; every runbook present
 
 | Lane or party | What P15 needs or gives | Pinned or named | Status |
 |---|---|---|---|
-| **P9 (payments)** | P15 builds on its branch. It needs the worker, its role and its configuration unchanged under it, or told of any change. P15 **proposes three P9-area changes**: the worker-specific configuration (§5.3), a worker heartbeat and a counts-only function (§9.1), the event-redaction function (§12). P15 gives conditions 7 (proxy), 9, 10, 12 and the retention rule back for P9's checklist | **`7a80448022bd88d4c34d99645b4066f0b18aaf9d`** (`feat/p9-paystack`) | P9 open; closure roadmap §16.12–16.14; D2a–D2c still to run |
-| **P10 (billing)** | Will add payouts, VA-to-wallet transfers and probably more worker functions and jobs; every function added to `alphakolect_worker` must keep `worker-role.sql` green. P10's plan must be redone for Paystack (P9 §16.6) | none yet (its branch is `feat/p10-billing`, not read) | not read; **the lane has not seen P10's current plan** |
-| **P11 (loans, investments)** | May add scheduled work; any job must run through the worker and the same separation | not read | not read |
-| **P12 (notifications, documents, KYC, support)** | The outbox relay sends email, so the worker would then need `SMTP_URL`; **object storage for documents** needs credentials and a backup rule P15 has not designed (§18 R-9); the scheduled purge job decision (F2) | not read | the worker's schema is extended by that lane through a reviewed change (§5.3 rule 5) |
+| **P9 (payments)** | P15 builds on its branch. It needs the worker, its role and its configuration unchanged under it, or told of any change. P15 **proposes these P9-area changes** (each a reviewed contract change, none made): the worker-specific configuration and the startup identity check (§5.3, matrix §7.5); a worker heartbeat and a counts-only monitor function (§9.1); the event-redaction function (§12); per-role connection limits in `roles.sql` and a per-runtime `application_name` with a configurable pool (matrix §7.4, F14); and **the replacement of `worker-role.sql` by the effective-privilege validator** (`P15_PRIVILEGE_VALIDATOR_SPEC.md`). P15 gives conditions 7 (proxy), 9, 10, 12 and the retention rule back for P9's checklist | code: **`7a80448022bd88d4c34d99645b4066f0b18aaf9d`** (`feat/p9-paystack`, in this tree); documents: the pin table of §2 | P9 open; closure roadmap §16.12–16.14; D2a–D2c still to run |
+| **P10 (billing)** | Adds the billing worker tasks, the WAT functions and the billing session functions; every function added to `alphakolect_worker` must appear in the manifest and pass the validator. P10 has stated names, a few argument names and lock footprints; **signatures, owner, security context and the hold retry's name are missing** (matrix §4A.7) | `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` read at `3cc3f91`; moved since (§2) | read; P10 to supply the missing fields |
+| **P11 (loans, investments)** | Names three maturity functions and `loans.verify_balances` with owner, security, caller and grant path (matrix §4A.6); no outbox event; no grant to any worker role. Open: P12 has not named P11's functions in its scheduler allow-list | `docs/architecture/P11_IMPLEMENTATION_PLAN.md` §26.2 read at `5137bda`; moved since (§2) | read; conflicts in F15 |
+| **P12 (notifications, documents, KYC, support)** | The relay, delivery, scheduler and document entry points (J1 to J15), the one scheduler entry point `jobs.run_scheduled_task`, and `jobs.enqueue_event` (matrix §4A.5, §4C); the platform runtime needs `SMTP_URL` and a storage credential; **object storage for documents** needs a backup rule P15 has not designed (§18 R-9); the scheduled purge job decision (F2) | `docs/architecture/P12_IMPLEMENTATION_PLAN.md` §6.5 and §20.2 read at `06840f2`; moved since (§2) | read; the worker's schema is extended by that lane through a reviewed change (§5.3 rule 5) |
 | **P13 (frontend)** | The web image (a `web` target), its domain and headers; the web's CDN question (§10.2) | not read | P15 leaves a place for the target and the proxy route |
 | **P14 (integration, UAT, security review)** | UAT needs staging (S1); the security review must include this lane's infrastructure; the BR traceability report | not read | P15 supplies staging and the evidence |
 | **P5 (authorization, audit)** | The six obligations (E12) and `AUDIT_PURGE.md`'s constraints (F2, F3) | P5 closed 23 October 2026 (map addendum); its pull request awaits the owner's merge [user-reported, not re-checked here] | the obligations are inputs, not open questions |
@@ -639,7 +639,7 @@ All of stage R and S accepted by the independent reviewer; every runbook present
 | **Paystack** | Whether the secret key can be scoped (Q-P1); the current webhook addresses; custody and category (P9) | — | open |
 | **A host vendor** | Hosting, managed Postgres, registry, secret store, monitoring | — | not chosen |
 
-**Rule for shared changes** (lane file, rule 5): the three P9-area changes and every new worker function are **reviewed before they are integrated**, as proposals in writing to the P9 lane, with the exact SQL and tests; P15 does not write into P9's files on its own judgement.
+**Rule for shared changes** (lane file, rule 5): the P9-area changes listed in the P9 row and every new function in any runtime's row are **reviewed before they are integrated**, as proposals in writing to the P9 lane, with the exact SQL and tests; P15 does not write into P9's files on its own judgement.
 
 ## 18. Assumptions, questions and risks
 
@@ -710,7 +710,7 @@ The owner's questions are put in **plain language, with tick boxes, in `docs/bus
 
 **What is not claimed:** that any container exists; that any proof in §13 has run; that any host, key, backup, alert or DNS record exists; that any P9 condition has moved. CI on the pull request's head at the time of writing passed on documentation-only changes and proves nothing about infrastructure (§2).
 
-**What the lane will do next, on approval:** start P15-R1, R6 and R12's skeletons (no P9-file changes), send the three P9-area proposals to the P9 lane in writing, and stop again at the first point that needs Q-L1.
+**What the lane will do next, on approval:** start P15-R1, R6 and R12's skeletons (no P9-file changes), send the P9-area proposals (§17) to the P9 lane in writing, and stop again at the first point that needs Q-L1.
 
 **Revision log**
 

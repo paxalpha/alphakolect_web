@@ -1728,3 +1728,12 @@ From `git log -1 --format=%H -- <path>` at the tips (read 2026-12-01); the regis
 
 `P9_DEPENDENCY_CONTRACT.md`, `P9_PAYOUT_DEPENDENCY_RECORD.md`, `P9_IMPLEMENTATION_PLAN.md`: unchanged from §26.1 (not re-read this revision).
 
+### 28.7 A P-25 occurrence on this PR (recorded, not re-run)
+
+CI run `46333979776`, attempt 1, on head `5cbf27c6029b3ef852008882a51141b7c6f1b4a0`: the job "Format, lint, typecheck, test, build" **failed at `pnpm test`**: one failed suite,
+`apps/api/test/locks/transaction-classes.test.ts`, `TypeError: Cannot read properties of null (reading 'indexOf')` at `packages/db/test/support/lock-analysis.ts:452`; **2,085 other tests passed**,
+19 skipped; the other two jobs (API contract, gitleaks) succeeded. **The commit changed one file only, `docs/architecture/P11_IMPLEMENTATION_PLAN.md`** (diff against the last green head `99f42a4`),
+so no code, migration or test could have caused it. This is **the signature of P-25** as recorded in P14's problems log (the same file, line and error, "recurring, unexplained, without a code change").
+This is its **third recorded occurrence and the first on P11's PR**. Per the reviewer's P-25 ruling it is **not re-run to obtain green**, the lock-analysis guard is not treated as reliable evidence,
+and the failure is retained as evidence for P-25's owner. P11 has no migration or function yet, so the failing guard reads nothing of P11's.
+

@@ -626,3 +626,26 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 
 **What an internal charge does not do.** An internal charge calls no provider, **and that does not permit spending unsettled money**: under the planning default (§2.5, alternative 3) every operation that spends a business's share asks this function and proceeds only on `ok`. P10's document must say both everywhere.
 
+## 19. Reporting lag: the item T (register §14.3)
+
+**Status: design, undecided, unbuilt.** The settlement source stays undecided (§14.2). **T is money Paystack has settled that the per-transaction report has not yet listed**: it is in the pool's available balance **A**, but no transaction can yet be marked settled for it.
+
+**The identity.** `ΣS + U + T = A`, where ΣS is the sum of every settled share (§14.3), **U** is unmatched money held at Paystack and not in the books, and **T** is the reporting lag.
+
+**Rules, so that T cannot become a place to hide a difference:**
+1. **T is never part of U.** A recorded deposit is not unmatched: U is money no wallet claims, T is money the books already credit and the report has not yet confirmed as settled.
+2. **T is bounded by what could explain it.** T is the residual `A − ΣS − U`, and it is admitted **only if `0 ≤ T ≤ ΣP`** (the pending credited deposits) **and each unit of it is old enough that a T+1 expectation says it is due.** A residual above ΣP, below zero, or not due is a **difference finding**, not T.
+3. **T has an age.** The age is the time since the residual first became positive; it is shown as an amount with that age. **Older than the bound, T opens its own finding**, separate from a difference finding and from a pooled finding. The bound is the reviewer's to set from Paystack's settlement terms (not yet known).
+4. **T+1 is an expectation, not proof.** It says when a transaction is due to settle and so when T becomes suspicious; it never marks a transaction settled and never lets T be admitted without the bound in rule 2.
+5. **Nothing changes automatically** (Q5): T and its finding are shown; a person or a controlled reconciliation resolves them. S does not rise because T exists: **S rises only when the report lists the transaction**, so T is lag that fails safe (S stays low).
+
+| Example | A | ΣS | U | ΣP | T |
+|---|---|---|---|---|---|
+| Deposit 990,000 credited, report not yet listed, Paystack's balance already shows it | 990,000 | 0 | 0 | 990,000 | **990,000** (admitted: within ΣP, due; shown with its age) |
+| The report lists it | 990,000 | 990,000 | 0 | 0 | 0 |
+| A residual of 1,200,000 with ΣP 990,000 | 1,200,000 | 0 | 0 | 990,000 | residual exceeds ΣP: **difference finding**, not T |
+| Unmatched 198,000 beside a pending deposit | 1,188,000 | 0 | 198,000 | 990,000 | T = 990,000; U kept apart |
+
+## 20. Pins (register §14.4, X-20)
+
+The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pin register; **this lane cites it and does not keep a competing table.** **§13 and §17 of this file remain as the P9 lane's own record by path, full hash and last-change commit, and are regenerated whenever a P9 document changes** (the contract's own row names the commit that carries it, since a commit cannot name itself). **The register lists P9's head as `239cef9b153af289b14b34033f6fa558a79ef1c0` and the contract's last-change commit as `9284bc6…`; both are older than this revision, and a lane relying on this section re-reads what changed since** (a path-level difference, not a head).

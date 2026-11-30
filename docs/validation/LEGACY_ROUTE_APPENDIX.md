@@ -7,7 +7,7 @@ read it as a first mapping, not a verified one: "new operation" means *the close
 proves the behaviour is the matrix's and the integration plan's job. Where the note says "confirm", the mapping is my reading
 and needs the reviewer's ruling. Disposition and state codes are those of the inventory (§1). The column "line" is the line in `server.js`.
 
-Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 22, **DEFERRED** 71, **UNPLACED** 14 (total 190).
+Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 29, **DEFERRED** 71, **UNPLACED** 7 (total 190).
 
 | # | line | Legacy route | Disposition | State | New operation | Note |
 |---|---|---|---|---|---|---|
@@ -99,13 +99,13 @@ Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 22, **DEFERRED** 
 | 86 | 260 | `PUT /staff` | CHANGED | B | POST /v1/merchant/members/{id}/assignment | role and branch |
 | 87 | 261 | `GET /staff` | KEPT | B | GET /v1/merchant/members |  |
 | 88 | 262 | `GET /staff/:id` | KEPT | B | GET /v1/merchant/members/{id} |  |
-| 89 | 265 | `POST /charges` | UNPLACED | N |  | no phase row covers "charges" (problem P-11) |
-| 90 | 266 | `GET /charges` | UNPLACED | N |  | no phase row covers "charges" (problem P-11) |
-| 91 | 267 | `PUT /charges` | UNPLACED | N |  | no phase row covers "charges" (problem P-11) |
-| 92 | 268 | `DELETE /charges/:id` | UNPLACED | N |  | no phase row covers "charges" (problem P-11) |
-| 93 | 269 | `POST /charges/assign` | UNPLACED | N |  | no phase row covers "charges" (problem P-11) |
-| 94 | 270 | `GET /charges/history` | UNPLACED | N |  | no phase row covers "charges" (problem P-11) |
-| 95 | 271 | `PUT /charges/assignments/status` | UNPLACED | N |  | no phase row covers "charges" (problem P-11) |
+| 89 | 265 | `POST /charges` | DROPPED | - |  | owner decision: P13 form Q1, "Leave it out: package fees cover it", answered 30 Nov 2026 (problem P-11 resolved); package fees are BR-6 |
+| 90 | 266 | `GET /charges` | DROPPED | - |  | owner decision: P13 form Q1, "Leave it out: package fees cover it", answered 30 Nov 2026 (problem P-11 resolved); package fees are BR-6 |
+| 91 | 267 | `PUT /charges` | DROPPED | - |  | owner decision: P13 form Q1, "Leave it out: package fees cover it", answered 30 Nov 2026 (problem P-11 resolved); package fees are BR-6 |
+| 92 | 268 | `DELETE /charges/:id` | DROPPED | - |  | owner decision: P13 form Q1, "Leave it out: package fees cover it", answered 30 Nov 2026 (problem P-11 resolved); package fees are BR-6 |
+| 93 | 269 | `POST /charges/assign` | DROPPED | - |  | owner decision: P13 form Q1, "Leave it out: package fees cover it", answered 30 Nov 2026 (problem P-11 resolved); package fees are BR-6 |
+| 94 | 270 | `GET /charges/history` | DROPPED | - |  | owner decision: P13 form Q1, "Leave it out: package fees cover it", answered 30 Nov 2026 (problem P-11 resolved); package fees are BR-6 |
+| 95 | 271 | `PUT /charges/assignments/status` | DROPPED | - |  | owner decision: P13 form Q1, "Leave it out: package fees cover it", answered 30 Nov 2026 (problem P-11 resolved); package fees are BR-6 |
 | 96 | 274 | `POST /investments` | DEFERRED | N |  | investments, P11 (BR-9.1) |
 | 97 | 275 | `GET /investments` | DEFERRED | N |  | investments, P11 (BR-9.1) |
 | 98 | 276 | `GET /investments/:id` | DEFERRED | N |  | investments, P11 (BR-9.1) |

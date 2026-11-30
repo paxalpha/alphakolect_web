@@ -63,7 +63,7 @@ State describes existence, not correctness. Correctness is the matrix's and the 
 | `/branches` (5) | Branches; delete always failed | `/merchant/branches` (list, create, get, patch incl. archive) | CHANGED | B | Names unique **per business** (legacy: across all); delete DROPPED, archive instead |
 | `/customers` (4) | Customers | customers (P7): `/merchant/customers*`, `/agent/customers` | CHANGED | B | Agent assignment recorded (D1); anonymisation (BR-11.3); no client-supplied tenant or agent id |
 | `/roles` (4), `/staff` (4) | Business roles and staff; permissions UI-only; default password `Staff123!` | `/merchant/roles`, `…/permissions`, `/merchant/members`, `/merchant/invitations` | CHANGED | B | Permissions enforced in the database and API (P5); no default passwords |
-| `/charges` (7: create, list, update, delete, assign, history, assignment status) | "Charges" assigned to customers; overlapped package fees | **no phase's row** | UNPLACED | N | Problem P-11; legacy data: 4 charges, 0 assignments |
+| `/charges` (7: create, list, update, delete, assign, history, assignment status) | "Charges" assigned to customers; overlapped package fees | none: package fees (BR-6) cover it | **DROPPED (owner decision)** | - | P13 form Q1, answered 30 November 2026 ("Leave it out: package fees cover it"); legacy data: 4 charges, 0 assignments. Was UNPLACED (P-11) |
 | `/collections` (9: create, bulk, list, get, update, collect, delete, by status, overdue) | Record a contribution | `/agent/collections`, `/merchant/collections`, `…/cancellation` | CHANGED | B (create, list, cancel) / **N (bulk)** | **Update and delete DROPPED** (a mistake is cancelled with a visible reversal, BR-11.1); `bulk`, `by status`, `overdue` have no equivalent: the reviewer decides whether any is carried (D-4) |
 | `/remittances` (6: create, list, get, update, approve, delete) | Cash handover and approval | `/merchant/remittances` (list, create/approve) | CHANGED | B | **Delete DROPPED** (legacy hard-deleted approved remittances: a ₦1,500 orphan credit); approval is the only moment cash counts (BR-5.6) |
 | `/packages` (6) | Collection / loan / investment packages | `/merchant/packages` (list, create, patch/archive) | CHANGED | B (collection packages) / N (loan, investment) | Exactly one fee rule (BR-6.1); delete DROPPED (archive) |
@@ -80,8 +80,7 @@ State describes existence, not correctness. Correctness is the matrix's and the 
 | `/health` (1), `/` (1), `/api-docs/swagger.json` (1) | Liveness, root, swagger document | `/v1/health`; the committed OpenAPI spec | KEPT | B | Spec drift and breaking changes are already CI gates |
 
 **Totals by disposition, route by route** (from `LEGACY_ROUTE_APPENDIX.md`, which applies this table's rules to each of the
-190 registrations): **KEPT 35, CHANGED 48, DROPPED 22, DEFERRED 71, UNPLACED 14** (total 190). The 14 UNPLACED are the 11 of
-the groups above plus three collection routes with no equivalent (bulk, by status, overdue). A DEFERRED route is not a gap in
+190 registrations): **KEPT 35, CHANGED 48, DROPPED 29, DEFERRED 71, UNPLACED 7** (total 190). The 7 UNPLACED are the fiscal-period and transaction-mapping routes (4: owner form Q10 unanswered) and three collection routes with no equivalent (bulk, by status, overdue). **The 7 legacy `/charges` routes moved from UNPLACED to DROPPED on 30 November 2026** because the owner answered the P13 form's Q1 "Leave it out: package fees cover it" (I choose this). A DEFERRED route is not a gap in
 P14's own work: it waits for the phase that builds it, and P14 must re-open it then.
 
 ## 3. Legacy defects the new system must be shown **not** to reproduce

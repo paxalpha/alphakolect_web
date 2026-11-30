@@ -93,7 +93,7 @@ moves; the matrix cites the commit beside every provider-specific row.
 
 | Deliverable | State at the first pass |
 |---|---|
-| Legacy parity inventory | 190 routes, one row each: **KEPT 35, CHANGED 48, DROPPED 22, DEFERRED 71, UNPLACED 14**. 18 legacy defects listed (X1 to X18): **11** shown gone by an existing test (found by title), **3** partly, **2** unverified (X14, X15), **2** deferred to P10 |
+| Legacy parity inventory | 190 routes, one row each: **KEPT 35, CHANGED 48, DROPPED 29, DEFERRED 71, UNPLACED 7**. 18 legacy defects listed (X1 to X18): **11** shown gone by an existing test (found by title), **3** partly, **2** unverified (X14, X15), **2** deferred to P10 |
 | Traceability matrix | 50 rows: **18 COVERED** (5 read to body depth), 8 PARTIAL, 1 GAP, 12 NOT BUILT, 4 EXTERNAL, 6 PROCESS, 1 pointer. All 11 billing and loan rules are unbuilt |
 | Security review | 12 review items startable against `main`; 14 adversary cases written; final acceptance waits for P10 to P13 and P15 |
 | Integration | 16 journeys; J-01 to J-10 can run on `main` with the fake provider; J-11 to J-16 wait |
@@ -195,7 +195,7 @@ recorded**, to be overruled in review if the reviewer disagrees), and those that
 |---|---|---|---|---|
 | D-1 | What "every BR-x.y covered" means for rules no software can test (1.1, 1.2, 1.4, 12.1 to 12.3) and for unbuilt ones | Three coverage kinds (SW, PROC, EXT); a rule is covered when it has its kind's evidence; the report counts each separately and never says "every rule is tested" | The map's literal wording cannot be met (P-04) | Keep the literal wording and fail the exit |
 | D-2 | Where journey and invariant tests live | `apps/api/test/journeys/`, run by the existing `pnpm test`; no new package | The map's three-package rule; no workflow change | A separate CI job (needs a `ci.yml` change) |
-| D-3 | The UNPLACED groups: legacy "charges" (7 routes); fiscal periods and transaction mappings (4) | Treat as DROPPED **if** the owner confirms (form Q9, Q10); until then UNPLACED and visible | They are product scope, the owner's call | Assign them to P12 or P6 |
+| D-3 | The UNPLACED groups: legacy "charges" (7 routes); fiscal periods and transaction mappings (4) | **Charges: DROPPED, the owner having answered the P13 form's Q1 "Leave it out: package fees cover it" (30 November 2026).** Fiscal periods and transaction mappings: DROPPED **if** the owner confirms (form Q10, unanswered); until then UNPLACED and visible | They are product scope, the owner's call | Assign them to P12 or P6 |
 | D-4 | Collections `bulk`, `by status`, `overdue` | Bulk: a UI need for P13 to decide; status and overdue: DROPPED, addable later without breaking the contract | Additive reads do not break the spec; bulk atomicity is a design question | Build them in P8 |
 | D-5 | The journal "post" step | Confirm DROPPED: an entry is balanced and posted at creation | No business rule needs a draft state | Reintroduce drafts |
 | D-6 | Security checklist and an outside penetration test | OWASP ASVS level 2 as the skeleton for omissions; recommend an outside test before real money (owner form Q11 asks) | An independent view; the cost is the owner's | Internal review only |

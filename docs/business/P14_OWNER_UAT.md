@@ -88,6 +88,8 @@ each such change in the test plan.
 
 ## Q9. "Charges" (the old system's separate charges)
 
+*(**Already answered** on the frontend form, `P13_OWNER_FRONTEND.md` Q1, on 30 November 2026: "Leave it out: package fees cover it". Please do not answer this question again unless you want to change that answer.)*
+
 The old system had a separate "charges" feature that overlapped with package fees: 4 charges were created and none was ever
 assigned to a customer. Your rule 9.1 says "charges and fees" are kept. The new system has package fees (rule 6). It has no
 separate charges feature yet.

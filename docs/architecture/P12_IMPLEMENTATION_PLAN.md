@@ -191,6 +191,7 @@ The plan builds (a), and designs the outbox payload and the delivery row so (b) 
 | `ops.audit_purge.copy_awaited.v1`, `ops.audit_purge.copy_waiting_7d.v1` | the super admin | in-app, email |
 | `ops.delivery.dead.v1` | staff with `platform.notifications.operate` | in-app |
 | `ops.kyc_usage.mismatch_found.v1` | kyc scheduler entry point | operators (in-app) | business count | `kyc.recheck_usage` finds usage that differs from reservations | 1 | the run date + task | in-app; `retry`; informational |
+| `ops.verification.mismatch_found.v1` | verification scheduler task | operators (in-app) | check name | a P11 or P6 verification returns a difference count above zero | 1 | check name + the run's WAT date | in-app; `retry`; informational |
 
 P10's billing events are in §19.3 and enter the same catalog by reviewed change (`jobs.event_types`, `rules.ts`). **P11 states no events** (§19.2); loan notices wait for a P11 event design (§20.3).
 
@@ -309,6 +310,7 @@ A reservation row per order makes the totals **rebuildable**: a nightly check (t
 | `kyc.recheck_usage` | nightly | recomputes limit totals from reservations and alerts on a mismatch (§4.5.4) |
 | `audit.purge_due` | the first working day of each month | notifies that the purge is due and raises the two alerts of map §7.2 item 6; **does not run the purge** (see below) |
 | `investments.maturity` | daily after WAT midnight, then hourly until a run lists nothing | calls P11's two entry points (§20.3) |
+| `verification.nightly` | nightly | `loans.verify_balances` (and `ledger.verify_projections` if P6 agrees), counts only (§20.5); disabled until P11 corrects its statement |
 
 Every task is started through the one runtime-facing entry point `jobs.run_scheduled_task`; the KYC tasks through the one KYC entry point `kyc.run_scheduled` (§20.2); no runtime role calls a task function directly.
 
@@ -329,6 +331,8 @@ Conventions (TARGET_ARCHITECTURE §19, as P9 follows): snake_case, UUIDv7 keys, 
 |---|---|---|---|---|
 | `jobs` | `event_types` | the closed catalog: name, version, envelope and payload field types, `superseded_by`, owning module |
 | `jobs` | `subject_sequences` | `subject_ref`, `last_sequence`: the dense per-subject sequence (§6.5) | — | migration only |
+| `jobs` | `task_catalog` | the scheduler's allow-list: task, kind, destructive, bound, gate, restriction class, owner, enabled (§20.5); changed only by migration |
+| `jobs` | `schedule_run_subjects` | the subject ids a list task returned under one lease, so a per-subject task can act only on them (§20.5) |
 | `jobs` | `outbox_events` | `id`, `event_type`, `merchant_id` (null for platform), `payload` (allow-listed), `dedupe_key`, `state` (`pending`, `dispatched`, `dead`), `attempts`, `lease_until`, `due_at`, `error_code`, timestamps; unique `(event_type, dedupe_key)` | RLS | `enqueue_event` (app); worker functions |
 | `jobs` | `schedules` | task, cadence, `next_run_at`, `lease_until`, `last_result`, `last_run_at` | — | migration seeds; worker functions |
 | `notifications` | `deliveries` | `id`, `event_id`, `rule_id`, `recipient` (identity id, or an address for pre-account mail), `channel` (`in_app`, `email`), `template_id`, `template_version`, `params` (allow-listed), `state` (`pending`, `sending`, `sent`, `delivered`, `rejected`, `unknown`, `bounced`, `dead`), `attempts`, `lease_until`, `provider_message_id`, `error_code`, `max_age_at`; unique `(event_id, rule_id, recipient)` | RLS | dispatcher function; worker functions; the webhook function |
@@ -366,7 +370,7 @@ The project's lock-order guard (`packages/db/test/support/lock-analysis.ts`, P5 
 | 23 | restriction rows (tenancy) | P10 |
 | **24** | documents: `documents.documents` | **P12** |
 | **25** | support: `support.tickets`, `support.messages`, `support.message_attachments`, `support.announcements`, `support.faqs` | **P12** |
-| **26** | schedules and relay state: `jobs.schedules`, `jobs.relay_state` | **P12** |
+| **26** | schedules and relay state: `jobs.schedules`, `jobs.schedule_run_subjects`, `jobs.relay_state` (`jobs.task_catalog` is read-only data, no lock) | **P12** |
 | **27** | outbox ingress and dedupe keys: `jobs.subject_sequences`, `jobs.dedupe_keys`, `jobs.outbox_events` (in that order within 27). **The highest any producer reaches; every producer enqueues last** | **P12** |
 | **28** | delivery side: `notifications.deliveries`, `notifications.notifications`, `notifications.suppressions`, `notifications.provider_events` | **P12** |
 
@@ -1098,9 +1102,9 @@ Each producer's own suite (P10, P11, P7) must show that a **retried business ste
 4a. **Two more questions to P10 (P10-N8, P10-N9).** P10-N8: the envelope writes `event_name` as `billing.invoice.paid.v1` beside `schema_version = 1`, which encodes the version twice; the name argument is to be `billing.invoice.paid`. P10-N9: P10's rank-encoded sequence is not accepted (gaps by design, and a regress on reversal then held); P10 is asked to allocate a dense per-subject sequence under its own subject-row lock (the business, invoice or period row it already locks) and to state that for each of its six functions.
 5. **Per-producer restriction is a static check, not a database privilege.** The functions that call `jobs.enqueue_event` are all migrator-owned definer functions, so the database sees the same caller for each; PostgreSQL gives the callee no identity of the calling function. The earlier claim that "each P10 function can enqueue only its own eight types" was **a statement P12 cannot enforce at run time and is withdrawn**. The control is a static check in the guard suite that reads each producer function's definition (`pg_get_functiondef`, as the lock analysis does) and fails the build if it calls `jobs.enqueue_event` with an event name other than its own row in P10's producer table (§19.6 above) or in the P12 catalog.
 
-### 19.7 P11 and P12 (answered in §20.3)
+### 19.7 P11 and P12 (answered in §20.3 and §20.5)
 
-P11's plan (`05253ef`, §25.1 and §26.2) states **no events**, names the two maturity entry points, and asked P12 for requests R1 to R6. P12's answers and the allow-list rows are in §20.3. **P11 withdrew its request that P12 run the nightly verification:** `loans.verify_balances()` is an **operator** function (P15's operator row), not a scheduler task, so the scheduler has no verification row and §4.7's conditional `verification.nightly` task is removed.
+P11's plan (`99f42a4`) states **no events**, names the maturity entry points, and asked P12 for requests R1 to R6; the answers and the allow-list rows are in §20.3 and §20.5. **Nightly verification (parent's ruling, register §16.2):** `loans.verify_balances` is **scheduler-called** through `jobs.run_scheduled_task` (P12 orchestrates, P11 owns the logic; the operator may read findings but does not run it). P11's document still says operator-only and P11 is correcting it, so the row (§20.5) is disabled until then. This reverses the withdrawal recorded in revision 3h.
 
 ## 20. Runtime identity and the inputs P12 gives the role matrix (revision 3, decisions D-02, D-07)
 
@@ -1244,7 +1248,7 @@ Consequences, for the matrix: the platform runtime's executable P12 set is **exa
 
 **Which runtime triggers it** is P15's decision (§20.4 item 3): the entry point is runtime-agnostic, and a runtime that holds only `EXECUTE` on `jobs.run_scheduled_task` can start a ledger-posting definer chain, which is a privilege decision, not an accident.
 
-**Nightly verification: not a P12 duty.** P11 withdrew the request (plan `05253ef` §26.2): `loans.verify_balances()` is an operator-only function, as P6's `ledger.verify_projections()` is. P12 schedules neither and calls neither.
+**Nightly verification (register §16.2):** `loans.verify_balances` is **scheduler-called** through `jobs.run_scheduled_task`; P12 orchestrates, P11 owns the logic, and the row is in §20.5 (disabled until P11 corrects its operator-only statement). `ledger.verify_projections` is listed there as disabled and not asked of P6.
 
 **P11 must name, for the matrix and the allow-list:** nothing further for maturity (names, signatures, security, caller, grant path, footprint and tests are in its §26.2, the table P11 handed to P15 and P12; **P12 confirms the two scheduler-path rows and confirms `mature_now` is the API role's, which the scheduler never calls**); for any reminder, the event, its envelope, its dedupe key, its sequence rule and the read entry point.
 
@@ -1265,6 +1269,35 @@ Nothing about the platform runtime is approved: its role name, `<platform-role>`
 | 9 | **Restore and replay (D-10):** the procedure that holds the relay (`jobs.relay_hold`), restores, supplies the sent-key list from **logs and the provider's log held outside the database**, runs `reconcile_after_restore`, and releases; the **retention of the sent-key log lines** must be at least the longest restore window | P15 writes it; P14 validates it with a restore test |
 | 10 | **The webhook secret** for the email provider's delivery events: held by the API runtime, not the worker | API runtime only |
 | 11 | **Pooler:** none in the first release (register §14.3); P12's claim functions use `SKIP LOCKED` and session-level behaviour that a statement pooler would break | assert no pooler in the deployment check |
+
+### 20.5 The scheduler's allow-list table (register §16.2 rulings 1, 2, 4, 5)
+
+**`jobs.run_scheduled_task` runs only tasks that are rows of an allow-list table, `jobs.task_catalog`, which changes only by reviewed migration.** The table is data the dispatcher reads; the call itself is still a static `CASE` in the function body (no dynamic SQL, no caller-supplied function name), and **a test fails if the `CASE` arms and the table rows differ in either direction** (a task with no row is refused; a row with no arm is refused and flagged). P15's validator checks the table. The caller supplies only `p_task`, the lease token, a batch size and, for a per-subject task, one subject id: it can never supply a predicate, a row list or a function name.
+
+**Columns:** `task` (primary key), `internal_function` (schema-qualified, informational), `kind` (`read`, `state_change`, `destructive`), `destructive` (boolean), `max_per_run` (the bound; the dispatcher uses `least(p_batch, max_per_run)`), `gate` (what must hold for a destructive or money-moving run), `restriction_class` (the suspension category, §22.1), `owner`, `enabled`. **Every destructive row** must state its bound, the selection predicate **inside the internal function**, that its deletions are **counted** in the run record (`jobs.record_schedule_run`), and its gate; a destructive row with no bound, no gate or no count is refused by the migration's check constraint.
+
+**Gates every destructive task shares:** (a) a bound per run and a count recorded; (b) the rows to act on are chosen by the function from state and age (never by the caller); (c) it runs only while `jobs.relay_state` is `running` where it touches outbox or dedupe rows (a restore in progress, §21, blocks it); (d) it holds the claimed schedule lease; (e) a run that reaches its bound reports `bound_reached` and is rerun by the schedule, never by raising the bound; (f) `enabled` changes only by migration.
+
+| Task | Internal function | Kind | Bound per run | What gates it | Restriction class | Enabled |
+|---|---|---|---|---|---|---|
+| `jobs.purge_terminal` | `jobs.purge_terminal(p_batch)` | **destructive** | 5,000 rows per table | only rows in a **terminal** state older than D11 (outbox and deliveries 30 days, poison rows 90, in-app 90 after read or 180 unread); never a pending, claimed or held row; relay `running`; counted | none (system data) | yes |
+| `jobs.purge_dedupe_keys` | `jobs.purge_dedupe_keys(p_batch)` | **destructive** | 5,000 rows | only keys older than their `dedupe_ttl` (default 400 days); never within it; relay `running` (a restore in progress, §21, blocks it); counted | none | yes |
+| `documents.expire_uploads` | `documents.expire_uploads(p_batch)` | **destructive** (deletes quarantine objects) | 500 rows | only `pending_upload` or `uploaded` rows older than 1 hour; never `available`; the object deletion is confirmed before the row state changes (§4.4); counted | none | yes, once documents exist |
+| `kyc.run_scheduled` (`recheck_usage`) | `kyc.recheck_usage(p_batch)` | read | one business per call; 500 businesses per run | none needed (alerts only) | none | yes, once KYC exists |
+| `kyc.run_scheduled` (`release_stale_reviews`) | `kyc.release_stale_reviews(p_batch)` | state change | 500 reviews | only reviews idle over 24 h; returns them to the queue; never decides one | none | yes, once KYC exists |
+| `support.close_resolved` | `support.close_resolved(p_batch)` | state change | 1,000 tickets | only tickets `resolved` for 14 WAT days (`util.wat_date`); never reopens | none | yes, once support exists |
+| `support.fan_out_announcement` | `support.fan_out_announcement(p_announcement_id, p_batch)` | state change (enqueues events) | 500 businesses per call | the announcement is published and unexpired; one event per business (a duplicate key makes a rerun a no-op) | none | yes, once announcements exist |
+| `jobs.purge_reminder_state` | `jobs.purge_reminder_state()` | read | one row set | reads P5's purge request and handover rows; edits nothing; **the audit purge itself is not a task** | none | yes |
+| `investments.list_due_maturities` | `investments.list_due_maturities(p_limit integer DEFAULT 100)` (P11) | read | `p_limit` capped at 500 | read-only; returns ids only | S8 | when P15's matrix lists it |
+| `investments.mature_investment` | `investments.mature_investment(p_investment_id uuid)` (P11) | **state change, money-moving** | one id per call, at most 100 per lease | **the id must be one that `list_due_maturities` returned under this same lease** (recorded in `jobs.schedule_run_subjects`, so a compromised runtime cannot mature an arbitrary investment); P11's function itself matures only an `active` investment already due, once; the schedule lease is held | **S8: deferred while the business is restricted**; the transaction takes `FOR SHARE` on the restriction row (category 23) **after P11's category-21 locks and before any enqueue** (P11 states the footprint, P10's table lists it) | when P15's matrix lists it and P10's restriction table is published |
+| `loans.verify_balances` | `loans.verify_balances()` (P11) | read | at most 100 difference rows summarised | read-only, **counts and coded results only, no names** (P11 §26.2); a difference raises the P12 event `ops.verification.mismatch_found.v1` (§19.1); the operator role may read the findings but does not run it | none | when P11 corrects its statement that it is operator-only and P15 lists it |
+| `ledger.verify_projections` | `ledger.verify_projections()` (P6) | read | at most 100 difference rows summarised | as above, **only if P6 confirms a counts-only definer entry** | none | **no** (the register rules on `loans.verify_balances` only; P6 has not been asked) |
+
+**Not in the table, by design:** the audit purge (an operator command bound to the operator's machine, §4.7); the relay's claims and records (they are `jobs` entry points, not scheduled tasks); any task the runtime could name freely.
+
+**Rulings answered here.** (1) **Both** P11 functions are named: `investments.list_due_maturities` and `investments.mature_investment` appear as separate rows above and in §20.3. (2) `loans.verify_balances` is scheduler-called through `jobs.run_scheduled_task` (P12 orchestrates, P11 owns the logic); **P11's plan at `99f42a4` still says "operator-only, not a P12 task" in several places, and P11 is correcting it**: until that lands this row stays disabled and §19.7 and §20.3 follow the parent's ruling. (3) **Requeue has one path:** `jobs.requeue_delivery(p_delivery_id uuid)`, an API-role platform-staff function behind `platform.notifications.operate`, audited (§6.1); **P12 defines no operator requeue function**, so P15 removes `requeue` from the operator's list. The operator's P12 functions are exactly `jobs.relay_hold`, `jobs.relay_release` and `jobs.reconcile_after_restore`. (5) Maturity is **S8**, defer while restricted, with the share lock on the restriction row as stated; P12's scheduler does not add the check, P11's function does, and a restricted business's maturity simply returns the outcome P11 defines and is listed again by the next run.
+
+**Tests (CI):** every `CASE` arm has a row and every row an arm; a task with no row is refused; each destructive row has a bound, a gate and a count (the check constraint rejects one without); `least(p_batch, max_per_run)` is applied (a request for more is cut); a purge stops at its bound and reports `bound_reached`; a purge touching outbox or dedupe rows refuses while the relay is held; a purge deletes **only** terminal or expired rows (a live-row-untouched test with planted pending, claimed and held rows); `mature_investment` with an id not in the lease's listed set is refused; the runtime cannot change the table (no privilege) and no function can name a task absent from it.
 
 ## 21. Durable deduplication, and a restore that must not replay sent mail (revision 3, decision D-10)
 

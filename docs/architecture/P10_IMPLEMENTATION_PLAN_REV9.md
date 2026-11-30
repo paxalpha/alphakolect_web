@@ -1346,7 +1346,7 @@ The customer and tenancy functions of P7 (customers, assignments, invitations) p
 | K8 | the **settlement exception** | P5, with P4 | that `settle_merchant` is S7: blocked by no restriction, no share lock, and `FOR NO KEY UPDATE` on the row only where it raises or lifts |
 | K9 | the **forward migrations adding `23:S` to existing S5 functions** (table above) | P8, P6 and P9 | one small migration per owner, extending each function's footprint in `lock-plan.ts` and its tests; none loosens an existing test |
 
-### 23.20 P14's eleven (EXECUTABLE_TESTS §8.6, problems log P-30): the S5 table, function for function
+### 23.20 P14's eleven (EXECUTABLE_TESTS §8.6, problems log P-30): the S5 table, function for function **[the classifications are re-derived and replaced by §23.21; the function list and the reconciliation note stand]**
 
 P14 derived **eleven** definer functions on `main` that call the ledger's posting core or start a payment order (P14's `feat/p14-validation`, `docs/validation/EXECUTABLE_TESTS.md` §8.6). **This table replaces §23.19's table**, which listed ten of them in seven rows. I also searched the migrations in P10's tree myself for definer functions whose bodies call `post_template`, `post_entry`, `post_reversal` (or their `_locked` forms) or insert a payment order: the set is the same eleven, plus the posting core itself and `ledger.create_account`, `ledger.open_subaccount`, `payments.request_platform_wallet` (text matches that move no money, as P14 also found), and **`billing.settle_merchant`**, which is P10's and not on `main`. P14 verifies this table against the code; **a catalogue-driven test (P14's SC-1) is the authority, not this list.**
 

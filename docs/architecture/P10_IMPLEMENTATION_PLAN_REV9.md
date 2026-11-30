@@ -512,7 +512,7 @@ The business's 1100 falls by A + F + D, as does Paystack's one balance, so the *
 - Two months owed, a wallet covering one: neither is taken, the state is `suspended`. Covering both: both, together, oldest first.
 - A held month and a new month, the wallet covering only the new one: the new one is taken, the held one is not, the business is not suspended and not kept suspended. The wallet covering both takes both and ends the hold.
 - **Inside the locks.** A concurrent debit of business 1100 and a concurrent deposit credit, each racing the charge, are serialized by the projection lock: the check never sees a stale balance and the balance never goes negative (the ledger's own refusal is exercised separately by forcing the aggregate check to agree with a ledger that disagrees: a fault, never a suspension).
-- A balance made large by a confirmed deposit not yet settled at Paystack is charged (decision P10-38), and the reconciler test above still holds.
+- Money confirmed but unsettled is **not charged**: `awaiting_settlement`, nothing posted, no suspension. A stub of P9's function is run for each of its four results (`ok`, `awaiting_settlement`, `insufficient`, `unknown`); `unknown` is never sufficient and never suspends; the API role and the worker role cannot call the function directly.
 
 **Triggers.** The run charges a business it just invoiced. The sweep selects a business only when its balance covers N, and not before. "Pay now" charges inside the request, restores in it, and returns the shortfall when short; a repeated `Idempotency-Key` returns the first answer; a held `reversed` invoice is untouched by the sweep and taken by "pay now".
 

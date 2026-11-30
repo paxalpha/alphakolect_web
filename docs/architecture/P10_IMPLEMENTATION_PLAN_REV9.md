@@ -1251,3 +1251,20 @@ Superseding §5's field names and the sequence rule. **One contract, P12's eight
 **Staff-recorded cash repayment while suspended** (P11's question). **Default: refused**, as P11's strict S5. It becomes an inbound-money bookkeeping operation (S6) **only if the owner allows it**, on P11's own form `docs/business/P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md` (on `feat/p11-loans-investments`, unanswered). `SUSPENSION_SEMANTICS.md` states the row; P10 does not decide it.
 
 **Late reversal.** **Reverse and reopen stays P10's recommendation, not a decision.** **P6's non-negative rule on 1100 stays visible and unchanged** (alternative 1 needs P6's approval); **P9's planning default is alternative 3** and P10's is the same. Nothing is built on alternative 2.
+
+**The first implementation slice: what P10 may build once the plan is approved, independent of every upstream contract.** Nothing in it posts to or relies on 1100, calls an outbox, touches P4 or P5, or grants a role.
+
+| # | Slice | Contents | Proven by (CI) |
+|---|---|---|---|
+| 1 | **The WAT functions** | `util.wat_date`, `util.wat_midnight`, no `PUBLIC`, boundary tests (§23.12) | the boundary and catalogue tests |
+| 2 | **The billing schema** | tables for settings, histories, `merchant_billing`, `periods`, `charge_attempts`, prices, tiers, custom prices, approvals, `event_sequences`; constraints, immutability triggers, RLS, **no grants to any runtime role** | schema, constraint, trigger and privilege tests |
+| 3 | **Prices and agent counting** | versions, tiers, custom prices, the agent window and its guard test, using `util.wat_midnight` | the price, band and window tests |
+| 4 | **Dates, the run and the trial** | billing dates, the decision moment from history, the run as one idempotent function, the trial from confirmation | the date, history and concurrency tests of §23.2 |
+| 5 | **The invoice lifecycle and pricing snapshots** | `open`, `paid`, `waived`, held; the transition table of §5.1 **without** the posting, restriction and enqueue steps (those are stubs that raise "not built") | the transition tests, excluding charge-dependent rows |
+| 6 | **Event definitions** | the registry as data: names, versions, payload types, dedupe keys, the sequence counter; **no call to `jobs.enqueue_event`** | definition and sequence tests |
+| 7 | **Exemptions, the switch and approvals** | the Super Admin functions, `switch_history`, `release_approvals`, the check that billing cannot be switched on without both approvals | the switch and exemption tests |
+| 8 | **Read routes that show no balance** | the subscription and invoice reads without `walletShort` | the API tests |
+
+**What waits** (group B of §23.15, each on a named contract): postings to 1100, sufficiency, `settle_merchant`, pay now, the sweep, reversal; the restriction migrations K1 to K7; the outbox integration; the VAT and payout accounts; any grant to a runtime role. No slice above starts before the reviewer approves this plan and the lead authorizes; nothing is authorized by this document.
+
+**Pins.** P10 cites the generated **`docs/architecture/CROSS_PHASE_PIN_REGISTER.md`** (read at `c0cd988`, path last changed by the parent) and records here only what P10 relies on and why: P9's dependency contract (§14, the settled-share function and the three amounts), P12's plan (the eight-argument contract), P15's matrix (the rows for P10's functions) and the decisions register (§14.3). The register lists P10's own documents at their last-change commits; P10's earlier tables (§23.14, §23.15) are **superseded by the register** and are kept only as history. Each is **absent** from P10's tree except P10's own documents and the code paths in the register's P10 rows.

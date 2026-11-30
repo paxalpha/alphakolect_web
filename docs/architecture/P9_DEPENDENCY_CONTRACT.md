@@ -607,3 +607,22 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 | **P9 code** (`apps`, `packages`, `infrastructure`, `.github`, lockfile) | `2f567c700995d8cb3f70d34d2c541d9f7d268866` (an ancestor of `7a80448`; `git diff 7a80448 HEAD` over those paths is empty) | present |
 
 **Pin for downstream lanes:** the code pin above; the contract documents at the head the reviewer has seen. A pin to a branch head is not used.
+
+
+## 18. The settled-share function: signature, owner and privilege path (register §14.3)
+
+**Status: `planned`; nothing is written. The signature is P9's and P10's to fix together; this is P9's proposal for the reviewer.** It is **not a general balance query.**
+
+| | |
+|---|---|
+| Proposed signature | `payments.check_settled_share(p_merchant_id uuid, p_amount_minor bigint) RETURNS TABLE (outcome text, confirmed_minor bigint, settled_minor bigint, pending_minor bigint, held_minor bigint)` |
+| What it returns | `outcome` is one of **`ok`** (settled share at least the amount), **`awaiting_settlement`** (confirmed share at least the amount, settled share less: wait, never suspend, never fail), **`insufficient`** (confirmed share less than the amount), **`unknown`** (the settlement source is undecided, unavailable or stale: **fail closed**, never read as sufficient). The four amounts are L, S, P and D of §14 |
+| Domain owner | **P9** (`payments` schema, S computed from P9's settlement state, §14.3) |
+| Security context | `SECURITY DEFINER`, `search_path` fixed, owner the migrator **[A, as for the rest of P9's functions]**; read-only; **no provider call and no network** (TA-9) |
+| **Subject** | The merchant comes **only from a trusted, locked billing row in a definer chain**: P10's definer function has locked its own subject row and passes **the merchant it read from that row**. There is no session argument and no value from a request. The function also checks that the merchant exists, is active and has an active wallet, and returns `unknown` otherwise |
+| **Privilege path** | **No login role holds EXECUTE:** not `alphakolect_app`, not `alphakolect_worker`, not `PUBLIC`. **Only P10's definer function calls it**, through the owner path, as P9's functions call `kyc.*` (§10). A caller cannot name an arbitrary business |
+| Lock footprint (to declare in `lock-plan.ts` with the code) | reads payments (18, share lock) and the business's balance projection (14); **called by P10 before it takes 19**, since locks are taken in ascending category; it takes no lock that P10's footprint (`14, 18, 19, 23, 27`) does not already pass in order. To be confirmed by the guard in CI |
+| Tests (CI, when authorized) | **Positive:** P10's definer function calls it for a locked merchant and gets each of the four outcomes (a settled deposit; a pending one; too little; the source unavailable). **Negative:** `alphakolect_app`, `alphakolect_worker` and `PUBLIC` are refused with a permission error; a merchant that is not locked by the caller cannot be passed by any role; an inactive merchant gives `unknown`. **Row of the two-sided check (§6.1):** an excess `EXECUTE` on it by any login role fails the check |
+
+**What an internal charge does not do.** An internal charge calls no provider, **and that does not permit spending unsettled money**: under the planning default (§2.5, alternative 3) every operation that spends a business's share asks this function and proceeds only on `ok`. P10's document must say both everywhere.
+

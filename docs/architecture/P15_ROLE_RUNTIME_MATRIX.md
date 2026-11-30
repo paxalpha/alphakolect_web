@@ -216,6 +216,43 @@ From P10's plan `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md`, last change
 
 For every B row the tests are the standard triple, plus: the **application role cannot execute any worker-only B function** (P10's own W7 and Y3), and the successor of `worker-role.sql` rejects any B function the worker holds beyond B1 to B6. **No B row is granted until P10 supplies the missing fields and the matrix is approved.**
 
+### 4A.8 P9 functions with no runtime grantee, and the other P9 call paths
+
+From P9's dependency contract `docs/architecture/P9_DEPENDENCY_CONTRACT.md`, last change `9284bc63a5bd0a16f32e056bf8f908177e675eea` (the register's pin; an earlier path-level read was `540532b`), §16 (X-05) [V: read in this lane]. P9 lists **23** payments functions (the 20 of §4A.1 and §4A.2 and these three), all `SECURITY DEFINER`, PUBLIC revoked; P9 states the owner is the migrator **as an assumption** (not stated in the migration text it read).
+
+| # | Function (schema.name(args)) | Principal | Caller | Why it has no grantee | Tests |
+|---|---|---|---|---|---|
+| P-1 | `payments.request_customer_wallets(text)` | **none** (no running process) | none | customer Live wallets are `not-authorized` until OPEN-12; enabling them takes a migration (P9-5) | the check **fails if any runtime role can execute it** |
+| P-2 | `payments.create_order(uuid, uuid, jsonb, bigint, text, text, uuid, text, jsonb)` | **none** | "definer functions and tests only"; **no caller exists in P9**; the hook P9 will define (D-04) is its only entry | payouts are off (P9-22) | the check fails if any runtime role can execute it; when the hook exists the positive test is the P9 operation that reaches it, which calls `kyc.decide_outflow` (lock `18`, then `22`) |
+| P-3 | `payments.template_accounts(uuid, text, jsonb)` | **none** | P9's definer functions (internal helper; P9 did not trace each call site) | an internal `STABLE` helper | same |
+
+**The other P9 call paths** the matrix does not yet list: the **hook** (D-04) through which P10 and P12 request a charge or a policy check, **to be defined by P9** (MISSING); the **settled-share** function (§4A.7 B10); and the calls `record_event` → `kyc.record_inflow` → `jobs.enqueue_event`, `create_order` → `kyc.decide_outflow`, `record_order` → `kyc.settle_outflow` on the definer chain (no grant needed at any link). P9 has not traced every call site (its own caveat).
+
+### 4A.9 The migrator, the operator, the read-only role and the monitor
+
+**Decision recorded (register §14.3, §15.3, provisional until the lanes give implementation-level contracts):** a **dedicated narrow operator role** for routine duties; **the migrator only for migrations and named administrative procedures**; a counts-only monitor function behind a narrow role. The role names `<operator-role>` and `<monitor-role>` are placeholders; **no name is approved**, like the platform role's.
+
+**The operator: exactly these functions, and nothing else.**
+
+| # | Function | Source | Purpose | Data touched |
+|---|---|---|---|---|
+| O-1 | `jobs.relay_state()` | P12 `06840f2` §20.2 [V] | read the relay hold and epoch | relay state only |
+| O-2 | `jobs.relay_hold(p_reason text)` | P12 [V] | hold the relay after a restore | relay state |
+| O-3 | `jobs.relay_release(p_epoch bigint)` | P12 [V] | release the relay | relay state |
+| O-4 | `jobs.reconcile_after_restore(p_restored_to timestamptz, p_sent_keys jsonb)` | P12 [V] | re-create dedupe keys and mark deliveries sent from the sent-key log | dedupe keys (hashes) and delivery state; the sent-key log holds keys, not recipients |
+| O-5 | `loans.verify_balances()` | P11 `5137bda` §26.2 [V] | read-only check of loan balances (counts only, no names) | projections, counts |
+| O-6 | `ledger.verify_projections` | P11 and P12 refer to it as P6's entry point and the pattern [U: P6's plan was not read for this matrix; **signature MISSING**] | read-only ledger projection check | projections, counts |
+
+**Open conflict on `requeue`:** the register says the operator's routine duties include "requeue"; P12 places `jobs.requeue_delivery(p_delivery_id uuid)` on the **API role** for platform-staff routes (J15). **Unresolved; the matrix follows P12 (API role) and lists requeue as MISSING from the operator** until the project lead says whether the operator also holds it.
+
+**What the operator does not have, stated as controls (each is a validator assertion):** **no general customer-data access.** `<operator-role>` is `NOBYPASSRLS`, owns no object, is a member of no role, and holds **no table, view or sequence privilege in any schema** and **no EXECUTE on any function other than O-1 to O-6**. Every function above is `SECURITY DEFINER` and returns relay state, hashes, counts or differences identified by ids, never customer rows, names, addresses or balances of a named person (P11 states "counts only, no names" for O-5; **P12 must state the same for O-4 and P6 for O-6**). It cannot read `provider_events`, activity entries, documents, or any tenant table. It cannot execute the audit purge (which uses the migrator, below), the worker's functions or the API's. An operator who needs customer data has none through this role by design.
+
+**The migrator.** Owns every schema object; applies migrations; the audit purge's commands run as the migrator **on the designated operator machine** (`AUDIT_PURGE.md`), a **named administrative procedure**, never a routine duty and never from a server container. It is not a superuser and has no BYPASSRLS (matrix §1). Function-level and table-level rows: **the migrator owns every function in §4A and every table; its rows are "owner" and carry no login-role grant**. The validator treats **ownership** as part of the manifest: the owner of every function and table must be the migrator, and no API, worker, platform, operator, monitor or read-only role may own an object.
+
+**The read-only role (`alphakolect_readonly`): the full list.** *Tables (SELECT by grant and policy):* `payments.live_wallets`, `payments.provider_transactions`, `payments.receipts`, `payments.payment_orders`, `payments.reconciliation_findings` [V: payments migration, lines 292–297]. *Not readable:* `payments.provider_events` [V]; per P12 no table or function in `jobs`, `notifications`, `documents`, `kyc` or `support` [U]. *Other schemas (identity, tenancy, audit, customers, ledger, savings, loans, billing, …):* **the full list is MISSING in this document**; P1, P5 and later phases grant `readonly` SELECT on tables by policy ("reporting reads across tenants" per the P1 status) and the audit migration revokes the activity record's `ip` and `user_agent` columns [`TARGET_ARCHITECTURE` §19]. **The manifest's table section lists these by generation from the migrations (§M-4 of the manifest document) rather than by hand, so this gap closes mechanically, and the reviewer sees the generated list.** It has **no function EXECUTE** except any a later lane lists here (none today).
+
+**The monitor.** A narrow login role `<monitor-role>` with **no table privilege** and EXECUTE on **one counts-only definer function** (name, signature and owner **MISSING**): it returns counts and ages of pending orders, events and wallets by state, open reconciliation findings, relay backlog and the worker heartbeat; **no ids of businesses, no amounts, no names**. P9 owns the payments counts, P12 the outbox counts; P15 owns the role and the manifest row. **Proposal only** until P9 and P12 agree it (plan §9.1 M4 and M5).
+
 ## 4B. The WAT functions (P10 revision 9, CF-04, CF-15): no PUBLIC EXECUTE
 
 **Corrected from P10's revision 9** (`docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md`, last changed at `655b16893d39346c1e32f3ab9ad65460bb50fd9c`, PR #14; §23.12 and §23.13 CF-15) [V: read in this lane by `git show`]. An earlier draft of this section described a conflict over PUBLIC EXECUTE and a possible exception list. **That description is stale and is withdrawn:** P10 withdrew its PUBLIC proposal, and this matrix keeps its rule that PUBLIC holds no EXECUTE on any function the migrator creates.

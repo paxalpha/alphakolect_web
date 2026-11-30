@@ -404,7 +404,7 @@ Every figure is **read from Paystack's confirmed transaction**, never typed, est
 **Wording the project must correct (reviewer, priority 4).** Any business-rules or plan text describing a wallet-to-wallet movement as if money moved between provider accounts is wrong in the model P9 builds. P9's own text: `P9_IMPLEMENTATION_PLAN.md` §3.5 and §16.6 already say a subscription is a book entry, which agrees; **`BUSINESS_RULES.md` was not read by me for this revision**, so I cannot say where its wording needs changing. The owner's confirmation (Q1 to Q4 of the form) is what lets the documents be reconciled.
 
 
-## 13. Pins by path and by the commit that last changed each document (reviewer, 30 November 2026)
+## 13. Pins by path (historical: superseded by `CROSS_PHASE_PIN_REGISTER.md`)
 
 **Verified by me [V]** with `git log -1 --format=%h -- <path>` on the branch at its state when this section was written. A pin is a document and the commit that last changed it, **not a branch head**: a later commit to another file does not move it. The two files this revision changed, the contract and the matrix, are pinned by the commit that carries this section, which a commit cannot name itself; it is reported in the PR comment and in the lane's report.
 
@@ -582,7 +582,7 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 
 **Not in the table:** P12's `kyc.*` functions (the three P9 will call, §10), which P12 owns; and P6's posting core, which the P9 functions call.
 
-## 17. Pins refreshed from `git log -1 --format=%H -- <path>` (X-20)
+## 17. Pins refreshed from `git log` (historical: superseded by `CROSS_PHASE_PIN_REGISTER.md`)
 
 **Verified by me [V], 30 November 2026, on `feat/p9-paystack`, each from `git log -1 --format=%H -- <path>`.** Each pin says the document is **present** in the P9 branch; whether a given other lane's branch holds it is for that lane to state (P10 and P15 descend from `7a80448` and lack the documents added since, §11). This table **replaces the abbreviated pins of §13** (the same paths, now with full hashes and the changes since). The contract is pinned by the commit that carries this table, which a commit cannot name; it is reported in the PR comment and the lane's report.
 
@@ -716,7 +716,7 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 
 ## 20. Pins (register §14.4, X-20)
 
-The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pin register; **this lane cites it and does not keep a competing table.** **§13 and §17 of this file remain as the P9 lane's own record by path, full hash and last-change commit, and are regenerated whenever a P9 document changes** (the contract's own row names the commit that carries it, since a commit cannot name itself). **The register lists P9's head as `239cef9b153af289b14b34033f6fa558a79ef1c0` and the contract's last-change commit as `9284bc6…`; both are older than this revision, and a lane relying on this section re-reads what changed since** (a path-level difference, not a head).
+The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pin register; **this lane cites it and does not keep a competing table.** **§13 and §17 of this file are historical and are no longer maintained: they cite older commits. Use the register, which the parent regenerates by path and last-change commit.** **The register lists P9's head as `239cef9b153af289b14b34033f6fa558a79ef1c0` and the contract's last-change commit as `9284bc6…`; both are older than this revision, and a lane relying on this section re-reads what changed since** (a path-level difference, not a head).
 
 ## 21. The ledger date of a deposit (F-8, decision X-2)
 

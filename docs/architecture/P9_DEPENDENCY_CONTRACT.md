@@ -223,6 +223,19 @@ P9 supplies its rows; P15 owns the matrix; no lane grants execute to `alphakolec
 
 Rows P9 asks the matrix to settle: (a) which functions each role may execute, per function, not per schema; (b) whether the two runtimes use two database roles or one role with different secrets (P9 recommends two: a job that sends mail has no business crediting wallets); (c) how a role is provisioned and its membership stripped in every environment (P9-27 is the pattern); (d) rotation and revocation; (e) which role the integration branch's tests use. P9 does not decide any of these alone.
 
+
+### 5.1 Three runtimes (register §17.2, replacing the rows above where they differ)
+
+**Decision (recommended; the project lead confirms).** Billing passes **do not run on `alphakolect_worker`**: billing needs no Paystack credential and must not share the payments boundary. **Three runtimes:**
+
+| Runtime | Holds | Runs | Database role |
+|---|---|---|---|
+| **Payments** | the Paystack key and signing secret; **nothing else** | P9's worker: wallet creation (when on), event confirmation, order sending and lookup, reconciliation | `alphakolect_worker` (unchanged): P9's ten worker functions |
+| **Platform** | relay, mail and storage credentials; **no Paystack key, no financial scheduled task** | P12's relay and delivery, mail, documents | a platform role (P12 and P15 name it); **cannot start a financial scheduled task** |
+| **Core jobs** | **database credentials only** | billing passes (`billing.settle_merchant`, the run and the sweep), investment maturity, loan balance verification, retention purges, KYC scheduling (`jobs.run_scheduled_task`) | **a core-jobs role, a name for P15's matrix to fix**; **not** `alphakolect_worker` |
+
+**Consequences for P9's contract.** (a) `billing.settle_merchant` is **not** granted to `alphakolect_worker`; it is granted to the core-jobs role. (b) §18.1's chain now reads: the core-jobs role calls `settle_merchant`; `alphakolect_app` calls only the `pay_now` wrapper; **no payments role and no platform role can call `settle_merchant` or `check_settled_share`**. (c) P9's ten worker functions stay on `alphakolect_worker` and are **not** granted to the core-jobs or platform roles. (d) `alphakolect_jobs` as a single name is not adopted. (e) The earlier row naming `alphakolect_worker` as the runtime of the KYC calls (§10) is the payments runtime only: `record_event` and `record_order` call `kyc.record_inflow` and `kyc.settle_outflow` inside P9's definer functions, on the payments runtime. P15 owns the role names and the provisioning.
+
 ## 6. The worker-role check, planned to validate per-role privileges (D-07)
 
 **Status: `planned`; no code.** Today `worker-role.sql` confirms the role's attributes, memberships, absence of table, view and sequence privileges, no create right, and that it can connect. **It does not check function privilege at all**: it would pass if the worker or the API's role could execute a function it should not, or lacked one it needs. That is the gap D-07 names ("reject excess privilege, not only confirm sufficiency").

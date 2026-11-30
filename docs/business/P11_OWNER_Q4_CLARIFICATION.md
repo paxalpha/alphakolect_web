@@ -21,6 +21,6 @@ A loan of ₦100,000 with a loan charge of ₦2,000 set on the loan package.
 - ☐ Something else: ______
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with your suggestions
 
-**Answered by:** ______________________ **Date:** ______________________
+**Answered by:** Mayowa Edward Fadahunsi **Date:** 30th of Nove,mber, 2026

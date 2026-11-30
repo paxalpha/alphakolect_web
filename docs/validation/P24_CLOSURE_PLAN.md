@@ -7,6 +7,8 @@ transaction (`apps/api/src/platform/tenant.ts`), so its safety depends on the co
 connection mid-transaction. **Owners:** P15 (the deployed connection path and role), P4 and P5 (the controls). **Blocks:** any claim
 that the tenant boundary holds in the deployment.
 
+**Plan versus evidence:** this file is a closure **PLAN**. There is **no closure EVIDENCE**: no deployment check and no run exist. P-24 is **OPEN**. The executable specifications (NP-0 to NP-5 and the gate TL-1 to TL-7) are in `EXECUTABLE_TESTS.md` §2.
+
 ## 1. The decision (provisional, the reviewer confirms): no pooler in the first release
 
 **§14.3: no pooler in the first release.** The API connects **directly** to the database, which is the path the isolation tests already

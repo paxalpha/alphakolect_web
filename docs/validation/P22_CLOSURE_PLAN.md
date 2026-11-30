@@ -6,6 +6,8 @@ privileges, create rights and connect; it does **not** enumerate `EXECUTE` on fu
 (the role and runtime matrix; the operator run), P9 (the worker role check), each domain phase (its own grants). **Blocks:** approval of
 roles and privileges; any claim that effective grants equal approved ones; scenarios H-25, H-35, H-04.
 
+**Plan versus evidence:** this file is a closure **PLAN**. There is **no closure EVIDENCE**: no manifest, no validator and no run exist. P-22 is **OPEN**. The executable specifications (MV-0 to MV-13) are in `EXECUTABLE_TESTS.md` §1.
+
 ## 1. What closure means
 
 A check that **rejects** excess and missing privilege per role, **proven by mutation**: for every kind of excess below, a

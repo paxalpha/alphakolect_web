@@ -10,6 +10,8 @@ obtain green**; the test is not weakened or skipped; parallelism is not switched
 requirement is never silently downgraded**: every function's waiting footprint remains checked against the plan, by this method
 or by a replacement the reviewer accepts in writing.
 
+**Plan versus evidence:** this file is a closure **PLAN**. There is **no closure EVIDENCE**. P-25 is **OPEN** until a demonstrated root cause, a fix and regression evidence exist; **a later passing run closes nothing**. The executable specifications are in `EXECUTABLE_TESTS.md` §3.
+
 ## 1. A concrete lead found by reading (not a cause)
 
 The lock analysis reads the functions of six schemas (`identity`, `tenancy`, `audit`, `util`, `ledger`, `customers`) from the

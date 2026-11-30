@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 11 (2026-12-01), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 12 (2026-12-01), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -686,7 +686,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 | A9 | The P12 documents module's contract will exist before loan forms are wanted | P12 plan; not needed for P11 |
 | A10 | Customers' bank details are not held anywhere (P7), so a bank disbursement could not be addressed even if payouts were on | Read the P7 plan and the customers schema (no bank column was seen) |
 
-### 14.3 Owner questions (Q) — in `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`; **answered 2026-11-29 (§22): Q1–Q3 and Q5–Q14 as suggested; Q4's marked choice differs from the suggestion and from the sign-off and is open (§22.2)**
+### 14.3 Owner questions (Q) — in `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`; **answered 2026-11-29 (§22): Q1–Q3 and Q5–Q14 as suggested; Q4's marked choice differed from the suggestion and the sign-off and was resolved on 2026-11-30 as the Collection wallet (§27.1)**
 
 | Q | Subject | Plan's dependence |
 |---|---|---|
@@ -741,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 12 | 2026-12-01 | The owner's answers of 2026-11-30 (forms committed as left): §27.1 **Q4 resolved: the charge is taken from the Collection wallet** (decision log P11-8, S-6 withdrawn, charge back in the first slice, three points for P6 to confirm); §27.2 the suspended-business form is ambiguous (no option is marked recommended), strict refusal kept, the exact sentence to ask the owner; §27.3 §22 reconciled |
 | 11 | 2026-12-01 | The last reconciliation round (register §14 at `c0cd988`): §26.1 P12 and P15 re-read, pins from the register; §26.2 the maturity entry points as one table (scheduler path versus staff command; definer-only versus API grant) and `loans.verify_balances` as an operator function; §26.3 P12's allow-list does not name P11's functions, P12 asked; §26.4 first slice restated; §26.5 strict default and no producer role kept; §26.6 six gaps found in a whole re-read and fixed (old function name left live, system actor column, the nightly check's owner, the F1 test, a renamed contract path) |
 | 10 | 2026-11-30 | The way-forward (register §12 at `0d0341f`): §25.1 the scheduler contract and the named functions (`investments.list_due_maturities`, `investments.mature_investment`, `investments.mature_now`), requests R1–R6 to P12, no P11 event; §25.2 Q4 isolated and the first slice listed; §25.3 arithmetic as needs on P6's shared functions, A8 withdrawn; §25.4 pins from `git log` of each path. Docs only |
 | 9 | 2026-11-30 | The reviewer's 30 November verdict (register §11 at `9e44a16`): §24.1 the repayment split kept, an owner form on whether a suspended business may record a cash repayment written and unanswered (strict S5 stands until then); §24.2 Q4 untouched; §24.3 pins by path and last-change commit for P9, P10, P12 and P15; §24.4 P12's renumbering re-read at `7c5c4f4`. Docs only |
@@ -1179,7 +1180,7 @@ accepted. Yes all are accepted**". **This section supersedes every "unanswered" 
 Still open and **not asked of the owner**: the platform's read of loans (G-8); the platform-wide business calendar and the
 payout rules are not the owner's here.
 
-### 22.2 Q4 — the answer and the sign-off disagree; nothing is inferred
+### 22.2 Q4 — the answer and the sign-off disagree; nothing is inferred **(RESOLVED 2026-11-30, §27.1: the Collection wallet)**
 
 The marked choice for Q4 is the option that takes the charge **out of the cash handed over**, which is **not** the
 suggestion (Collection wallet). The sign-off says all suggestions are accepted. Both cannot hold. The standing rule is
@@ -1428,7 +1429,7 @@ projections to lock are known before any row lock.
 
 **Not P11's:** loans have **no** time-driven function at all (§5.6).
 
-### 25.2 (X-13) Q4 is isolated; the first slice that needs neither Q4 nor a payout
+### 25.2 (X-13) Q4 is isolated; the first slice that needs neither Q4 nor a payout **(Q4 resolved, §27.1: the charge is now in the slice and the isolation below is no longer needed)**
 
 Two owner decisions stay unanswered and block only what they touch: **Q4** (the loan charge, §22.2) and **a suspended business's cash
 repayment** (§24.1). **Q4 is isolated by construction:** the first slice has **no loan-charge column, no charge leg and no
@@ -1445,7 +1446,7 @@ is approved and the project lead authorizes the build".*
 | 2 | Tables: products (no charge), applications, loans, instalments, repayments, allocations; RLS, composite FKs, unique indexes, immutable-terms triggers (2) | no | no | — |
 | 3 | Products and applications: create, edit, cancel, reject, list; the **approval decision's state change** (3) | no | no | — (the terms' arithmetic below waits for P6) |
 | 4 | **Terms, schedule and interest arithmetic** (flat interest, instalment split) (4) | no | no | **P6's shared arithmetic (X-16, §25.3)** and **P10's `util.wat_date`/`util.wat_midnight` on the integration base** |
-| 5 | **Disbursement, cash only, no charge leg:** principal and interest entries; `PAYOUTS_OFF` for wallet and bank (4) | **no** (charge leg excluded) | **no** (cash only) | step 4; office cash needs `cash.drawn_from_bank` (S-4) only for bank-funded cash, otherwise remittances |
+| 5 | **Disbursement, cash only:** principal and interest entries **and, since §27.1, the charge leg from the Collection wallet**; `PAYOUTS_OFF` for wallet and bank (4) | **resolved** | **no** (cash only) | step 4; office cash needs `cash.drawn_from_bank` (S-4) only for bank-funded cash, otherwise remittances |
 | 6 | **Repayment posting from cash** and **from savings**, interest recognition, completion (5, 6) | no | no | step 4; **P6 arithmetic** for recognition; the cash operation's suspension class waits for the owner (strict S5 until then) |
 | 7 | **Repayment reversal, disbursement reversal, default,** reads, overdue read, customer reads, `loans.verify_balances` (7) | no | no | — |
 | 8 | API module, audit catalog mirror, matrices, races T-1…T-9 for the loan functions, property run (8, 11) | no | no | the suspension table's approval (S-classes added once approved, §21.2) |
@@ -1455,7 +1456,7 @@ is approved and the project lead authorizes the build".*
 
 | Deferred | Waiting for |
 |---|---|
-| The loan charge (leg, column, S-6) | **Q4** |
+| ~~The loan charge (leg, column, S-6)~~ (**now in the slice, §27.1; S-6 withdrawn**) | — |
 | Write-off, `5400`, S-1 to S-3 | P6's acceptance of the submission (§20.1) |
 | `cash.drawn_from_bank` (S-4) | the reviewer's ruling (G-1) and P6 |
 | Cash repayment recordable by a suspended business | the owner (§24.1) |

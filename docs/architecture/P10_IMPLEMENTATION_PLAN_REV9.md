@@ -222,7 +222,7 @@ A charge is attempted only when **all** of these hold, each checked **under the 
 2. the business is neither `exempt` nor `deactivated` (§5.1, G1);
 3. **the business has an active Live wallet and so has the platform** (`payments.live_wallets.status = 'active'`). The second is required so the reconciler's sum stays whole (§1, C3); the first is H1's case;
 4. there is at least one `open` invoice;
-5. the business's 1100 holds at least what the plan says to take (§6.4).
+5. the business's **spendable (settled) share** covers what the plan says to take (§6.4, §23.16). Money confirmed but unsettled gives `awaiting_settlement`; an unknown answer from P9 is never sufficient.
 
 Anything else is a defined outcome (§6.6), never a half posting.
 

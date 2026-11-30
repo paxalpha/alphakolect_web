@@ -1589,3 +1589,59 @@ isolation matrices over them.
 | F-5 | My pins cited `P9_CROSS_PHASE_CONTRACT.md`; the register points to `P9_DEPENDENCY_CONTRACT.md` | §26.1 |
 | F-6 | §25.4 claimed two documents "not re-read" | re-read; §26.1 |
 
+
+## 27. Revision 12: the owner's answers of 30 November 2026 (Q4; cash repayment while suspended)
+
+Source: three forms in `docs/business/`, committed as the owner left them (`3d0e8c1`, `8454061`, `75000f6`), answered by **Mayowa Edward
+Fadahunsi, 30 November 2026**; the parent's work order (register §14/§15 at `bfa338a`). Docs only.
+
+### 27.1 Q4 is RESOLVED: the charge is taken from the customer's Collection wallet when the loan is handed over
+
+| | |
+|---|---|
+| Form | `P11_OWNER_Q4_CLARIFICATION.md`; answer "**I go with your suggestions**"; that form's own suggestion is the first option: *the charge is taken from the customer's Collection wallet when the loan is handed over* (the customer receives the full principal in cash; if the wallet holds less than the charge, the loan is not handed over until it does) |
+| Corroboration | in `P11_OWNER_LOANS_INVESTMENTS.md` the owner moved the Q4 mark from "taken out of the cash handed over" to the Collection-wallet option (`75000f6`) |
+| Who and when | Mayowa Edward Fadahunsi, 30 November 2026 (the date line on the clarification form reads "30th of Nove,mber, 2026"; the owner's words are not edited) |
+| Effect | **§22.2's contradiction is closed.** Option A is the rule (P11-8 confirmed); **option B and template S-6 (`loan.charge_deducted`) are withdrawn** and appear nowhere in the build |
+
+**Decision log:** *P11-8 confirmed by the owner, 2026-11-30 (Mayowa Edward Fadahunsi): the loan charge is debited from the customer's Collection
+wallet at disbursement through the posting core, with the existing template `charge.loan_application`; refused, with nothing written, if the wallet cannot cover it.*
+
+**The first slice is updated (supersedes §25.2's isolation of Q4).** The charge is **in** the first slice, no longer a later migration:
+
+| Change | Detail |
+|---|---|
+| Product | `loans.products.charge_minor` is a column from the start (the charge, 0 allowed; terms immutable, P8-7) |
+| Disbursement (§25.2 item 5) | `disburse_loan` posts three entries as §5.1 already describes: `loan.disbursed_cash` (Dr `1300` / Cr `1200`, principal), `loan.interest_charged` (Dr `1300` / Cr `2300`), and, if the charge is above zero, **`charge.loan_application` (Dr `2100` customer / Cr `4300`)** |
+| Refusals | office cash below the principal, or the Collection wallet below the charge: `INSUFFICIENT_BALANCE`, nothing written (the ledger's non-negative rule on `1200` and `2100`) |
+| Locks (§8.3) | the disbursement footprint keeps `2100` and `4300` in its sorted projection acquisition (14), as written |
+| Still out | wallet or bank disbursement (a payout; `PAYOUTS_OFF`), exactly as before |
+
+**What P6 must confirm** (a request to P6's owner, not a fact): (1) that debiting the customer's **Collection wallet sub-account `2100`** (a non-negative liability) and
+crediting **`4300 Loan application charges`** (revenue) through the existing, active **`charge.loan_application` version 1** is the intended mapping for a loan charge taken at disbursement;
+(2) that the owner's approved wording of `4300` ("charges for loan applications") covers a charge taken **at disbursement**, not only at application; (3) that **no new template or account** is needed.
+No P6 submission is required for Q4; S-1 to S-4 (write-off, cash from bank) are unchanged (§20.1).
+
+**Acceptance (AC-2) is now satisfiable for every question Q1–Q14** (the last item the owner had open was Q4).
+
+### 27.2 The cash repayment of a suspended business: the owner's note selects nothing; the strict refusal stands
+
+The owner wrote on `P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md`: "**I go with what you recommend best**" (30 November 2026). **That form marks no option as
+recommended**: it lists "Allowed", "Refused while suspended" and "Not sure", each with its meaning, and no suggestion. The note therefore **selects no option, and the plan
+does not infer one** (the standing rule). The form is committed **unchanged**. **The strict refusal stands (S5) for both repayment operations** until the owner ticks one.
+
+**The exact sentence to ask the owner** (to be sent as written):
+
+> *"On the form about a suspended business recording a cash repayment, no option is marked as recommended, so your note "I go with what you recommend best" does not choose one. Please tick exactly one box: Allowed, Refused while suspended, or Not sure."*
+
+(The lane's own view, for the reviewer only, is the §23.3 recommendation to split the endpoint; it is **not** put to the owner as the answer and is not marked on the form.)
+
+### 27.3 Reconciliation with §22 (the answers of 29 November)
+
+| §22 row | State now |
+|---|---|
+| Q1–Q3, Q5–Q14 | unchanged, as suggested |
+| **Q4** | **resolved (§27.1): the Collection wallet** |
+| The sign-off "all suggestions accepted" | now consistent with every marked choice |
+| Open owner items | **one**: the suspended-business cash repayment (§27.2); plus the platform's read of loans (G-8), never put to the owner |
+

@@ -1216,3 +1216,38 @@ Superseding §5's field names and the sequence rule. **One contract, P12's eight
 | `p_payload` | §5's payload fields; the kobo range follows the wire contract, not a JSON-safe bound; **VAT or other rounded amounts wait for P6's rounding function** |
 
 **Strict duplicate policy:** the same key and canonical payload returns `duplicate` with the first event; the same key with a different payload **raises**, rolling back the billing transaction. Anything unknown, missing, mistyped or for the wrong merchant raises. The sequence is **strictly** the next one: a gap, a repeat or a regress is refused. §5's earlier `sequence` formula (`(charge_seq - 1) * 100 + rank`, and `2 * suspension_seq ± 1`) is **withdrawn**; ordering is the counter. Plan §23.15 states the producer rules and the tests.
+
+### 23.16 The third verdict applied (register §14 at `c0cd988`; the last reconciliation round)
+
+**Two statements, both true everywhere in this plan:** **(1) an internal charge calls no provider** (no adapter call, no order, no provider fee), and **(2) an internal charge still obeys the spendable-share rule: by the planning default it never spends unsettled money.** The first never implies the second. Every sentence in the plan that said "it moves no Paystack money, so it may be charged" was searched for and corrected (§3, §6.1, §6.2, §6.4, §6.5, §6.6, §5.4, §10, §13, §17 P10-38, R4, AC-4); the one remaining place that argues the other side, §23.11's recommendation, is stated as a recommendation to the decision-makers, not as policy.
+
+**The settled-share call (§14.3; P9's function, P10 consumes).**
+
+| Item | Statement |
+|---|---|
+| **What P10 calls** | P9's settled-share function, which returns the confirmed ledger share **L**, the settled share **S**, pending **P** and held **D** for one business (P9 dependency contract §14, path `docs/architecture/P9_DEPENDENCY_CONTRACT.md`). **P9 owns it; P10 does not name or build it.** P10 asks for a result form for an amount, with the four results below. **Proposed call, to be named by P9:** `payments.settled_share_check(p_merchant_id uuid, p_amount_minor bigint) RETURNS text` returning `ok`, `awaiting_settlement`, `insufficient` or `unknown` |
+| **Who calls it** | only `billing.settle_merchant` (and `reverse_charge` where it needs the same figure), a **definer function**: **no login role holds EXECUTE**; the API role and the worker role cannot call it directly |
+| **Where the merchant comes from** | **my own locked billing row** (`merchant_billing`, `19:NKU`), passed as the argument; never a request value; P9's function is **not a general balance query**: it is callable only through the owner path, so a caller cannot ask about an arbitrary business. **A difference to settle with P9:** P9's contract §14.3(5) says the function takes the business "from the caller's session or order and never from an argument"; the register's §14.3 (later) says a definer function passes the merchant it has locked. P10 follows the register and asks P9 to align its text |
+| **Results** | `ok` (S covers the amount): proceed. `awaiting_settlement` (L covers it, S does not): post nothing; **never a suspension**; `insufficient` (L does not): the ordinary shortage, suspension as before; `unknown` (the settlement source is unavailable or undecided): **fail closed: treated as `awaiting_settlement`, never as `ok`** |
+| **Lock footprint** | P9 states it (**question to P9**). P10 calls it after `14:NKU` and `18:S` and before `19`, or after `19`; P10 asks P9 which, because the order within the transaction must stay ascending |
+| **Test** | a stub of the function for each of the four results through `settle_merchant`: `ok` posts; `awaiting_settlement` and `unknown` post nothing and **do not suspend**; `insufficient` suspends; plus a negative test that the API role and the worker role calling it directly are refused |
+
+**Restriction race and the S5 recheck (§14.3).** The authorization check is the point at which an operation is permitted; a request that passed before a restriction committed may finish. **Operations that move money (category S5) recheck the restriction inside their own transaction, after their existing locks, with no new lock category** (a read of `tenancy.is_category_blocked`, no lock; the restriction's writers take category 23 as before). **Which of P10's operations are S5: none.** `settle_merchant` is billing's own job (S7, continue) and is the cure, so a restriction must **not** block it; `pay now` is S2 (allowed); `reverse_charge` and the exemptions are platform operations (S9). **P10's design-only payout postings (§11.2), if ever wired, would be S5** and must recheck; that work belongs to the payouts phase. P4, P5 and the project lead are asked to accept this explicitly, or revise it (table below).
+
+**K1 to K6: approval asked explicitly.** P4 and P5's owners are not running; the request goes to the reviewer, P4's and P5's former owners' successors as the parent names them, and the project lead, and **each row is a separate decision**:
+
+| # | Change | Owner phase | What must be approved |
+|---|---|---|---|
+| K1 | the restriction table (columns, RLS, grants, category 23) | P4 (tenancy) | a new authoritative record in the tenancy domain, and that billing is an issuing authority of type `billing` |
+| K2 | `tenancy.apply_restriction` | P4 | a writer callable only by an issuing authority's own definer function |
+| K3 | `tenancy.lift_restriction` | P4 | the same, for lifting |
+| K4 | `assert_authority` returns the new outcome `restricted`, same signature, no overload (`P10_RESTRICTION_COMPATIBILITY.md` §6); and the job-side `is_category_blocked` | P5 (authorization) | one new return value; all 49 call sites unchanged because each tests `<> 'ok'`; one decision function with two call shapes |
+| K5 | the permission catalog's operation category column, defaulting to blocked | P5 | that an unclassified permission is refused under a restriction, and the descriptions test is extended not loosened |
+| K6 | `identity.verify_email` and `tenancy.set_merchant_status` extended (billing row; lifecycle history and mirror) | P3, P4 | additions to two closed phases' functions with their existing outcomes and audit events unchanged |
+| K7 | the S5 recheck rule: money-moving operations recheck the restriction in their own transaction after their existing locks, no new category | P5 and each S5 owner | the rule itself (§14.3) |
+
+**S11 stays isolated.** The owner's Q13 scope is in force: a billing-suspended business sees the subscription, the amount owed, its invoices and its wallet details, and the suspension and restore notices (S11a). **S11b (support, announcements, invoice documents, identity review) is refused until the owner answers form J1**; nothing in this plan assumes it.
+
+**Staff-recorded cash repayment while suspended** (P11's question). **Default: refused**, as P11's strict S5. It becomes an inbound-money bookkeeping operation (S6) **only if the owner allows it**, on P11's own form `docs/business/P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md` (on `feat/p11-loans-investments`, unanswered). `SUSPENSION_SEMANTICS.md` states the row; P10 does not decide it.
+
+**Late reversal.** **Reverse and reopen stays P10's recommendation, not a decision.** **P6's non-negative rule on 1100 stays visible and unchanged** (alternative 1 needs P6's approval); **P9's planning default is alternative 3** and P10's is the same. Nothing is built on alternative 2.

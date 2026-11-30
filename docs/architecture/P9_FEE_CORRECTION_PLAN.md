@@ -1,0 +1,111 @@
+# P9 fee correction plan (F-1, F-2): a plan only, no code
+
+**Prepared:** 30 November 2026, P9 lane session, for the reviewer's authorization (register `CROSS_PHASE_DECISIONS.md` §14.1 and §14.2). **Nothing here is built, authorized or run.** The correction's code, and the forward migration of option B, wait for the reviewer's and the project lead's authorization. Wallet creation, payouts, deposits, tunnels and D2a to D2c stay off and unauthorized.
+
+Tags: **[V]** read by me in the code or a migration at the head named in section 1; **[A]** an assumption; **[R]** a recommendation.
+
+## 1. The defect, in every place it lives [V]
+
+Read at `7a80448`'s code (last code change `2f567c7`, unchanged since). **The ambiguity is in four places, not one:**
+
+| # | Where | What it does |
+|---|---|---|
+| 1 | `apps/api/src/integrations/payments/paystack-provider.ts:291`, the transaction lookup | `const fee = data.fees === null \|\| data.fees === undefined ? 0n : kobo(data.fees, 'The fee')`: **a fee that is absent or `null` becomes `0n`** |
+| 2 | the same file, `:305` | `...(fee > 0n ? { feeMinor: fee } : {})`: **a fee of zero is omitted from the answer**, so "the provider said zero", "the provider said nothing" and a real fee of zero all look the same to the caller |
+| 3 | `apps/api/src/modules/payments/worker-tasks.ts:183`, `confirmEvents` | `money.amount.amountMinor - (money.feeMinor ?? 0n)`: **an absent `feeMinor` is again read as zero** and the gross is passed to `payments.record_event` as the amount to credit |
+| 4 | `apps/api/test/payments/paystack-provider.test.ts:223-225`, the test "no fee is no fee; a fee beyond the payment, or one that is not an amount, is no event" | asserts that `fees: null` and `fees: 0` both give `feeMinor` undefined: **the test encodes the defect** |
+
+Consequence today: a confirmed deposit whose response lacks a fee is **credited at the gross amount** (a fee assumed to be zero), which would put the books above Paystack's balance by the unstated fee. **Ruling (reviewer): critical; the earlier adapter acceptance is conditional on the correction.** A second defect sits beside it, found while reading the same path (section 6).
+
+## 2. The rule the correction must establish
+
+**"The provider said zero" and "the provider said nothing" must stay apart, in the type, in the adapter, in the worker, in the tests and in the fake provider.**
+
+1. **The fee is required on a verified deposit.** The port's `ProviderTransaction` carries `feeMinor: bigint` as a **required** field for an inbound deposit, so that "no fee stated" cannot be represented and cannot reach the worker. (This is a change to the port's type: a contract change for P9's own consumers only; P10 and P12 do not read `feeMinor` **[A: I have not searched their branches]**.)
+2. **An explicit zero.** Only the literal `0` or the string `"0"` is "the provider said zero". **Until Paystack's written reply permits a zero fee on a dedicated-account deposit, an explicit zero is treated as an incomplete answer: not credited, a finding opens** (the same path as an invalid fee). The reviewer's wording is that a zero is accepted only if the reply permits it; **I recommend [R] the strict reading** because a zero fee on a deposit whose published fee is 1% capped at ₦300 needs explaining. If the reply permits zero, the gate is lifted by a reviewed change, and the zero test flips.
+3. **Nothing is defaulted.** No fee, no amount, no currency is filled in from a default, a published rate or the gross.
+
+### 2.1 The invalid cases and what each must produce
+
+| Case | Example | Result of the lookup | Credit |
+|---|---|---|---|
+| Fee **absent** | no `fees` key | refused (`INVALID_EVENT`, reason `fee_absent`) | **none** |
+| Fee **null** | `fees: null` | refused (`fee_absent`) | none |
+| Fee **negative** | `-1` | refused (`fee_invalid`) | none |
+| Fee **decimal** | `1.5`, `"1.5"` | refused | none |
+| Fee **wrong type** | `"abc"`, `true`, `[]`, `{}` | refused | none |
+| Fee **unsafe number** | above 2^53 − 1 as a JSON number | refused | none |
+| Fee **greater than the gross** | fee 150,051 on 150,050 | refused | none |
+| **Fee equal to the gross** (my addition: net would be 0) | fee = gross | refused (`net_below_one`) | none |
+| **Wrong currency** | not `NGN` | refused (already so) | none |
+| **Explicit zero**, before the written reply | `0`, `"0"` | refused (`fee_zero_unconfirmed`) | none |
+| **Gross invalid** or net above the database ceiling | see section 6 | refused | none |
+
+A typed `reason` accompanies `INVALID_EVENT` for logs and the finding; **no value, key or response body is logged** (the existing rule).
+
+## 3. What the worker does about a refused fee
+
+`confirmEvents` today treats any error other than `NOT_FOUND` as "unavailable": the event stays `pending` with a backoff, and a finding opens only **after eight looks** (`EVENT_STUCK_ATTEMPTS`). **That behaviour stands for the unavailable case and changes for an invalid fee:**
+
+| Requirement (register §14.1) | Behaviour |
+|---|---|
+| **Not `NOT_FOUND`** | An invalid fee is never read as "the provider does not know this payment": Paystack knows the money. The event is never `rejected` by this path |
+| **Not a silent discard** | The event row is kept with its raw body and reference |
+| **The event stays pending and retries** | `pending`, with the backoff already built (`record_event` sets `next_check_at`); a later correct answer credits it once |
+| **An explicit finding opens at once** | At the first refusal of an invalid fee, not at the eighth look, naming the event (log line and finding), so a person sees it |
+| **No ledger credit** | Nothing is passed to `record_event` as an amount |
+| **Resolved by a person** or by a controlled reconciliation | A person decides (the transaction can be credited by hand through the review path once Paystack states the fee) |
+
+**Limit of the existing finding, found by me [V]:** `payments.reconciliation_findings` has a unique index on `(scope, coalesce(wallet_id, zero-uuid)) WHERE status = 'open'`, and `scope = 'event'` carries no wallet and **no event reference**. **There can be only one open `event` finding in the whole system**, it names no event (the log does), and a second invalid event only refreshes it (`seen_again`). So "an explicit finding at once" **cannot name its event** without a schema change: that is option B's third part (section 5).
+
+## 4. The fake provider
+
+`FakeProvider` has **no fee concept** [V: the file has no mention of `fee`]. Every deposit through the fake therefore carries no fee, which is exactly the shape the correction refuses. The fake must be changed in the same step:
+- its deposits carry an explicit `feeMinor` (default a non-zero figure the tests choose);
+- it can be told to **omit, null, make negative or decimal, exceed the gross, equal the gross, or state zero**, so that every row of 2.1 runs through the same worker code path as Paystack's;
+- the port's contract suite, which runs against every adapter (plan §3.1), asserts the same distinction for both.
+
+## 5. Tests (all in GitHub Actions on PR #13, when authorized; none on a laptop)
+
+| Test | Where | Passes when |
+|---|---|---|
+| **The replaced test** (`:223-225`) | adapter | **deleted and replaced, not supplemented:** `fees: null` and absent are refused, `fees: 0` is refused until the written reply, a valid fee is returned as `feeMinor` |
+| Each invalid case of 2.1 | adapter | the lookup throws `INVALID_EVENT` with the stated reason |
+| Gross, fee and net, **property-based** | adapter and worker | for random gross and 0 < fee < gross, the credit is exactly `gross − fee`, in one balanced entry, once |
+| **No credit on any invalid case** | worker with the fake | zero journal entries and zero receipts; the event row still `pending` with its body; a finding at the first refusal |
+| **Finding at once** | worker | the finding exists after one pass, not eight; and (option B) names the event |
+| **A later correct answer credits once** | worker | the same event, then valid, credits exactly once |
+| **Explicit zero** | adapter and worker | refused today; accepted only after the reviewed change that follows Paystack's written reply (the test flips with it) |
+| **Never `NOT_FOUND` and never `rejected`** | worker | an event with an invalid fee is never `rejected`, however many looks |
+| **The fake keeps the distinction** | contract suite | the same cases give the same results for both adapters |
+| **Negative control** | worker | a deliberately broken worker that credits the gross makes these tests fail |
+| Worker never passes a net below 1 or above the database ceiling to `record_event` | worker | see section 6 |
+
+A failing test is a finding, never weakened or skipped.
+
+## 6. Two further defects on the same path, found by reading [V]
+
+**G-A. A net of zero, or above the ceiling, makes `record_event` raise, and nothing handles it.** `record_event` raises `payments: an unusable confirmation` when the net is below 1, and the table `CHECK`s (`amount_minor BETWEEN 1 AND 10000000000000`) reject a net above 10^13 kobo (₦100 billion). The adapter accepts a fee **equal** to the gross (net 0), and a gross up to 18 digits. In `confirmEvents` the call to `record_event` is **not inside a try block**: the exception leaves the event leased with no backoff and no finding (the "stuck" finding sits in the branch after the call, which is not reached), and aborts the rest of the pass. The event is claimed again after its lease with `attempts` rising and **nothing reports it**. *By reading; not run.* Correction: the adapter refuses net below 1 and above the ceiling (rows of 2.1), the worker guards the call, and a raising `record_event` is caught, logged without its content, backed off and recorded as a finding. In option B the function itself returns `pending` with a backoff instead of raising.
+
+**G-B. The amount ceiling is a fourth range rule.** The table `CHECK` is 10^13 kobo; the parser accepts 18 digits; the wire contract 19 digits; SQL `bigint` 9,223,372,036,854,775,807. `P9_DEPENDENCY_CONTRACT.md` §15.3 listed three; the fourth is added there. The ceiling is a business decision (is ₦100 billion a safe maximum for one deposit?), and belongs to the range rule P6 will own.
+
+## 7. Option A and option B for what the books store (F-2)
+
+**The fact [V]:** `payments.provider_transactions` has one amount column, `amount_minor`, which is the **net**; `payments.receipts.amount_minor` is also net. **Gross and fee are not recorded anywhere** (the worker passes only the net to `record_event`). A statement cannot show gross, fee and net, and a Paystack settlement report, which lists gross and fees, **cannot be matched** to a row that stores only the net.
+
+| | **A. The narrow fix only** | **B. The narrow fix plus a forward migration** |
+|---|---|---|
+| What changes | Sections 2 to 5 and the defect of 6, in the adapter, the port type, the worker, the fake and the tests | A, and a forward migration: **B1** `gross_minor` and `fee_minor` on `payments.provider_transactions` with `CHECK (amount_minor = gross_minor - fee_minor)` and the range checks; `record_event` takes gross and fee and derives the net it posts. **B2** `record_event` returns `pending` with a backoff instead of raising on an unusable answer. **B3** a per-event reference on `payments.reconciliation_findings` (a column, and uniqueness per event beside the existing one) so a finding names its event |
+| Fee recorded as the provider stated it | **No**: only the net survives | **Yes**, with the identity enforced by the database |
+| Statement showing gross, fee, net | Not possible | Possible (join of the receipt and the transaction) |
+| Settlement-report match (P9-35) | Not possible on gross or fee | Possible: reference, gross, fee and net |
+| A contradiction in the split with the same net | Not detectable (the duplicate check compares net only) | Detectable (gross and fee compared too) |
+| An invalid-fee finding names its event | **No** (one shared marker, section 3) | **Yes** (B3) |
+| Schema change | **None** | Forward migration only (never an edit of the three payments migrations, which are on `main`); `record_event`'s signature changes, so the worker's grant, `function-grants.test.ts`, `lock-plan.ts`, P15's matrix row and the contract's §16 are all updated in the same step |
+| Risk | The books stay net-only: the owner-facing model's "gross, fee, net, who bears it" cannot be shown | A larger step needing the full migration review; no live data exists to migrate (no real deposit has been made), so the cost is lowest now |
+
+**Recommendation [R]: B**, as the register recommends, **both options need the reviewer's authorization, and B goes through the same plan review as any migration.** Nothing is built before then.
+
+## 8. What this plan does not do
+
+It does not change any other payment behaviour, switch anything on, define the settlement source (`P9_DEPENDENCY_CONTRACT.md` §14), or decide whether Paystack permits a zero fee. Whether a null fee can legitimately mean "no fee" for a dedicated-account deposit is for Paystack's written reply and a real test deposit (D2c), neither of which exists.

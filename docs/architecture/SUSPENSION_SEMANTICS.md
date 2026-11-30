@@ -82,3 +82,10 @@ Each operation, in the API or a job, belongs to exactly one category. A lane cla
 | Platform-staff operations | S9, **not affected** |
 
 **S11b is NOT in force beyond the suspension notice until the owner answers form J1** (`docs/business/P10_OWNER_SUSPENSION_ACCESS.md`). It would widen the owner's Q13 answer (subscription page, amount owed, invoices, wallet details), so nothing is inferred; the narrow option is the default. The reviewer is also asked to confirm the category. Rows above that say "until J1" become allowed or refused exactly as he chooses.
+
+## 7. Register §15: the permit point for money, and cash repayment
+
+- **The permit point for an S5 operation is a lock, not a check.** The admission check (`assert_authority`, `is_category_blocked`) reads the restriction **without a lock** and turns a restricted business away early. An **S5 money-moving operation** additionally takes **`FOR SHARE` on the merchant's `tenancy.restriction_state` row** (category 23), after its own domain locks and before any outbox enqueue (27), reads `blocked_categories`, refuses if S5 is blocked, and **holds the share lock until commit**. `apply_restriction` and `lift_restriction` take the row `FOR NO KEY UPDATE` (the same conflict with `FOR SHARE` as `FOR UPDATE`; P5's L1). A suspension therefore **waits for that business's in-flight S5 operations**, and an S5 operation that starts after it sees the restriction. This replaces §2's "in-flight transactions complete" for S5 operations only: for every other operation it stands. Detail, cost and tests: plan rev 9 §23.17.
+- **The state row** exists from the moment the merchant exists (created with it, backfilled for existing merchants) so there is always a row to lock.
+- **Staff-recorded cash repayment while suspended** (P11's question): **refused by default** (P11's strict S5). It is classified **S6 (inbound money already received)** **only if the owner allows it**, on `docs/business/P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md` (unanswered). P10 does not decide it.
+- **S11b stays refused** until the owner answers form J1; the original Q13 scope is in force.

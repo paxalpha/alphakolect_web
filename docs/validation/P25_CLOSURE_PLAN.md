@@ -1,7 +1,7 @@
 # P-25 closure plan: the intermittent lock-analysis failure
 
 **Status:** a plan for the owner of the lock analysis; **P14 fixes nothing.** Action X-17 in the register (`CROSS_PHASE_DECISIONS.md`
-§12.3, read at `0d0341f`). **State:** recurring, unexplained (two occurrences, see `PROBLEMS_LOG.md`). **Owner:** the owner of the lock
+§12.3, read at `0d0341f`). **State:** recurring, unexplained (**three** occurrences on two PRs: PR #16 twice, PR #15 once; see `PROBLEMS_LOG.md`; **cause unconfirmed**). **Owner:** the owner of the lock
 analysis (P5.5 lock-order guard; last edited in P9 `426fc43`); P14 validates the closure. **Blocks:** any use of the lock-order guard as
 evidence; CF-14 (lock-dependent migrations and the payment hooks); scenarios H-34, H-06, H-30.
 

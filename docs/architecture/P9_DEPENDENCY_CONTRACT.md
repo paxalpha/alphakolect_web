@@ -381,7 +381,7 @@ None is built or run; the signatures are P12's as quoted, and I have not read P1
 
 ### (a) in detail: what the books show, none of it assumed
 
-Every figure is **read from Paystack's confirmed transaction**, never typed, estimated or defaulted. A field that is missing or contradicts the others means the transaction is not credited and goes to review (the adapter treats an unclear answer as `UNKNOWN_OUTCOME`; I did not re-read the code path for a **missing fee field** and do not claim its behaviour).
+Every figure is **read from Paystack's confirmed transaction**, never typed, estimated or defaulted. **That is the rule the correction must establish, not what the code does today: a missing or null fee is read as zero and credited at the gross (finding F-1, `P9_FEE_CORRECTION_PLAN.md`).** Other unclear answers are `UNKNOWN_OUTCOME`.
 
 | Item | Source | As built |
 |---|---|---|

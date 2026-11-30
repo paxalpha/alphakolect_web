@@ -12,7 +12,7 @@ note. "Owner" is the phase that must act; P14 fixes none of them.
 
 | ID | What | Owner | What it blocks | State now |
 |---|---|---|---|---|
-| **P-25** | **Recurring, unexplained.** The lock analysis reads a null function definition (`lock-analysis.ts:452`) and fails `apps/api/test/locks/transaction-classes.test.ts` without a code change: PR #16 run `46228214842` attempt 1 (head `f2f28b5`) and run `46232889157` attempt 1 (head `1c1d6df`). Full record below. **Closure plan: `P25_CLOSURE_PLAN.md`** (register X-17) | The owner of the lock analysis (P5.5 lock-order guard; last edited in P9, `426fc43`); the parent and the lead confirm the person | Any use of the lock-order guard as evidence; lock-dependent migrations and the payment hooks (CF-14); scenarios H-34, H-06, H-30; the statement that the suite is reliable | Open. Both failures retained; successful re-runs are separate evidence; no re-run merely for green; cause not shown |
+| **P-25** | **Recurring, unexplained.** The lock analysis reads a null function definition (`lock-analysis.ts:452`) and fails `apps/api/test/locks/transaction-classes.test.ts` without a code change: PR #16 run `46228214842` attempt 1 (head `f2f28b5`), PR #16 run `46232889157` attempt 1 (head `1c1d6df`) and **PR #15 run `46333979776` attempt 1 (head `5cbf27c`)**. Full record below. **Closure plan: `P25_CLOSURE_PLAN.md`** (register X-17) | The owner of the lock analysis (P5.5 lock-order guard; last edited in P9, `426fc43`); the parent and the lead confirm the person | Any use of the lock-order guard as evidence; lock-dependent migrations and the payment hooks (CF-14); scenarios H-34, H-06, H-30; the statement that the suite is reliable | Open. Both failures retained; successful re-runs are separate evidence; no re-run merely for green; cause not shown |
 | **P-22** | The worker-role check (`worker-role.sql`) does **not** reject excess function grants: it checks the worker's attributes, memberships, table privileges, create rights and connect, but not `EXECUTE` on functions or any other role | P15 (the role and runtime matrix), P9 (the worker role check), each domain phase (its own grants) | Approval of roles and privileges (D-07, CF-15); any claim that effective grants equal the approved ones; scenarios H-25, H-35, H-04 | Open. P9's dependency contract §6.1 plans a two-sided check; P14 has not seen it implemented. The matrix is incomplete (P-22 detail in the register §7). **Closure plan: `P22_CLOSURE_PLAN.md`** (X-05, X-18) |
 | **P-24** | Tenant isolation is proven on a **direct** database connection; the deployment must be shown to be direct (no pooler) and to use the right role, and any later pooler needs its own proof | P15 (the deployed pooler and role), P4 and P5 (the controls) | Any claim that the tenant boundary holds in the deployment; scenario H-33; production readiness of isolation | Open. No pooler test exists; the provisional decision (§14.3) is **no pooler in the first release**, asserted by a deployment check; any later pooler is gated on the full suite in its mode. **Closure plan: `P24_CLOSURE_PLAN.md`** (X-19) |
 
@@ -75,7 +75,7 @@ note. "Owner" is the phase that must act; P14 fixes none of them.
 
 | ID | Kind | Problem | Source | Effect | Treatment | Status |
 |---|---|---|---|---|---|---|
-| P-25 | G (finding) | **INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED, RECURRING (2 occurrences, severity raised)**: a null function definition in the lock analysis, seen twice in PR #16's CI. Full record in the section below. | PR #16 run `46228214842`, attempt 1, head `f2f28b5` | A guard that protects the lock-order scenarios (H-06, H-30) failed without a code change | Routed to the lock-analysis owner; not re-run to green, not weakened | open |
+| P-25 | G (finding) | **INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED, RECURRING (3 occurrences on 2 PRs, severity raised)**: a null function definition in the lock analysis, seen three times in CI. Full record in the section below. | PR #16 run `46228214842`, attempt 1, head `f2f28b5` | A guard that protects the lock-order scenarios (H-06, H-30) failed without a code change | Routed to the lock-analysis owner; not re-run to green, not weakened | open |
 
 ## P-25 record: intermittent test failure, root cause unconfirmed
 
@@ -84,7 +84,7 @@ the code at `main` `031e4db`, and git history; **I did not reproduce the failure
 
 | Field | Value |
 |---|---|
-| Status | **INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED. RECURRING: two occurrences (below). Severity raised from "one-off" to "recurring"** |
+| Status | **INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED. RECURRING: three occurrences on two PRs (below). Severity raised from "one-off" to "recurring"** |
 | Affected PR | #16 (`feat/p12-platform-services`), a documents-only change |
 | Failed run | `46228214842`, **attempt 1**, head `f2f28b5e6f4d77ed7439321554d9e4db6981477d`; job "Format, lint, typecheck, test, build" |
 | Successful retry | **Attempt 2**, same run id `46228214842`, same head `f2f28b5e6f4d77ed7439321554d9e4db6981477d`, conclusion success (job `141239264731`, all three jobs green) |
@@ -111,7 +111,7 @@ the code at `main` `031e4db`, and git history; **I did not reproduce the failure
 | Log excerpt (from the failed attempt) | `FAIL test/locks/transaction-classes.test.ts` / `TypeError: Cannot read properties of null (reading 'indexOf')` / `❯ parse ../../packages/db/test/support/lock-analysis.ts:452:26` / `452| const startTag = f.def.indexOf('$function$');` / `❯ analyse ../../packages/db/test/support/lock-analysis.ts:661:17` / `❯ rulesFor test/locks/transaction-classes.test.ts:41:20` / `❯ test/locks/transaction-classes.test.ts:79:11`. The same call chain, line for line, as occurrence 1 |
 | Change under test | A documents-only head (PR #16's four files, below) |
 
-### P-25: the concentration on PR #16 (an observation, not a cause)
+### P-25: the concentration on PR #16 (**SUPERSEDED: see "Correction after occurrence 3" below; kept as written for the record**)
 
 Both occurrences are **attempt 1 on PR #16** (`feat/p12-platform-services`): `f2f28b5` (run `46228214842`, 05:13:43 to 05:17:03 UTC) and `1c1d6df` (run `46232889157`). What I checked:
 
@@ -156,4 +156,46 @@ Both occurrences are **attempt 1 on PR #16** (`feat/p12-platform-services`): `f2
 | P-27 | C | The P11 cash-repayment-while-suspended form has no option marked recommended, its answer reads "I go with what you recommend best", and its status says NOT ANSWERED with the stricter rule applying | `P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md` at P11 `5137bda` | An answer that picks no option cannot be applied | Treated as **unresolved**: refusal stands; the owner is asked again by whoever owns the form | open (P11 and the owner) |
 | P-28 | S | The parent reports that the owner answered the P12 and P13 forms (suggested options), but both forms show blank answer fields at P12 `06840f2` and P13 `a2df99c` | the two forms | The answers are not in the repository the reviewer reads | Not treated as in force until the answered forms are committed on the branches | open (P12, P13) |
 | P-29 | C | `P14_OWNER_UAT.md` Q9 (separate "charges") asks the same question as the P13 form's charges question ("Leave it out: package fees cover it") | both forms | The owner could answer twice, differently | One answer: Q9 points to the P13 form once that is answered; until then both stay unanswered | open |
+
+### P-25 occurrence 3
+
+| Field | Value |
+|---|---|
+| Run | `46333979776` on **PR #15** (`feat/p11-loans-investments`, P11), **attempt 1**, head `5cbf27c6029b3ef852008882a51141b7c6f1b4a0`, started 2026-11-30 01:17:20 UTC; the job failed about four minutes in |
+| Re-run | **None.** P11 made no re-run (reported by the parent). Its next commit `d9ad77492889307d79da02838ce9615b5e2542f7` has a green run of its own. **That later green run is a different run on a different head; it closes nothing** |
+| Failure | Identical: `apps/api/test/locks/transaction-classes.test.ts`, `TypeError: Cannot read properties of null (reading 'indexOf')` at `packages/db/test/support/lock-analysis.ts:452:26`, via `analyse` (line 661) and `rulesFor` (line 41) in the file's `beforeAll` |
+| Excerpt | Kept in full, under `docs/validation/evidence/p25-lock-analysis/occurrence-3.txt` (the failure block, ANSI codes removed) |
+| Change under test | A documents-only head (the P11 lane holds documents; reported docs-only) |
+
+### P-25: correction after occurrence 3
+
+**The earlier observation that the failures concentrate on PR #16 is withdrawn.** There are now **three occurrences on two PRs** (#16 twice, #15
+once), all on documents-only heads. What I can count, from `gh run list` on 30 November 2026:
+
+| Count | Value |
+|---|---|
+| Workflow runs listed in the repository (all history) | 153, from 2026-09-26 to 2026-11-30 01:24 UTC |
+| CI runs since 2026-10-13 (the lock-order guard was introduced on 13 October, `73d3e89`) | 143 |
+| CI runs since 2026-11-28 (the documents-only lane branches) | **110**: P9 28, P11 18, P12 16, P10 15, P14 14, P15 10, P13 9 |
+| Known occurrences | **3** (all since 2026-11-28): P12 two, P11 one |
+| Runs with a second attempt | 3 since 13 October; two of them are the P12 occurrences (the third is a 23 October run on the P5 branch whose attempt 1 passed) |
+| Other failed runs searched for the same error (the five CI failures since 28 November, and the eleven older ones I searched earlier) | none mention `lock-analysis.ts:452`, **except occurrence 3**; older logs may have expired, so zero is not proof |
+
+**The rate I can honestly give: 3 known occurrences in 110 CI runs since 28 November, about 2.7 percent, and 3 in 143 since 13 October (2.1
+percent).** Both are **rough lower-bound estimates**, because: (a) the denominator counts workflow runs, **not** runs that reached the API tests
+(a run can fail earlier, and each run's single job is counted once); (b) an occurrence followed by a re-run is visible only through the attempt
+count and only in the logs of attempt 1, so I may have **missed** a failure whose log is gone or whose run was re-run more than once; (c) the three
+occurrences cluster in the last two days, which may mean a recent change raised the rate (more parallel runs on shared runners, or a heavier
+test set) and not a uniform base rate. **The rate is not a probability of failure per run and must not be quoted as one.**
+
+**By lane (runs since 28 November, with the occurrences):** P12 2 of 16; P11 1 of 18; P13 0 of 9; P14 0 of 14; P9 0 of 28; P10 0 of 15; P15 0 of 10.
+The branches cut from `main` (P11, P12, P13, P14) have 3 of 57 runs; the branches built on the P9 Paystack code (P9, P10, P15) have 0 of 53.
+**This is an observation, not a cause**: the chance of all three falling in the first group if failures were spread evenly over the 110 runs is
+about 0.14 (57·56·55 over 110·109·108), so these counts **do not distinguish a real difference from chance**. They suggest only that the
+test trees differ between the two groups and that the comparison is worth repeating when more runs exist.
+
+**What did not change:** the cause stays **UNCONFIRMED**. The lead from `P25_CLOSURE_PLAN.md` §1 (API tests create and drop `audit.*` functions in the
+shared database the analysis reads) is still only a lead. P-25 is **OPEN** and no passing run, including P11's `d9ad774` and the successful
+re-runs of #16, closes it. The lock-order guard remains **not reliable evidence**. The reproduction step (`EXECUTABLE_TESTS.md` LA-2) remains the
+way to settle the mechanism.
 

@@ -195,50 +195,43 @@ Taken from P12's plan at `a16f9f2`, §20.2 [V: read]. **Every row is a proposal*
 
 **Register entries:** the two rows in the table above are these functions' entries (principal: none, definer chain only). That no login role holds EXECUTE on either is an assertion of the per-role check.
 
-## 4C. The `jobs.enqueue_event` contract (replaces the earlier §4C, which analysed P12's older head `7c5c4f4`)
+## 4C. The `jobs.enqueue_event` contract (replaces the earlier §4C, twice stale)
 
-**Sources.** P12's plan at `docs/architecture/P12_IMPLEMENTATION_PLAN.md`, last changed at `a16f9f2` on `feat/p12-platform-services` (PR #16), §4.1, §6.5 and §20.2 [V: read in this lane by `git show`]; and the register's decisions X-01 to X-03 (`CROSS_PHASE_DECISIONS.md` §12.1 at `0d0341f`) [U: from the parent's message and a read of that section]. The function exists in no tree yet. Nothing here is a grant.
+**Sources, re-read for this revision [V].** P12's plan `docs/architecture/P12_IMPLEMENTATION_PLAN.md`, last change `06840f2081152a331dbe3c93bd367c642c042f46` (`feat/p12-platform-services`, PR #16), §6.5 and §20.2; and P10's plan `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md`, last change `3cc3f91f1cc4658b6c978f3338f4906bf86ae669` (`feat/p10-billing-paystack`, PR #14), which states the **same** eight-argument signature (its X-01 and X-02 sections). Both are documents on other branches, **not in this tree**; the function exists in no tree. Nothing here is a grant, and no grant exists for any login role.
 
-### The contract as P12's current plan states it (§6.5)
-
-| Item | Contract |
+| Item | The contract |
 |---|---|
-| **Signature** | `jobs.enqueue_event(p_event_name text, p_schema_version integer, p_merchant_id uuid, p_subject_ref text, p_sequence integer, p_dedupe_key text, p_occurred_on date, p_payload jsonb) RETURNS TABLE (event_id uuid, outcome text)` (eight arguments; X-01 adopts it as the single contract, the registry key being the pair name and version, never encoded twice) |
-| **Owner and security context** | owned by the migrator; `SECURITY DEFINER`; fixed `search_path`; plpgsql; `REVOKE ALL … FROM PUBLIC` |
-| **Intended callers** | the producing domains' own definer functions, as the **last statement** of their transaction: P10's six billing functions, P12's own, and P9's `payments.record_event` **only through `kyc.record_inflow`**. **Not the worker, not the API, not any runtime role.** A worker pass that produces an event (P10's `billing.warn_upcoming`) calls P10's definer function, which enqueues inside it; the worker role needs EXECUTE on `billing.warn_upcoming`, never on `jobs.enqueue_event` |
-| **EXECUTE grant** | **none to any role.** The callers are migrator-owned, so the owner's implicit privilege is the only one; `proacl` holds the owner entry and nothing else |
-| **Lock category** | **27**, always the last acquisition in a producer's transaction, after every producer category (18 to 26). Within 27: `jobs.dedupe_keys` first, then `jobs.outbox_events`. It takes nothing in 28 |
-| **Which tenant** | `p_merchant_id` must exist, must equal `payload.merchant_id`, and `p_subject_ref` must name the same merchant; where an API tenant session is set it must equal `p_merchant_id`. **P12's own stated limit:** under a definer chain with no API session (a worker pass) the database cannot know for which business the producer acts; the control there is that no runtime role can call the function plus a per-producer cross-tenant test and a static check |
-| **Duplicate event id** | never supplied by the producer; the outbox assigns a UUIDv7 primary key; a forced duplicate insert (harness only) fails and changes nothing |
-| **Rejections that raise and roll back the producer** | unknown event name; unsupported schema version; an unknown, missing or wrongly typed field; a merchant mismatch; `p_sequence` < 0 |
+| **Signature** | `jobs.enqueue_event(p_event_name text, p_schema_version integer, p_merchant_id uuid, p_subject_ref text, p_sequence integer, p_dedupe_key text, p_occurred_on date, p_payload jsonb) RETURNS TABLE (event_id uuid, outcome text)` |
+| **Name and version** | the registry key is the pair (name, version); `p_event_name` carries the name **without** `.vN` (a name that ends in `.v<digits>` is rejected) and `p_schema_version` the integer; written `name.vN` in documents only |
+| **Event id** | a **UUIDv7** assigned by the outbox as the primary key; never supplied by the producer; a forced duplicate insert (harness only) fails and changes nothing |
+| **Owner and security** | owned by the migrator; `SECURITY DEFINER`; **fixed `search_path`**; plpgsql; `REVOKE ALL … FROM PUBLIC` |
+| **Callers** | **the producing domains' own definer functions only**, as the last statement of their transaction: P10's billing functions, P12's own functions, and `kyc.record_inflow` (P9's `payments.record_event` reaches it only through that). **Not the worker, not the API, not any runtime role.** A worker pass that produces an event (P10's `billing.warn_upcoming`) calls P10's definer function, which enqueues inside it: the worker needs EXECUTE on `billing.warn_upcoming`, never on `jobs.enqueue_event` |
+| **EXECUTE** | **none to any role**; the migrator-owned callers use the owner's implicit privilege; `proacl` holds the owner entry and nothing else |
+| **Lock category** | **27**, always the last acquisition of a producer's transaction, after categories 18 to 26; within 27: `jobs.subject_sequences`, then `jobs.dedupe_keys`, then `jobs.outbox_events`; nothing in 28 |
+| **Order of checks** | (1) validate name, version, envelope and payload fields; (2) the consistency checks; (3) look up `(p_event_name, p_schema_version, p_dedupe_key)`; (4) if seen: same canonical payload returns the first event; a different one raises; (5) only if new: check and advance the subject sequence, then insert |
+| **Duplicate key, same payload** | nothing created; the first event's id returned with `outcome = 'duplicate'` |
+| **Duplicate key, different payload (strict outbox, X-02)** | **raises the dedicated integrity error `JOBS_DEDUPE_PAYLOAD_CONFLICT`** (its own SQLSTATE, fixed in the migration) and **the producer's transaction rolls back**; "canonical payload" is the jsonb value (keys normalised) with `schema_version`, `subject_ref`, `sequence` and `occurred_on`. The earlier conflict-counter-and-no-error behaviour is **withdrawn** by P12 and is not in P12's current plan |
+| **Tenant (X-03)** | `p_merchant_id`, the payload's `merchant_id` and the merchant in `p_subject_ref` must agree and the merchant must exist, and must equal `app.merchant_id` where an API tenant session is set. **This is a consistency check, not proof of entitlement:** each producer takes the merchant **from the locked subject row it is changing**, never from a request value (P12 states it for its own producers, P10 for its functions, P9 for `record_event`) |
+| **Sequence (X-03)** | dense, per subject, in `jobs.subject_sequences(subject_ref text primary key, last_sequence integer)`: the function reads the row `FOR UPDATE` under the producer's own subject-row lock and requires `p_sequence = last_sequence + 1`; the first event of a subject is 1; a gap, a repeat or a regress raises; a retried committed step is a duplicate, not a repeat |
+| **Other rejections (raise and roll back)** | unknown event name; unsupported or non-integer version; a missing, unknown or wrongly typed field; a merchant or subject mismatch; a sequence that is not the next |
 
-### What the register has decided that P12's plan does not yet say
+**What remains to be confirmed (by P12, P10 and P9), not settled by either document:**
+1. The SQLSTATE of `JOBS_DEDUPE_PAYLOAD_CONFLICT`, which P12 says is "fixed in the migration" (so unknown until it exists), and how each producer treats it.
+2. For P9's path (`record_event` through `kyc.record_inflow`), how the merchant comes from a locked row when the worker pass has no API session, and which locked row the sequence rides on; P12 names the credited wallet row, **P9 has not yet stated it** [U].
+3. Each P10 producer's list of permitted event names (the catalogue's "allowed producer"); P11 is **not** a producer until it states events.
+4. Behaviour after `dedupe_ttl` expiry and after a restore (P12's §21, `jobs.reconcile_after_restore`, which P15's procedure §8.9 and the dedicated operator role must match).
+5. That P12's §3 object table no longer reads as an API-role grant (the current §20.2 says none).
 
-| Decision | P12's §6.5 at `a16f9f2` | Status |
-|---|---|---|
-| **X-02 duplicate policy (strict):** same key, same canonical payload returns the first event with `outcome = 'duplicate'`; **same key, different canonical payload raises a dedicated integrity error and the producer's transaction rolls back** | says a differing payload under a seen key **increments a conflict counter, logs a code and does not raise** | **Conflict.** The register withdraws the counter behaviour; P12 and P10 are aligning (the parent). Until P12 changes §6.5 the matrix tests the strict policy and treats the counter as a defect |
-| **X-03 tenant binding:** matching the three caller-supplied merchant values is a consistency check, not entitlement; the producer takes the merchant from the **locked subject row** it is changing, never a request value; the per-subject sequence is allocated or verified by one stated rule (the function reads the subject's last sequence under the producer's row lock and requires the next); gaps, repeats and regressions are refused | requires only `p_sequence` ≥ 0 and states no allocation rule; accepts the merchant from the argument, with an honest limit for worker passes | **Not yet stated in P12's plan** |
-
-### What remains to be confirmed (by P12, with P10 and P9)
-
-1. The strict duplicate policy written into §6.5, with its integrity error's name and SQLSTATE, and what a producer does with it.
-2. The tenant-binding rule per producer (X-03), including how P9's `record_event`/`record_inflow` path obtains the merchant from a locked row, since it has no API session.
-3. The sequence rule and its test for gaps, repeats and regressions, and the value P12's own events use (0, per P12).
-4. The catalogue's per-event-type "allowed producer" list: each of P10's six billing functions can enqueue only its own event types, P12's own only theirs; P11 is not a producer until it states events.
-5. Whether a P9 function calls `jobs.enqueue_event` directly or only through `kyc.record_inflow` (P12 says only through).
-6. Behaviour after `dedupe_ttl` expiry and after a restore (P12's §21 and `jobs.reconcile_after_restore`; P15's procedure §8.9 must match).
-7. P12's §3 object table must not read as an API grant (it earlier listed `enqueue_event (app)`; the current plan's §20.2 says none).
-
-### Tests the matrix requires (CI, real functions, per P12's §6.5 and this matrix)
-
-1. **Positive:** a producer definer function enqueues an event of its own type; the event, dedupe row, clear `subject_ref` and `sequence` are as expected; the identical call returns the first event with `outcome = 'duplicate'`.
-2. **Negative, direct call:** `alphakolect_worker`, `alphakolect_app`, `alphakolect_readonly`, the platform role, a fresh role and PUBLIC each get `permission denied`, directly and through `SET ROLE`; `has_function_privilege` is false for each; `proacl` holds only the owner.
+**Tests the matrix requires (CI, real functions).**
+1. **Positive:** a producer definer function enqueues an event of its own type; the event, dedupe row, sequence row, clear `subject_ref` and `sequence` are as expected.
+2. **Negative, direct call:** `alphakolect_worker`, `alphakolect_app`, `alphakolect_readonly`, the platform role, the operator role, the monitor role, a fresh role and PUBLIC each get `permission denied`, directly and through `SET ROLE`; `has_function_privilege` is false for each; `proacl` holds only the owner.
 3. **Catalogue:** `prosecdef` true, `proowner` the migrator, `search_path` fixed, no PUBLIC entry.
-4. **Negative, wrong producer and wrong tenant:** a producer enqueuing another producer's type is refused; a producer acting for business A cannot enqueue for B.
-5. **Strict duplicate:** same key and payload returns `duplicate`; same key and a different payload **raises and rolls back the producer's state change** (the register's policy; this test fails against P12's current counter behaviour, and that failure is a finding, not something to weaken).
-6. **Sequence:** a gap, a repeat and a regression are refused.
-7. **Lock order:** the guard shows category 27 last in every producer.
-8. **Effective grants:** the per-role check lists no `jobs.enqueue_event` EXECUTE for any login role.
+4. **Strict duplicates:** same key and payload returns the first id and `duplicate`; same key and a different payload raises `JOBS_DEDUPE_PAYLOAD_CONFLICT` and leaves **no event, no dedupe row, no sequence advance and no producer state change**.
+5. **Rejections:** an unknown name, an unsupported version, a name carrying `.vN`, a missing, unknown or wrongly typed field: each raises and rolls back.
+6. **Tenant:** a producer acting for business A cannot enqueue for B, per producer.
+7. **Sequence:** a gap, a repeat and a regress are each refused; the first event must be 1; a retry of a committed step is a duplicate.
+8. **Lock order:** the guard shows category 27 last in every producer.
+9. **Effective grants:** the per-role check lists no `jobs.enqueue_event` EXECUTE for any login role.
 
 ## 5. Credentials per runtime
 

@@ -777,3 +777,23 @@ The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pi
 **Boundary tests (CI), controlled timestamps only:** `paid_at` 22:59:59 UTC and 23:00:00 UTC give different WAT dates; `paid_at` absent uses `created_at`; both absent uses the confirmation time **and records that**; an unparseable value is refused or recorded as a fallback, never silently replaced; the date never depends on the server's time zone.
 
 **The 10^13 kobo ceiling** (the table `CHECK` of §15.3) **is P6's shared money-range rule** (register §17.1): P9 does not decide it inside this lane, and a change of it is P6's.
+
+
+## 22. What P9's contract depends on from P10, P12, P6, P15 (integration plan)
+
+**Per `CROSS_PHASE_INTEGRATION_PLAN.md` (parent, 30 November 2026), which authorizes nothing.** Each item says what P9's text relies on, so that a change by the owner is known to reach P9.
+
+| Dependency | Producer | What in P9's contract relies on it | If it changes |
+|---|---|---|---|
+| **`util.wat_date`** (and `util.wat_midnight`) | **P10**, its first migration (step 0a) | §21: the ledger date of a deposit; §21.1's boundary test | P9's date rule and test change; **P9 writes no WAT function** and makes no change until it is on the integration base |
+| **`jobs.enqueue_event` and the outbox** (eight arguments, strict duplicate policy) | **P12** | §9: `record_event` takes lock category 27 last **when an exceeded inflow enqueues**; any event P9 produces is a P12 registry entry | P9's footprint and any event it enqueues |
+| **The limit hook: `kyc.decide_outflow`, `kyc.settle_outflow`, `kyc.record_inflow`** | **P12** supplies the functions; **P9 owns the hook** (§4, §10) | §4 (order creation), §10 (the call chain), §9 (category 22) | the hook's signature, the categories, the fail-closed rule |
+| **Lock category map 18 to 28 in the guard** | P12 (22, 24 to 28), P10 (19, 23), P11 (20, 21), P9 (18) | §9: P9's footprints | any category added or moved |
+| **Shared money arithmetic and the range rule** (including the 10^13 ceiling and the 19-digit bound) | **P6** | §15.3, §21.1 | the parser, the validator and the `CHECK`s |
+| **The posting core, chart and templates; the non-negative 1100 invariant** | **P6** | §2 (1100), §2.5, §7 (O-2) | P9's postings and the negative-balance alternative |
+| **`billing.settle_merchant` and its locks** | **P10** | §18.1: the only caller of `check_settled_share` | the chain and its tests |
+| **The role matrix, manifest and validator; the three runtimes** | **P15** with P9 and P14 | §5, §5.1, §6.1, §16 | every grant; the check |
+| **Suspension classification of P9's operations (D-05, register §8.3)** | **P10** publishes the table | **P9 has not classified its own operations**: crediting a deposit is inbound money and must not be blocked by a restriction; payouts and orders are money-moving. P9 classifies them **after** P10 publishes the table | the operations' refusal under a restriction (**a gap I found: no P9 operation is classified yet**) |
+| **The settlement source and the late-reversal policy** | P9 (source, undecided); owner, P6 and reviewer (policy, open) | §14, §14.6, §19 | `check_settled_share`, S, T |
+
+**Pins:** the parent's `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the register; P9 keeps no table of its own (§20).

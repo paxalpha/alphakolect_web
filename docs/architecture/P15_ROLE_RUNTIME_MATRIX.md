@@ -449,19 +449,36 @@ These checks are tested in CI with mutations (grant `BYPASSRLS`; make the role a
 | A runtime is retired | `REVOKE` its functions, `ALTER ROLE … NOLOGIN`, remove its env file and secret entries; the check then expects the role locked | check variant |
 | A duty moves from one runtime to another | a reviewed change to §3 and §4 first, then the grants, then the registry, in that order | review |
 
-## 9. Open points: what P15 needs decided
+## 9. Open points: what the project lead must decide about the platform role, and what P15 still needs
 
-The platform role's **name stays unapproved**. To finish the matrix P15 needs these decisions, each from the person named:
+The platform role's **name stays unapproved.** The decision list below is what the project lead (with the reviewer) must settle before the role exists. Until then the matrix says `<platform-role>`.
 
-| # | Decision | From | Why it blocks |
+### 9.1 The platform role: what the project lead decides
+
+| # | Decision | Proposal in this matrix | Why it blocks |
 |---|---|---|---|
-| **Q-L10** | Approve a second runtime role at all (D-02 approved the principle) and its **name**; until then the matrix says `<platform-role>` | project lead (the parent's register) | P12's grants, the provisioning and the per-role check name it |
-| **Q-M2** | The **operator principal**: the migrator (as the audit purge uses today) or a dedicated narrow role that holds only `jobs.relay_hold`, `relay_release`, `reconcile_after_restore` and `relay_state` | project lead | the restore procedure (§8.9) and P12's operator-only functions need an identity; the migrator is too powerful for them |
-| **Q-M3** | The **scheduler entry points** (X-06): name, owner, caller and grant for the entry point(s) that reach `kyc.recheck_usage`, `kyc.release_stale_reviews` and the other scheduled functions | P12 | the platform role may not hold direct `kyc.*` EXECUTE |
-| **Q-M4** | Whether the **API keeps `SMTP_URL`** (sends mail directly after commit, as today) or only enqueues through the outbox | P12 / project lead | the API's credential row (§5) |
-| **Q-M5** | Whether the **platform runtime holds a storage credential** (P12's `documents.claim_erasure` deletes objects) | P12 | the platform runtime's credential row; a separate storage runtime is the alternative |
-| **Q-M6** | Whether **P11 is a producer** and which function matures an investment (X-07) | P11 | a MISSING row and a producer list entry |
-| **Q-M7** | P10's six billing function **signatures** and which runtime each uses | P10 | MISSING rows; P12's per-event-type producer list |
-| **Q-M8** | Whether the first release uses an **external pooler** (§7.4) | P15, with the project lead | the mode tests |
+| **PR-1** | **The name** (and whether a second runtime role exists at all; D-02 approved the principle) | `<platform-role>`; `alphakolect_jobs` was only P15's first suggestion, not approved | P12's grants, the bootstrap and the validator name it |
+| **PR-2** | **Credentials** the platform runtime holds | its database URL; `SMTP_URL`; **a storage credential** only if P12's document work stays in this runtime (P12's J8 and J9 say it does: "it holds the storage credential and does the byte work"); **no** Paystack key, **no** token-signing or MFA key, **no** worker-role or app-role URL | the credential table (§5) and the allowed-names list |
+| **PR-3** | **Permitted functions** | exactly P12's eleven entry points J1 to J11 (§4A.5), nothing in `payments`, `kyc`, `documents`, `support`, `notifications`, `billing`, `investments`, `loans` or `ledger`, and not `jobs.enqueue_event` | the validator's expected set |
+| **PR-4** | **Prohibited functions and schemas** | every function not in PR-3; USAGE on no schema except `jobs` (and what the entry points need through definer rights); no table or sequence privilege anywhere; no create right | the validator's negative half |
+| **PR-5** | **Image and process** | the same image as the payments runtime, started with the platform duty list and its own configuration schema (plan §5.3); separate env file, user and secret scope | whether it is a separate service and image tag |
+| **PR-6** | **Environment variables** | its database URL, SMTP, storage (if PR-2), schedule and relay settings, `NODE_ENV`; and no variable from the API's or payments runtime's lists (the allowed-names file, plan §6.3) | the deploy name check |
+| **PR-7** | **Startup identity checks** | §7.5, with its role name | the process refuses to start as the wrong role |
+| **PR-8** | **Rotation** | its own password rotates with the bootstrap and a restart of that runtime only; the storage and SMTP credentials rotate independently (plan §7.4) | the rotation drill |
+| **PR-9** | **Operator and monitor roles' names** | `<operator-role>`, `<monitor-role>` (§4A.9) | provisioning |
+| **PR-10** | **`requeue` on the operator or the API role** (§4A.9) | API role, as P12 states | the operator's exact list |
+| **PR-11** | **`loans.verify_balances` path** (§4A.6 conflict 2) | scheduler path and operator grant | the operator's list and the scheduler allow-list |
 
-Other open points carried over: P12 must state the exact `jobs.*` parameter lists in its migration commits; the monitor's counts-only function (plan §9.1 M4, M5) needs its own row once approved.
+### 9.2 What P15 still needs from other lanes
+
+| # | Need | From |
+|---|---|---|
+| Q-M3 | P12 names P11's functions in the scheduler allow-list and states how timing of destructive tasks is controlled | P12 |
+| Q-M4 | Whether the **API keeps `SMTP_URL`** (sends directly after commit) or only enqueues | P12 / project lead |
+| Q-M6 | P11 confirmed: no events, three maturity functions and `verify_balances` named (done in §26.2; P12 must accept) | P11, P12 |
+| Q-M7 | P10's billing signatures, owner, security context, and which runtime runs each (§4A.7) | P10 |
+| Q-M9 | The settled-share function's name, signature, owner and privilege path (B10) | P9 with P10 |
+| Q-M10 | Whether system maturity is an S5 money-moving operation for the restriction lock (§4A.6 conflict 3) | P10, P4/P5, P11 |
+| Q-M11 | P12's statement that O-4's inputs and outputs carry no recipient data, and P6's `ledger.verify_projections` signature | P12, P6 |
+
+Other open points carried over: P12 must fix the exact parameter lists in its migration commits; the monitor's counts-only function (plan §9.1 M4, M5) needs a name and an owner.

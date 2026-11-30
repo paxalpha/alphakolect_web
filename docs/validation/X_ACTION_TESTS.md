@@ -73,3 +73,23 @@ P9 adds two tests the reviewer found missing; P14 keeps an independent equivalen
 
 These support the owner's wallet-flow confirmation (`BUSINESS_RULE_WALLET_WORDING.md`): they test the model, not a provider transfer
 that the model says does not happen.
+
+## 5. Tests for F-1 (the missing fee) and F-2 (net-only storage)
+
+Designed from decisions §14.1 and §14.2. **Plan only: the correction's code is not authorized**, so these are class 3 (designed, not
+implemented). F-1 is the reviewer's **critical** ruling. The existing test `no fee is no fee` (`apps/api/test/payments/paystack-provider.test.ts:223`
+at P9 `c0cd988`) **encodes the defect and is replaced, not supplemented**: a green run of the old test is evidence of the defect.
+
+| ID | Test | Sabotage that must fail it |
+|---|---|---|
+| **T-F1a** (each invalid fee: no credit, a finding at once) | For a verified deposit whose `fees` is **absent**, **null**, **negative**, a **decimal**, the **wrong type**, an **unsafe number**, **greater than the gross**, or with the **wrong currency**: **no ledger credit**; the event stays **pending** and retries (it is **not** reported as `NOT_FOUND`, since the provider knows the money, and **not** silently discarded); an **explicit finding opens at once**, not after the attempt threshold | Treat an absent fee as zero (the current behaviour): the credit appears, the test fails |
+| **T-F1b** (a stated zero) | `fees: 0` is accepted **only if Paystack's written reply permits a provider-confirmed zero**; until that reply exists the test asserts the stricter behaviour (the stated-zero case is also an incomplete answer) and says why. The adapter keeps "said zero" apart from "said nothing" through the whole path (adapter, worker, `record_event`) | Collapse "zero" and "absent" in the worker again (`feeMinor ?? 0n`): fails |
+| **T-F1c** (the replaced test) | The old assertion that `fees: null` and `fees: 0` give the same result is **removed**; the replacement asserts they differ | Restore the old assertion: the replacement test fails |
+| **T-F1d** (the fake provider) | `FakeProvider` keeps the same distinction, so journeys cannot pass on a fake that is more lenient than the adapter | Make the fake default a missing fee to zero: fails |
+| **T-F1e** (the invariant) | After any J-08 run, **FI-4** holds: credited amount = gross − stated fee, and no credit exists whose fee was not stated | Remove the fee requirement: FI-4 fails |
+| **T-F2a** (gross, fee, net recorded) | **If option B is authorized** (a migration adds `gross_minor` and `fee_minor` to `payments.provider_transactions` with a check `amount_minor = gross_minor - fee_minor`): every recorded deposit stores all three; the check rejects a row where they disagree; a row cannot be inserted without them. **If only option A**: the test asserts the net-only limitation is **documented** and that no statement or report match is claimed | Insert a row with inconsistent figures: the CHECK must refuse |
+| **T-F2b** (statement match) | A funding statement for a business built from the stored rows lists gross, fee, net, who bears the fee and the settlement state, and a fake **settlement report** (gross and fees per transaction) matches it row for row; a difference is a finding | Store only the net (today): the match cannot be produced, the test fails |
+| **T-F2c** (who bears the fee) | The owner's decision on who bears the fee (deducted or added) is **recorded per deposit** and the credited amount follows it; the test does not assume the answer: it asserts the recorded rule is applied | Ignore the rule: fails |
+
+Owner: P9. Evidence today: none. Until the reviewer authorizes the correction, deposits, wallets and payouts stay off and **no
+document may describe a deposit as correctly credited**.

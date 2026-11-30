@@ -1737,3 +1737,107 @@ so no code, migration or test could have caused it. This is **the signature of P
 This is its **third recorded occurrence and the first on P11's PR**. Per the reviewer's P-25 ruling it is **not re-run to obtain green**, the lock-analysis guard is not treated as reliable evidence,
 and the failure is retained as evidence for P-25's owner. P11 has no migration or function yet, so the failing guard reads nothing of P11's.
 
+
+## 29. Revision 14: the reviewer's fourth verdict (register §17 at `dcf5a27`)
+
+Source: `CROSS_PHASE_DECISIONS.md` §17 and `CROSS_PHASE_INTEGRATION_PLAN.md` on `feat/p9-paystack` at `dcf5a27e0d5e0a19982033a8cc2ddac0a4521682` (read 2026-12-01).
+Docs only. **P11's reading by the reviewer: strong, conditional.** This revision gives P12 and P15 the exact facts they need, and corrects the places in this plan that still said "operator".
+
+### 29.0 What P12 and P15 read, and why their statements about P11 are stale
+
+At their current heads they cite **older P11 heads** (P12 `18e2268` cites P11 `99f42a4`; P15 `663a387` cites P11 `99f42a4` and `5137bda`) and say P11 "still calls `verify_balances` an operator function". **That was corrected in
+P11 revision 13 (`4cc666b`, §28.1), which neither had read; both are asked to re-pin to a current P11 head** (this revision's head, recorded in the report and in the pin register). Two of their rows are also **out of step with the design below** and need
+correcting on their side: P15's manifest I4 lists `verify_balances` as state-changing "none", lock "14 share" (it writes, and holds no lock: §29.1), and P12's catalog row calls the task "read" (it is **mutating**).
+
+### 29.1 `loans.verify_balances`: mutating, scheduler-called, S7; the operator has no EXECUTE on it
+
+**The facts, for P12's catalog row and P15's manifest row I4:**
+
+| Fact | Value |
+|---|---|
+| Name and signature | `loans.verify_balances() RETURNS TABLE(check_id uuid, invariant text, differences integer)` — **one row per invariant** (L-1 to L-6); **counts and codes only, never an id, a name or an amount** in the result |
+| **Mutating** | **yes.** It inserts **one `loans.balance_checks` row** and **one `loans.balance_findings` row per difference** (§28.1). It changes nothing else: no loan, ledger, savings or customer row |
+| Idempotency | **one check per WAT day**: `loans.balance_checks` is unique on `check_date = util.wat_date()`. A second call the same WAT day (a doubled run, a retry, an expired lease) **returns the recorded counts and writes nothing** |
+| Owner, security | the migrator role; `SECURITY DEFINER`; `search_path` pinned; `PUBLIC` revoked |
+| **Caller** | **only** P12's scheduler through `jobs.run_scheduled_task('loans.verify_balances', …)`; **definer-only: no login role holds EXECUTE** |
+| **The operator** | **has NO EXECUTE on it**, and cannot run it |
+| Runtime | the **core-jobs runtime (database only)**; not the payments runtime, not the platform runtime (§29.4) |
+| Data read | ledger projections and lines; `loans.*` and `investments.*` rows; computed by **one SQL statement per invariant (one snapshot each)**: **no row or projection lock is taken** |
+| State changed | the two P11 tables above only |
+| Lock categories | **none held while checking; `+20` inserts last** (the check row, then the findings). **No category 21 or above, no outbox (27)** |
+| Restriction class | **S7** (an obligation, continue while restricted): P10's proposal, P11's classification (§28.1); it moves no business money and takes no `23` lock |
+| Bound | at most 6 count rows returned; findings rows are capped at **1,000 per run** with a final `truncated` row, so a systemic fault cannot flood the table (decision **P11-17**) |
+| Positive tests | a clean run records a check and no findings; a **deliberately corrupted** projection (a mutation test) and a corrupted loan `paid` each produce the named invariant's finding; a doubled call the same WAT day writes nothing; the boundary instants of §21.1 decide the day |
+| Negative tests | `alphakolect_app`, every worker role and the operator role cannot call it (`42501`); per-role check: it is in no login role's effective EXECUTE set; it **changes nothing outside** `loans.balance_checks` and `loans.balance_findings` (a before/after of every other P11, ledger and savings table in the test) |
+
+**The separate operator findings-read functions** (so the operator can read findings without being able to run the check):
+
+| | `loans.read_balance_checks` | `loans.read_balance_findings` |
+|---|---|---|
+| Signature | `(p_limit integer DEFAULT 30, p_after date DEFAULT NULL) RETURNS TABLE(check_id uuid, check_date date, ran_at timestamptz, invariant text, differences integer)` | `(p_check_id uuid, p_limit integer DEFAULT 100, p_after uuid DEFAULT NULL) RETURNS TABLE(finding_id uuid, invariant text, merchant_id uuid, customer_id uuid, loan_id uuid, expected_minor text, actual_minor text)` |
+| Schema, owner | `loans`; the migrator role | same |
+| Security | `SECURITY DEFINER`, `search_path` pinned, `PUBLIC` revoked, **read-only** | same |
+| Grant | **EXECUTE to the operator role only** (the role name is P15's: the operator's own login, which holds no migrator credential, §17.2) | same |
+| Reads | `loans.balance_checks` | `loans.balance_findings`: **ids and amounts, no names**; cross-tenant by design, as an operator read |
+| Locks | none | none |
+| Tests | positive: the operator reads a recorded check and its findings, in pages; negative: `alphakolect_app`, the worker roles and **the operator cannot write** or call `verify_balances`; a non-operator cannot read | same |
+
+Retention of the two tables is **not decided here**: they are diagnostics, not money records (BR 11.1 does not apply to them), but they should not grow without bound. Open request to P12/P15 (a retention rule, as P6 left for idempotency records); until one exists nothing is deleted.
+
+### 29.2 `investments.mature_investment` outcomes, and `deferred_restricted`
+
+**Five outcomes:** `ok`, `already_matured`, `not_due`, `not_found`, **`deferred_restricted`**. **`deferred_restricted` is a successful deferral**: the investment **stays `active`**, nothing is written (no entry, no status change, no event),
+and it is **listed again** by `investments.list_due_maturities` after the restriction is lifted, when it matures once at its stored amount (§28.2, tests R-1 to R-6). `not_found` is a finding, never a retry loop. P12 treats the first four as success or the finding stated, and `deferred_restricted` as success.
+
+### 29.3 The loan charge: owner's answer stands; its implementation stays gated on P6's confirmation
+
+The owner answered (2026-11-30, Mayowa Edward Fadahunsi): the charge is taken from the customer's **Collection wallet** when the loan is handed over (§27.1). **The charge implementation stays gated: the charge leg of `disburse_loan`
+is not built until P6 confirms the mapping.** Disbursement without a charge (product charge 0) is not gated by it. **The exact request to P6** (to be sent as written):
+
+> *"P11 asks P6's owner to confirm, for a loan charge taken at disbursement: (1) the posting `charge.loan_application` version 1 (Dr `2100` Customer savings, customer sub-account / Cr `4300` Loan application charges) is the intended and sufficient mapping, active and unchanged; (2) account `2100` is the right account to debit (the customer's Collection wallet, non-negative), so a charge above the balance is refused by the ledger with nothing written; (3) account `4300`, approved by the owner as "charges for loan applications" (P6 form, Q1), is the right credit for a charge taken at disbursement rather than at application; (4) no new account or template is needed. If any of the four is not so, state what changes and the migration order."*
+
+Until P6 answers, the plan treats the four points as **unconfirmed**, the first slice's disbursement item 5 builds the principal and interest legs only, and the charge leg waits (this narrows §27.1's "charge back in the first slice" to "in the slice once P6 confirms").
+
+### 29.4 Runtime: the core-jobs runtime, database only
+
+The maturity functions (`list_due_maturities`, `mature_investment`) and `verify_balances` run in the **core-jobs runtime (database access only)**: **not the payments runtime** (Paystack key) and **not the platform runtime** (mail and storage credentials). None needs a provider, a mail or a storage credential. P15 placed `jobs.run_scheduled_task` there (register §17.2). `mature_now` is the API process's (its role). This replaces "the platform runtime's scheduler pass" in §25.1.
+
+### 29.5 The cash repayment of a suspended business stays unanswered
+
+**Unchanged:** the owner's note on that form selected no option (the form marks none as recommended); the strict refusal stands (§27.2, exact question stands).
+
+### 29.6 Re-read status, statement by statement
+
+| Statement | Re-read at | Status |
+|---|---|---|
+| P12's allow-list names both maturity functions; R1–R3, R5, R6 accepted | P12 `18e2268b5521ee2436e08f96d6a73b5de1b4e0b8` | **re-read (§20.3, §20.5)**; now a `jobs.task_catalog` table, not a bare `CASE`; the `verification.nightly` row is **disabled until P11 corrects its statement**: this revision is that correction, **P12 is asked to enable it as a mutating task** |
+| P12's row for `loans.verify_balances`: "read" / "counts only" | same | **stale against §29.1** (mutating); counts-only is right |
+| P12 raises `ops.verification.mismatch_found.v1` on a difference | same | **P12's own event** from the counts; P11 enqueues nothing (§23.2) |
+| P15 rows I1–I4; core-jobs runtime | P15 `663a387cbb1a4b983924cce5d60df2a7bfa8dc2b` | **re-read**: I1, I2, I3 match; **I2 lists four outcomes (stale: five, §29.2) and "14,21,23 FOR SHARE": matches §28.2**; **I4 stale** (state changed "none", lock "14 share"; scheduler-called is right) |
+| P15: "P11's and P12's plans still call `verify_balances` operator" | cites P11 `99f42a4` | **stale**: corrected in P11 `4cc666b` (§28.1) and again here |
+| P10 `util.wat_*`, S8, category 23, S7 for the check | P10 `87a2aafc9deb0c22c50f7ea79123f431b95a22e4` (plan last changed there) | **stale-by-age**: read in §28 at `29958ec`; the plan changed since and **was not re-read line by line this revision** |
+| P9 dependency contract, payout record | P9 `dcf5a27e0d5e0a19982033a8cc2ddac0a4521682` | **not re-read this revision**: stale-by-age, relied on only for "no payments object read, payouts off" |
+
+### 29.7 Pins (from `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`, last changed `1c9280de9979b5c7e9e847e4059ea488205ce14c`; each by `git log -1 --format=%H -- <path>`; all absent from this branch)
+
+| Path | Branch @ tip | Last-change commit |
+|---|---|---|
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `feat/p9-paystack` @ `dcf5a27e0d5e0a19982033a8cc2ddac0a4521682` | `9038583cf085982230060f65994ee649526d738a` |
+| `docs/architecture/CROSS_PHASE_INTEGRATION_PLAN.md` | same | `dcf5a27e0d5e0a19982033a8cc2ddac0a4521682` (read for the register's summary only) |
+| `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` | `feat/p10-billing-paystack` @ `87a2aafc9deb0c22c50f7ea79123f431b95a22e4` | `87a2aafc9deb0c22c50f7ea79123f431b95a22e4` |
+| `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `feat/p12-platform-services` @ `18e2268b5521ee2436e08f96d6a73b5de1b4e0b8` | `18e2268b5521ee2436e08f96d6a73b5de1b4e0b8` |
+| `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` | `feat/p15-infrastructure` @ `663a387cbb1a4b983924cce5d60df2a7bfa8dc2b` | `663a387cbb1a4b983924cce5d60df2a7bfa8dc2b` |
+| `docs/architecture/P15_PRIVILEGE_MANIFEST.md` | same | `d8fceded8a8e267690eeeb32b0be01815a4927ff` |
+
+### 29.8 What I found myself on a whole re-read
+
+| # | Finding | Fix |
+|---|---|---|
+| F-7 | §5.9, §8.2, §13 and §26 still said `loans.verify_balances` is an **operator, read-only** function in five places after §28.1 changed it | corrected in place in this revision |
+| F-8 | The check was "idempotent" by neither key nor day; a doubled scheduler run would have written two check rows | one check per WAT day (§29.1) |
+| F-9 | An unbounded findings table; nothing stopped a systemic fault from flooding it | a 1,000-row cap with a `truncated` marker (P11-17), and the retention request |
+| F-10 | `mature_now` was classed S5 but its outcome set was not stated | same five outcomes; refused for a restricted business (§28.2) |
+| F-11 | The charge leg was declared "in the slice" (§27.1) without noting the register's gate on P6's confirmation | narrowed in §29.3 |
+| F-12 | P12 and P15 hold stale P11 pins; their "operator" statements come from them | §29.0, asked to re-pin |
+| F-13 | The plan said "the platform runtime's scheduler pass" (§25.1) | core-jobs runtime (§29.4) |
+

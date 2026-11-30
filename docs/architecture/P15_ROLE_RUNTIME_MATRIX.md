@@ -1,6 +1,6 @@
 # Role and runtime matrix
 
-**Status:** draft 2, for the independent reviewer. **NOT COMPLETE** (§4A.4 lists what is missing, including P12's exact `kyc.*` names); the platform role's name is **not approved**. **Owner:** P15, with P9 (cross-phase decisions D-02 and D-07, `CROSS_PHASE_DECISIONS.md` on `feat/p9-paystack` at `3965061`). **Written:** 28 November 2026. **Nothing here is implemented, granted or provisioned.** No lane grants EXECUTE to `alphakolect_worker`, and no lane adds a role, until this matrix is approved (D-07).
+**Status:** draft 3, for the independent reviewer. **NOT COMPLETE** (§4A.4 lists what is missing); no role name beyond the four that exist is approved. **Companion documents:** `P15_PRIVILEGE_MANIFEST.md` (the expected privilege manifest) and `P15_PRIVILEGE_VALIDATOR_SPEC.md` (the effective-privilege validator). **Owner:** P15, with P9 (cross-phase decisions D-02 and D-07, `CROSS_PHASE_DECISIONS.md` on `feat/p9-paystack` at `3965061`). **Written:** 28 November 2026. **Nothing here is implemented, granted or provisioned.** No lane grants EXECUTE to `alphakolect_worker`, and no lane adds a role, until this matrix is approved (D-07).
 
 **What it is for.** One place that says which job runs in which runtime, which database role each runtime uses, what each role may execute or touch, which credentials each runtime receives, how roles are provisioned per environment, and how each statement is tested, rotated and revoked. P9, P12 and the other lanes revise their grants to it; P14 verifies deployed identities against it.
 
@@ -25,8 +25,9 @@ A role that does not exist yet and is under discussion (D-02): a role for the **
 | **Payments runtime** | `worker` with the payments duties enabled | `alphakolect_worker` | database (worker role); Paystack secret key; nothing else | **Per workload.** Today (D-01, **temporary**) the *billing* workload is deployed as one instance with stop-then-start releases: a precaution on that one workload, not the architecture. It **ends when P10 shows overlap safety in CI** (claim races, duplicate delivery, retry after an interrupted run, termination mid-process, two attempts on one subscription and period). P9's own tasks are lease-claimed and are not limited this way |
 | **Platform runtime** | `worker` with the platform duties enabled | `<platform-role>` [not approved] | database (platform role); SMTP; an object-storage credential if its tasks delete or expire objects | yes, once P12 shows its relay dedupes |
 | **Migrate step** | `migrate` | `alphakolect_migrator` | database (migrator); exists only during a release | no |
-| **Operator** | a named person's machine | `alphakolect_migrator` for the audit purge (`AUDIT_PURGE.md`) | database (migrator) | no |
-| **Monitor** | the monitoring tool | a counts-only function through a narrow role (proposal) | its own token | n/a |
+| **Operator (routine)** | a named person's machine or tool | `<operator-role>`, a **dedicated narrow role** (register §14.3; name not approved): exactly the functions of §4A.9, **no table privilege, no general customer-data access** | database (operator role) | no |
+| **Administrative procedures** (migrations; the audit purge on the designated operator machine, `AUDIT_PURGE.md`) | the release step; the operator machine | `alphakolect_migrator` only | database (migrator) | no |
+| **Monitor** | the monitoring tool | `<monitor-role>` (proposal, name not approved) with one counts-only function | its own token | n/a |
 
 The two worker runtimes are **the same image started with different configuration**: a duty list selects which tasks run, and each process's own configuration schema (plan §5.3) refuses every credential outside its duty list. The image is shared; credentials and privileges are not.
 
@@ -37,9 +38,9 @@ Each lane writes its own rows in `infrastructure/worker-duties.md`; this table i
 | Duty | Lane | Runtime | Needs from the database | Needs outside |
 |---|---|---|---|---|
 | Wallet requests and claims, provider event processing, order sending and lookup, wallet reconciliation | P9 | Payments | the ten `payments.*` functions in §4 | Paystack |
-| Billing charges and decisions | P10 | Payments (one instance for now, D-01) | functions P10 proposes; **none granted until this matrix is approved** | Paystack only to pay out; a subscription payment is a book entry |
-| Investment maturity posting | P11 | Payments [R: it posts money and needs no provider] | a function P11 proposes | none |
-| Outbox relay and delivery, notification expiry, scheduled reminders, retention of terminal outbox rows, orphan document expiry | P12 | Platform | `jobs.*` functions P12 proposes | SMTP, storage |
+| Billing charges and decisions | P10 | Payments (the billing workload as one instance for now, D-01) | B1 to B6 (§4A.7): signatures MISSING; **none granted until this matrix is approved** | Paystack only to pay out; a subscription payment is a book entry |
+| Investment maturity (due list, maturing one investment) | P11 (logic); P12 (scheduler) | **Platform runtime, as a scheduled task** through P12's `jobs.run_scheduled_task`; **no login-role grant** (definer-only, §4A.6); the staff command `mature_now` is the API's | `investments.list_due_maturities` and `mature_investment` on the owner path; `mature_now` for the API role | none |
+| Outbox relay and delivery, notification expiry, scheduled reminders, retention of terminal outbox rows, orphan document expiry | P12 | Platform | exactly P12's entry points J1 to J11 (§4A.5); internal functions have no grant | SMTP, storage |
 | Outflow and inflow policy decisions: decide an outflow, settle it, record an inflow (the KYC and limits policy) | P12 (owns the functions); P9 (calls them) | **Not a runtime duty.** Called by P9's own `SECURITY DEFINER` functions on the payment path (CF-15); no runtime executes them directly | **No runtime role holds EXECUTE** on `kyc.decide_outflow`, `kyc.settle_outflow` or `kyc.record_inflow`; they are executable only along the definer chain, migrator-owned, PUBLIC revoked | none |
 | Redaction of finished stored provider events (plan §12) | P15 / P9 area | Payments (the table belongs to `payments`) unless the project lead decides otherwise (Q-L8) | one definer function | none |
 | The monthly audit purge | P5 | **Neither.** The operator machine (`AUDIT_PURGE.md`) | migrator | none; P12 owns the reminder logic, P15 only the alert transport (D-10) |

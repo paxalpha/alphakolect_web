@@ -630,6 +630,43 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 
 **What an internal charge does not do.** An internal charge calls no provider, **and that does not permit spending unsettled money**: under the planning default (§2.5, alternative 3) every operation that spends a business's share asks this function and proceeds only on `ok`. P10's document must say both everywhere.
 
+
+
+### 18.1 The settled-share chain: who calls it, which subject, which locks, which role (register §15.2)
+
+**Status: `planned`. P9's side is stated exactly; P10's side is quoted from P10's revision 9 on `feat/p10-billing-paystack` at `3cc3f91` [V], and the two are not yet reconciled (the open ordering point below).**
+
+**The chain, with the role that can execute each link:**
+
+| Link | Function | Security | Who may execute it |
+|---|---|---|---|
+| 1 | The worker's sweep and run call `billing.settle_merchant(merchant, trigger)` | P10's definer function, **the only code that posts a subscription** (P10 §6) | `alphakolect_worker` alone |
+| 1b | A business's "pay now" calls `billing.pay_now`, a session-checked wrapper, which calls `settle_merchant` inside the request | P10's definer wrapper | `alphakolect_app` executes **the wrapper only**, not `settle_merchant` |
+| 2 | `settle_merchant` calls **`payments.check_settled_share(p_merchant_id, p_amount_minor)`** | P9's definer function, read-only | **No login role.** Not `alphakolect_app`, not `alphakolect_worker`, not `PUBLIC`: it runs through the definer chain with the owner's rights |
+| 3 | `check_settled_share` reads P9's own rows (the merchant's wallet, its transactions and their settlement state) and the books' 1100 projection | | none: it is not reachable except from link 2 |
+
+**The one P10 function that calls it is `billing.settle_merchant`** (the pay-now wrapper reaches it through `settle_merchant`, never directly). No other function, in any phase, calls `check_settled_share`.
+
+**How the billing subject is identified, and the merchant derived.** The billing subject is the business's billing row that P10's `settle_merchant` locks (P10 footprint: `14:NKU`, `18:S`, `19:S`, `19:NKU`, `+15`). **P9 does not accept a merchant from a request, a session or a worker's argument as authoritative:** `check_settled_share` takes the `merchant` that **P10's function read from the locked billing row**, and P9 then proves the rest itself: the merchant exists and is active, has an active wallet, and **the wallet row it locks belongs to that merchant.** If any check fails the result is `unknown`.
+
+**Which row is locked before the calculation, and in which order.** (P9's rule.) `check_settled_share` takes **`FOR SHARE` on the merchant's `payments.live_wallets` row (category 18)** itself, before it reads any transaction or settlement state; if P10 already holds that lock in the same mode, taking it again is harmless. **Every writer of a settlement state or a reversal (the poller, the report matcher, `record_event`'s review path) takes the same row `FOR NO KEY UPDATE`**, so a deposit cannot be marked held or settled between the calculation and the charge, because the charge's transaction holds the share lock until it commits. Then the books' projection (category 14) is read; P10 already holds it (`14:NKU`) from its own sorted acquisition. **P9 takes no lock above 18**, so P9's function never takes a lock in descending order inside P10's chain.
+
+**Open ordering point for P10 and the reviewer [unresolved].** P10 locks the wallet rows (18) in its step 2 using the merchant it was *called with*, and locks its billing row (19) afterwards; the lock order forbids reading the billing row first. So **at the moment P9's calculation runs, the merchant has not yet been proven against the locked billing row (category 19)**. Two ways to close it, neither chosen by P9: (a) P10 verifies the argument against its billing row **before** `settle_merchant` takes any lock (a read, then re-verified under lock, rolling back on a mismatch), so a wrong argument cannot post; (b) P10 passes the merchant from a row it has locked at an earlier category. P9 states only what it needs: **no result of `check_settled_share` is acted on unless the merchant was derived from a locked billing row by the end of the same transaction.** This is a **conflict between my chain and P10's published footprint** and is listed in the report.
+
+**What the function returns when information is incomplete or unavailable.**
+
+| Situation | Result | What P10 does |
+|---|---|---|
+| The settlement source is undecided, has never answered, or is older than its bound | **`unknown`** | **fail closed: the same as `awaiting_settlement`**; never spendable funds |
+| A deposit has no settlement state yet, or its report line is missing | counted **pending** | `awaiting_settlement` if confirmed L covers the amount and S does not |
+| The merchant, wallet or billing identity does not check out | `unknown` | fail closed |
+| S covers the amount | `ok` | proceeds (once a reviewer has decided the policy; under the planning default, alternative 3, only on `ok`) |
+| L is below the amount | `insufficient` | the ordinary shortage |
+
+**Never spendable funds from uncertainty.** Every doubt (an undecided source, a stale poll, a missing line, a held transaction) can only **lower** S or return `unknown`. No branch of the function raises S above what the settlement state proves.
+
+**Tests (CI, when authorized):** positive: `settle_merchant` gets each outcome for a locked merchant; the wrapper path gets the same; negative: `alphakolect_app` and `alphakolect_worker` cannot call `check_settled_share` directly, `PUBLIC` cannot, and `settle_merchant` cannot be called by the app role; a merchant that does not match the locked billing row yields no charge; concurrency: a reversal committing while a charge runs either makes the charge see it or makes the reversal wait, never both unseen; a stale or missing source gives `unknown`.
+
 ## 19. Reporting lag: the item T (register §14.3)
 
 **Status: design, undecided, unbuilt.** The settlement source stays undecided (§14.2). **T is money Paystack has settled that the per-transaction report has not yet listed**: it is in the pool's available balance **A**, but no transaction can yet be marked settled for it.

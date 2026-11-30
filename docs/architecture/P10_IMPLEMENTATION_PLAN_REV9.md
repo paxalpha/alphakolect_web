@@ -1345,3 +1345,35 @@ The customer and tenancy functions of P7 (customers, assignments, invitations) p
 | K7 | the S5 share-lock rule | P5, with P4 | `FOR SHARE` on the per-merchant `tenancy.restriction_state` row (category 23), after the operation's own locks and before the outbox (27); `apply_restriction` and `lift_restriction` `FOR NO KEY UPDATE` on the same row; that a suspension **waits for in-flight money moves of that one business**; that the admission check stays lock-free |
 | K8 | the **settlement exception** | P5, with P4 | that `settle_merchant` is S7: blocked by no restriction, no share lock, and `FOR NO KEY UPDATE` on the row only where it raises or lifts |
 | K9 | the **forward migrations adding `23:S` to existing S5 functions** (table above) | P8, P6 and P9 | one small migration per owner, extending each function's footprint in `lock-plan.ts` and its tests; none loosens an existing test |
+
+### 23.20 P14's eleven (EXECUTABLE_TESTS §8.6, problems log P-30): the S5 table, function for function
+
+P14 derived **eleven** definer functions on `main` that call the ledger's posting core or start a payment order (P14's `feat/p14-validation`, `docs/validation/EXECUTABLE_TESTS.md` §8.6). **This table replaces §23.19's table**, which listed ten of them in seven rows. I also searched the migrations in P10's tree myself for definer functions whose bodies call `post_template`, `post_entry`, `post_reversal` (or their `_locked` forms) or insert a payment order: the set is the same eleven, plus the posting core itself and `ledger.create_account`, `ledger.open_subaccount`, `payments.request_platform_wallet` (text matches that move no money, as P14 also found), and **`billing.settle_merchant`**, which is P10's and not on `main`. P14 verifies this table against the code; **a catalogue-driven test (P14's SC-1) is the authority, not this list.**
+
+| # | Function | Owner | What it does | Class | Reason | Footprint today (`lock-plan.ts`) | Where `23:S` goes |
+|---|---|---|---|---|---|---|---|
+| 1 | `savings.record_collection` | P8 | records a collection; a Live-wallet collection moves the customer's wallet share to the business's | **S5** | customer-visible money movement initiated by the business (strict, by its Live-wallet source) | `2:S, A3:NKU, 14:NKU, 16:S, 17:S, +15, +17` | after `17:S`, before `+15` |
+| 2 | `savings.cancel_collection` | P8 | reverses a collection | **S5** | moves the customer's recorded money back | `2:S, A3:NKU, 7:S, 8:S, 14:NKU, 17:NKU, +15` | after `17:NKU`, before `+15` |
+| 3 | `savings.approve_remittance` | P8 | confirms cash and credits the customer's savings, fees posted | **S5** | the customer's balance changes by the business's act | `2:S, A3:NKU, 7:S, 8:S, 14:NKU, 17:NKU, 17:NKU, +17, +15, +17, +15` | after the second `17:NKU`, before the first `+17` |
+| 4 | `savings.move_savings` | P8 | withdrawals (to cash or a loan) and moves into target savings | **S5** | the clearest case: the customer's money, moved by the business | `2:S, A3:NKU, 7:S, 8:S, 14:NKU, +15, +17` | after `14:NKU`, before `+15` |
+| 5 | `ledger.post_manual_entry` | P6 | a manual journal entry by business staff | **S5 by default** | it can debit or credit the wallet account (1100). **Becomes S4** if P6 rules that a manual entry may not touch 1100 or any account that mirrors a wallet; P6 and the reviewer decide | `2:S, A3:NKU, 7:S, 12:NKU, 14:NKU, +15` | after `14:NKU`, before `+15` |
+| 6 | `ledger.reverse_entry` | P6 | reverses any entry | **S5 by default** | the same: it can reverse a wallet movement. S4 on the same condition as #5 | `2:S, A3:NKU, 7:S, 12:NKU, 14:NKU, +15` | after `14:NKU`, before `+15` |
+| 7 | `payments.create_order` | P9 | creates a **payout** order (off, P9-22) | **S5** (when payouts are enabled) | starts money leaving the business | `+18` (P9 plans `18` then `22`) | before `+18` |
+| 8 | `payments.record_order` | P9 | records the result of an order the provider already acted on, and posts it | **S7** (continue) | **a fact already true at the provider**; blocking it would leave the books wrong. Only the *start* of a payout (#7) is the business's act. **Flagged to P9 and the reviewer** | `14:NKU, 18:NKU, +15` | none |
+| 9 | `payments.record_event` | P9 | credits an inbound provider deposit (the worker) | **S6** (continue; no restriction applies) | money arriving is never blocked: the business must be able to pay | `14:NKU, 18:NKU, 18:W, +15, +18` | none |
+| 10 | `payments.classify_receipt` | P9 | classifies received money: moves it from the holding account to the business's own accounts | **S4** | a business write among its own accounts; **1100 is untouched** (P9), so it moves no spendable share; refused for a restricted business by the ordinary admission check | `2:S, A3:NKU, 7:S, 14:NKU, 18:NKU, +15` | none |
+| 11 | `payments.resolve_unmatched` | P9 | a platform person resolves money that arrived for no known wallet and credits it | **S9** (platform; not affected) | a platform operation; it credits **inbound** money and must still work for a restricted business | `A1:S, 14:NKU, 18:NKU, +15, +18` | none |
+| (P10) | `billing.settle_merchant` | P10 | the subscription charge; not on `main` | **S7** (intentional exception, §23.19) | an obligation to the platform; how a restriction ends | `14:NKU, 18:S, 19:S, 19:NKU, 19:NKU, [23:NKU only to raise or lift], +15, +27` | none: `FOR NO KEY UPDATE` only where it raises or lifts |
+
+**Classes, in the register's vocabulary.** The order named S4, S5, S7 and S8; two rows are `S6` (inbound money, continue) and `S9` (platform operation) because those are the classes of `SUSPENSION_SEMANTICS.md` §4 that say "continue" and "not affected"; both mean the restriction does not stop them. **S8 applies to none of the eleven**: they are not scheduled business-effect jobs.
+
+**Reconciliation note, P14's list against P10's earlier one.**
+
+| | Function | Note |
+|---|---|---|
+| In P14's list, **missing from P10's §23.19** | `payments.resolve_unmatched` | **P10 omitted it** (it appears in the lock plan; P10 had read it as a platform operation and did not list it). Now row 11, S9 |
+| In P10's §23.19, **not in P14's** | `billing.settle_merchant` | P10's own; not on `main`; it will be a twelfth row for the catalogue test once built. P14's SC-5 already states it |
+| Counted differently | `payments.create_order` and `payments.record_order` | P10's earlier table folded them into one "payouts" row; P14 lists two. Two rows now (#7 S5, #8 S7) |
+| Counted differently | `ledger.post_manual_entry` and `ledger.reverse_entry` | folded into one earlier row; two now (#5, #6) |
+
+**Result:** P10's table now has **eleven rows plus P10's own**, function for function the same set as P14's. **The change to each S5 row is a forward migration of its owner** (P8 rows 1 to 4, P6 rows 5 and 6, P9 row 7), adding the share-lock step and its test; none is made in P10's migration unless the lead assigns it. Of the eleven, **seven are S5** (two of them by default pending P6's ruling), one S4, one S7, one S6, one S9.

@@ -52,7 +52,8 @@ Each operation, in the API or a job, belongs to exactly one category. A lane cla
 | **S3 Business reads of its records** | customers, collections, books, reports, loans | refused | n/a |
 | **S4 Business writes** | create or edit customers, packages, collections, loans, staff, settings | refused | n/a |
 | **S5 Customer-visible money movement initiated by the business or its customers** | payouts, transfers, wallet-funded payments, disbursements | refused | defer |
-| **S6 Inbound money and its bookkeeping** | deposit credit, reconciliation, receipts, provider events | not an API operation of the business | **continue** |
+| **S6a Provider-side ingestion** | deposit credit, reconciliation, the receipt row ingestion creates, provider events | not an API operation of the business | **continue** (never blocked) |
+| **S6b Business-side bookkeeping of money already received** | an agent or staff recording cash already in hand (`savings.record_collection`) | **no lock** (no spendable share moves); admission by the audience rule: **refused** while restricted unless the owner allows | n/a |
 | **S7 Obligations to the platform or the law** | retention, audit, the suspension and restore notices themselves, billing's own jobs | n/a | **continue** |
 | **S8 Business-effect scheduled jobs** | a loan maturing, interest accrual that changes what a customer owes or is paid, scheduled reports or emails sent for the business | n/a | **defer**, except pure record-keeping the owning lane argues is an obligation (S7), decided by the reviewer |
 | **S9 Platform operations** | platform staff and Super Admin routes | not affected | not affected |

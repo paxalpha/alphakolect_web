@@ -157,6 +157,30 @@ A failing test is a finding, never weakened or skipped.
 | **Grants and lock plan** | the new `record_event` signature is granted to `alphakolect_worker` only; `function-grants.test.ts` and `lock-plan.ts` are updated and pass; the old signature is dropped, as `20261119000100` dropped the claims'  two-argument forms |
 | **Never alters a posted entry** | a test that runs the migration over a database with posted entries and asserts none is updated or deleted |
 
+
+### 7.2 Fee incidence: five distinct meanings (register §17.1)
+
+**Status: definitions for the reviewer; the treatment is unconfirmed (owner's answer on who bears the fee, and Paystack's written reply on how the fee is collected). Nothing is frozen and nothing is built.** `gross − fee = net credited` is true **only** if the provider deducts the fee from what is credited. It is not true if the platform bears the fee (the wallet is credited the whole amount and the fee is an AlphaKolect expense), or if Paystack collects the fee at settlement instead of at the deposit.
+
+| # | Meaning | Where it lives | Source |
+|---|---|---|---|
+| 1 | **The amount received in the provider transaction** | `gross_amount_minor` (option B) | Paystack's confirmed transaction (`amount`), as the provider states it |
+| 2 | **The fee the provider charged** | `provider_fee_minor` (option B) | Paystack's confirmed transaction (`fees`): a stated figure, an explicit zero a value, a missing figure invalid |
+| 3 | **The amount settled to the merchant balance** | **not a column of this migration**: the settlement report's line, matched when the report arrives (`P9_DEPENDENCY_CONTRACT.md` §14, §19) | the settlement report, **undecided** |
+| 4 | **The amount credited to the wallet** | `amount_minor` (its present meaning), which is also the ledger entry and the receipt | AlphaKolect's rule under the recorded fee policy, **as built: the provider's amount less the fee** |
+| 5 | **Who bears the fee** | **an attribute of the transaction, or a reference to a versioned fee policy** | the owner's decision and Paystack's collection method |
+
+**Recommendation [R] for (5): a reference to a versioned fee policy** (`payments.fee_policies`: a version, who bears the fee, how the provider collects it, the date it takes effect), recorded on each transaction **at the moment it is credited** (`fee_policy_version`). A policy is more truthful than a free-text attribute because a business can be told which policy applied to a deposit, and a policy that changes does not rewrite past rows. The policy table and the reference are **not** part of the first migration: they wait for the treatment to be confirmed, and until then every credit follows **policy v1, the treatment as built** (the provider deducts the fee; the business bears it, owner Q2 of the earlier Paystack form), written down as such.
+
+| If the treatment is... | Credited to the wallet (4) | Settled to the merchant balance (3) | The fee |
+|---|---|---|---|
+| **v1 as built: the provider deducts the fee from the amount; the business bears it** | gross − fee | gross − fee | the business's cost, already inside the net |
+| **The platform bears the fee** (the owner's alternative) | gross | gross − fee (the provider still keeps it) | **an AlphaKolect expense**, posted separately; (4) ≠ (1) − (2) |
+| **The provider collects the fee at settlement, not at the deposit** | gross at confirmation | gross − fee later | recognised at settlement; (4) differs from (3) until then |
+| **The payer adds the fee on top** | the amount excluding the fee | the amount excluding the fee | borne by the payer; (1) already includes it |
+
+**What follows.** The columns record (1) and (2) as the provider stated them, **independently of how (4) is derived**, so the books can always show what Paystack said even if the policy changes. The relation among (1), (2) and (4) is written in the policy and tested against the function, never frozen in the table before the treatment is confirmed. Canonical column names in every place (register, migration specification, manifest): **`gross_amount_minor` and `provider_fee_minor`**.
+
 ## 8. What this plan does not do
 
 It does not change any other payment behaviour, switch anything on, define the settlement source (`P9_DEPENDENCY_CONTRACT.md` §14), or decide whether Paystack permits a zero fee. Whether a null fee can legitimately mean "no fee" for a dedicated-account deposit is for Paystack's written reply and a real test deposit (D2c), neither of which exists.

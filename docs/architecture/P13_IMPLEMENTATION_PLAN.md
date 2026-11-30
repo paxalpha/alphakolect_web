@@ -22,7 +22,7 @@ How to read this document: §0 is what was verified on the day. §1 to §12 are 
 - **Conventions in the contract:** ids are UUIDv7; money is `{ amountMinor: "150000", currency: "NGN" }` (kobo as a decimal string, never a number); errors are `{ error: { code, message, details?, requestId } }`; lists are cursor pages `{ items, nextCursor }`; money-moving POSTs need an `Idempotency-Key` header.
 - **API pieces the web needs already exist:** `WEB_ORIGINS` (CORS allow-list), `WEB_APP_URL`, `COOKIE_DOMAIN` in `apps/api/.env.example`; an `EmailSender` port with an SMTP adapter (Mailpit locally) and an in-memory adapter for tests (`apps/api/src/platform/email.ts`).
 - **The legacy frontend** (`legacy/current-system`, Next 15.4, React 19.1, Tailwind 3.4 with a v4 PostCSS plugin also listed, TanStack Query 5, React Hook Form 7, zod 4, recharts 3, SweetAlert2, framer-motion): 67 `page.tsx` files; about 42,800 lines of TSX in `src/` and `components/`; one 2,375-line `services/api.tsx` holding every call (119 `fetch`/`axios` uses); `context/index.tsx` is empty; **no `middleware.ts`**; tokens and user data in `localStorage` (22 files; keys such as `adminToken`, `collaboratorToken`, `user`, `email`); API base `NEXT_PUBLIC_API_URL` with a `http://localhost:5000` fallback repeated in five files; 117 files under `public/`.
-- **Other lanes at the moment of reading** (branch tips): `feat/p9-paystack` `7a80448` and `feat/p10-billing-paystack` `ee42e1d` change the contract in exactly one way against `main`: the operation `POST /v1/webhooks/transactpay` (`receiveTransactPayEvent`) becomes `POST /v1/webhooks/paystack` (`receivePaystackEvent`). `feat/p11-loans-investments` `63a8b79` and `feat/p12-platform-services` `f933cb8` carry a lane document and no contract change. `main` carries **no** billing, loans, investments, notifications, documents, KYC or support operation.
+- **Other lanes at the moment of reading, 2026-11-28 (historical: superseded by §20 and the pin register)** (branch tips): `feat/p9-paystack` `7a80448` and `feat/p10-billing-paystack` `ee42e1d` change the contract in exactly one way against `main`: the operation `POST /v1/webhooks/transactpay` (`receiveTransactPayEvent`) becomes `POST /v1/webhooks/paystack` (`receivePaystackEvent`). `feat/p11-loans-investments` `63a8b79` and `feat/p12-platform-services` `f933cb8` carry a lane document and no contract change. `main` carries **no** billing, loans, investments, notifications, documents, KYC or support operation.
 
 ## 1. Scope
 
@@ -279,7 +279,7 @@ The authority is the API. The web holds no credential it can read, makes no auth
 | Change password | `changePassword`; the server revokes sessions, so the page signs the user out and says so |
 | Sign out | `logout` |
 
-Login CSRF is handled by the API (JSON-only login, D-notes). The web never posts a login form natively.
+Login CSRF is handled by the API (JSON-only login, ADR-14 login-CSRF rule). The web never posts a login form natively.
 
 ### 7.2 Session handling
 
@@ -418,8 +418,8 @@ All must be shown by a CI run on the exact head, read and quoted. "Per module" c
 | M4 | Money screens: values are the API's strings formatted by the presentation-only formatter; no `Number` and no arithmetic on money; idempotent submission proven by a double-submit test |
 | M5 | Every permission-bound control is tested hidden/disabled without the permission **and** the server's 403 renders correctly when the control is forced |
 | M6 | The module's journey is covered by a Playwright test where §8.2 names one |
-| M8 | The hostile rows of §16 that apply to the module (input, session and guard, duplicate submission, money display, contract drift, privacy, abuse) have named tests that passed; a failure is a finding, not a weakened test |
 | M7 | The upstream SHA the module was built against is recorded (§10) and still the one on `main` or the owning lane's approved tip when the module is reported complete |
+| M8 | The hostile rows of §16 that apply to the module (input, session and guard, duplicate submission, money display, contract drift, privacy, abuse) have named tests that passed; a failure is a finding, not a weakened test |
 
 ### 9.4 Phase exit (P13)
 
@@ -833,9 +833,10 @@ Two different refusals look alike to a user and are handled differently.
 | Known resource of the caller's business, missing permission | 403 `FORBIDDEN` | Show the API's refusal message in place; the control remains hidden or disabled; the session is refetched, since the role may have changed |
 | Another business's or a nonexistent resource | 404 | One neutral not-found page (no existence leak) |
 | CSRF failure | 403 `CSRF_FAILED` | "Reload and try again"; one session refetch; no silent retry |
-| **Business-state restriction**: the action is valid for the user but not for the thing's current state (a collection already approved or cancelled, a customer deactivated, an enrolment cycle closed, a merchant deactivated or not yet verified, insufficient balance, a role archived) | 409 or 422 style business codes from P4 to P8 (the exact codes are read from each module's schema at its start; P8 refusals have owner-approved wording) | Show the API's message; **keep the form and its input**; refetch the thing so the screen shows its real state; offer the next valid step; never present it as a permissions problem |
+| **Business-state refusal**: the action is valid for the user but not for the thing's current state | 409 and 422 envelopes with the contract's own codes, for example `INSUFFICIENT_BALANCE` (422, withdrawals and target transfers), `UNBALANCED_ENTRY` and `NOT_REVERSIBLE` (ledger), `ALREADY_CLASSIFIED` and `ALREADY_EXISTS` (payments), `ALREADY_LINKED` and `NO_EMAIL` (customers), `INVALID_ASSIGNMENT` (members); each module lists its codes from the merged schema and P8 refusals carry owner-approved wording | Show the API's message; **keep the form and its input**; refetch the thing so the screen shows its real state; offer the next valid step; never present it as a permissions problem |
+| Idempotency conflicts | `IDEMPOTENCY_IN_PROGRESS` (the first attempt is still running) and `IDEMPOTENCY_KEY_REUSED` (the key was used with another request) | In progress: wait and refetch, **do not resubmit with a new key**. Reused: a client defect or a changed intent; discard the key, show "this changed, review and submit again", never repost silently |
 | Platform-level restrictions: merchant `deactivated` (T6), membership deactivated | 401 or the module's business code on the next request | Sign-out with a plain explanation from the API's message |
-| Suspension (BR-10.4) | Unpublished | §17.5 |
+| Suspension (BR-10.4) | Proposed by P10, **unapproved** | §17.5 and rule R-2: nothing is built or mapped |
 | Rate limited | 429, `RATE_LIMITED` | Cool-down message; no automatic resubmit |
 
 Unknown codes render a generic message with the request id and the HTTP status class; the web never maps an unknown code to a more permissive state. The distinction between "you may not" and "this cannot be done now" is carried by the code, not by the wording, and tested for each module (hostile rows B4, B5, C6).

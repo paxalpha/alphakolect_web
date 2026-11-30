@@ -168,7 +168,7 @@ The plan builds (a), and designs the outbox payload and the delivery row so (b) 
 - **Ordering:** none promised across events. A template must be correct if delivered late or twice.
 - **Backpressure:** the relay's batch size and a per-recipient cap (a recipient may receive at most N emails per hour from the system; excess is held and coalesced, not dropped) protect the provider's reputation and a recipient from a loop.
 
-**What the worker may do.** The platform runtime's role (name pending the role matrix) gets EXECUTE on `jobs.claim_events`, `record_event_dispatched`, `jobs.claim_deliveries`, `record_delivery_result`, and the purge functions, and nothing else on `jobs`. It reads no business data: a delivery row carries the rendered-at-send parameters it needs (D10), so the worker never queries a tenant's tables. A test proves the worker role cannot select from any tenant table and cannot call an API function.
+**What the worker may do.** The platform runtime's role (name pending the role matrix) gets EXECUTE on `jobs.claim_events`, `record_event_dispatched`, `jobs.claim_deliveries` and `record_delivery_result` (the full list is §20.6), and nothing else on `jobs`; **the purge functions are internal and run only inside the scheduler's entry point on the core-jobs runtime** (§20.5). It reads no business data: a delivery row carries the rendered-at-send parameters it needs (D10), so the worker never queries a tenant's tables. A test proves the worker role cannot select from any tenant table and cannot call an API function.
 
 ### 4.2 Notifications
 
@@ -458,11 +458,11 @@ Every new route is declared in the route registry and so enters the **route-pari
 2. `EmailSender` with the richer result, and the template contract (§4.2, §4.3).
 3. `kyc.decide_outflow`, `kyc.settle_outflow` and `kyc.record_inflow` (§4.5.4, §18, §20.1), called by **P9's** order, completion and credit code; P12 edits none of it.
 4. The documents service's `requestUpload`, `registerSystemDocument` (for P10's invoice PDFs, no client route) and `issueAccess`, and the purpose registry (P11 enables its purpose here).
-5. The scheduler's `jobs.schedules` rows and `runDueTasks()` (P10's billing run and P9's reconciler stay in their own passes in P12; moving them under the scheduler is a later cleanup, not a requirement).
+5. The scheduler: `jobs.schedules` rows, the reviewed allow-list `jobs.task_catalog` and the one runtime-facing entry point `jobs.run_scheduled_task` (§20.5; core-jobs runtime, §20.6). P10's billing run and P9's reconciler stay in their own passes; moving them under the scheduler is a later cleanup, not a requirement.
 
 ### 6.4 Configuration (validated at startup with zod; a missing secret refuses to boot, §22)
 
-`MAIL_PROVIDER` (`smtp` | the chosen provider's name | `memory` for tests), its credentials and webhook secret; `MAIL_FROM`; `STORAGE_*` as in §4.4; `DOCUMENTS` (`off` | `on`); `KYC_LIMITS` (`off` | `enforce`); `OUTBOX_POLL_MS`, `OUTBOX_BATCH`, per-recipient email cap. In production `MAIL_PROVIDER=smtp` pointing at anything but a provider is refused, `DOCUMENTS=on` without storage is refused, and **`KYC_LIMITS=off` is refused whenever a non-exempt outflow switch (`PAYSTACK_PAYOUTS`) is on**. The worker needs the same mail and storage settings, and still **never** shares the API's database credentials (P9 ruling 4).
+`MAIL_PROVIDER` (`smtp` | the chosen provider's name | `memory` for tests), its credentials and webhook secret; `MAIL_FROM`; `STORAGE_*` as in §4.4; `DOCUMENTS` (`off` | `on`); `KYC_LIMITS` (`off` | `enforce`); `OUTBOX_POLL_MS`, `OUTBOX_BATCH`, per-recipient email cap. **Per runtime (§20.6):** the platform runtime carries the `MAIL_*` and `STORAGE_*` variables and refuses to start with any `PAYSTACK_*` variable; the core-jobs runtime carries **neither mail nor storage nor Paystack variables** and refuses to start if one is present; the payments runtime carries no mail or storage variable. In production `MAIL_PROVIDER=smtp` pointing at anything but a provider is refused, `DOCUMENTS=on` without storage is refused, and **`KYC_LIMITS=off` is refused whenever a non-exempt outflow switch (`PAYSTACK_PAYOUTS`) is on**. Only the platform runtime needs the mail and storage settings; no worker runtime ever shares the API's database credentials (P9 ruling 4).
 
 ### 6.5 The `jobs.enqueue_event` contract (register §11 priority 2; §12.1 X-01 to X-03)
 
@@ -586,6 +586,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 | AC17 | The hostile scenarios of §17 each have a named CI test shown to fail against a broken control, listed with the head SHA and run that evidenced them | §17.9 |
 | AC18 | The lock-order guard passes with every P12 table in its category (22, 24 to 28; 23 is P10's) and no P12 function locks out of order; the pre-build run against the P9, P10 and P11 tips is recorded with their SHAs | the guard's suite in CI; §5.1 |
 | AC19 | **No runtime role holds `EXECUTE` on any `kyc` function, on `jobs.enqueue_event`, or on any internal function of §20.2; each role's effective executable set equals its row once P15's matrix names the roles; `jobs.enqueue_event` follows the strict contract of §6.5 (duplicate, payload conflict, sequence gap, repeat and regress, cross-tenant) and `kyc.run_scheduled` is reachable only through `jobs.run_scheduled_task`** | the negative privilege tests of §6.5, §20.1, §20.2a; catalogue tests |
+| AC20 | **The three runtimes hold exactly their rows of §20.6** (platform: relay, delivery, document work; core jobs: the scheduler's three entry points; payments: none); the platform role cannot call `jobs.run_scheduled_task`; the core-jobs role cannot call any relay, delivery or document function; each runtime refuses to start with another runtime's credentials; **`jobs.task_catalog` and the `CASE` agree in both directions**, every destructive row has a bound, a gate and a recorded count, `least(p_batch, max_per_run)` is applied, and `mature_investment` refuses an id the same lease's list did not return | the role tests of §20.6, the catalog tests of §20.5 |
 
 ## 11. Dependencies, pinned commits and cross-lane interfaces
 
@@ -622,7 +623,7 @@ The order is dependency-first, each step a migration with its tests, or a small 
 |---|---|---|
 | 0 | **Lock-order guard check** (§5.1): the guard run against the tips of `main` and the P9, P10 and P11 branches with P12's categories 22 and 24 to 28 added; each tip SHA and the result recorded | before any P12 table exists |
 | 1 | Outbox: `jobs` tables and functions, `Outbox.enqueueWithin`, event catalog, tests; **no grant to any runtime role until the role matrix (§20.4)** | everything else emits events |
-| 2 | Scheduler: `jobs.schedules`, `runDueTasks`, the purge task for the outbox | later tasks register here |
+| 2 | Scheduler: `jobs.schedules`, `jobs.task_catalog`, `jobs.run_scheduled_task`, the retention purge tasks for the outbox (§20.5) | later tasks register here as reviewed migration rows |
 | 3 | Email port: the richer result, the stand-in provider, delivery state machine, templates module, suppression | before any real notification |
 | 4 | Dispatcher, deliveries, in-app notifications and their routes | the first consumer of 1 to 3 |
 | 5 | Delivery webhook and its tests | needs 3 |

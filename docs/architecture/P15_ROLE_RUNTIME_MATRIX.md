@@ -132,15 +132,15 @@ Each item has its own line. **MISSING** means no complete function-level row (sc
 |---|---|---|---|---|
 | 1 | P12's relay, delivery, scheduler, document and recipient entry points (J1 to J15) and internal functions | **Rows present as [U] proposals (§4A.5)** at P12 `06840f2`; parameter lists fixed in each migration | `jobs.run_scheduled_task` is the one scheduler entry point (X-06) | P12 (confirm) |
 | 2 | P12's API-role functions (notification reads, document upload and access, KYC requests and reviews, support, `kyc.policy_status`) | **MISSING**: no names or signatures yet | none | P12 |
-| 3 | P12's scheduler allow-list naming P11's functions | **MISSING in P12's plan** (§4A.6 conflict 1) | none | P12 |
+| 3 | P12's scheduler allow-list naming P11's functions | **Present in P12's plan at `e673465` (§20.3)**: both maturity functions are named; P12 confirms `mature_investment` in the same table; the **allow-list is still a static `CASE`, not the ruled table** (§4A.5) | P12 `e673465` | P12 |
 | 4 | P10's billing functions | **Partly present (§4A.7)**: names, a few argument names, lock footprints; **signatures, owner, security context, the hold retry's name MISSING** | P10 `3cc3f91` | P10 |
 | 5 | The settled-share function | **MISSING**: name and signature not stated (B10) | register §14.3, §15.2 | P9 with P10 |
-| 6 | P11's maturity and verification functions | **Rows present (§4A.6, I1 to I4)** from P11 `5137bda` §26.2; conflicts 1 to 3 open | P11 | P11, P12 |
+| 6 | P11's maturity and verification functions | **Rows present (§4A.6, I1 to I4)** re-read at P11 `99f42a4`; rulings applied: `verify_balances` scheduler-called, maturity is S8 with a category-23 share lock; **P11's and P12's plans still call `verify_balances` an operator function** | P11 | P11, P12 |
 | 7 | `payments.create_order` and the other P9 call paths | **Rows present for the 23 payments functions (§4A.1, §4A.2, §4A.8)**; the hook (D-04) and its call path **MISSING** | P9's contract (read at the register's pin `9284bc6`) | P9 |
 | 8 | `alphakolect_app` beyond `payments` (identity, tenancy, audit, customers, ledger, savings, loans, billing, P12 API functions, `investments.mature_now`) | **MISSING** except `mature_now` (I3) and the billing session functions (B7 to B9) | per-phase | P3 to P8, P10, P11, P12 |
 | 9 | `alphakolect_readonly` full table and function list | **Payments tables present; other schemas MISSING by hand, to be generated from the migrations (§4A.9, manifest §M-4)** | words and the payments migration | P15 (generation), P9 / P5 (review) |
 | 10 | `alphakolect_migrator` | **Rule present (§4A.9)**: owns everything; no login-role grant | | P15 |
-| 11 | The operator | **Rows present (§4A.9, O-1 to O-6)**; `requeue` and `ledger.verify_projections`'s signature **MISSING** | register §14.3 | P15, P12, P6 |
+| 11 | The operator | **Rows present (§4A.9, O-1 to O-4, O-6)**; the findings read function and `ledger.verify_projections` signature **MISSING**; `requeue` is not the operator's | register §14.3, §16.2 | P15, P12, P6 |
 | 12 | The monitor | **Proposal only; function name MISSING** | | P15 with P9, P12 |
 | 13 | The event-redaction function (plan §12) | **MISSING, proposal only** | | P15 with P9 |
 | 14 | The WAT functions | **Rows present (§4B)**; source re-read at P10 `3cc3f91` | | P10 (confirm) |
@@ -248,10 +248,12 @@ From P9's dependency contract `docs/architecture/P9_DEPENDENCY_CONTRACT.md`, las
 | O-2 | `jobs.relay_hold(p_reason text)` | P12 [V] | hold the relay after a restore | relay state |
 | O-3 | `jobs.relay_release(p_epoch bigint)` | P12 [V] | release the relay | relay state |
 | O-4 | `jobs.reconcile_after_restore(p_restored_to timestamptz, p_sent_keys jsonb)` | P12 [V] | re-create dedupe keys and mark deliveries sent from the sent-key log | dedupe keys (hashes) and delivery state; the sent-key log holds keys, not recipients |
-| O-5 | `loans.verify_balances()` | P11 `5137bda` §26.2 [V] | read-only check of loan balances (counts only, no names) | projections, counts |
-| O-6 | `ledger.verify_projections` | P11 and P12 refer to it as P6's entry point and the pattern [U: P6's plan was not read for this matrix; **signature MISSING**] | read-only ledger projection check | projections, counts |
+| O-5 | **removed as an operator function** (register ruling 16.2 item 2): `loans.verify_balances` is scheduler-called; the operator may **read its findings**, through a read function that is **MISSING** (name, owner and signature to be given by P12 or P11) | P11 and the register | read the coded findings of scheduled verification | counts and coded results only |
+| O-6 | `ledger.verify_projections` | referred to by P11 and P12 as P6's entry point and the pattern [U: P6's plan was not read for this matrix; **signature MISSING**]; **whether it is scheduler-called or operator-called is not stated for P6**, and the register's ruling for loans suggests the scheduler | read-only ledger projection check | projections, counts |
 
-**Open conflict on `requeue`:** the register says the operator's routine duties include "requeue"; P12 places `jobs.requeue_delivery(p_delivery_id uuid)` on the **API role** for platform-staff routes (J15). **Unresolved; the matrix follows P12 (API role) and lists requeue as MISSING from the operator** until the project lead says whether the operator also holds it.
+**`requeue`: one path (register ruling 16.2 item 3).** `jobs.requeue_delivery(p_delivery_id uuid)` is the **API role's** platform-staff function only (J15, audited, `platform.notifications.operate`); **it is not on the operator's list** unless P12 defines a separate operator function.
+
+**The operator's exact list after the rulings:** O-1 `jobs.relay_state`, O-2 `jobs.relay_hold`, O-3 `jobs.relay_release`, O-4 `jobs.reconcile_after_restore`, and O-6 `ledger.verify_projections` if P6 keeps it operator-called; plus **one read function for the findings of scheduled verification, MISSING**. Nothing else.
 
 **What the operator does not have, stated as controls (each is a validator assertion):** **no general customer-data access.** `<operator-role>` is `NOBYPASSRLS`, owns no object, is a member of no role, and holds **no table, view or sequence privilege in any schema** and **no EXECUTE on any function other than O-1 to O-6**. Every function above is `SECURITY DEFINER` and returns relay state, hashes, counts or differences identified by ids, never customer rows, names, addresses or balances of a named person (P11 states "counts only, no names" for O-5; **P12 must state the same for O-4 and P6 for O-6**). It cannot read `provider_events`, activity entries, documents, or any tenant table. It cannot execute the audit purge (which uses the migrator, below), the worker's functions or the API's. An operator who needs customer data has none through this role by design.
 

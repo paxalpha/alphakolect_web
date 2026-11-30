@@ -1,6 +1,6 @@
 # Role and runtime matrix
 
-**Status:** draft 3, for the independent reviewer. **NOT COMPLETE** (§4A.4 lists what is missing); no role name beyond the four that exist is approved. **Companion documents:** `P15_PRIVILEGE_MANIFEST.md` (the expected privilege manifest) and `P15_PRIVILEGE_VALIDATOR_SPEC.md` (the effective-privilege validator). **Owner:** P15, with P9 (cross-phase decisions D-02 and D-07, `CROSS_PHASE_DECISIONS.md` on `feat/p9-paystack` at `3965061`). **Written:** 28 November 2026. **Nothing here is implemented, granted or provisioned.** No lane grants EXECUTE to `alphakolect_worker`, and no lane adds a role, until this matrix is approved (D-07).
+**Status:** draft 4, for the independent reviewer. **NOT COMPLETE** (§4A.4 lists what is missing); no role name beyond the four that exist is approved. **Companion documents:** `P15_PRIVILEGE_MANIFEST.md` (the expected privilege manifest) and `P15_PRIVILEGE_VALIDATOR_SPEC.md` (the effective-privilege validator). **Owner:** P15, with P9 (cross-phase decisions D-02 and D-07, `CROSS_PHASE_DECISIONS.md` on `feat/p9-paystack` at `3965061`). **Written:** 28 November 2026. **Nothing here is implemented, granted or provisioned.** No lane grants EXECUTE to `alphakolect_worker`, and no lane adds a role, until this matrix is approved (D-07).
 
 **What it is for.** One place that says which job runs in which runtime, which database role each runtime uses, what each role may execute or touch, which credentials each runtime receives, how roles are provisioned per environment, and how each statement is tested, rotated and revoked. P9, P12 and the other lanes revise their grants to it; P14 verifies deployed identities against it.
 
@@ -129,28 +129,29 @@ The signatures below are **those P12 gave**, as recorded in the register (§10.2
 
 ### 4A.4 What the register does not yet contain: the matrix is NOT complete
 
-Each item has its own line. **MISSING** means no complete function-level row (schema and name, signature, runtime, principal, privilege, purpose, sensitive data, modifies state, why, test) exists in §4A or the manifest.
+Each item has its own line and a visible state: **present** (a row with the nine facts), **proposed** (a row taken from another lane's plan, not yet a migration), or **MISSING** (no row; nobody has stated it). **Nothing MISSING is assumed.**
 
 | # | Item | State | Where it stands | Owner who must supply it |
 |---|---|---|---|---|
-| 1 | P12's relay, delivery, scheduler, document and recipient entry points (J1 to J15) and internal functions | **Rows present as [U] proposals (§4A.5)** at P12 `06840f2`; parameter lists fixed in each migration | `jobs.run_scheduled_task` is the one scheduler entry point (X-06) | P12 (confirm) |
-| 2 | P12's API-role functions (notification reads, document upload and access, KYC requests and reviews, support, `kyc.policy_status`) | **MISSING**: no names or signatures yet | none | P12 |
-| 3 | P12's scheduler allow-list naming P11's functions | **Present in P12's plan at `e673465` (§20.3)**: both maturity functions are named; P12 confirms `mature_investment` in the same table; the **allow-list is still a static `CASE`, not the ruled table** (§4A.5) | P12 `e673465` | P12 |
-| 4 | P10's billing functions | **Partly present (§4A.7)**: names, a few argument names, lock footprints; **signatures, owner, security context, the hold retry's name MISSING** | P10 `3cc3f91` | P10 |
-| 5 | The settled-share function | **MISSING**: name and signature not stated (B10) | register §14.3, §15.2 | P9 with P10 |
-| 6 | P11's maturity and verification functions | **Rows present (§4A.6, I1 to I4)** re-read at P11 `99f42a4`; rulings applied: `verify_balances` scheduler-called, maturity is S8 with a category-23 share lock; **P11's and P12's plans still call `verify_balances` an operator function** | P11 | P11, P12 |
-| 7 | `payments.create_order` and the other P9 call paths | **Rows present for the 23 payments functions (§4A.1, §4A.2, §4A.8)**; the hook (D-04) and its call path **MISSING** | P9's contract (read at the register's pin `9284bc6`) | P9 |
-| 8 | `alphakolect_app` beyond `payments` (identity, tenancy, audit, customers, ledger, savings, loans, billing, P12 API functions, `investments.mature_now`) | **MISSING** except `mature_now` (I3) and the billing session functions (B7 to B9) | per-phase | P3 to P8, P10, P11, P12 |
-| 9 | `alphakolect_readonly` full table and function list | **Payments tables present; other schemas MISSING by hand, to be generated from the migrations (§4A.9, manifest §M-4)** | words and the payments migration | P15 (generation), P9 / P5 (review) |
-| 10 | `alphakolect_migrator` | **Rule present (§4A.9)**: owns everything; no login-role grant | | P15 |
-| 11 | The operator | **Rows present (§4A.9, O-1 to O-4, O-6)**; the findings read function and `ledger.verify_projections` signature **MISSING**; `requeue` is not the operator's | register §14.3, §16.2 | P15, P12, P6 |
-| 12 | The monitor | **Proposal only; function name MISSING** | | P15 with P9, P12 |
-| 13 | The event-redaction function (plan §12) | **MISSING, proposal only** | | P15 with P9 |
-| 14 | The WAT functions | **Rows present (§4B)**; source re-read at P10 `3cc3f91` | | P10 (confirm) |
-| 15 | P12's three `kyc` limit functions | **Rows present (§4A.3)**; no direct grant | register §10.2 | P12 (confirm) |
-| 16 | `jobs.enqueue_event` | **Contract present (§4C)** from P12 `06840f2` and P10 `3cc3f91` | | P12, P10, P9 |
+| 1 | P12's relay, delivery, scheduler, document and recipient entry points (J1 to J15) and internal functions | **proposed (§4A.5)**; read at P12 `e673465` and, for the task catalog, at `18e2268`; parameter lists fixed in each migration | `jobs.run_scheduled_task` and `kyc.run_scheduled` are the entry points; J5 to J7 sit with the **core jobs** role | P12 (confirm) |
+| 2 | **P12's API-role functions** (notification reads and mark-read, document upload request, completion and access, KYC requests, reviews and tier edits, support tickets, messages and announcements, `kyc.policy_status`) | **MISSING**: no names or signatures; P12 says "fixed in each migration commit" | none | P12 |
+| 3 | P12's scheduler allow-list | **proposed**: the table `jobs.task_catalog` (task, kind, destructive, bound, gate, restriction class, owner, enabled), rows changed only by reviewed migration, a test that the `CASE` arms and the rows agree both ways, destructive bounds and gates, counted deletions (§4A.5); the validator checks it (category 13) | P12 `18e2268` §20.5 [V] | P12 (confirm the rows) |
+| 4 | **P10's billing functions** | **partly present (§4A.7)**: names, a few argument names (`settle_merchant(merchant, trigger)`, `pay_now(session, key)`, `reverse_charge(session, merchant, billing_on, reason, idempotency_key)`) and lock footprints; **types, owner, security context, the hold retry's name MISSING** | P10 `87a2aaf` (diff read from `29958ec`) | P10 |
+| 5 | **The settled-share function** | **proposed, exact signature (§4A.7 B10, §4A.8 P-4):** `payments.check_settled_share(p_merchant_id uuid, p_amount_minor bigint) RETURNS TABLE (outcome text, confirmed_minor bigint, settled_minor bigint, pending_minor bigint, held_minor bigint)`; planned, not built | P9's contract (read at `eeddff6`); register §17.2 says P10 uses this exact signature | P9, P10 |
+| 6 | P11's maturity and verification functions | **proposed, five rows (§4A.6, I1 to I5)** from P11 `d9ad774`; `deferred_restricted` is a fifth outcome of `mature_investment`; `verify_balances` is S7, definer-only, mutating | P11 (§26.2, §28) [V] | P11, P12 |
+| 7 | `payments.create_order` and the other P9 call paths | **present for the 23 payments functions (§4A.1, §4A.2, §4A.8)**; the **hook** (D-04) and its call path **MISSING** | P9's contract | P9 |
+| 8 | **`alphakolect_app` outside `payments`** (identity, tenancy, audit, customers, ledger, savings, loans, billing session functions, P12's API functions, `investments.mature_now`) | **MISSING**, except the rows in §4A.6 (I3) and §4A.7 (B7 to B9) | per phase | P3 to P8, P10, P11, P12 |
+| 9 | **`alphakolect_readonly`** | **payments tables present (§4A.9); other schemas MISSING by hand and to be generated from the migrations (manifest §M-4)** | words and the payments migration | P15 (generation), P9 / P5 (review) |
+| 10 | **`alphakolect_migrator`** | **rule present (§4A.9)**: owns everything; no login-role grant | | P15 |
+| 11 | **The operator** | **present (§4A.9)**: O-1 to O-4 and the findings read `loans.read_balance_findings` (named by P11); no migrator URL | register §14.3, §17.2 | P15, P12, P11 |
+| 12 | **The monitor** | **MISSING, proposal only**: the counts-only function has no name; P12's `jobs.relay_health` is the API role's route, not the monitor's | | P15 with P9 and P12 |
+| 13 | **The event-redaction function** (plan §12) | **MISSING, proposal only** | | P15 with P9 |
+| 14 | **P6's verification function** (`ledger.verify_projections`) | **MISSING**: signature not given; P12's catalog row is **disabled** until P6 confirms a counts-only definer entry | P12 `18e2268` §20.5 [V] | P6 |
+| 15 | The WAT functions | **present (§4B)** | P10 | P10 (confirm) |
+| 16 | P12's three `kyc` limit functions | **present (§4A.3)**; no direct grant | register §10.2 | P12 (confirm) |
+| 17 | `jobs.enqueue_event` | **contract present (§4C)** | P12 `06840f2`, P10 `3cc3f91` | P12, P10, P9 |
 
-**Until every MISSING item is filled, effective grants cannot be claimed to equal the approved ones.** Equality is the validator's last assertion (the validator specification, §V-8) and cannot be asserted against a list that lacks the API's grants beyond payments, the read-only role's other schemas, the billing, settled-share and hold-retry functions, P12's API functions, the monitor and the redaction function. This matrix is a draft, **not complete**, and nothing in it is a verified control.
+**Until every MISSING item is filled, effective grants cannot be claimed to equal the approved ones.** Equality is the last assertion of the validator (spec §V-8) and cannot be made against a list that lacks the API's grants outside payments, the read-only role's other schemas, the billing signatures, P12's API functions, the monitor, the redaction function and P6's verification function. **This matrix is a draft, not complete, and nothing in it is a verified control.**
 
 ### 4A.5 P12's functions: entry points the platform runtime may call, and internal functions no login role may call
 

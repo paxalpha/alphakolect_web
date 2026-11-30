@@ -4,7 +4,7 @@
 **Base:** `main` at `031e4db138c6955d16a17b27998c5dc54a26eb10`. **Status of this document:** a plan. No code, no test and no
 production action exists or is authorized. It goes to the independent reviewer first.
 
-**Also in this folder:** `PHASE_EVIDENCE_MAP.md` (evidence needed from P5 to P15, dependency kinds, integration strategy); `HOSTILE_VALIDATION_STRATEGY.md` and `CROSS_PHASE_PAIR_REGISTER.md` (consolidated hostile validation by boundary pair, H-01 to H-39, classification; WP-9); `FINANCIAL_INVARIANT_CHECK.md` (the eight-point end-to-end check and the journey map); `EXECUTABLE_TESTS.md` and `X_ACTION_TESTS.md` (test specifications: manifest, no-pooler, P-25, the S5 race, gross-fee-net, reporting-lag, settled-share, outbox, F-1, F-2); `P25_CLOSURE_PLAN.md`, `P22_CLOSURE_PLAN.md`, `P24_CLOSURE_PLAN.md` (closure **plans**, with **no** closure evidence); `BUSINESS_RULE_WALLET_WORDING.md` (owner confirmation pending); `LEGACY_ROUTE_APPENDIX.md`; `DEPENDENCY_PINS_BY_PATH.md` (what P14 relies on; the pins are in the parent's register); `evidence/p25-lock-analysis/` (the original failing logs).
+**Also in this folder:** `PHASE_EVIDENCE_MAP.md` (evidence needed from P5 to P15, dependency kinds, integration strategy); `HOSTILE_VALIDATION_STRATEGY.md` and `CROSS_PHASE_PAIR_REGISTER.md` (consolidated hostile validation by boundary pair, H-01 to H-39, classification; WP-9); `FINANCIAL_INVARIANT_CHECK.md` (the eight-point end-to-end check and the journey map); `INTEGRATION_ORDER_VALIDATION.md` (a clean install applies callees before callers: IO-1 to IO-10); `EXECUTABLE_TESTS.md` and `X_ACTION_TESTS.md` (test specifications: manifest, no-pooler, P-25, the S5 race, gross-fee-net, reporting-lag, settled-share, outbox, F-1, F-2); `P25_CLOSURE_PLAN.md`, `P22_CLOSURE_PLAN.md`, `P24_CLOSURE_PLAN.md` (closure **plans**, with **no** closure evidence); `BUSINESS_RULE_WALLET_WORDING.md` (owner confirmation pending); `LEGACY_ROUTE_APPENDIX.md`; `DEPENDENCY_PINS_BY_PATH.md` (what P14 relies on; the pins are in the parent's register); `evidence/p25-lock-analysis/` (the original failing logs).
 
 **Companion documents in this folder** (each is a separate commit; the order below is the reading order):
 
@@ -98,7 +98,7 @@ moves; the matrix cites the commit beside every provider-specific row.
 | Security review | 12 review items startable against `main`; 14 adversary cases written; final acceptance waits for P10 to P13 and P15 |
 | Integration | 16 journeys; J-01 to J-10 can run on `main` with the fake provider; J-11 to J-16 wait |
 | UAT | 17 scripts designed; S-01 to S-11 and S-17 can be dry-run now; nothing can be signed until features and a staging environment exist |
-| Problems found | 29 numbered problems (P-01 to P-29) and two financial defects (F-1 critical, F-2 high) recorded in `PROBLEMS_LOG.md`; **three blockers kept at its top: P-25 (open until root cause, fix and regression evidence), P-22, P-24**, each with a closure plan and no closure evidence |
+| Problems found | 31 numbered problems (P-01 to P-31) and two financial defects (F-1 critical, F-2 high) recorded in `PROBLEMS_LOG.md`; **three blockers kept at its top: P-25 (open until root cause, fix and regression evidence), P-22, P-24**, each with a closure plan and no closure evidence |
 | Owner questions | 11 on `docs/business/P14_OWNER_UAT.md`, each with a suggestion; none answered. Other lanes' forms: answered, ambiguous or unanswered as listed in matrix §6; an unanswered form is never called confirmed |
 
 
@@ -215,6 +215,7 @@ recorded**, to be overruled in review if the reviewer disagrees), and those that
 | R-6 | The provider's behaviour is documented, not observed: no real deposit has been seen (P9 §16.4) | High for the first real deposit | SANDBOX evidence is recorded as such; the D2 gates stay with P9 and the reviewer |
 | R-7 | The cross-lane secret-scan coupling turns this lane red for another's fixture | Seen once (`c0114a4`) | Recorded (P-14); a fingerprint is added only after the reviewer reads the line |
 | R-8 | Test environment memory and clock issues (P3's incidents) | Low now, rises with journeys | Adopted lessons (integration plan §2, item 6) |
+| R-10 | The lock-order guard is non-deterministic (P-25: three occurrences on two PRs, cause unconfirmed) and so is not evidence for any lock claim | High until closed | P-25 stays open; closure needs a demonstrated root cause, a fix and regression evidence; a later passing run closes nothing |
 | R-9 | Undefined "activity" (10.6a) and the loan rules (7.2) leave rows unprovable | Certain until P10 and P11 | Rows stay NOT BUILT; the definition is P10's decision |
 
 ## 10. Assumptions (not verified; each can be wrong)
@@ -236,7 +237,7 @@ recorded**, to be overruled in review if the reviewer disagrees), and those that
 2. **Is the first pass honest?** Please test the matrix: pick rows, open the cited tests, and tell me where a title does not
    assert its rule. Rows marked depth B were read to the body; the others are titles.
 3. **Are the dispositions in the parity inventory and appendix right**, especially the DROPPED rows (the "confirm" notes mark
-   my reading) and the 14 UNPLACED?
+   my reading) and the 7 UNPLACED (charges were dropped by the owner's answer)?
 4. **Rule on D-1 to D-9** (§8), and on the problems in `PROBLEMS_LOG.md` that need a ruling (P-04, P-05, P-11, P-17, P-18, P-20).
 5. **Authorize, or not, the read-only packages (WP-1 to WP-4)** and, separately, the code-bearing packages (WP-5, WP-6).
 

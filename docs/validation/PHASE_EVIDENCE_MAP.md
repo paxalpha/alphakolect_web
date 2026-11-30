@@ -1,5 +1,7 @@
 # Evidence needed from every phase, P5 to P15
 
+**Pins:** every SHA below is historical (read on 28 November 2026); the governing pins are in `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`, and the integration order is `INTEGRATION_ORDER_VALIDATION.md`.
+
 **Status:** draft for the independent reviewer and the parent's cross-phase architecture review. Added at the reviewer's request.
 **Pins:** `main` `031e4db138c6955d16a17b27998c5dc54a26eb10`; lane heads as in plan §6. Evidence classes (IMPL, SANDBOX, UAT, PROD)
 are those of plan §1: implementation evidence is kept apart from production readiness in every row below.

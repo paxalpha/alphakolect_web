@@ -296,7 +296,8 @@ There is no order to claim and no lease to hold (review decision 5), so three ca
 | Outcome | When | State change | Recorded |
 |---|---|---|---|
 | `paid` | the wallet covered what the plan says to take | per §5.1 | attempt `paid`; `billing.invoice_paid`, and `billing.restored` if access returned |
-| `insufficient` | balance < N | `current` becomes `suspended`; `suspended` stays | attempt `insufficient` with the owed amount, the balance and the shortfall |
+| `insufficient` | L < N | `current` becomes `suspended`; `suspended` stays | attempt `insufficient` with the owed amount, the balance and the shortfall |
+| `awaiting_settlement` | L ≥ N but S < N, or P9's function answers `unknown` | **none: never a suspension** | attempt `awaiting_settlement`, listed on the platform status; tried again at the next trigger |
 | `wallet_inactive` | the business or the platform has no active wallet | none (H1) | attempt `wallet_inactive`, listed on the platform status when the platform's wallet is the cause |
 | `not_enabled`, `exempt`, `deactivated`, `nothing_due` | a gate fails | none | nothing (no attempt row), so the sweep leaves no noise |
 | `busy` | a lock could not be had at once (`55P03`), or a deadlock was reported (`40P01`) | none | nothing; the next trigger tries again. **It is not a fault** and does not count |

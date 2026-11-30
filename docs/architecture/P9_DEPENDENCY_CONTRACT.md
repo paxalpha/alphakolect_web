@@ -717,3 +717,14 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 ## 20. Pins (register §14.4, X-20)
 
 The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pin register; **this lane cites it and does not keep a competing table.** **§13 and §17 of this file remain as the P9 lane's own record by path, full hash and last-change commit, and are regenerated whenever a P9 document changes** (the contract's own row names the commit that carries it, since a commit cannot name itself). **The register lists P9's head as `239cef9b153af289b14b34033f6fa558a79ef1c0` and the contract's last-change commit as `9284bc6…`; both are older than this revision, and a lane relying on this section re-reads what changed since** (a path-level difference, not a head).
+
+## 21. The ledger date of a deposit (F-8, decision X-2)
+
+**Status: ruled by the register (§16.1); a later code change; nothing is written.** `payments.record_event` posts a deposit with the database server's `current_date`. **The ledger entry date for a deposit is the West Africa date from `util.wat_date`** (decision X-2, owned by P10: the WAT functions, approved with conditions as CF-04 option B).
+
+| Part | Statement |
+|---|---|
+| The change | `record_event` passes `util.wat_date(<the moment of posting or the provider's paid time>)` instead of `current_date`. Which instant is the right one (the confirmation time or the provider's `paid_at`) is for the reviewer to state; P9 proposes **the provider's paid time**, because the date a business sees should be the date the money arrived, and falls back to the confirmation time only if the provider's time is unusable [R] |
+| Dependency | `util.wat_date` is P10's migration and must be **present on the integration base before this change** (CF-04); P9 writes no WAT function of its own. The change rides with the option B migration of `record_event` if both are authorized |
+| Boundary test (CI), with **controlled timestamps, never the machine's date** | a deposit confirmed at 22:59:59 UTC and one at 23:00:00 UTC (23:59:59 and 00:00:00 WAT) get **different** entry dates; one just before and after midnight UTC gets the same WAT date; the entry date never depends on the server's time zone setting; a replay of the same transaction keeps its first date |
+| What it changes | the date on new entries only; **no posted entry is altered** |

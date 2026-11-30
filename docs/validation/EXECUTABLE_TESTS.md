@@ -190,6 +190,8 @@ Owners: P10 (states the exact row and the cost), P4 and P5 (approve the contract
 all values whole non-negative minor units; fee greater than gross refused; the invariant `gross - fee = net credited`; the migration
 **never alters a posted ledger entry**; recording gross and fee does not show the money has settled.
 
+> **Amended by §8.1 (the reviewer's fourth verdict):** the equality `amount_minor = gross - fee` is **not frozen** until Paystack confirms the fee incidence. GF-1 and GF-2 are the invariant to prove **once confirmed**; until then the migration carries only the validity checks, and FI-U1 to FI-U6 apply.
+
 **Test file (proposed):** `packages/db/test/payments-gross-fee-net.test.ts`.
 
 | ID | Given / when | Then | Plan | Evidence |
@@ -255,3 +257,127 @@ unavailable settlement information returns `awaiting_settlement` or `unknown`, n
 | **SS-8** sabotage | Grant EXECUTE to the app role; make `unknown` return `ok`; take the merchant from an argument | SS-1, SS-6 and SS-3 **fail** | this | none |
 
 Owners: P9 (the function and its figure), P10 (the one caller), P15 (grants, via the manifest). Class: designed, not implemented.
+
+---
+
+## 8. Additions from the reviewer's fourth verdict (register §17, read at `dcf5a27`)
+
+Same rules as §0: **plan only, evidence none**, names illustrative.
+
+### 8.1 Gross, fee and net, with the fee incidence unconfirmed (replaces the constraint wording of §5)
+
+**§17.1:** `gross - fee = net credited` holds **only if the provider deducts the fee from what is credited.** Who bears the fee and how Paystack
+collects it is **not confirmed** (owner Q2, the provider's written reply). So **the table constraint `amount_minor = gross_amount_minor - provider_fee_minor`
+is not frozen** until Paystack confirms. **GF-1 and GF-2 above are therefore conditional: read them as the invariant to be proven once the treatment is
+confirmed, not as a constraint to add now.** Until then the migration carries **only the validity checks**: whole non-negative units, fee not above
+gross, fully known or fully unknown. P9 defines **five distinct meanings** (the amount received in the provider transaction; the fee charged; the amount
+settled to the merchant balance; the amount credited to the wallet; and who bears the fee, as a transaction attribute or a reference to a versioned fee
+policy).
+
+| ID | Given / when | Then | Plan | Evidence |
+|---|---|---|---|---|
+| **FI-U1** no frozen equality | The migration as authorized for the unconfirmed state | The catalogue holds **no** CHECK equating `amount_minor` with gross minus fee; it holds the validity checks (whole, non-negative, fee ≤ gross, both-or-neither null) | this section | none |
+| **FI-U2** five meanings kept apart | A deposit processed under each of three scenarios the provider might confirm: (a) the fee is deducted from the credit; (b) the fee is added on top (the business pays it separately); (c) the platform bears it | Each of the five meanings is stored in its own place and **none is derived from another by assumption**; the credited amount equals what the recorded policy says, whichever policy applied | this | none |
+| **FI-U3** who bears the fee | Each deposit records the incidence, either directly or by reference to a versioned policy | A statement can say who actually paid it; changing the policy later does **not** rewrite earlier deposits | this | none |
+| **FI-U4** nothing from an assumption | The incidence is unknown (no confirmed policy) | No credit that **depends** on the incidence is posted as final: the deposit is held or posted with the incidence marked unknown, **never guessed** | this | none |
+| **FI-U5** the equality, once confirmed | After Paystack confirms the treatment and the constraint is authorized | The constraint is added by a **later forward migration**, tested against existing rows (historical rows stay unknown and are exempt), duplicate delivery, retries and reconciliation, and **never alters a posted entry** (GF-5, GF-6 apply unchanged) | this | none |
+| **FI-U6** sabotage | Add the equality constraint now; derive the fee as zero when absent | FI-U1 and the F-1 tests fail | this | none |
+
+### 8.2 The reporting-lag item is a candidate residual and is never spendable
+
+**§17.1:** `sum S + U + T = A` is a **reconciliation heuristic**: a residual inside the pending total is not thereby caused by those deposits. T stays
+**non-spendable**, is described as a **candidate residual** (the candidate wallets and possible transactions are recorded, none claimed as matched), and
+other provider-side adjustments are **named** so they cannot be absorbed into T. S rises **only when a report line matches**.
+
+| ID | Given / when | Then | Plan | Evidence |
+|---|---|---|---|---|
+| **RL-10** never spendable | T is positive for a wallet; a charge, withdrawal or payout is attempted against an amount that exists **only** as T | **Refused**; the settled-share result is not `ok` | this | none |
+| **RL-11** candidates, not matches | A T item is opened | It lists the candidate wallets and possible transactions and **claims none as matched**; no ledger entry is posted for it | this | none |
+| **RL-12** other adjustments are named | Provider-side adjustments occur (a fee correction, a reversal, a rounding difference, a chargeback) | Each is recorded under its own name and **cannot** be counted into T; a residual that fits several causes is reported as such | this | none |
+| **RL-13** S moves only on a match | A settlement listing raises the provider's figure with no report line | **S does not rise**; it rises when a report line matches; the difference stays in T as a candidate | this | none |
+| **RL-14** the heuristic is labelled | The reconciliation output | States that the identity is a heuristic and that a residual is not proof of cause | this | none |
+| **RL-15** sabotage | Count T as spendable; let S rise on the listing alone | RL-10 and RL-13 fail | this | none |
+
+### 8.3 Three runtimes: the relay and mail runtime cannot start a financial scheduled task
+
+**§17.2 (recommended; the lead confirms):** **payments** (Paystack only), **platform** (relay, mail, storage), **core jobs** (database only; billing,
+investment maturity, loan verification, retention purges, KYC scheduling). Billing needs no Paystack credential and must not share that boundary.
+
+**Test file (proposed):** `packages/db/test/runtime-separation.test.ts`, plus the deployment check of §2 run per runtime.
+
+| ID | Given / when | Then | Plan | Evidence |
+|---|---|---|---|---|
+| **RT-1** platform cannot run financial tasks | Connect with the **platform** runtime's role and call `jobs.run_scheduled_task` for each financial task (billing pass, investment maturity, `loans.verify_balances`, retention purge, KYC scheduling) | **42501** for every one; nothing written | this section | none |
+| **RT-2** core jobs can | The **core jobs** role runs each of those tasks | Succeeds; the run is recorded | this | none |
+| **RT-3** payments cannot run billing | The payments (worker) role calls the billing passes | **42501**; the worker holds no EXECUTE on `billing.*` | this | none |
+| **RT-4** no foreign credential | Start each runtime's configuration with **another runtime's** secret present (Paystack key in core jobs; mail or storage credential in payments) | The runtime **refuses to start** (or the config validator rejects it), naming the variable **by name, never the value** | this | none |
+| **RT-5** the three are different identities | Compare the three runtimes' configured roles and URLs | Three distinct roles; no shared password; none equals the migrator or the operator | this | none |
+| **RT-6** the task catalogue | `jobs.task_catalog` holds reviewed-migration rows; a CASE-versus-rows test | Every task in the catalogue is assigned to exactly one runtime; a financial task assigned to the platform runtime fails the test | this | none |
+| **RT-7** sabotage | Grant the platform role EXECUTE on one financial task; let the platform runtime hold the Paystack key | RT-1 and RT-4 fail | this | none |
+
+### 8.4 The operator does not hold the migrator credential
+
+**§17.2:** the operator has **its own login and URL**; the migrator URL is never given to the operator; a named administrative procedure that truly needs
+the migrator is a separately controlled path. P15 gives the operator a narrow role for routine duties (hold the relay, requeue, restore reconciliation)
+and a **separate findings-read function** the operator cannot call directly.
+
+| ID | Given / when | Then | Plan | Evidence |
+|---|---|---|---|---|
+| **OP-1** not the migrator | Inspect the operator's role | It is a distinct role, **not** the migrator, with **no membership** in it and no `SET ROLE` to it (`SET ROLE alphakolect_migrator` is refused) | this section | none |
+| **OP-2** no DDL | As the operator: `CREATE TABLE`, `ALTER`, `DROP`, `GRANT` | All refused (42501) | this | none |
+| **OP-3** narrow EXECUTE | The operator's function list | Exactly the manifest's: hold the relay, requeue, restore reconciliation; **no** customer-data function; **no** EXECUTE on `loans.verify_balances` or on the findings-read function the operator may not call directly | this | none |
+| **OP-4** the URL | The deployment check reads the operator runtime's **variable names** and each variable's role (by connecting and asking `current_user`, never printing a value) | The operator's URL resolves to the operator role; **no variable in the operator's environment holds the migrator's credential** (checked by connecting with each and refusing if any resolves to the migrator) | this | none |
+| **OP-5** the controlled path | A named administrative procedure that needs the migrator | It is run by a **separate, audited path** (its own credential, issued per use), recorded in the audit | this | none |
+| **OP-6** sabotage | Put the migrator URL in the operator's environment; grant the operator membership in the migrator | OP-1 and OP-4 fail | this | none |
+
+### 8.5 `deferred_restricted` maturity
+
+**§17.2:** `investments.mature_investment` has a fifth outcome, **`deferred_restricted`**, which P12 treats as a **successful deferral**: the investment
+stays active and is listed again after the lift.
+
+| ID | Given / when | Then | Plan | Evidence |
+|---|---|---|---|---|
+| **DR-1** deferral | A due investment of a **restricted** business; the maturity task runs | Outcome `deferred_restricted`; the investment **stays active**; **no ledger entry**, no balance change | this section | none |
+| **DR-2** a success, not a failure | The same run, read by P12's scheduler | The task run is recorded **succeeded with a deferral count**; **no retry storm**, no failure finding | this | none |
+| **DR-3** after the lift | The restriction is lifted; the task runs again | The investment is listed again and **matures once** | this | none |
+| **DR-4** the race | A suspension commits while a maturity run is in flight, both orders (as §4) | Either the maturity commits first and stands, or it sees the restriction and defers; **never half-matured** | this | none |
+| **DR-5** idempotent after restart | A restart between deferral and lift; the task runs twice | One maturity (FI-1) | this | none |
+| **DR-6** sabotage | Make maturity ignore the restriction; treat the deferral as a failure | DR-1 and DR-2 fail | this | none |
+
+### 8.6 Every S5 operation takes the restriction lock (a validation row)
+
+**§15.2 and the integration plan §1:** "P10's classification table lists every existing S5 operation, and P14 verifies the list against the code; a
+missed one is a hole in the restriction." **The list does not exist yet** (P10's revision 9 says "P10's own S5 operations: none" and gives category
+examples only: payouts, transfers, wallet-funded payments, disbursements). **P14 therefore derives the candidate set from the code on `main` `031e4db`
+and requires P10's list to account for every member.** The code-derived set of definer functions that call the ledger's posting core, or start a payment
+order:
+
+| Function | What it does | Closed phase |
+|---|---|---|
+| `savings.move_savings` | Cash withdrawals and transfers to and from target savings (the customer's money, moved by the business) | P8 |
+| `savings.approve_remittance` | Confirms cash and credits the customer's savings, fees posted | P8 |
+| `savings.record_collection` | Records a collection (cash with the agent) | P8 |
+| `savings.cancel_collection` | Cancels a collection with a reversal | P8 |
+| `ledger.post_manual_entry` | A manual journal entry | P6 |
+| `ledger.reverse_entry` | A reversal | P6 |
+| `payments.create_order` | Creates a payment order (a payout, off in this release) | P9 |
+| `payments.record_order` | Records a payout's result | P9 |
+| `payments.record_event` | Credits an inbound provider deposit (the worker) | P9 |
+| `payments.classify_receipt` | Classifies money received | P9 |
+| `payments.resolve_unmatched` | Resolves unmatched money | P9 |
+
+(Found by reading the function bodies for calls to the posting functions and the order table: `ledger.post_entry`, `post_template`, `post_reversal` and their
+`_locked` variants; `payments.template_accounts` and `ledger.create_account` appear in a text search but do not move money. **A search of this kind can miss a
+function, so the test below is catalogue-driven, not this list.**) Which of these are S5 is **P10's classification to make** (by its definition: customer-visible
+money movement initiated by the business or its customers); I do not decide it. The first row is the clearest candidate.
+
+| ID | Given / when | Then | Plan | Evidence |
+|---|---|---|---|---|
+| **SC-1** complete classification | A catalogue query for every definer function that calls the posting core or inserts into a payment-order table, joined to P10's classification | **Every such function has a class**; one with none **fails** the test, naming it. A new posting function added by any lane must be classified in the same change | this section | none |
+| **SC-2** every S5 takes the lock | For each function classified S5: hold `FOR UPDATE` on that business's restriction row in another connection, then call it | The call **blocks** (`wait_event_type = 'Lock'`); when the update commits as a **restriction**, the call is refused with no entry; when it commits as **no restriction**, the call completes | this | none |
+| **SC-3** the order | For each S5 function, the locks taken are domain (18, 19, 20, 21), then the restriction row (23), then the outbox enqueue (27) | Ascending, and the share lock is held **before any posting** | this | none |
+| **SC-4** the closed phases | The P8 functions (`move_savings` at least) are changed by a **forward migration** that adds the share-lock step | The earlier migrations are unchanged (forward-only); P8's tests stay green; a P8-specific test shows a withdrawal during a suspension is refused | this | none |
+| **SC-5** the exception is stated | `billing.settle_merchant` is an **intentional S7 exception**: it does **not** take `FOR SHARE`; where it raises or lifts a restriction it takes `FOR UPDATE` after 19 | A test shows a charge is not blocked by an existing restriction, and that raising a restriction waits for any in-flight S5 operation | this | none |
+| **SC-6** sabotage | Remove the share-lock step from `move_savings`; add an unclassified posting function | SC-2 and SC-1 fail | this | none |
+
+Owner: P10 (classification and the lock rule), P4 and P5 (approval), P8 (the migration to its functions), P9, P11. Class: designed, not implemented.

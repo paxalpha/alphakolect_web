@@ -180,6 +180,7 @@ The plan builds (a), and designs the outbox payload and the delivery row so (b) 
 | `announcement.published.v1` | the merchants it targets | in-app |
 | `ops.audit_purge.copy_awaited.v1`, `ops.audit_purge.copy_waiting_7d.v1` | the super admin | in-app, email |
 | `ops.delivery.dead.v1` | staff with `platform.notifications.operate` | in-app |
+| `ops.kyc_usage.mismatch_found.v1` | kyc scheduler entry point | operators (in-app) | business count | `kyc.recheck_usage` finds usage that differs from reservations | 1 | the run date + task | in-app; `retry`; informational |
 
 P10's billing events are in §19.3 and enter the same catalog by reviewed change (`jobs.event_types`, `rules.ts`). **P11 states no events** (§19.2); loan notices wait for a P11 event design (§20.3).
 
@@ -1120,7 +1121,7 @@ For P15's matrix rows. All are `SECURITY DEFINER`, owned by the migrator, fixed 
 
 | Entry point (`jobs`) | Caller | Grant | Calls inside (internal, no runtime grant) |
 |---|---|---|---|
-| `jobs.run_scheduled_task(p_task text, p_lease_token uuid, p_batch integer)` | platform runtime, after `jobs.claim_schedule` returned the task and token | platform runtime | exactly the tasks of §4.7: `jobs.purge_terminal`, `jobs.purge_dedupe_keys`, `documents.expire_uploads`, `kyc.recheck_usage`, `kyc.release_stale_reviews`, `support.close_resolved`, `support.fan_out_announcement` (one batch per call), `jobs.purge_reminder_state` and the **entry points P11 and P6 provide** (§20.3). An unknown `p_task`, or a token that is not the claimed lease, raises |
+| `jobs.run_scheduled_task(p_task text, p_lease_token uuid, p_batch integer DEFAULT 100, p_subject_id uuid DEFAULT NULL) RETURNS TABLE (outcome text, subject_id uuid, processed integer)` | platform runtime, after `jobs.claim_schedule` returned the task and token | platform runtime | exactly the tasks of §4.7: `jobs.purge_terminal`, `jobs.purge_dedupe_keys`, `documents.expire_uploads`, **`kyc.run_scheduled`** (§20.2a, the one KYC entry point, which calls `kyc.recheck_usage` and `kyc.release_stale_reviews`), `support.close_resolved`, `support.fan_out_announcement` (one batch per call), `jobs.purge_reminder_state`, and P11's `investments.list_due_maturities` and `investments.mature_investment` (§20.3). An unknown `p_task`, or a token that is not the claimed lease, raises |
 | `jobs.claim_document_work(p_kind text, p_lease_seconds integer)` and `jobs.record_document_work(p_kind text, p_document_id uuid, p_lease_token uuid, p_result jsonb)` | platform runtime (it holds the storage credential and does the byte work) | platform runtime | `documents.claim_validation`, `record_validation`, `claim_erasure`, `record_erased` by `p_kind` (`validate` or `erase`) |
 | `jobs.resolve_recipients(p_event_id uuid, p_lease_token uuid)` | platform runtime, during dispatch | platform runtime | `notifications.resolve_recipients`: identity ids and addresses for the permission a rule names, for the event's own business, nothing else |
 | `jobs.claim_events`, `jobs.record_event_dispatched`, `jobs.claim_deliveries`, `jobs.record_delivery_result`, `jobs.claim_schedule`, `jobs.record_schedule_run`, `jobs.relay_state` | platform runtime | platform runtime | their own `jobs` and `notifications` rows only |
@@ -1135,17 +1136,51 @@ Consequences, for the matrix: the platform runtime's executable P12 set is **exa
 
 **Tests** (extending §20): for each role in the matrix, every function in these tables outside its row is denied and the listed ones succeed; the effective executable set of each role equals this table once P15's matrix names the roles; no function here is executable by `PUBLIC`.
 
-### 20.3 Orchestration of P11's and P6's scheduled work (X-07)
+### 20.2a The one KYC scheduler entry point (register §14; row for P15's matrix)
 
-**Orchestration is P12's; the financial logic is not.** P12's scheduler calls **narrow definer entry points that P11 and P6 provide**. P11 owns who decides an instalment is due, the maturity calculation, the posting, the lock categories, and how a late or doubled run is absorbed. P12 reads no loans or ledger table, holds no loan arithmetic, and takes no part in the posting. P12 accepts and declines the following, explicitly:
+| | |
+|---|---|
+| **Name and signature** | `kyc.run_scheduled(p_task text, p_batch integer) RETURNS TABLE (task text, outcome text, processed integer)` |
+| **Owner, security** | owned by the migrator; `SECURITY DEFINER`; fixed `search_path`; `PUBLIC` revoked |
+| **The single caller** | **`jobs.run_scheduled_task`** (itself a migrator-owned definer function), and nothing else |
+| **Grant path** | **none to any role.** The caller is migrator-owned, so the owner's implicit privilege is the only one; `proacl` holds the owner entry and nothing else. **No runtime role (platform, payments, API, read-only, operator) holds `EXECUTE` on `kyc.run_scheduled` or on any other `kyc` function that is not one of the API's own session functions (§20.2).** P12 asks P15's matrix for exactly this row: owner path only |
+| **Allowed `p_task` values** | exactly `recheck_usage` and `release_stale_reviews`, selected by a static `CASE` in the body (no dynamic SQL, no caller-supplied function name); any other value raises |
+| **Internal functions it calls** | `kyc.recheck_usage(p_batch integer)` and `kyc.release_stale_reviews(p_batch integer)`, both owned by the migrator and executable by no role |
+| **What it returns (only what scheduling needs)** | the task name, a coded outcome (`ok`, `mismatch_found`, `error`) and a **count** of rows processed. **No merchant id, amount, request id or name.** A mismatch is reported to people through the P12 event `ops.kyc_usage.mismatch_found.v1` (§19.1), enqueued inside, not through this return value |
+| **Data read** | `kyc.usage`, `kyc.reservations`, `kyc.requests` (aggregates and ids, inside the function) |
+| **State changed** | `release_stale_reviews`: returns an idle review to the queue; `recheck_usage`: none (alerts only) |
+| **Lock categories** | 22, then 27 on a mismatch (§5.1) |
+| **Tests** | the platform runtime, payments runtime, API role, read-only role, operator, a fresh role and `PUBLIC` each get `permission denied` calling `kyc.run_scheduled`, `kyc.recheck_usage` and `kyc.release_stale_reviews` directly and through `SET ROLE`; `jobs.run_scheduled_task('kyc.run_scheduled'…)` succeeds for a claimed lease and raises for no lease or a wrong token; an unlisted `p_task` raises; the return carries no identifiers (a column-set test); a catalogue test (`proacl` owner only, `prosecdef`, owner, `search_path`); a planted usage mismatch returns `mismatch_found` and enqueues one event, once |
 
-| P11 request | P12's answer | What P11 must name (schema, signature, owner, security context, return shape, lock categories, idempotency key, WAT date use) |
+### 20.3 Orchestration of P11's and P6's scheduled work (X-07; P11's plan `20fdc0d` §25.1)
+
+**Orchestration is P12's; the financial logic is not.** P12's scheduler decides *when to call*; **P11 decides what is due, calculates it and posts it.** P12 reads and writes no P11 table. P11 reaches nothing of P12's.
+
+**The actual P11 entry points, now in the scheduler's allow-list** (names, signatures and security are P11's, copied from its §25.1; owner the migrator, `SECURITY DEFINER`, `PUBLIC` revoked, **no runtime role has `EXECUTE`**; P12's definer entry point calls them on the owner path):
+
+| P11 function | Signature (P11's) | What the scheduler does with it |
 |---|---|---|
-| **Due and overdue instalment notices** | **Accepted as delivery, and only if P11 states events.** P12 delivers a notice once P11 gives a producer function that calls `jobs.enqueue_event` for it (event names and versions, the §19.6 envelope, dedupe keys such as the instalment and its due date, a dense per-subject sequence, delivery policy). P12 **declines** to read `GET /v1/merchant/loans/overdue` or any loans table to find due instalments. The notice job is a P11 entry point the scheduler calls (e.g. a P11 function that scans, enqueues and returns a count) | the events, the producer entry point and its lock footprint, the key that makes a doubled run a duplicate |
-| **Nightly verification (`ledger.verify_projections`, `loans.verify_balances`)** | **Accepted as scheduling and alerting only.** The scheduler calls P6's and P11's definer entry points nightly through `jobs.run_scheduled_task`; each returns a **count and a coded result, never tenant detail**; P12 records `last_result` and, on a non-zero result, enqueues a P12 operator event (`ops.verification.mismatch_found.v1`, added to §19.1 when the entry points are named). **Declined:** owning the checks, interpreting a difference, or any read of ledger or loans tables | each entry point (P6: `ledger.verify_projections`; P11: `loans.verify_balances`), read-only, owner, security context, what it returns |
-| **Maturity trigger** (a matured investment, interest at maturity) | **Accepted as the trigger only.** The scheduler calls P11's maturity entry point once a day (the date from `util.wat_date()`, never `current_date`) and records the result. **Declined:** deciding maturity, computing interest, posting, or choosing the runtime that holds the ledger privilege (P15's matrix decides which runtime runs the entry point; the dispatcher is runtime-agnostic) | the maturity function (schema, signature, owner, definer context), its idempotency key (so a late or doubled run posts once), its lock categories (20, 21 and the ledger's), and its WAT date source |
+| `investments.list_due_maturities` | `(p_limit integer DEFAULT 100) RETURNS TABLE(investment_id uuid)`; read-only, no lock held; names no merchant, customer or amount | `jobs.run_scheduled_task('investments.list_due_maturities', lease, p_batch)` returns up to `p_batch` ids (capped at 500, default P11's 100), oldest first |
+| `investments.mature_investment` | `(p_investment_id uuid) RETURNS TABLE(outcome text, entry_id uuid)`; matures **one** investment in its own transaction; `outcome` is `ok`, `already_matured`, `not_due` or `not_found` | `jobs.run_scheduled_task('investments.mature_investment', lease, 1, p_subject_id := <id>)`, **one call per id, each its own transaction** |
 
-**Until P11 states events, P11 stays off the producer list** (§5.1). Until P11 and P6 name their entry points, the scheduler has no row for them and P12 does not invent one; the three requests are open on P11's side, not on P12's. Each entry point P11 or P6 provides is added to the scheduler's allow-list by a reviewed change, and to P15's matrix by P15.
+**The shape this forces on `jobs.run_scheduled_task`** (this supersedes its earlier signature in §20.2): `jobs.run_scheduled_task(p_task text, p_lease_token uuid, p_batch integer DEFAULT 100, p_subject_id uuid DEFAULT NULL) RETURNS TABLE (outcome text, subject_id uuid, processed integer)`. A list task returns one row per id; a per-subject task takes `p_subject_id` and returns its coded outcome; a batch task returns a count. It must **never loop `mature_investment` inside one call**: P11's footprint ends at category 15 and a batch in one transaction would hold the first investment's row (21) while taking the next one's projections (14), which breaks the ascending order. The worker therefore issues the list call, then one separate call per id.
+
+**Retry, doubled run and lease** (P12's side; P11's own idempotency is the real protection):
+
+- **The scheduler row** `investments.maturity` is claimed with `jobs.claim_schedule` (a lease of 15 minutes); only the holder of the token may call `run_scheduled_task` for it. A call with an effect starts only if it can end before the lease (a 30-second timeout per call, P9-R3), and at most 100 investments are matured per lease.
+- **Cadence:** the first run after WAT midnight (the date from `util.wat_date()`), then hourly until a run lists nothing, so an interrupted day completes the same day. P11 asks "at least once per WAT day; more often is harmless".
+- **Outcomes:** `ok` and `already_matured` are success; `not_due` is success (it will be listed again when due); `not_found` is a **finding** (a coded log line and a count in the run record), never a retry loop; a timeout or error leaves the investment `active` for the next run (P11: the transaction rolled back).
+- **Late run** (the scheduler was down for days): the list returns everything overdue and each posts its stored amount once.
+- **Doubled run** (a lease that expired mid-run, two workers, a retry after a timeout): the second call finds `status <> 'active'`, returns `already_matured` and writes nothing; a concurrent call on the same row skips or waits and then no-ops. P12 adds no deduplication of its own here and **does not rely on the lease for correctness**, only for avoiding wasted calls.
+- **The run record** (which run, when, counts of each outcome, never ids) is P12's, written in its own transaction **after** P11's returns, through `jobs.record_schedule_run`.
+
+**P11's requests R1 to R6, answered:** **R1 accepted** (list, then one `mature_investment` per id, each its own transaction, at least once per WAT day). **R2 accepted** (P12 owns retry, backoff and the run record; `already_matured` and `not_due` are success; `not_found` is a finding). **R3 accepted** (P12 reaches P11 only through these two functions; no runtime grant on any P11 table or function). **R4 not accepted now and not asked of P11**: no due or overdue reminder is designed; if wanted, P11 designs a read entry point and an event as a reviewed change (candidate `loans.list_overdue_for_notice`, ids only) and P12 then adds a scheduler row and a registry row. **R5 accepted** (P11 stays off the producer list). **R6 done** (§4.2 and §19.2 corrected).
+
+**Which runtime triggers it** is P15's decision (§20.4 item 3): the entry point is runtime-agnostic, and a runtime that holds only `EXECUTE` on `jobs.run_scheduled_task` can start a ledger-posting definer chain, which is a privilege decision, not an accident.
+
+**Nightly verification:** still conditional (§19.7); the only P6 and P11 function names known are `ledger.verify_projections()` and `loans.verify_balances()`, described as returning differences, which P12 will not call directly.
+
+**P11 must name, for the matrix and the allow-list:** nothing further for maturity (names, signatures, security and footprint are stated in its §25.1); for verification, counts-only wrappers (P11 and P6); for any reminder, the event, its envelope, its dedupe key, its sequence rule and the read entry point.
 
 ## 21. Durable deduplication, and a restore that must not replay sent mail (revision 3, decision D-10)
 

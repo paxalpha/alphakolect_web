@@ -148,7 +148,7 @@ internet ── proxy (TLS, 443) ──┬── web      (Next.js; P13)      no
                                └── (nothing else is reachable)
 worker  (dist/worker.js)  ──→ DB as alphakolect_worker      → Paystack (outbound only), no inbound port
 migrate (one-off release step) ──→ DB as alphakolect_migrator   exists only during a release
-operator (a named person's machine) ──→ DB as migrator, over the operator path (audit purge; §9.3), never from a server container
+operator (a named person's machine or tool) ──→ DB as the dedicated narrow <operator-role> for routine duties (relay hold and release, restore reconciliation, ledger and loan verification; no table privilege, no customer data); the migrator only for migrations and named administrative procedures (audit purge, §9.3), never from a server container
 ```
 
 - The worker has **no listening port**. Its only inbound path would be a health probe, which is a process check, not a socket. [R]
@@ -240,7 +240,7 @@ In order; each step's output is saved without secrets to the environment's evide
 
 1. Run `packages/db/sql/bootstrap/bootstrap.psql` (which runs `roles.sql` then `database.sql`) as the database administrator, passing four fresh passwords of at least 16 characters (the file refuses fewer). `roles.sql` creates the roles, re-applies their attributes and passwords, and **revokes every membership of `alphakolect_worker` or in it** (P9-27).
 2. Apply migrations as `alphakolect_migrator` (the migrate image).
-3. Run `psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -f packages/db/sql/checks/worker-role.sql`. It must end with the notice "alphakolect_worker: attributes, memberships and privileges are as required".
+3. Run `psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -f packages/db/sql/checks/worker-role.sql`. It must end with the notice "alphakolect_worker: attributes, memberships and privileges are as required". **This script does not reject excess function privilege (HV-6); once built, the effective-privilege validator in check mode replaces it in this step** (`P15_PRIVILEGE_VALIDATOR_SPEC.md`), and until then step 3 is **not** evidence of least privilege.
 4. Start the worker; its first pass proves it connects. Start the API; in production it must start **without** the worker's URL.
 5. Record: the date, the commit of the files used, the three outputs, and who ran it. No password or URL is recorded.
 
@@ -348,7 +348,7 @@ From `TARGET_ARCHITECTURE` §28, the P5 obligations (E12b, c, f) and the P9 plan
 | M9 | Certificates, disk, memory, CPU, connection counts, replication lag of the standby | host or vendor metrics | | host adapter |
 | M10 | Failed-login spikes, signup spikes (fake-signup detection, §28) | counts by audience per minute | the API logs them [A: confirm the event names] | log rule |
 | M11 | **(Owner amended in §20.5: P12 builds this reminder logic; P15 supplies only the alert transport.)** The purge is due, or a copy is awaited, or a copy unreceived for 7 days** (E12f) | the purge's own state in the database (`audit:purge-reports` lists it) | the operator command exists [V] | a read-only status function, or the operator's own reminder (§9.3) |
-| M12 | The worker's database role drifted | a daily run of `worker-role.sql` against production, read-only, as the migrator or admin, from the **operator path** | the script exists [V] | a scheduled run whose failure alerts; it needs a privileged credential, so it runs from the operator machine or the release step, **never from the worker or the API** |
+| M12 | The database privileges drifted (a grant, a membership, a default privilege, an owner) | a daily run of the **validator in check mode** (until built, `worker-role.sql`, which checks less) against production, read-only, as the migrator or an administrator, from the **operator path** | the script exists [V]; the validator is specified, not built | a scheduled run whose failure alerts; it needs a privileged credential, so it runs from the operator machine or the release step, **never from the worker or the API** |
 | M15 | Host clock skew (P10 compares our clock with Paystack's, allowance 5 minutes) | the host's time-sync status | none | host adapter; threshold set with P10 |
 | M13 | Secrets near their rotation date | the secret store's age list | | host adapter |
 | M14 | Webhook door | count of notifications received and refused (bad signature) per hour; a drop to zero while deposits are expected; a spike of refusals | API logs [A] | log rule |

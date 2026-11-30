@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 15 (2026-12-01), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 15 (2026-11-30), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -741,11 +741,11 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
-| 15 | 2026-12-01 | P15's PR-14: §29.9 the operator's findings read returns counts, codes and an opaque `finding_ref` only; the detail is `loans.read_balance_finding_detail` on the platform-staff path under a new proposed permission `platform.loans.audit` (owner approval of wording), audited as a sensitive read |
-| 14 | 2026-12-01 | The reviewer's fourth verdict (register §17 at `dcf5a27`): §29.1 `loans.verify_balances` is **mutating**, scheduler-called, definer-only, S7, one check per WAT day, with separate operator reads `loans.read_balance_checks` and `loans.read_balance_findings` (decision P11-17: findings capped per run); §29.2 five outcomes and `deferred_restricted` as a successful deferral; §29.3 the exact request to P6 for the charge, the charge leg gated on it; §29.4 core-jobs runtime; §29.5 cash repayment unanswered; §29.6 re-read status of P12 `18e2268` and P15 `663a387`, both stale on P11; §29.8 seven findings; stale "operator" statements corrected in place |
-| 13 | 2026-12-01 | P15's conflicts resolved (register §16 at `075c59c`): §28.1 `loans.verify_balances` is scheduler-called through `jobs.run_scheduled_task` (decision P11-16: it records findings in `loans.balance_checks` and `loans.balance_findings`, ids only; the operator reads them through `loans.read_balance_findings` and cannot run it); §28.2 `investments.mature_investment` is S8 (defer while restricted), footprint `14, 21, 23, +15`, new outcome `deferred_restricted`, tests R-1 to R-6; §28.3 P12's allow-list confirmed by name at `e673465` (two gaps asked of P12); §28.4 Q4 resolved and the cash repayment strict; §28.6 pins from the register |
-| 12 | 2026-12-01 | The owner's answers of 2026-11-30 (forms committed as left): §27.1 **Q4 resolved: the charge is taken from the Collection wallet** (decision log P11-8, S-6 withdrawn, charge back in the first slice, three points for P6 to confirm); §27.2 the suspended-business form is ambiguous (no option is marked recommended), strict refusal kept, the exact sentence to ask the owner; §27.3 §22 reconciled |
-| 11 | 2026-12-01 | The last reconciliation round (register §14 at `c0cd988`): §26.1 P12 and P15 re-read, pins from the register; §26.2 the maturity entry points as one table (scheduler path versus staff command; definer-only versus API grant) and `loans.verify_balances` as an operator function; §26.3 P12's allow-list does not name P11's functions, P12 asked; §26.4 first slice restated; §26.5 strict default and no producer role kept; §26.6 six gaps found in a whole re-read and fixed (old function name left live, system actor column, the nightly check's owner, the F1 test, a renamed contract path) |
+| 15 | 2026-11-30 | P15's PR-14: §29.9 the operator's findings read returns counts, codes and an opaque `finding_ref` only; the detail is `loans.read_balance_finding_detail` on the platform-staff path under a new proposed permission `platform.loans.audit` (owner approval of wording), audited as a sensitive read |
+| 14 | 2026-11-30 | The reviewer's fourth verdict (register §17 at `dcf5a27`): §29.1 `loans.verify_balances` is **mutating**, scheduler-called, definer-only, S7, one check per WAT day, with separate operator reads `loans.read_balance_checks` and `loans.read_balance_findings` (decision P11-17: findings capped per run); §29.2 five outcomes and `deferred_restricted` as a successful deferral; §29.3 the exact request to P6 for the charge, the charge leg gated on it; §29.4 core-jobs runtime; §29.5 cash repayment unanswered; §29.6 re-read status of P12 `18e2268` and P15 `663a387`, both stale on P11; §29.8 seven findings; stale "operator" statements corrected in place |
+| 13 | 2026-11-30 | P15's conflicts resolved (register §16 at `075c59c`): §28.1 `loans.verify_balances` is scheduler-called through `jobs.run_scheduled_task` (decision P11-16: it records findings in `loans.balance_checks` and `loans.balance_findings`, ids only; the operator reads them through `loans.read_balance_findings` and cannot run it); §28.2 `investments.mature_investment` is S8 (defer while restricted), footprint `14, 21, 23, +15`, new outcome `deferred_restricted`, tests R-1 to R-6; §28.3 P12's allow-list confirmed by name at `e673465` (two gaps asked of P12); §28.4 Q4 resolved and the cash repayment strict; §28.6 pins from the register |
+| 12 | 2026-11-30 | The owner's answers of 2026-11-30 (forms committed as left): §27.1 **Q4 resolved: the charge is taken from the Collection wallet** (decision log P11-8, S-6 withdrawn, charge back in the first slice, three points for P6 to confirm); §27.2 the suspended-business form is ambiguous (no option is marked recommended), strict refusal kept, the exact sentence to ask the owner; §27.3 §22 reconciled |
+| 11 | 2026-11-30 | The last reconciliation round (register §14 at `c0cd988`): §26.1 P12 and P15 re-read, pins from the register; §26.2 the maturity entry points as one table (scheduler path versus staff command; definer-only versus API grant) and `loans.verify_balances` as an operator function; §26.3 P12's allow-list does not name P11's functions, P12 asked; §26.4 first slice restated; §26.5 strict default and no producer role kept; §26.6 six gaps found in a whole re-read and fixed (old function name left live, system actor column, the nightly check's owner, the F1 test, a renamed contract path) |
 | 10 | 2026-11-30 | The way-forward (register §12 at `0d0341f`): §25.1 the scheduler contract and the named functions (`investments.list_due_maturities`, `investments.mature_investment`, `investments.mature_now`), requests R1–R6 to P12, no P11 event; §25.2 Q4 isolated and the first slice listed; §25.3 arithmetic as needs on P6's shared functions, A8 withdrawn; §25.4 pins from `git log` of each path. Docs only |
 | 9 | 2026-11-30 | The reviewer's 30 November verdict (register §11 at `9e44a16`): §24.1 the repayment split kept, an owner form on whether a suspended business may record a cash repayment written and unanswered (strict S5 stands until then); §24.2 Q4 untouched; §24.3 pins by path and last-change commit for P9, P10, P12 and P15; §24.4 P12's renumbering re-read at `7c5c4f4`. Docs only |
 | 8 | 2026-11-29 | The reviewer's package verdict (register §10 at `cc71cea`): §23.1 categories 20/21 stand, P12 not yet renumbered at its head `1c1d6df`; §23.2 P11 produces **no** outbox events yet; §23.3 the repayments endpoint stays one S5 operation with a recommended split (cash S6, savings S5) for the reviewer; §23.4 pins replaced by the package's heads and the documents not in this tree listed. Q4 untouched |
@@ -1509,7 +1509,7 @@ branch is rebased). This table **replaces §24.3's**.
 ## 26. Revision 11: the last reconciliation round (register §14 at `c0cd988`)
 
 Source: `CROSS_PHASE_DECISIONS.md` §14 at `c0cd9883551546e5e7da66b0322c5d9c3f6b540c` and `CROSS_PHASE_PIN_REGISTER.md` at
-`3050c00f7cd989e69d0cfe8164329e6722394143` (read 2026-11-30/12-01). Docs only. The reviewer's reading of P11 is "strong progress"; what blocks
+`3050c00f7cd989e69d0cfe8164329e6722394143` (read 2026-11-30). Docs only. The reviewer's reading of P11 is "strong progress"; what blocks
 P11 in the register is "maturity functions missing from P15, stale pin §25.4".
 
 ### 26.1 P12 and P15 re-read; exact paths and last-change commits (supersedes §25.4)
@@ -1652,7 +1652,7 @@ does not infer one** (the standing rule). The form is committed **unchanged**. *
 
 ## 28. Revision 13: P15's conflicts, resolved (register §16 at `075c59c`)
 
-Source: `CROSS_PHASE_DECISIONS.md` §16 at `075c59ccb9f8cd4588e55ffda5513bb00cec0256` (read 2026-12-01); P12 at `e67346532fe7c00103c65caf1fd08f0418c388a6`;
+Source: `CROSS_PHASE_DECISIONS.md` §16 at `075c59ccb9f8cd4588e55ffda5513bb00cec0256` (read 2026-11-30); P12 at `e67346532fe7c00103c65caf1fd08f0418c388a6`;
 P10 at `29958ec60c65048d3ae7047a3bcdf9c38f89aef7` (§23.17, §23.18 input for P11); P15 at `353765828aef24c572174de5b3e58b3360ddab1c` (matrix §4A.6). Docs only.
 
 ### 28.1 `loans.verify_balances` is scheduler-called through `jobs.run_scheduled_task`; the operator reads findings, does not run it (ruling)
@@ -1716,7 +1716,7 @@ No change: P11 is off the producer list; nothing here enqueues, so no footprint 
 
 ### 28.6 Pins (supersedes §26.1's rows; paths absent from this branch)
 
-From `git log -1 --format=%H -- <path>` at the tips (read 2026-12-01); the register itself is `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`.
+From `git log -1 --format=%H -- <path>` at the tips (read 2026-11-30); the register itself is `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`.
 
 | Path | Branch @ tip | Last-change commit |
 |---|---|---|
@@ -1742,7 +1742,7 @@ and the failure is retained as evidence for P-25's owner. P11 has no migration o
 
 ## 29. Revision 14: the reviewer's fourth verdict (register §17 at `dcf5a27`)
 
-Source: `CROSS_PHASE_DECISIONS.md` §17 and `CROSS_PHASE_INTEGRATION_PLAN.md` on `feat/p9-paystack` at `dcf5a27e0d5e0a19982033a8cc2ddac0a4521682` (read 2026-12-01).
+Source: `CROSS_PHASE_DECISIONS.md` §17 and `CROSS_PHASE_INTEGRATION_PLAN.md` on `feat/p9-paystack` at `dcf5a27e0d5e0a19982033a8cc2ddac0a4521682` (read 2026-11-30).
 Docs only. **P11's reading by the reviewer: strong, conditional.** This revision gives P12 and P15 the exact facts they need, and corrects the places in this plan that still said "operator".
 
 ### 29.0 What P12 and P15 read, and why their statements about P11 are stale

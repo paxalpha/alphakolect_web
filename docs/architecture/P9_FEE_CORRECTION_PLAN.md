@@ -39,7 +39,9 @@ Consequence today: a confirmed deposit whose response lacks a fee is **credited 
 | **Fee equal to the gross** (my addition: net would be 0) | fee = gross | refused (`net_below_one`) | none |
 | **Wrong currency** | not `NGN` | refused (already so) | none |
 | **Explicit zero**, before the written reply | `0`, `"0"` | refused (`fee_zero_unconfirmed`) | none |
-| **Gross invalid** or net above the database ceiling | see section 6 | refused | none |
+| **Net below one kobo** (register §16.1, F-4) | fee equal to the gross, or a gross of 0 | refused (`net_below_one`): **an invalid answer like an invalid fee** | none |
+| **Net above the table ceiling** (10^13 kobo) | a gross whose net exceeds 10,000,000,000,000 | refused (`net_above_ceiling`): the same | none |
+| **Gross invalid** | absent, null, negative, decimal, wrong type, unsafe number | refused | none |
 
 A typed `reason` accompanies `INVALID_EVENT` for logs and the finding; **no value, key or response body is logged** (the existing rule).
 
@@ -85,7 +87,7 @@ A failing test is a finding, never weakened or skipped.
 
 ## 6. Two further defects on the same path, found by reading [V]
 
-**G-A. A net of zero, or above the ceiling, makes `record_event` raise, and nothing handles it.** `record_event` raises `payments: an unusable confirmation` when the net is below 1, and the table `CHECK`s (`amount_minor BETWEEN 1 AND 10000000000000`) reject a net above 10^13 kobo (₦100 billion). The adapter accepts a fee **equal** to the gross (net 0), and a gross up to 18 digits. In `confirmEvents` the call to `record_event` is **not inside a try block**: the exception leaves the event leased with no backoff and no finding (the "stuck" finding sits in the branch after the call, which is not reached), and aborts the rest of the pass. The event is claimed again after its lease with `attempts` rising and **nothing reports it**. *By reading; not run.* Correction: the adapter refuses net below 1 and above the ceiling (rows of 2.1), the worker guards the call, and a raising `record_event` is caught, logged without its content, backed off and recorded as a finding. In option B the function itself returns `pending` with a backoff instead of raising.
+**G-A. A net of zero, or above the ceiling, makes `record_event` raise, and nothing handles it. Ruling (register §16.1): a net below one kobo or above the table ceiling is an invalid answer like an invalid fee: no credit, the event backs off, and a finding opens at once.** `record_event` raises `payments: an unusable confirmation` when the net is below 1, and the table `CHECK`s (`amount_minor BETWEEN 1 AND 10000000000000`) reject a net above 10^13 kobo (₦100 billion). The adapter accepts a fee **equal** to the gross (net 0), and a gross up to 18 digits. In `confirmEvents` the call to `record_event` is **not inside a try block**: the exception leaves the event leased with no backoff and no finding (the "stuck" finding sits in the branch after the call, which is not reached), and aborts the rest of the pass. The event is claimed again after its lease with `attempts` rising and **nothing reports it**. *By reading; not run.* Correction: the adapter refuses net below 1 and above the ceiling (rows of 2.1), the worker guards the call, and a raising `record_event` is caught, logged without its content, backed off and recorded as a finding. In option B the function itself returns `pending` with a backoff instead of raising.
 
 **G-B. The amount ceiling is a fourth range rule.** The table `CHECK` is 10^13 kobo; the parser accepts 18 digits; the wire contract 19 digits; SQL `bigint` 9,223,372,036,854,775,807. `P9_DEPENDENCY_CONTRACT.md` §15.3 listed three; the fourth is added there. The ceiling is a business decision (is ₦100 billion a safe maximum for one deposit?), and belongs to the range rule P6 will own.
 

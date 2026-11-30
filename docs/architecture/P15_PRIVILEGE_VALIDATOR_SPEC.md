@@ -1,0 +1,93 @@
+# The effective-privilege validator: specification
+
+**Status:** draft 1, for the independent reviewer. **Owner:** P15, with P9 (the bootstrap and today's `worker-role.sql`); **P14 runs it against deployed databases.** **Written:** 30 November 2026. **This is a specification. No script, query file or CI job exists, and nothing here has been run.** The catalogue queries in §V-4 are the *shape* the executable will take, written so the reviewer can judge what it asks the database; they are **not tested, not committed as code**, and are built only after the plan is approved.
+
+**What it is.** One read-only program that connects to a database, reads the **effective** privileges of every identity from the system catalogue, and compares them with the manifest (`P15_PRIVILEGE_MANIFEST.md`). It fails on **any required privilege that is missing** and on **any privilege that is present but not in the manifest** (excess). It supersedes `packages/db/sql/checks/worker-role.sql`, which today checks attributes, memberships, table, view and sequence privileges, create rights and CONNECT for the worker alone, and **does not reject excess function privilege** [V: the script; also the parent's reading of P9's dependency contract, §6.1].
+
+## V-1. Principles
+
+1. **Read-only.** It issues only `SELECT` against `pg_catalog` and `information_schema`; it creates, grants and revokes nothing; it can run as the migrator or a read-only administrator (a database administrator account, never an application role).
+2. **No secrets.** It prints role names, object names and privilege names. It never reads, prints or logs a password, a hash, a connection string or a row of business data.
+3. **Effective, not direct.** It computes what a role *can* do, following PUBLIC, role membership and inheritance (`has_function_privilege`, `has_table_privilege`, `has_column_privilege`, `has_schema_privilege`, `has_database_privilege`, `pg_has_role`), so no path hides a grant. Direct ACLs are also read, to report *where* a privilege comes from.
+4. **Two-sided.** A missing required privilege is a failure; an extra privilege is a failure. A check that can only confirm sufficiency is not a check.
+5. **Deterministic and complete.** Same database, same manifest, same output; stops at the end, not at the first failure; exit status non-zero if anything failed, so a CI job or a deploy step can use it.
+6. **Fails closed on its own gaps.** A manifest row marked `MISSING` for an identity means equality **cannot be asserted** for that identity; the validator reports it as `INCOMPLETE`, not `PASS`, and exits non-zero in strict mode.
+7. **The same program in every place:** CI (on a clean migrated database), each environment after bootstrap, migration and restore, and P14's verification of the deployed database.
+
+## V-2. Inputs and identities
+
+**Inputs:** the manifest; a connection to the database under check (administrator, read-only). **Optional:** the expected pooler setting (none, §V-7).
+
+**Identities checked** (the manifest's M-1): `alphakolect_migrator`, `alphakolect_app`, `alphakolect_worker`, `alphakolect_readonly`, `<platform-role>`, `<operator-role>`, `<monitor-role>` (the last three once they exist and are named), **PUBLIC**, and **any other role in the cluster that can log in** (an unlisted login role is itself a failure).
+
+## V-3. What it asserts, by category
+
+For every identity:
+
+| # | Category | Required (missing = fail) | Excess (present but not in the manifest = fail) |
+|---|---|---|---|
+| 1 | **Existence and attributes** | the role exists, can log in; attributes as the manifest (NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS) | any dangerous attribute: superuser, create role, create database, replication, **BYPASSRLS** |
+| 2 | **Membership** | none required | **any membership** in either direction, including built-in roles (`pg_read_all_data`, `pg_write_all_data`, `pg_monitor`, `pg_execute_server_program`, …) and membership in a role that itself holds privileges; checked with inheritance |
+| 3 | **Ownership** | the migrator owns every schema, table, sequence and function | **any object owned by an application, worker, platform, operator, monitor or read-only role** |
+| 4 | **Database and schema** | CONNECT on the database for each login role | **CREATE** on the database; **CREATE** on any schema; USAGE on a schema the manifest does not list for the role; TEMPORARY where not listed |
+| 5 | **Tables, views, sequences** | the privileges the manifest lists (generated list, M-4) | any table, view, sequence or **materialized view** privilege not listed: SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, sequence USAGE/SELECT/UPDATE |
+| 6 | **Columns** | column privileges the manifest lists | any **column** privilege not listed (including an UPDATE on one column), and a column the manifest says is revoked (the activity record's `ip` and `user_agent` for the read-only role) |
+| 7 | **Function EXECUTE** | each function the manifest lists for the identity, matched by **schema, name and identity arguments** | **any function the identity can execute that the manifest does not list for it**, directly, through PUBLIC or through membership; **every overload** is its own function; a function with no manifest row is excess for everyone |
+| 8 | **PUBLIC** | none | EXECUTE on any function the migrator created; any table, schema or database privilege held by PUBLIC beyond the manifest |
+| 9 | **Default privileges** | `pg_default_acl` holds the migrator's `REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` effect | any default-privilege entry that would grant on a **future** object to a login role or PUBLIC |
+| 10 | **Function properties** | owner migrator; `SECURITY DEFINER` where the manifest says so; **`search_path` pinned** on every definer function (`proconfig`); volatility as stated | a definer function without a pinned `search_path` (a privilege-escalation path); a function whose owner is not the migrator; a function the manifest lists as `invoker` that is `definer` |
+| 11 | **Row security** | RLS enabled on every tenant table (the existing catalogue guard's list) | a table the manifest marks tenant-scoped with RLS disabled; the app role owning a table (which would bypass RLS) |
+| 12 | **Connection limits** | `rolconnlimit` as the manifest proposes, once adopted | a role with no limit where one is required; limits that sum above `max_connections` (V-7) |
+
+## V-4. The catalogue queries (illustrative; not code, not run)
+
+The executable gathers, per identity `r` and per object, rows like the following, and compares them with the manifest as sets. Names are PostgreSQL catalogue names; the text is a specification of intent.
+
+- **Roles and attributes:** `SELECT rolname, rolcanlogin, rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls, rolconnlimit FROM pg_roles`, and every login role not named in the manifest.
+- **Membership:** `pg_auth_members` joined to `pg_roles` for both directions, plus `pg_has_role(r, g, 'MEMBER')` for each built-in role `g`, to catch inheritance.
+- **Function EXECUTE (the excess check the current script lacks):** for every function `p` in `pg_proc` joined to `pg_namespace` where the schema is not `pg_catalog`, `information_schema` or a toast/temp schema: compute `has_function_privilege(r, p.oid, 'EXECUTE')` for each identity `r` **and for PUBLIC**; key the function by `nspname || '.' || proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'`; compare with the manifest's M-3.
+- **Function properties:** `prosecdef`, `proowner::regrole`, `provolatile`, `proconfig` (the pinned `search_path`).
+- **Tables and sequences:** `pg_class` (kinds `r`, `p`, `v`, `m`, `S`, `f`) with `has_table_privilege(r, c.oid, '<each privilege>')` and `has_sequence_privilege`.
+- **Columns:** `pg_attribute` with `has_column_privilege(r, c.oid, a.attnum, '<each privilege>')`, to catch a column grant that a table-level test misses.
+- **Schemas and database:** `has_schema_privilege(r, n.oid, 'USAGE'/'CREATE')` for each schema; `has_database_privilege(r, current_database(), 'CONNECT'/'CREATE'/'TEMPORARY')`.
+- **Default privileges:** `pg_default_acl` (every row, decoded), compared with the one required entry.
+- **Ownership:** `pg_class.relowner`, `pg_proc.proowner`, `pg_namespace.nspowner`.
+- **RLS:** `pg_class.relrowsecurity` and `relforcerowsecurity` for the tenant tables.
+
+**The manifest's side** is read from its machine-readable blocks (M-1 and M-3's pipe-delimited block, M-2's YAML) and, for tables and columns, from the generated file (M-4).
+
+## V-5. Missing against excess: the comparison rule
+
+For each identity and each category: `required = manifest set`, `actual = effective set from the catalogue`. **`required − actual` ⇒ a MISSING failure** (the runtime would fail in production). **`actual − required` ⇒ an EXCESS failure** (a privilege nobody approved). Both are listed by name with the category and the source of the actual privilege (direct, PUBLIC or inheritance). **Equality of both sets for every identity** is the final assertion: the **effective grants equal the approved ones**. An identity with any manifest row marked `MISSING` is reported `INCOMPLETE` (V-1 item 6): the validator will not say "equal" about a list it knows is incomplete.
+
+## V-6. Output
+
+A plain, line-oriented report: one line per finding, `FAIL|MISSING|<identity>|<category>|<object>` or `FAIL|EXCESS|…` or `INCOMPLETE|<identity>|<reason>`, and a final summary line with counts per identity and the verdict. **No secret appears.** A second, machine-readable form (JSON) carries the same findings for P14 and CI. Exit code `0` only when every identity passes and none is incomplete (strict mode); a non-strict mode exits `0` with `INCOMPLETE` allowed, **for use only while the manifest is being completed and never in a release gate**.
+
+## V-7. Connection limits and the no-pooler assertions
+
+The validator checks the **connection budget** (matrix §7.4): the sum of every role's `rolconnlimit` (and the pool maxima in the manifest) is below `max_connections` minus `superuser_reserved_connections`. It does **not** inspect the application's pool (that is the deploy check). **The no-pooler first release** is asserted by the **deployment check**, not the validator: the manifests contain no pooler service and the connection endpoints are the database's own (matrix §7.4); the validator contributes only that the identities connecting are the expected roles. A later pooler needs the full P-24 suite in its mode first.
+
+## V-8. The equality assertion, and when it can be made
+
+`effective = approved` is asserted only when **no row is `MISSING`** (matrix §4A.4). Until then the validator reports per identity **COMPLETE-PASS**, **COMPLETE-FAIL** or **INCOMPLETE**. For identities whose manifest rows are complete today (`alphakolect_worker`, the platform, operator and monitor roles' *table and schema* rights, PUBLIC, default privileges, memberships, attributes) it can already **detect excess**. For `alphakolect_app` and `alphakolect_readonly` an unlisted function is indistinguishable from "a function a later phase will list", so their excess check is **provisional** (it lists the unlisted functions as `UNLISTED`, not as `EXCESS`) until each owning phase supplies its rows.
+
+## V-9. Modes
+
+| Mode | Purpose | Used by |
+|---|---|---|
+| **check** | compare the live database with the manifest, as above | every environment after bootstrap, migration and restore; P14 on the deployed database |
+| **dump** | write the database's effective catalogue in the manifest's own format | CI: build a clean migrated database, dump, and **diff against the manifest**; fails on any difference either way. This is the anti-drift control of manifest §M-0 and the generator of M-4 |
+| **mutate-test** | (CI only, on a throwaway database) apply each mutation of matrix §7.2, run **check**, require it to fail with the right finding, revert | the validator's own test (V-10) |
+
+## V-10. How the validator itself is tested (CI, on this pull request, on the exact head)
+
+Each of the **ten mutations** of matrix §7.2 is applied to a clean, migrated, bootstrapped database, one at a time, and **check** must fail naming the cause; reverting must restore a pass. In addition: **a function added by a later migration and listed in no row** fails check (V-3 category 7); **a definer function created without a pinned `search_path`** fails (category 10); **a column-level UPDATE granted to the app role** fails (category 6); **a materialized view readable by the worker** fails (category 5); **a second login role created outside the manifest** fails (V-2); **`dump` mode on the migrated database equals the manifest** for the rows complete today and differs when a row is deleted from the manifest (the anti-drift test). A mutation that does not make the validator fail is a **finding, never an excuse to weaken the test**. Evidence is the CI run on the head SHA that contains the test.
+
+## V-11. What it does not prove
+
+That a function's *body* behaves correctly; that a granted function does not return more data than intended; that secrets are separated at runtime (plan §5 and the I2 job do that); that the application uses its role (the startup identity checks, matrix §7.5, do that); or that the deployed database is the one the manifest describes **unless** P14 runs it there. It proves the **privilege surface** is exactly the reviewed one, which is the claim the reviewer asked to make executable.
+
+## V-12. Dependencies and ownership
+
+P9 owns `roles.sql` and `worker-role.sql` (the validator replaces the latter as a reviewed contract change, plan §17); each phase supplies its manifest rows and tests; **P15 owns the manifest, the validator and the CI jobs I3 and the dump comparison**; P14 verifies deployed identities; the reviewer approves the manifest's rows with each phase's plan. Nothing here is built, merged or run before the plan is approved.

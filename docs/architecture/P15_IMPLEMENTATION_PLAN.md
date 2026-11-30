@@ -22,6 +22,8 @@ The restructuring map (P15 row, `RESTRUCTURING_MAP.md` §7.2) gives P15: "dedica
 
 **In this plan:** the dedicated worker runtime and credential separation (§5, §6, §7); containers and secret injection (§6); backups and restore testing (§8); monitoring and alerting (§9); the reverse proxy and Paystack's addresses (§10); deployment and rollback (§11); the retention rule for stored payment events (§12); environments and the CI that proves the infrastructure (§13); decommissioning TransactPay (§14); DNS cutover and decommissioning the legacy system, as gated steps (§15).
 
+**Companion documents:** `P15_ROLE_RUNTIME_MATRIX.md` (roles, runtimes, functions and why), `P15_PRIVILEGE_MANIFEST.md` (the expected privileges, machine-readable, checked against the migrations) and `P15_PRIVILEGE_VALIDATOR_SPEC.md` (the executable check that compares a live database with the manifest).
+
 **Not in this plan:** any change to a payment, ledger, authorization or tenancy rule; the web application's own code (P13); Paystack's custody and category answers (P9 conditions 3 and 11); the payout accounting (P10); the choice of hosting vendor (a [Q], §18).
 
 **What "done" means for P15:** the lane has two kinds of completion, kept apart as the lane file requires. *Technically complete* means every runbook and every piece of repository-side infrastructure exists and is proved in GitHub Actions or by a rehearsal in a non-production environment. *Released* means the gated steps of §15 were separately approved and done. P15 can be technically complete while the release stays blocked.
@@ -222,6 +224,7 @@ An alternative is reading each secret from a file path (`*_FILE`, as many images
 | `SMTP_URL` | api (and the worker once P12 adds the relay) | may contain credentials |
 | `PAYSTACK_SECRET_KEY` | api and worker | live key in production only (P9-19); shared by design |
 | `PAYSTACK_WEBHOOK_SIGNING_SECRET` | api only | |
+| `<operator-role>` database credential, `<monitor-role>` database credential | the operator's tool; the monitoring tool | each its own; neither can read customer data; both unapproved names (matrix §9.1) |
 | Registry credentials, deploy credentials, backup-storage credentials, monitoring and alerting tokens, Sentry DSN | the CI, the host adapter, the backup job, the monitor | each separate; the backup writer cannot read data, the monitor cannot change it |
 
 The environment files of the **legacy** system and `apps/api/.env.prod` are outside this table and handled by §14.
@@ -596,6 +599,7 @@ Three kinds of stage, in the lane's own terms: **R** (repository only, proved in
 | **P15-R12** | The runbooks of §11.6, and **I9** to lint them | I9 green; each runbook has steps, expected output, stop condition and contacts | all above for content |
 | **P15-R13** | Documentation corrections the lane owns: `TARGET_ARCHITECTURE` §22 (rotation list), §23 (as built), and a note listing §12/§20/§21/§24/§29 to P9 (F5) | the commits; a reviewer reads them | none |
 | **P15-R14** | The hostile suite of §21 (jobs I11–I13 and the extensions to I2–I7), written to be **green on the exact head** or recorded as a finding in §21.9, never weakened | Every §21 scenario owned by P15 has a CI job; the run id and head SHA are entered in §21.8; failures are findings with an owner | R1–R7 |
+| **P15-R15** | The privilege manifest's migration checks and the **effective-privilege validator** (`P15_PRIVILEGE_MANIFEST.md`, `P15_PRIVILEGE_VALIDATOR_SPEC.md`), the dump-against-manifest job I3b, the no-pooler job I3c and the validator's own mutation tests | CI green on the exact head: the validator fails each of the ten mutations of the matrix §7.2 and the extra tests of the spec §V-10; the dump equals the manifest and differs when a row is removed; every manifest row is either checked or marked MISSING; **the validator cannot report equality while any row is MISSING** | the matrix approved; each phase's rows; P9's agreement to replace `worker-role.sql` |
 
 ### Stage S: non-production environments
 
@@ -683,6 +687,8 @@ All of stage R and S accepted by the independent reviewer; every runbook present
 | **Q-O8** | O | Which domain AlphaKolect's email is sent from, and who edits the DNS for it | G4 |
 | **Q-O9** | O | How long the final backup of the legacy system is kept and who may read it | G5 |
 | **Q-P1** | P (Paystack) | Can a secret key be limited (to an address, to non-payout use)? Which are the current webhook source addresses, including IPv6? | R2 follow-up, G4 |
+
+**The project lead's decisions about the platform role** (name, credentials, permitted and prohibited functions and schemas, image, environment variables, startup identity checks, rotation) and about the operator and monitor roles are listed as PR-1 to PR-11 in the matrix §9.1.
 
 The owner's questions are put in **plain language, with tick boxes, in `docs/business/P15_OWNER_INFRASTRUCTURE.md`**, written now and left unanswered, as the standing rule requires. The project lead's are in this table; the lane takes the recommended option only where the project lead's standing instruction says to (decisions that would go to the lead), and **records each such choice**; it picks none of the owner's.
 

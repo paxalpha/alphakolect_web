@@ -667,6 +667,22 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 
 **Tests (CI, when authorized):** positive: `settle_merchant` gets each outcome for a locked merchant; the wrapper path gets the same; negative: `alphakolect_app` and `alphakolect_worker` cannot call `check_settled_share` directly, `PUBLIC` cannot, and `settle_merchant` cannot be called by the app role; a merchant that does not match the locked billing row yields no charge; concurrency: a reversal committing while a charge runs either makes the charge see it or makes the reversal wait, never both unseen; a stale or missing source gives `unknown`.
 
+
+### 18.2 The settled-share function, exact (register §17.2)
+
+**P10 and P15 use exactly this and nothing else; every earlier description, including any `RETURNS text`, is removed.**
+
+| | |
+|---|---|
+| **Signature** | `payments.check_settled_share(p_merchant_id uuid, p_amount_minor bigint)` |
+| **Returns** | `TABLE (outcome text, confirmed_minor bigint, settled_minor bigint, pending_minor bigint, held_minor bigint)`, **one row** |
+| **Outcomes (exactly four; any other value is a defect)** | **`ok`**: settled share ≥ the amount. **`awaiting_settlement`**: confirmed share ≥ the amount and settled share < the amount; wait, never suspend, never fail. **`insufficient`**: confirmed share < the amount. **`unknown`**: the merchant, wallet or settlement source cannot be established, or the source is undecided or stale: fail closed, never spendable |
+| **Evaluation order** | `unknown` first (identity or source), then `insufficient`, then `awaiting_settlement`, then `ok`, so a doubt can only lower the outcome |
+| **Amount argument** | a whole number of kobo, at least 1 and within the shared range rule (P6); anything else returns `unknown` and raises nothing |
+| **Domain owner** | P9 |
+| **Security context** | `SECURITY DEFINER`, fixed `search_path`, read-only, no provider call |
+| **Privilege path** | **no login role** (`alphakolect_app`, the payments role, the core-jobs role and `PUBLIC` all refused); called only by P10's `billing.settle_merchant`, through the definer chain, after P10 holds the wallet row (18) and its billing row (19) (§18.1) |
+
 ## 19. Reporting lag: the item T (register §14.3)
 
 **Status: design, undecided, unbuilt.** The settlement source stays undecided (§14.2). **T is money Paystack has settled that the per-transaction report has not yet listed**: it is in the pool's available balance **A**, but no transaction can yet be marked settled for it.

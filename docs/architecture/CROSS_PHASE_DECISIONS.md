@@ -369,3 +369,7 @@ Confirmed by the reviewer and read again by the parent **[V]**: the adapter read
 | P15 | one complete function-level matrix and the manifest; platform role decision list; operator and monitor; pooler statement; stale 4A and 4C replaced; maturity and KYC rows; startup identity checks |
 
 **Not authorized by this round or by any plan approval:** D2a, D2b, D2c; any tunnel or signing secret; wallet creation; a real deposit; a payout; deployment or cutover; live provider operation; identity collection; any assumption of Paystack custody or legal approval; the fee correction's **code** until the reviewer (and the project lead) authorize it.
+
+## 15. Reviewer's response to section 14's provisional decisions (30 November 2026)
+
+Direction agreed (gross and fee persistence, dedicated operator role, generated pin register); **every decision stays provisional until the lanes give implementation-level contracts and tests.** Non-negotiable: (1) P9 keeps gross, fee and net as distinct auditable values; (2) P10's restriction and settled-share integration have explicit transaction, identity and locking contracts; (3) P15 and P14 turn least privilege into executable database validation. The next deliverable is a **fourth consolidated cross-phase review**: one dependency graph, one conflict register, one implementation sequence, seven plan verdicts. These are recommendations; they authorize no migration, real-funds test, tunnel, wallet, deposit, payout, merge or deployment.

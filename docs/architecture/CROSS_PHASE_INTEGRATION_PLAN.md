@@ -12,7 +12,7 @@
 | `jobs.enqueue_event` and the outbox | P12 | P10 events, P9 `record_inflow` through the limit hook | no branch | P12 outbox foundation | the signature, duplicate policy, sequence rule |
 | Restriction state row, `apply_restriction`, `lift_restriction`, `assert_authority` change | P10 builds, P4 and P5 approve | every S5 operation, P11 maturity, P12 | no branch | P10, after P4/P5 approval | the lock mode, the categories, the outcomes |
 | `payments.check_settled_share` and the settlement source | P9 | P10 `settle_merchant` | no branch | P9 after the source is decided | the signature, outcomes, source |
-| The fee correction and the gross and fee columns | P9 | statements, reconciliation, P10 | defect present | P9 fee correction (needs authorization; the constraint waits for Paystack's reply) | the fee rule |
+| The fee correction and the gross and fee columns (Option B) | P9 | statements, reconciliation, P10 | defect present | P9 fee correction: authorized by the reviewer on 30 November 2026, validity-checked columns before Paystack replies, historical rows NULL; **any policy-specific constraint only after Paystack confirms the treatment and the reviewer approves** | the fee rule |
 | P6 chart and templates for the loan charge and billing | P6 | P10, P11 | partial | P6 confirmation | any account or template |
 | The role matrix, manifest and validator | P15 with P9 and P14 | every grant | no | P15 | any function added or granted |
 | The limit hook in payments order creation | P9 owns, P12 supplies the functions | P12 KYC limits | no | after P9 defines the hook | the hook's signature |

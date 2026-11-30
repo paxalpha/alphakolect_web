@@ -1,53 +1,78 @@
-# P-24 closure plan: tenant isolation through the pooler mode that is deployed
+# P-24 closure plan: tenant isolation and the connection path
 
-**Status:** a plan; **P14 fixes nothing.** Register action X-19 (`CROSS_PHASE_DECISIONS.md` §12.3, read at `0d0341f`); scenario H-33.
-**Problem:** tenant isolation is proven on a direct database connection (`row-level-security.test.ts`, `tenant-schema-guard.test.ts`,
-`isolation-matrix.test.ts`), not through the connection pooler mode the deployment will use, nor against the deployed role. The
-tenant context is `set_config('app.merchant_id', …, true)` inside one transaction (`apps/api/src/platform/tenant.ts`), so its
-safety depends on the pooler never separating or reusing the connection mid-transaction. **Owners:** P15 (the deployed pooler and
-role), P4 and P5 (the controls). **Blocks:** any claim that the tenant boundary holds in the deployment; production readiness of
-isolation.
+**Status:** a plan; **P14 fixes nothing.** Register action X-19 (`CROSS_PHASE_DECISIONS.md` §12.3 and the decision of §14.3, read at
+`c0cd988`); scenario H-33. **Problem:** tenant isolation is proven on a **direct** database connection (`row-level-security.test.ts`,
+`tenant-schema-guard.test.ts`, `isolation-matrix.test.ts`). The tenant context is `set_config('app.merchant_id', …, true)` inside one
+transaction (`apps/api/src/platform/tenant.ts`), so its safety depends on the connection path never separating or reusing a
+connection mid-transaction. **Owners:** P15 (the deployed connection path and role), P4 and P5 (the controls). **Blocks:** any claim
+that the tenant boundary holds in the deployment.
 
-## 1. Gate: the deployed mode must be stated
+## 1. The decision (provisional, the reviewer confirms): no pooler in the first release
 
-The plans I read do not state which pooler, if any, and which mode (session, transaction, statement) will be deployed, nor whether
-Prisma's prepared statements are compatible with it. **P15 states it first**; the tests below then run **in that mode**, and in the
-others as expected-to-fail controls, so the mode is not chosen by accident. **Statement mode is incompatible with the design** (a
-transaction-local setting does not survive between statements) and must be shown refused, not merely avoided.
+**§14.3: no pooler in the first release.** The API connects **directly** to the database, which is the path the isolation tests already
+run on. Consequences for this plan:
 
-## 2. The tests (CI; a pooler service container configured as deployed)
+1. **The first release's evidence is the direct-connection suite plus a deployment check that asserts there is no pooler** (§2). A pooler
+   is not tested because none is deployed; it is **asserted absent**, and asserting is a check, not a belief.
+2. **Any later pooler is a gate**: it may not be introduced until the full suite of §4 has passed **in the mode that will be deployed**
+   (session, transaction; **statement mode is refused outright**), on the exact head, and the deployment check is changed by a reviewed
+   change at the same time. Until then adding one is a defect found by the check.
+3. P-24 is **closed for the first release** when §2 and §3 are in place and passing and P15's PROD record exists; it **re-opens** the day
+   a pooler is proposed.
+
+## 2. The deployment check that asserts no pooler (design)
+
+The check runs at API startup and as a read-only probe an operator runs in each environment. It asserts, with no secret in its output:
 
 | # | Assertion | How |
 |---|---|---|
-| T-1 | **The context survives the pooler.** Inside a transaction, every statement sees the tenant set at its start; a long transaction with several statements and a savepoint is not split | A request that performs several reads and writes under the deployed mode, asserting `current_setting('app.merchant_id')` at each step |
-| T-2 | **No leakage between tenants.** With a pool of **one** server connection and many clients, alternating and concurrent requests of tenants A and B never see each other's rows, and the setting is **empty at the start of the next transaction** on the same server connection | The isolation matrix and the leak checks run with the pool size forced to 1 and to 2; a probe asserts `current_setting('app.merchant_id', true)` is null or empty at checkout |
-| T-3 | **A missing setting returns no rows.** A tenant-table query with no setting (a code path that forgot `withTenant`) returns zero rows and writes none | As the app role, with no `set_config`, select and insert on every tenant table from the catalogue |
-| T-4 | **The app role cannot bypass RLS and owns no tables.** `rolbypassrls` false, not superuser, not the owner of any tenant table or function | `pg_roles`, `pg_class.relowner`, `pg_proc.proowner` over the deployed schema |
-| T-5 | **The startup check fails closed.** The API refuses to start, with a message naming the reason and no credential, when its connected role has `BYPASSRLS`, is a superuser or owns a tenant table, or when RLS is disabled on a tenant table | A startup assertion (the owner's to build); a test starts the API against a database where the role has been given `BYPASSRLS` and expects a non-zero exit |
-| T-6 | **Statement mode is refused.** Under statement pooling the API either fails its startup probe or fails the first tenant request, and **never answers with another tenant's data** | A statement-mode pooler as a control |
-| T-7 | **Prepared statements and the mode agree.** The driver's use of prepared statements works under the deployed mode, or is switched off by a setting the deployment fixes | A round trip of the full matrix under the deployed mode |
+| D-1 | **Session state survives between statements** on one client connection (a pooler in transaction or statement mode would not guarantee it): set a session-level custom setting (`set_config('alphakolect.probe', <random>, false)`), then read it back in a separate round trip | The probe value is returned unchanged |
+| D-2 | **The backend process is stable**: `pg_backend_pid()` read on N separate sequential statements (outside a transaction) returns the same value | One distinct pid across N statements |
+| D-3 | **The connection is to the database itself**: the configured host and port match the manifest's declared database endpoint, and the server reports itself as PostgreSQL directly (`SELECT version()`, and no admin-console answer such as a pooler's `SHOW POOLS` on the same endpoint) | The manifest P15 drafts names the endpoint; the check compares |
+| D-4 | **The connected role is the manifest's role for this runtime** and cannot bypass RLS: `current_user`, `rolbypassrls` false, not superuser, **not the owner of any tenant table or function** | `pg_roles`, `pg_class.relowner`, `pg_proc.proowner` |
+| D-5 | **RLS is enabled on every tenant table** in the deployed schema (as designed: the migrator owns the tables and is exempt, a P1 judgement call; the app role is not) | the same catalogue guard the tests use, run against the deployment |
+| D-6 | **A missing tenant setting returns no rows**: a tenant-table select with no `set_config` returns zero rows (the probe uses a table with no data it can leak) | A read of the empty-setting case |
 
-## 3. Sabotage proof (each must make a test fail)
+**Failure behaviour:** the API **refuses to start** (non-zero exit, a message naming the assertion and no credential) if D-1 to D-5
+fail; D-6 failing is a critical finding. **Sabotage proof, in CI:** point the API at a pooler container in transaction mode and in
+statement mode: D-1 or D-2 must fail; grant `BYPASSRLS` to the app role: D-4 must fail; disable RLS on one tenant table: D-5 must fail;
+remove the empty-setting policy default: D-6 must fail.
 
-1. Remove `withTenant` from one repository call: T-3 must show rows from no tenant, and the matrix must fail on that endpoint.
-2. Set the setting at session level instead of transaction-local: T-2 must show residue.
-3. Grant `BYPASSRLS` to the app role: T-4 and T-5 must fail.
-4. Disable RLS on one tenant table: the schema guard and T-5 must fail.
-5. Switch the pooler to statement mode: T-6 must fail.
+## 3. What is checked now (direct connection), unchanged and still required
 
-## 4. What stays open
+| # | Assertion | Existing or to write |
+|---|---|---|
+| E-1 | Every tenant endpoint with a foreign tenant's id answers 404, and a tenant endpoint with no fixture fails | `isolation-matrix.test.ts` (exists on `main`) |
+| E-2 | Every table with a `merchant_id` column has RLS, `UNIQUE (merchant_id, id)` and composite keys | `tenant-schema-guard.test.ts`, `row-level-security.test.ts` (exist) |
+| E-3 | Tenant data is reached only through repositories taking a `TenantContext` | `tenant-scope-guard.test.ts` (exists) |
+| E-4 | The new lanes' tables and endpoints are in all three, on the **union** of branches | to run on the combined branch state |
+| E-5 | D-1 to D-6 | to write (the owner's, P4/P5 and P15) |
+
+## 4. The gate for any later pooler (not needed for the first release)
+
+Before a pooler is allowed, in **the mode that will be deployed**, on the exact head, in CI with a pooler service container:
+
+| # | Assertion |
+|---|---|
+| T-1 | **The context survives**: a transaction with several statements and a savepoint sees its tenant at every step |
+| T-2 | **No leakage between tenants**: with a pool of one server connection and many clients, alternating and concurrent tenants never see each other's rows, and the setting is empty at the start of the next transaction on that server connection |
+| T-3 | **A missing setting returns no rows** |
+| T-4 | **The app role cannot bypass RLS and owns no tables** |
+| T-5 | **The startup check fails closed** on `BYPASSRLS`, superuser, a table owned by the role, or RLS off |
+| T-6 | **Statement mode is refused**: the API fails its probe or its first tenant request, and never answers with another tenant's data |
+| T-7 | **Prepared statements and the mode agree** (the driver works under the deployed mode, or the setting that disables them is fixed in the deployment) |
+
+with the same sabotage proofs as §2. The deployment check of §2 is **changed in the same reviewed change** so it asserts the new mode
+rather than "no pooler", and the first release's "none" assertion is not left to rot.
+
+## 5. What stays open, and closure evidence
 
 | Item | Class |
 |---|---|
-| T-1 to T-7 and the sabotage set in CI | **IMPL**, closes the CI half |
-| The **deployed** environment: the same probes run read-only by an operator against the real pooler and role, result recorded by P15 | **PROD**, open until recorded. P14 never tests production |
-| A managed database provider's pooler behaviour that differs from the container used in CI | Recorded as a residual risk until P15's environment runs the probes |
+| D-1 to D-6 in CI with the sabotage runs failing; E-1 to E-4 green on the union | **IMPL** |
+| The same probes run read-only by an operator in each real environment, recorded by P15 | **PROD**, open until recorded. P14 never tests production |
+| A managed database provider that places a pooler in front without the project's choice | Recorded as a residual risk until P15's environment runs D-1 to D-3 and they pass |
 
-## 5. Closure evidence
-
-1. P15's statement of the mode, the pooler and the role.
-2. The CI runs (read, exact head) with T-1 to T-7 passing, and the five sabotage runs failing, run ids recorded.
-3. The startup check's source and its failing test.
-4. P15's PROD record.
-
-Until 1 to 3 exist P-24 stays **open**, and no document may say tenant isolation holds in the deployment.
+**Closure evidence:** P15's statement of the connection path (no pooler) and the manifest endpoint; the CI runs (read, exact head)
+with D-1 to D-6 passing and the sabotage runs failing, run ids recorded; the startup check's source and its failing test; P15's PROD
+record. Until these exist P-24 stays **open**, and no document may say tenant isolation holds in the deployment.

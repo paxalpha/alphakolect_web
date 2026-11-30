@@ -899,6 +899,5 @@ High severity is given where the failure is money fabricated or lost, a credenti
 | HV-4 | No per-role connection limit (H-H2) | P15 proposal, P9-area edit | open |
 | HV-5 | Paystack's webhook retry policy is unverified (§20.6) | owner/P15 reading Paystack's documentation | open |
 | HV-6 | `worker-role.sql` does not list the functions the worker may execute, so an extra EXECUTE grant would pass it (D-07 requires rejecting excess); the **effective-privilege validator** (`P15_PRIVILEGE_VALIDATOR_SPEC.md`) and the **manifest** (`P15_PRIVILEGE_MANIFEST.md`) specify the replacement, not yet built | P15 (spec), P9 area (script) | open |
-| HV-7 | Every runtime's connections carry the same `application_name` (F14) | P15 proposal, P9-area edit | open |
-| HV-7 | (see HV-7 above) Every runtime's connections carried the same `application_name`: the ruling is a per-runtime name, checked by the validator (category 14) | P15 proposal, P9-area edit | open |
+| HV-7 | Every runtime's connections carry the same `application_name` (F14); the register's ruling is a per-runtime name, checked by the validator (category 14) | P15 proposal, P9-area edit | open |
 | HV-8 | The scheduler allow-list is not yet a table in P12's plan, so a destructive scheduled task has no stated bound or gate; `check_settled_share`'s return type disagrees between P9 and P10; P11 and P12 plans still call `verify_balances` an operator function | P12, P9, P10, P11 | open |

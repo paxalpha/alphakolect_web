@@ -323,19 +323,27 @@ From P9's dependency contract `docs/architecture/P9_DEPENDENCY_CONTRACT.md`, las
 
 ## 5. Credentials per runtime
 
-| Credential | API | Payments | Platform | Migrate | Operator |
-|---|---|---|---|---|---|
-| App-role database URL | yes | **no** | **no** | no | no |
-| Worker-role database URL | **no** (the API refuses it in production) | yes | **no** | no | no |
-| Platform-role database URL | no | no | yes | no | no |
-| Migrator URL | no | no | no | yes | yes |
-| Token signing and MFA keys | yes | **no** | **no** | no | no |
-| Paystack secret key | yes (verification) | yes | **no** | no | no |
-| Paystack webhook signing secret | yes | no | no | no | no |
-| SMTP credential | yes if the API sends | no | yes | no | no |
-| Storage credential | yes (uploads, signed access) | no | only if a platform task needs it | no | no |
+Three worker runtimes plus the API (register §17.2, recommended; the project lead confirms): **payments** (Paystack only), **platform** (relay, mail and storage), **core jobs** (database only: billing, investment maturity, loan verification, retention purges, KYC scheduling). Role names other than the four that exist are **not approved**. The **operator** has its own login and URL; **it is never given the migrator URL**.
 
-**The core jobs runtime holds its database URL and nothing else.** It has no Paystack key, no mail credential, no storage credential, no token-signing or MFA key, and no other role's URL. The email provider's **delivery-webhook secret** is held by the **API runtime only** (P12 §20.4 item 10).
+| Credential | API | Payments | Core jobs | Platform | Migrate step | Operator | Monitor |
+|---|---|---|---|---|---|---|---|
+| App-role database URL | yes | **no** | **no** | **no** | no | no | no |
+| Worker-role database URL | **no** (the API refuses it in production) | yes | **no** | **no** | no | no | no |
+| Core-jobs-role database URL | no | no | yes | no | no | no | no |
+| Platform-role database URL | no | no | no | yes | no | no | no |
+| **Migrator URL** | no | no | no | no | **yes (a release only)** | **no** | no |
+| Operator-role database URL | no | no | no | no | no | **yes (its own)** | no |
+| Monitor-role database URL | no | no | no | no | no | no | yes |
+| Token signing and MFA keys | yes | **no** | **no** | **no** | no | no | no |
+| Paystack secret key | yes (verification) | yes | **no** | **no** | no | no | no |
+| Paystack webhook signing secret | yes | no | no | no | no | no | no |
+| SMTP / mail provider credential | yes if the API sends | no | **no** | yes | no | no | no |
+| Email provider delivery-webhook secret | yes | no | no | no | no | no | no |
+| Storage credential | yes (uploads, signed access) | no | **no** | yes (document work) | no | no | no |
+
+**A named administrative procedure that truly needs the migrator** (the audit purge on the designated operator machine, `AUDIT_PURGE.md`; an emergency repair) is **a separate, explicitly controlled path**, not a routine duty and not a credential the operator role or any runtime holds: it is approved per use, time-limited, run from the designated machine by a named person, recorded, and the migrator password is rotated afterwards (plan §7.4). **The operator role never holds the migrator URL.**
+
+**The core jobs runtime holds its database URL and nothing else:** no Paystack key, no mail or storage credential, no token-signing or MFA key, no other role's URL. **The platform runtime executes no financial scheduled work**: it relays, delivers and handles documents; the scheduler and every task that can start a ledger posting run in the core jobs runtime. The email provider's delivery-webhook secret is held by the API runtime only (P12 §20.4 item 10).
 
 A cell marked **no** is a test (plan §13 jobs I2 and I4), not an intention. This table is the allowed-names list of plan §6.3 in prose.
 

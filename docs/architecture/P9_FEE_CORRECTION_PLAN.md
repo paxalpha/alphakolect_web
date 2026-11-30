@@ -60,6 +60,22 @@ A typed `reason` accompanies `INVALID_EVENT` for logs and the finding; **no valu
 
 **Limit of the existing finding, found by me [V]:** `payments.reconciliation_findings` has a unique index on `(scope, coalesce(wallet_id, zero-uuid)) WHERE status = 'open'`, and `scope = 'event'` carries no wallet and **no event reference**. **There can be only one open `event` finding in the whole system**, it names no event (the log does), and a second invalid event only refreshes it (`seen_again`). So "an explicit finding at once" **cannot name its event** without a schema change: that is option B's third part (section 5).
 
+
+### 3.1 One finding per event, naming it: a structural change (F-5, register §16.1)
+
+**Status: proposed in the plan; not authorized; nothing is written.** Today at most one open `event` finding can exist in the whole system and it names no event (section 3). **The proposal is one finding per event, each naming it:**
+
+| Part | Change |
+|---|---|
+| A reference | a column `provider_event_id uuid` on `payments.reconciliation_findings`, a foreign key to `payments.provider_events`, **required when `scope = 'event'` and null otherwise** (a `CHECK`, like the existing scope rule) |
+| Uniqueness | a second unique index: one open finding **per event** `(provider_event_id) WHERE status = 'open' AND scope = 'event'`; **the existing "one open per scope and wallet" index no longer covers `event`** rows (it is limited to the `wallet` and `pooled` scopes), so several events can have open findings at once |
+| The function | `record_finding` (or a sibling) takes the event id; a repeat for the same event refreshes it (`seen_again`); a finding is opened **at the first refusal**, not at the eighth look |
+| The marker | the old shared marker row (provider 1, books 0) is no longer written. A finding for an event states the **reason** (`fee_absent`, `net_below_one`, ...) and **no amount from the response**, so nothing sensitive or invented is stored |
+| Who sees it | the platform team's list (`platform_list_findings`) shows the event reference and reason; a business is not told (Q5) |
+| Resolution | a person resolves it with a note (the existing `resolve_finding`), after Paystack states the fee or the event is dismissed through the review path |
+
+It is a forward migration (part of option B, §7), reviewed like any migration; the worker's grant, `function-grants.test.ts`, `lock-plan.ts` (`record_finding`) and P15's matrix row change together. **Tests (CI):** two invalid events give two open findings, each naming its event; a repeat refreshes, not duplicates; resolving one leaves the other open; the old marker is gone; a finding for a wallet or the pool is unaffected.
+
 ## 4. The fake provider
 
 `FakeProvider` has **no fee concept** [V: the file has no mention of `fee`]. Every deposit through the fake therefore carries no fee, which is exactly the shape the correction refuses. The fake must be changed in the same step:

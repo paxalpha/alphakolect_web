@@ -1,6 +1,6 @@
 # P13 implementation plan — frontend
 
-**Status: revision 5, DRAFT for the independent reviewer (rev 1: 2026-11-28; rev 2: cross-phase decisions D-05 and D-09 applied, §17 and §18 added; rev 3: 2026-11-30, pins re-made by path and last-change commit, §19; rev 4: 2026-11-30, path-level pins; rev 5: 2026-11-30, §20 replaced by references to the pin register, §17.6 states and amounts, fixes from a full re-read). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
+**Status: revision 6, DRAFT for the independent reviewer (rev 1: 2026-11-28; rev 2: cross-phase decisions D-05 and D-09 applied, §17 and §18 added; rev 3: 2026-11-30, pins re-made by path and last-change commit, §19; rev 4: 2026-11-30, path-level pins; rev 5: 2026-11-30, §20 replaced by references to the pin register, §17.6 states and amounts, fixes from a full re-read; rev 6: 2026-11-30, the owner's answers recorded and applied, §21 decision log). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
 
 | | |
 |---|---|
@@ -419,6 +419,7 @@ All must be shown by a CI run on the exact head, read and quoted. "Per module" c
 | M4 | Money screens: values are the API's strings formatted by the presentation-only formatter; no `Number` and no arithmetic on money; idempotent submission proven by a double-submit test |
 | M5 | Every permission-bound control is tested hidden/disabled without the permission **and** the server's 403 renders correctly when the control is forced |
 | M6 | The module's journey is covered by a Playwright test where §8.2 names one |
+| M9 | **Owner preview (OD-4).** Before a module is reported complete, the owner is shown it: Playwright screenshots of every ported screen at phone and desktop widths, produced by the CI run on the exact head and attached as an artifact of that run, together with the list of every deliberate difference from the legacy screen. The owner's answer is recorded in the port ledger. Nothing is shown from a deployed environment (none is authorised) |
 | M7 | The upstream SHA the module was built against is recorded (§10) and still the one on `main` or the owning lane's approved tip when the module is reported complete |
 | M8 | The hostile rows of §16 that apply to the module (input, session and guard, duplicate submission, money display, contract drift, privacy, abuse) have named tests that passed; a failure is a finding, not a weakened test |
 
@@ -735,6 +736,7 @@ Added at the reviewer's request (via the parent, 2026-11-28). Principle: **the f
 | G4 | Error messages | Attacker probing for accounts | Sign-in, reset | None | Learn whether an email has an account | Generic messages for every failure (D12, P3); web shows exactly the API's message and adds no hint (P13) | Same text for known and unknown | E: unknown and known account produce identical visible text and timing class | Run id, head SHA | Med / High |
 | G5 | Anonymised customers | Staff | Customer pages | A customer was anonymised (BR-11.3) | Old personal data appears in a cached or cloned view | The web renders only what the API returns after anonymisation; no local copies (P13, P7) | Anonymised values | E: anonymise, reload every view | Run id, head SHA | Med / Low |
 | G6 | Secrets in the repository and bundle | Anyone with the repo or the site | Source, build | None | A key or fallback URL in client code | No secret in the web by design; gitleaks on every commit (existing job); env validation; bundle scan for `localhost` and denied paths (P13) | The build fails | K: bundle scan; the existing secret scan | Run id, head SHA | High / Low |
+| G7 | Customers' personal data leaving the system | Insider with legitimate access | Export, print and copy features | None exist (owner decision OD-5) | A member copies a customer list through a CSV, print or clipboard control | No such control is built; lint forbids the browser APIs that would implement one (§3.3 rule 6) (P13) | Nothing to click | U: lint tests; E: scan every ported page for download, print and copy controls | Run id, head SHA | Med / Med: personal data outside the system is out of the owner's control |
 
 ### 16.8 H. Abuse: gaps between frontend, API and worker; hidden controls; XSS; CSRF; clickjacking
 
@@ -963,6 +965,8 @@ Register items that touch P13, carried here and in §17: **X-16** (P6 owns share
 | Loans and repayments; investments | P11's contract merged |
 | Support; documents; KYC (verifications, limits, wallet parameters); notifications | P12's contract merged |
 | Merchant-side collection recording (G1), dashboard aggregates (G2), public pricing (G3), the suspension signal and amount owed (G4) | The owning lane adds the operation to `main` |
+
+**What the owner's answers change in the first slice (30 November 2026, §21.1):** the slice has **no Charges page and no collection-recording forms** (OD-1, OD-2); every screen is built to the legacy look and shown to the owner before the module is reported complete (OD-4, M9); the dashboard is built to work on a phone and the console on a tablet (OD-3) and is tested on Chromium, Firefox and WebKit; **no export, print or copy-of-customer-data control** is built (OD-5). Form Q6 is still open and nothing is assumed for it. The "provenance is not compatibility approval" rule of the register applies to every pin here: a last-change commit shows where a file came from, not that its content fits; the reviewer reads the contract.
 
 **Always, regardless of any wait:** no speculative endpoints (the web calls only operations in `main`'s `openapi/v1.json` that are in the manifest, never a path from a plan or proposal, never a mock or feature flag standing in for an unmerged operation); **no client-side money logic** (the web formats API strings; it does no arithmetic, rounding, fee or share computation, conversion, preview or total); **no UI for anything P9 keeps gated** (R-1); **no suspension behaviour** before R-2 is satisfied.
 

@@ -14,15 +14,19 @@ deliberate break is applied to a fresh database and the check must **fail**, nam
 
 ## 2. Preconditions
 
-1. **The matrix exists and is complete** (P15, with P9): every role (`alphakolect_app`, `alphakolect_worker`, `alphakolect_readonly`,
-   `alphakolect_migrator`, the operator, the monitor, any scheduler or relay role the lanes add) and every function (P9 payments, P10
-   billing and WAT, P11 maturity, P12 `jobs.*`, `kyc.*`, `notifications.*`, the audit and identity functions already on `main`). The
-   reviewer found rows missing; until they are filled the check has nothing to compare against.
-2. **A single source of truth** for the comparison: the matrix as a machine-readable file next to the migrations, not prose.
+1. **The manifest exists and is complete.** P15 drafts the grant manifest (decisions §14.3): **one row per role and function**, with
+   the signature, owner, caller, grant path, data read, state changed, lock categories and tests. **That manifest is the thing the
+   check compares the live catalogue with.** It covers every role (`alphakolect_app`, `alphakolect_worker`, `alphakolect_readonly`,
+   `alphakolect_migrator`, the dedicated narrow operator role, the counts-only monitor role, any scheduler or relay role) and every
+   function (P9 payments, P10 billing and WAT, P11 maturity, P12 `jobs.*`, `kyc.*` and its one scheduler entry point,
+   `notifications.*`, and the audit and identity functions already on `main`). The reviewer found rows missing; **until they are filled
+   the check has nothing complete to compare against**.
+2. **The manifest in a form a test can read** (a data file P15 produces, or a table in the document with a fixed format that a test
+   parses), next to the migrations, not free prose. Who converts it is P15's; P14 does not write it.
 
 ## 3. The check (design)
 
-Per role in the matrix, compared **exactly** (not "includes"), read from the catalogs:
+Per role in the manifest, compared **exactly** (not "includes"), read from the catalogs:
 
 | # | Compared | Source |
 |---|---|---|
@@ -32,12 +36,12 @@ Per role in the matrix, compared **exactly** (not "includes"), read from the cat
 | 4 | **Function `EXECUTE`, including `PUBLIC`** | `aclexplode` over `pg_proc.proacl` (a function with a null ACL is the owner-and-`PUBLIC` default: counted as `PUBLIC` EXECUTE) |
 | 5 | Create rights on schemas and the database; ownership of any object | `pg_namespace`, `pg_database`, owners |
 | 6 | **Future default privileges**: what a function or table created later by the migrator receives | `pg_default_acl` for each owner role |
-| 7 | **Missing** privilege: every function a role needs is executable by it | the matrix |
-| 8 | Three-way drift: matrix, migrations and bootstrap, live catalogue | the three sources |
+| 7 | **Missing** privilege: every function a role needs is executable by it | the manifest |
+| 8 | Three-way drift: **manifest**, migrations and bootstrap, **live catalogue** (the manifest is the reference; a function or privilege in the catalogue and not in the manifest fails, as does the reverse) | the three sources |
 
 ## 4. The mutation tests (each must FAIL the check)
 
-Run in CI. One fresh database per mutation, cloned from a migrated template so it is fast; the baseline run on the unmodified
+Run in CI against the live catalogue of a migrated database. One fresh database per mutation, cloned from a migrated template so it is fast; the baseline run on the unmodified
 template must pass first (the control).
 
 | # | Mutation applied (as superuser) | The check must fail naming |
@@ -65,7 +69,7 @@ M-10 is the one most likely to occur in practice: three lanes add functions in p
 
 ## 6. Closure evidence
 
-1. The matrix file, complete, with its commit.
+1. The manifest, complete and machine-readable, with its commit (read from the pin register).
 2. The check's source and the CI run (read, on the exact head) where the baseline **passes**.
 3. Ten mutation runs, one per M-1 to M-10, each of which **fails** the check, run ids recorded, the failure message naming the object, and no secret in the output.
 4. P14's independent read: I try, in a scratch database, two mutations the owner did not list, and the check must fail them too.

@@ -378,39 +378,9 @@ guard is **not** relied on for any row until P-25 is understood.
 | H-38 | A restricted business and repayments (CF-18) | 4 | Owner question S11b unanswered; the reviewer rules on the split |
 | H-39 | Restriction record in P4/P5 objects (CF-19) | 4 | The approvals of each contract change are not given |
 
-**Tally (counted from the table by script, 39 rows):** class 1: 0; class 2 (implemented, not demonstrated): 11 (H-09, H-13, H-14, H-17, H-18, H-19, H-20, H-22, H-23, H-31, H-33); class 3 (designed, not implemented): 21; class 4 (open): 7 (H-07, H-08, H-15, H-21, H-37, H-38, H-39).
+| H-40 | A suspension against an in-flight money move (S5 race) | 3 | Designed in `EXECUTABLE_TESTS.md` §4 (SR-1 to SR-8); the restriction row, `FOR SHARE` and `FOR UPDATE` are a recommended contract awaiting P4, P5, P10 and the reviewer |
+| H-41 | Gross, fee and net (F-1, F-2) | 3 | Designed in `X_ACTION_TESTS.md` §5 and `EXECUTABLE_TESTS.md` §5; the fee defect is **critical** and the correction's code is not authorized |
+| H-42 | The reporting-lag item T | 3 | Designed in `EXECUTABLE_TESTS.md` §6; the settlement source is undecided |
+| H-43 | The settled-share definer chain | 3 | Designed in `EXECUTABLE_TESTS.md` §7; the function and its figure do not exist |
 
-## 11. Money primitives: the result of the D-09 / CF-09 inventory (re-read on P9 `9e44a16`, 30 November 2026)
-
-Re-checked against `feat/p9-paystack` `9e44a16` as well as `main` `031e4db`. **Verified:** `apps/api/src/platform/money.ts` and
-`packages/contracts/src/primitives.ts` are **unchanged** on the P9 branch (no diff against `main`).
-
-**The existing owners of canonical money code**
-
-| Primitive | Owner by history | Path | Introduced |
-|---|---|---|---|
-| Wire format of amounts (`AmountMinor`, `SignedAmountMinor`, `Money`, `SignedMoney`) | **P2** (contracts) | `packages/contracts/src/primitives.ts` | `223289a`, 3 October 2026 |
-| In-process type and one validation (`Money` as `bigint` kobo, `ngn()`, `assertPositive`) | **P0** (platform; ADR-11) | `apps/api/src/platform/money.ts` (26 lines) | `3106e1f`, 26 September 2026 |
-| Fee rounding (integer division, rounds down; BR-6.2, P8 Q2) | **P8** (savings) | `packages/db/prisma/migrations/20261027000200_savings_functions` | P8 |
-
-**No phase is named owner of arithmetic and rounding.** The in-process `Money` type is imported by four files, all in the payments
-integration (`fake-provider.ts`, `provider.ts`, `transactpay-provider.ts`, `worker-tasks.ts`); the savings and ledger services do
-not use it. Under D-09 the owner is the existing one found by the inventory, "otherwise P6". The inventory found owners of the
-*types*, none of the *arithmetic*; so **the fallback applies: P6** (recommendation, for the reviewer to confirm).
-
-**Duplicates and near-duplicates (all by reading code; none is a defect shown by a failing test)**
-
-| # | Where | What it does | Why it matters |
-|---|---|---|---|
-| 1 | `apps/api/src/integrations/payments/paystack-provider.ts` lines 85 to 88, function `kobo()` (P9 branch) | Parses a provider amount: a JSON number that is a safe integer ≥ 0, or a string of **1 to 18 digits**, into `bigint` | A second amount parser beside the contract's `AmountMinor`, which allows up to **19 digits**: the two disagree at the 19th digit. Provider amounts are small in practice, but the limit differs by source |
-| 2 | `paystack-provider.ts` lines 222 to 223 (P9 branch) | Payout guard: `Number.isSafeInteger(Number(amount.amountMinor))` | A third representation (a JavaScript number) used as a check on a `bigint` amount |
-| 3 | `apps/api/src/modules/ledger/service.ts` lines 57 to 58 | Signed balance as `BigInt(debit) - BigInt(credit)` or the reverse, in TypeScript, from strings the database returned | Arithmetic outside the database and outside any shared helper |
-| 4 | `savings_functions` migration, `(amount_minor * fee_rate_bp) / 10000` | Fee in SQL, rounded down by integer division | The only rounding in the system; P10 (prices, VAT, payout fees) and P11 (interest, instalments) will each need rounding |
-| 5 | The contract validators, `assertPositive` and SQL CHECKs | Three definitions of a valid amount | Agree today by construction, not by one test over all three |
-
-No floating-point conversion of an amount was found (no `parseFloat`, `toFixed`, `Math.round` in `apps/api/src` on `main`; the P9
-branch adds `Number(...)` only inside the payout guard in item 2).
-
-**P13 (frontend):** its plan states "Presentation-only money in the web; no second arithmetic helper; the API validates and calculates every posted amount" (read at `397b3cb`, D-09 row). **P10, P11, P12:** their plans, as grepped, name no new arithmetic helper, so each would write its own unless P6's helper exists first.
-
-**Findings, routed:** P-21 (updated in the problems log) goes to the owner above. The 18-versus-19-digit difference (item 1) goes to P9 and to P2 to settle which limit is canonical. P14 fixes none.
+**Tally (counted from the table by script, 43 rows):** class 1: 0; class 2 (implemented, not demonstrated): 11 (H-09, H-13, H-14, H-17, H-18, H-19, H-20, H-22, H-23, H-31, H-33); class 3 (designed, not implemented): 25; class 4 (open): 7 (H-07, H-08, H-15, H-21, H-37, H-38, H-39).

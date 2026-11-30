@@ -408,27 +408,37 @@ P14's register (`CROSS_PHASE_PAIR_REGISTER.md` at P14's `feat/p14-validation`, s
 This is added to the plan's hostile validation as row **H-B6** (§21.3), owned by P4/P5 for the controls and by P15 for the runtime.
 
 
-### 7.4 The pooler mode assumed, and the startup identity checks (X-19, P14 H-33)
+### 7.4 The first release has no pooler; direct-connection assumptions; the startup identity checks
 
-**Assumed deployed mode: transaction pooling, if an external pooler is used at all.** The first release is also allowed to run with **no external pooler** (the API's own connection pool to the database), which needs no mode decision; this is the preferred starting point and the decision to add a pooler is P15's, recorded in the plan when made.
+**Decision (register §14.3, provisional): no pooler in the first release.** Every process connects **directly** to the database. A pooler is a **later gate** that needs the full P-24 tenant-isolation suite run through it in its deployed mode first; **statement mode is refused outright** (it loses the transaction-local tenant setting). This replaces the earlier draft of this section, which assumed transaction pooling.
 
-**Why transaction mode and not another:**
-- **Statement mode is rejected.** It ends the server connection's association after each statement, so the transaction-local tenant setting (`set_config('app.merchant_id', …, true)`) set in one statement is gone before the next, and a multi-statement transaction cannot be held. That would leave tenant row-level security either unset (no rows) or, worse, inherited by another tenant's request.
-- **Session mode** keeps one server connection for a client's whole session; it is safe for the tenant setting if every setting is transaction-local, but it **gives no pooling benefit** for many short API requests, which is the only reason to add a pooler. It remains the fallback and is tested.
-- **Transaction mode** keeps one server connection for the duration of a transaction, so a **transaction-local** setting is correct and is cleared at commit or rollback, and a connection returned to the pool carries no tenant. **It requires that no code relies on session state.**
+**Direct-connection assumptions, stated so they can be checked [V where read, A where not]:**
+1. Each process owns an application-side pool (`pg.Pool`): `apps/api/src/platform/db.ts` creates **one pool of at most 10 connections per process** (`max: 10`), with `statement_timeout` 10 s and `idle_in_transaction_session_timeout` 10 s [V]. The worker uses the same `createDb`.
+2. The tenant setting is `set_config('app.merchant_id', …, true)` (transaction-local); every `set_config` call found in `apps/api/src` and the migrations passes `true` [V by search]. A direct connection returned to the application pool carries no tenant between transactions because the setting ends at commit or rollback.
+3. No session-level advisory lock is taken in application code (they appear only in tests) [V by search]; session-level `SET`, `LISTEN`/`NOTIFY` and temporary tables were **not searched** [A]; with direct connections they are not unsafe, but they are listed so that **adding a pooler later** cannot silently break them.
+4. **A finding:** `createDb` sets `application_name: 'alphakolect-api'` for **every** process, including the worker [V: `worker.ts` uses `createDb`]. Connections of different runtimes are therefore indistinguishable by `application_name` in `pg_stat_activity` and in logs. P15 proposes a per-runtime name (a P9-area change, plan §17 rule); the identity check below relies on `current_user`, not `application_name`.
 
-**Evidence this lane has [V by search, not by test]:** in `apps/api/src` and the migrations every `set_config(` call that was found passes `true` (transaction-local), and no session-level advisory lock (`pg_advisory_lock`, `pg_try_advisory_lock`) is taken in application code (they appear only in test support). **Not yet checked [A]:** session-level `SET` statements, `LISTEN`/`NOTIFY`, temporary tables, and prepared statements named by the driver; each is incompatible with transaction pooling and each must be searched for and tested before the mode is final. The pooler and mode that are **deployed** are the ones tested (condition 1 of §7.3).
+**Connection limits (a budget, not a measurement):** `max_connections` must exceed the sum of every process's pool maximum, plus the reserved superuser connections, plus operator, monitor and migration connections. With the **current** pool size, N API instances and M worker instances use up to **10 × (N + M)** connections; for example two API instances, one payments runtime and one platform runtime need up to 40, plus about 10 for the migrator, operator, monitor and administrators: a database allowing **at least 60** with `superuser_reserved_connections` set aside. **Per-role limits** (`ALTER ROLE … CONNECTION LIMIT`) are a proposal for `roles.sql` (a P9-area file): `alphakolect_app` 10 × the API instance count, `alphakolect_worker` 10, the platform role 10, the operator role 2, the monitor role 2, the migrator 5, so a runaway runtime cannot starve another. The figures are **illustrative [A]** until the deployment is sized; the rule that per-role limits sum below `max_connections` is the control, and the validator checks it (§V-7).
 
-**Startup identity checks (every process, before it serves or claims anything).** Each refuses to start, naming what is wrong and never a credential, unless **all** hold for its own connection:
-1. `current_user` **and** `session_user` equal the role that runtime expects (API: `alphakolect_app`; payments runtime: `alphakolect_worker`; platform runtime: its role once named);
+**Deployment configuration the first release must have, and the deployment check that asserts "no pooler":**
+- The API's `DATABASE_URL` and the workers' URLs name the **database's own host and port**, over TLS with `verify-full`; no hostname or port of a pooler appears in any environment file, compose file or deploy manifest.
+- The deploy manifest contains **no pooler service** (no pgbouncer, pgpool, RDS Proxy or vendor pooler endpoint). A CI step greps the production and staging manifests and fails if one appears; the production check also compares each URL's host and port to the database endpoint recorded in the manifest.
+- A runtime **supplementary probe** (§7.5 item 7 below): inside one session, two consecutive transactions return the **same** `pg_backend_pid()`; a transaction-mode pooler may return different ones. **Probabilistic**, so it supplements the configuration check and never replaces it.
+- A managed database's **built-in pooler endpoint must not be used** even if the vendor offers it; the manifest records the direct endpoint.
+- Adding a pooler later is a reviewed change that names the mode, reruns P-24 through it, and updates this section.
+
+### 7.5 The startup identity checks (every process, before it serves or claims anything)
+
+Each process refuses to start, naming what is wrong and never a credential, unless **all** hold for its own connection:
+1. `current_user` **and** `session_user` equal the role the runtime expects (API `alphakolect_app`; payments runtime `alphakolect_worker`; platform runtime its role once named; the operator and monitor tools theirs);
 2. the role has **no `BYPASSRLS`** and is not a superuser;
-3. the role **owns no object** (no row in `pg_class`, `pg_proc` or `pg_namespace` with it as owner), so row security cannot be bypassed as an owner;
-4. the role is a member of **no role** and no role is a member of it;
+3. the role **owns no object** (no row in `pg_class`, `pg_proc` or `pg_namespace` owned by it);
+4. the role is a member of **no role**, and no role is a member of it;
 5. the connection is **TLS** where the environment requires it;
-6. for the API, the worker's connection string is **absent** (existing production rule); for a worker, the API's secrets are absent (plan §5.3);
-7. for a connection through a pooler, a **round-trip probe**: inside one transaction the process sets a probe value with `set_config(…, true)`, reads it back, and in the next transaction confirms it is unset.
+6. for the API, the worker's connection string is absent (existing production rule); for a worker, the API's secrets are absent (plan §5.3);
+7. **the no-pooler probe:** two consecutive transactions on one session return the same `pg_backend_pid()`, and a value set with `set_config(…, true)` in the first is unset in the second (the latter proves the setting is transaction-local on this path; the former is the supplementary no-pooler signal).
 
-The checks are tested in CI with a role-attribute mutation (grant `BYPASSRLS`; make the role an owner; connect as the wrong role) and, for item 7, through a pooler container in each mode (statement mode must fail the probe). They are the same controls as plan H-F10 and H-B6.
+These checks are tested in CI with mutations (grant `BYPASSRLS`; make the role an owner; connect as the wrong role) and, for item 7, with a pooler container in each mode, where statement mode must fail. They are the same controls as plan H-F10 and H-B6.
 
 ## 8. Rotation and revocation
 

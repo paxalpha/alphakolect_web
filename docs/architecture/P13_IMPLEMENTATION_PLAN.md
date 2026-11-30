@@ -719,6 +719,8 @@ Added at the reviewer's request (via the parent, 2026-11-28). Principle: **the f
 | D3 | Balance versus settled state | Confused user | Customer view, wallet receipts | Collections recorded but not yet approved (BR-5.6) | Show recorded cash as a saved balance | The API's balances (ledger projections) are shown; "recorded, awaiting approval" is labelled and never added to a balance (P8, P6; labels P13) | Pending amounts shown separately | E: record via the agent API, check the customer balance is unchanged until approval | Run id, head SHA | High / Med: showing unsettled money as saved misleads customers and the owner |
 | D4 | Currency | Bug | Any amount | Contract currency is NGN only | Display with the wrong symbol, or accept a non-NGN value | Currency taken from the field, formatted `NGN` only; an unexpected currency is a visible error, not a guess (P13) | Error state, not a wrong figure | U: unexpected currency throws and renders the error | Run id, head SHA | Med / Low |
 | D5 | Totals and reports | Bug | Dashboards, statements | Long histories | Client sums pages and shows a partial total as the total | No client-side summing of histories; totals only from report operations (P6); pages show "page total" labelled as such (P13) | Total absent until an operation exists | C: tests that totals come from the report response; code review of G2 | Run id, head SHA | Med / Med |
+| D6 | The business's understanding of its money | Bug or ambiguity | Wallet, receipt and billing screens | P10 outcomes exist (proposed) | `awaiting_settlement` shown as a suspension or as insufficient; a restriction shown as pending; `unknown` shown as sufficient | Separate states with separate copy; `unknown` renders as unavailable; the semantics are P10's (P13, P10) | No shared render path; the wrong state cannot appear | C: one render test per state; E after P13.7: one path per state | Run id, head SHA | High / Med: a business told it is suspended for a settlement delay, or told it is fine when it is not |
+| D7 | Confirmed, pending and settled amounts; gross, fee, net | Bug | Wallet, receipt, statement screens | The API supplies the figures separately | The page derives a fee as gross minus net, merges amounts into one balance, labels confirmed money available, renders an absent fee as zero | Display-only; no arithmetic (lint); absent shows "not stated", stated zero shows zero (P13); the API supplies and calculates (P9, P10; D-09, X-16) | Field omitted, never guessed | U and C: absent versus zero for each amount; lint test | Run id, head SHA | High / Med: users act on what they see (the web side of the fee defect, §14.1) |
 
 ### 16.6 E. Contract drift and unexpected responses
 
@@ -853,6 +855,30 @@ Decision D-05: P10 owns the semantics and publishes a classification by operatio
 | Screens: the subscription landing page, the redirect, the banner | Not built | Gated (P13.7); the map's exit item "suspension redirect" stays open |
 
 Until then the web: shows no suspended state, writes no suspension code, treats any unexpected 403 as an ordinary refusal (§17.4), and adds nothing to any manifest entry about suspension. When P10 publishes, the web follows the table exactly: an operation classified "allowed while suspended" is not hidden by the web, and one classified restricted is shown as restricted from the API's refusal, not from a client flag. A missing classification fails closed: the web shows the operation as unavailable and the lane raises it with P10. The middleware never decides suspension (§5.5).
+
+### 17.6 States the UI must not collapse, and amounts it only displays
+
+Added in revision 5 (reviewer's third verdict, `CROSS_PHASE_DECISIONS.md` §14.3, X-08 to X-10, §14.1, §14.2). All of it is **proposed by P9 and P10 and unapproved**; nothing is built on it (R-2, §20.2). It fixes how the web will treat it when it is merged.
+
+**Different states, different screens.** These look alike to a developer and mean different things to a business owner; the web never maps one to another.
+
+| State | What it means (source, proposed) | What the user sees | Never |
+|---|---|---|---|
+| **Billing restriction** (suspension) | P10's restriction outcome for an operation, per the approved classification table (S11, R-2). The authority is the tenancy status (P4) | The restriction page or message the table dictates, with the amount owed (G4) and the next step | Shown for `awaiting_settlement`, `unknown` or a provider outage |
+| **`awaiting_settlement`** | Money is confirmed in the ledger but not yet settled; P10 waits and **never suspends** for it | The **pending** state of §17.2, with an age if the API supplies one | Called a suspension, an unpaid invoice, or "insufficient" |
+| **`insufficient`** | The business's settled money does not cover the charge | The billing message from the approved table (a restriction path) | Shown while settlement is merely pending |
+| **`unknown`** | The settled-share question could not be answered; P10 fails closed and never treats it as sufficient | The **unavailable** state of §17.2 | Shown as sufficient, paid, or suspended |
+| **Restricted operation** (the restriction outcome of a single operation, S5 money movements rechecked in their own transaction) | The API refuses this operation for this business now | The refusal text for that operation; the rest of the page stays usable per the table | Shown as an authorization failure (403 `FORBIDDEN`) or hidden by a client flag |
+
+**Different amounts, supplied and only displayed.** The API (P9, P10) supplies **confirmed** money (in the ledger), **pending-settlement** money, and **settled** money, and a gross, a fee and a net where the books record them (§14.2 proposes `gross_minor` and `fee_minor` beside the net; a reporting-lag amount, T, is the platform's). They are different quantities, and:
+
+1. The web shows each as its own labelled value, **exactly as the API returned it**, in its own place. It never sums them, subtracts them, merges them into one "balance", or derives one from another (a fee as gross minus net; a settled figure as confirmed minus pending).
+2. It never labels confirmed or pending money "available". Only the figure the API names as available or settled carries that word.
+3. **The web never calculates a fee, a settled share, a charge, a VAT amount, or an amount owed.** Those are the API's; the amount owed on a restriction page is the API's number.
+4. **Absent is not zero.** A field the API does not return is shown as "not stated" or omitted; it is never rendered as `₦0.00`. A fee the API states as zero is shown as zero. This is the web's side of the fee defect ruled critical in §14.1: the web must not repair an ambiguity by guessing.
+5. **None of these fields exists in the contract today** (checked in `packages/contracts/openapi/v1.json` on `main`), so nothing is built; the module reads the merged schema first and shows exactly the fields it has.
+
+Tests when the module starts: one render test per state above showing distinct copy and no shared component path (C); absent versus zero field tests for every amount (U, C); lint forbids arithmetic on money values (§3.3); an end-to-end path per state once P13.6 and P13.7 can run (E). Hostile rows D6 and D7 in §16.5.
 
 ## 18. Cross-phase decisions applied, and pins
 

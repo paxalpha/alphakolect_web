@@ -66,3 +66,10 @@ The phrase "gains one input" in §2 meant **data read inside the function, not a
 - **Jobs** call a separate `tenancy.is_category_blocked(p_merchant_id uuid, p_category text) RETURNS boolean` (`STABLE`, definer, no `PUBLIC`), which `assert_authority` also calls, so the decision logic exists once.
 - **The 49 call sites** each test `<> 'ok'` and refuse `'restricted'` unedited; the scan test of §4 enforces the form.
 - **The race:** a request that passed its check before a restriction committed completes (TA-12); one whose write function re-checks after the commit is refused; the next request is refused. Nothing waits on the restriction row.
+
+## 7. Register §15: the state row and the S5 lock
+
+- **K1 is two tables:** `tenancy.restrictions` (the records) and **`tenancy.restriction_state`** (one row per merchant: `version`, `blocked_categories`), created with the merchant and backfilled. `identity.signup_merchant_owner` is added to K6's list for that.
+- **`assert_authority` and `is_category_blocked` read `restriction_state` without a lock**, as §6 says: this is the admission check. The decision logic is still in one place.
+- **A new interaction:** an S5 money-moving operation takes `FOR SHARE` on its merchant's state row (category 23), after its own locks and before the outbox (27); apply and lift take it `FOR NO KEY UPDATE`. **Authorization still has one decision point**: the lock does not decide, it makes the decision stay true until the operation commits. The reader of the state row remains the one tenancy function; no domain reads it directly except through that function plus the share lock on the same row.
+- **Added tests** (plan rev 9 §23.17): both orders of suspension against an in-flight S5 operation, lift against S5, `assert_authority` not waiting on the lock, the footprints, and a regression test that fails if the share lock is removed.

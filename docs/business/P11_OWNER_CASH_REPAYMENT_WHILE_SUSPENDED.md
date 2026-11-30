@@ -31,6 +31,6 @@ business is suspended; only the cash question is asked here.)
   cash sits with the business unrecorded in between. This follows your Q13 answer exactly.
 - ☐ Not sure
 
-> Answer:
+> Answer: I go with what you recommend best
 
-**Answered by:** ______________________ **Date:** ______________________
+**Answered by:** Mayowa Edward Fadahunsi **Date:** 30th of November, 2026

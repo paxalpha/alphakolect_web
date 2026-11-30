@@ -321,6 +321,8 @@ P15 owns this procedure; P12 owns durable event and delivery deduplication and s
 7. Re-enable in order: the API read-only, the API, the payments runtime, then the platform runtime after step 4. Each step has its check (`/v1/health`, the reconciliation result, the outbox listing).
 8. Record the evidence: times, the gap, what was closed or released and by whom. **A restore that is not recorded is an incident.**
 
+**The operator's part.** Steps 1 to 8 use only the dedicated operator role's functions (matrix §4A.9: `jobs.relay_state`, `relay_hold`, `relay_release`, `reconcile_after_restore`) and the migrator for the database restore itself, a named administrative procedure. **The operator role has no table privilege and no general customer-data access**, so the review of pending rows in step 4 is done through what P12's reconcile functions return (keys, ages, states), not by reading recipient data; P12 must confirm those functions return no recipient addresses.
+
 **Test (CI, plan §21):** a restore of the synthetic dataset that includes pending payment events, an `unknown` order and pending rows of a stand-in outbox table. The test fails if any runtime sends or posts before step 7, or if a pending row is released without the review step. The outbox part waits for P12's schema and its dedupe contract.
 
 ### 8.7 Failover (the standby)

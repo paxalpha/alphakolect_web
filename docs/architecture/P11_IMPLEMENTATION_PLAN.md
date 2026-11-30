@@ -1500,3 +1500,91 @@ branch is rebased). This table **replaces §24.3's**.
 | `docs/architecture/P12_IMPLEMENTATION_PLAN.md` (`feat/p12-platform-services` @ `a16f9f21a7deae446cd1ad51291b43cdc3ce7670`) | `a16f9f21a7deae446cd1ad51291b43cdc3ce7670` (changed since `7c5c4f4`; **not re-read for P11 this revision: the §24.4 reading stands as of `7c5c4f4` only**) |
 | `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` (`feat/p15-infrastructure` @ `82024afa83507a90f94cfd8c532cb8f268fbf334`) | `87f3c33bc664eb2a119ca25963b0214eae3f4e41` (changed since `9d9bb3f`; **not re-read**) |
 
+
+## 26. Revision 11: the last reconciliation round (register §14 at `c0cd988`)
+
+Source: `CROSS_PHASE_DECISIONS.md` §14 at `c0cd9883551546e5e7da66b0322c5d9c3f6b540c` and `CROSS_PHASE_PIN_REGISTER.md` at
+`3050c00f7cd989e69d0cfe8164329e6722394143` (read 2026-11-30/12-01). Docs only. The reviewer's reading of P11 is "strong progress"; what blocks
+P11 in the register is "maturity functions missing from P15, stale pin §25.4".
+
+### 26.1 P12 and P15 re-read; exact paths and last-change commits (supersedes §25.4)
+
+Taken from `git log -1 --format=%H -- <path>` at each tip and cross-checked against the register's table. **All paths below are absent from this branch's tree.**
+
+| Path | Branch @ tip | Last-change commit | Read for P11 |
+|---|---|---|---|
+| `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `feat/p12-platform-services` @ `06840f2081152a331dbe3c93bd367c642c042f46` | `06840f2081152a331dbe3c93bd367c642c042f46` | **yes, now**: categories 20/21 P11; producers: "P11 states no events and is removed"; the §19.7 questions; **its scheduler allow-list does not yet name P11's functions** (§26.3) |
+| `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` | `feat/p15-infrastructure` @ `c742b7d6c6c8af708fb938a8b81c446fe035f9ba` | `260a4c9c806dbf36fb0f7f3f1f70515f91cbbd3d` | **yes, now**: row 5 "**P11 maturity function: MISSING**"; row 41 "a function P11 proposes"; Q-M6 |
+| `docs/architecture/P15_IMPLEMENTATION_PLAN.md` | same | `c742b7d6c6c8af708fb938a8b81c446fe035f9ba` | not read for P11 |
+| `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` | `feat/p10-billing-paystack` @ `3cc3f91f1cc4658b6c978f3338f4906bf86ae669` | `3cc3f91f1cc4658b6c978f3338f4906bf86ae669` | **re-read**: `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date` (`STABLE`) and `util.wat_midnight(p_date date) RETURNS timestamptz` (`IMMUTABLE`) unchanged |
+| `docs/architecture/SUSPENSION_SEMANTICS.md` | same | `f5f897fd0e7ee639ca308570f0eb245844957a1c` | unchanged since §24.3 |
+| `docs/architecture/BILLING_EVENT_REGISTRY.md` | same | `2aa2e7b1e4fde55dd2d02e2bda74098bb30b8c3f` | P11 appears in no event |
+| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` | `feat/p9-paystack` @ `c0cd9883551546e5e7da66b0322c5d9c3f6b540c` | `9284bc63a5bd0a16f32e056bf8f908177e675eea` | **replaces my earlier cited `P9_CROSS_PHASE_CONTRACT.md`** (13f551a; the old path still exists but the register points here): P11 reads no payments object; payouts and customer wallets `not-authorized` |
+| `docs/architecture/P9_PAYOUT_DEPENDENCY_RECORD.md` | same | `3433929f0b7c6df729466fc9af9f6569bacd458b` | unchanged |
+| `docs/architecture/P9_IMPLEMENTATION_PLAN.md` | same | `0225ce97d6df4d61ff5cc2eb1ece1f0cfc702726` | unchanged |
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` | same | `c0cd9883551546e5e7da66b0322c5d9c3f6b540c` | the register's own pin table lists an older commit (`34328b6`); the path has changed since |
+
+### 26.2 The maturity entry points, handed to P15 and P12 as one table (X-07; P15 row 5 and Q-M6)
+
+**`mature_now` and `mature_investment` have different callers and different permission paths.** `mature_investment` is the
+**scheduler path**: it takes no session, checks no permission, and is reachable only through P12's definer scheduler function (its authority
+is that chain); it acts on any tenant's due investment by design, and is harmless because it matures only investments already due, once.
+`mature_now` is the **staff path**: it takes a session, checks `investments.approve` and branch scope inside the database, and acts only on the
+session's own business. The scheduler cannot call `mature_now` (it has no session) and the API role cannot call `mature_investment`.
+
+| | `investments.list_due_maturities(p_limit integer DEFAULT 100)` | `investments.mature_investment(p_investment_id uuid)` | `investments.mature_now(p_session_id uuid, p_investment_id uuid)` | `loans.verify_balances()` |
+|---|---|---|---|---|
+| Returns | `TABLE(investment_id uuid)` | `TABLE(outcome text, entry_id uuid)`; outcomes `ok`, `already_matured`, `not_due`, `not_found` | same | `TABLE` of differences, L-1 to L-6 (§5.9); read only |
+| Owner | migrator role | migrator role | migrator role | migrator role |
+| Security context | `SECURITY DEFINER`, `search_path` pinned, `PUBLIC` revoked | same | same | same |
+| Caller | P12's definer scheduler function (**scheduler path**) | the same scheduler function, once per id (**scheduler path**) | the API's application role, for a staff member's request (**staff command**) | **operator** path (not the scheduler): P15 to place with the operator and monitor rows |
+| Runtime | the platform runtime's scheduler pass | same | the API process | the operator |
+| Direct grant, or definer-only | **definer-only**: EXECUTE to no login role | **definer-only** | **direct EXECUTE to the API role only** (the P8 pattern for session commands) | **operator role only** (P6's `verify_projections` pattern); not to the API or worker roles |
+| Data read | `investments.investments` (`status`, `matures_on`, ids) | the investment; the customer's `2120` and `5300` projections; `util.wat_midnight(matures_on)` | the session, role and branch; then as `mature_investment` | ledger projections; `loans.*` rows; counts only, no names |
+| State changed | none | the investment `active → matured`; one `investment.interest` entry; one activity event (actor columns **NULL**, as P9's workers write) | same, the event naming the staff member | none |
+| Lock categories | none held | **14:NKU** (the `2120` customer and `5300` projections, one sorted call), then **21:NKU** (`SKIP LOCKED`, status re-checked), then `+15`; ends at 15; **no 27** | `2:S`, `A3:NKU`, then as `mature_investment` | share locks on projections, category 14, no write |
+| Positive tests | returns exactly the due, `active` investments, oldest first, in the limit | matures once; a late run posts the same stored amount; a doubled run returns `already_matured`; boundary instants (§21.1 W-4, W-5) | a permitted staff member matures their own due investment | detects a deliberately broken projection (mutation test) |
+| Negative tests | `alphakolect_app` and every worker role cannot call it (`42501`); a not-yet-due investment is absent | not callable by the API role, the worker roles or `PUBLIC`; `not_due` writes nothing; a foreign or missing id: `not_found`; a termination mid-run leaves it `active` | no permission: refused with the best-effort denied event; another business's investment: `not_found`; a not-due investment: `not_due`; the scheduler path cannot reach it | not callable by the API or worker roles |
+
+**What P11 asks of P15** (a request): fill the matrix row 5 and Q-M6 with the first three columns above (names, owner, security, caller,
+grant path); list `mature_now` among the **API role's** grants beyond payments; list `loans.verify_balances` with the operator rows; and note that **no
+login role receives EXECUTE on `list_due_maturities` or `mature_investment`**, so the per-role check's "effective grants equal the approved ones"
+holds for them by being absent. The matrix's own test for definer-only functions (positive through the definer chain, negative direct) is the one stated in the table.
+
+### 26.3 P12's scheduler allow-list: not yet naming P11; P12 is asked
+
+At `06840f2` P12's plan says: producers are P12, P10 and P9, **"P11 states no events and is removed"**; the nightly projection checks and the due-reminder read
+are "recorded as requests, **neither accepted here**… P12 has not agreed to either"; and its scheduler is `jobs.schedules` rows whose tasks are
+"narrow functions". **I found no allow-list in P12's plan that names `investments.list_due_maturities` or `investments.mature_investment`.** So this is
+**not confirmed**. A request to P12 (R1 to R6 of §25.1, restated): add to the scheduler's allow-list, as a task, *"call `investments.list_due_maturities`, then
+`investments.mature_investment` per id, once per WAT day"*; accept or refuse the nightly `loans.verify_balances` (which §13 calls "P12's obligation": it is **not** a
+scheduler task under the matrix as written, and P11 now proposes it as an **operator** function instead, §26.2); state that due reminders stay off until §26.5.
+P11 has sent this request to the P12 and P15 sessions (not an acceptance).
+
+### 26.4 The first slice and what it waits for (X-13; unchanged, restated)
+
+The slice of §25.2 stands: **no Q4, no payout.** What needs **P6's shared arithmetic** (X-16): the terms' interest, the instalment split, recognition on
+repayment, therefore slice items 4 to 6 and 9's interest. What needs **P10's `util.wat_date` and `util.wat_midnight`** on the integration base: every due date, the
+overdue read, the maturity test, the repayment cutoff, the effective date — therefore items 4 to 9. What needs **neither** (and can start once authorized):
+items 1 to 3 (contracts, tables, products, applications, rejection and cancellation, state machine, reads' shapes) and the tenancy, authorization and
+isolation matrices over them.
+
+### 26.5 Cash repayment while suspended; and notifications
+
+- **Cash repayment while a business is suspended:** the **strict default stands** (S5, refused) until the owner answers
+  `docs/business/P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md`, which is unanswered (§24.1). Q4 stays isolated and unanswered (§22.2, §25.2).
+- **Notifications:** **P11 stays off the producer list.** It defines no event. To become a producer it must fully state each event — name, version, producing
+  function, dedupe key, sequence rule, lock footprint ending at outbox category 27, scheduler entry and delivery policy — as a separate reviewed revision. Candidate events
+  (`loans.instalment_overdue`, `investments.matured`) are **named here only so nobody invents them**; none is specified.
+
+### 26.6 What I found myself on a whole re-read (not listed by the reviewer), all fixed in this revision
+
+| # | Finding | Fix |
+|---|---|---|
+| F-1 | The old function name `investments.mature_due` (a batch) and "run by the worker under a granted role" survived in §8.3, §8.4, §9.3, §18, §19 F1, §20.2 and §21.1 after §25.1 replaced it | renamed everywhere it was live; the history is left marked "superseded" |
+| F-2 | §25.1 said the scheduler's activity event names `system:scheduler`; **no such column exists**: P9's worker functions write the actor columns NULL | corrected to NULL (§26.2) |
+| F-3 | §13 and §11 called the nightly `loans.verify_balances` "P12's obligation", but P12 has not accepted it and the matrix does not let the platform runtime call it | re-assigned to an **operator** function, to P15's operator row (§26.2, §26.3) |
+| F-4 | §19 F1 still tested a grant the plan no longer gives | rewritten as the per-role "no EXECUTE" assertion |
+| F-5 | My pins cited `P9_CROSS_PHASE_CONTRACT.md`; the register points to `P9_DEPENDENCY_CONTRACT.md` | §26.1 |
+| F-6 | §25.4 claimed two documents "not re-read" | re-read; §26.1 |
+

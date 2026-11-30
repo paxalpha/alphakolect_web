@@ -1238,7 +1238,7 @@ Superseding §5's field names and the sequence rule. **One contract, P12's eight
 
 | # | Change | Owner phase | What must be approved |
 |---|---|---|---|
-| K1 | the restriction table (columns, RLS, grants, category 23) | P4 (tenancy) | a new authoritative record in the tenancy domain, and that billing is an issuing authority of type `billing` |
+| K1 | the restriction records table and the per-merchant `tenancy.restriction_state` row (columns, RLS, grants, category 23; created with the merchant and backfilled) (§23.17) | P4 (tenancy) | a new authoritative record in the tenancy domain, and that billing is an issuing authority of type `billing` |
 | K2 | `tenancy.apply_restriction` | P4 | a writer callable only by an issuing authority's own definer function |
 | K3 | `tenancy.lift_restriction` | P4 | the same, for lifting |
 | K4 | `assert_authority` returns the new outcome `restricted`, same signature, no overload (`P10_RESTRICTION_COMPATIBILITY.md` §6); and the job-side `is_category_blocked` | P5 (authorization) | one new return value; all 49 call sites unchanged because each tests `<> 'ok'`; one decision function with two call shapes |

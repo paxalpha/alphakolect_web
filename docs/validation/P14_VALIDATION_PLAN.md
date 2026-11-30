@@ -4,7 +4,7 @@
 **Base:** `main` at `031e4db138c6955d16a17b27998c5dc54a26eb10`. **Status of this document:** a plan. No code, no test and no
 production action exists or is authorized. It goes to the independent reviewer first.
 
-**Also in this folder:** `PHASE_EVIDENCE_MAP.md` (evidence needed from P5 to P15, dependency kinds, integration strategy) and `HOSTILE_VALIDATION_STRATEGY.md` (consolidated hostile validation; WP-9).
+**Also in this folder:** `PHASE_EVIDENCE_MAP.md` (evidence needed from P5 to P15, dependency kinds, integration strategy); `HOSTILE_VALIDATION_STRATEGY.md` and `CROSS_PHASE_PAIR_REGISTER.md` (consolidated hostile validation by boundary pair, H-01 to H-39, classification; WP-9); `FINANCIAL_INVARIANT_CHECK.md` (the eight-point end-to-end check and the journey map); `EXECUTABLE_TESTS.md` and `X_ACTION_TESTS.md` (test specifications: manifest, no-pooler, P-25, the S5 race, gross-fee-net, reporting-lag, settled-share, outbox, F-1, F-2); `P25_CLOSURE_PLAN.md`, `P22_CLOSURE_PLAN.md`, `P24_CLOSURE_PLAN.md` (closure **plans**, with **no** closure evidence); `BUSINESS_RULE_WALLET_WORDING.md` (owner confirmation pending); `LEGACY_ROUTE_APPENDIX.md`; `DEPENDENCY_PINS_BY_PATH.md` (what P14 relies on; the pins are in the parent's register); `evidence/p25-lock-analysis/` (the original failing logs).
 
 **Companion documents in this folder** (each is a separate commit; the order below is the reading order):
 
@@ -98,8 +98,8 @@ moves; the matrix cites the commit beside every provider-specific row.
 | Security review | 12 review items startable against `main`; 14 adversary cases written; final acceptance waits for P10 to P13 and P15 |
 | Integration | 16 journeys; J-01 to J-10 can run on `main` with the fake provider; J-11 to J-16 wait |
 | UAT | 17 scripts designed; S-01 to S-11 and S-17 can be dry-run now; nothing can be signed until features and a staging environment exist |
-| Problems found | 20 recorded (`PROBLEMS_LOG.md`): 6 contradictions between documents, 4 stale assumptions, 7 gaps, 3 risks |
-| Owner questions | 11 on `docs/business/P14_OWNER_UAT.md`, each with a suggestion; none answered |
+| Problems found | 29 numbered problems (P-01 to P-29) and two financial defects (F-1 critical, F-2 high) recorded in `PROBLEMS_LOG.md`; **three blockers kept at its top: P-25 (open until root cause, fix and regression evidence), P-22, P-24**, each with a closure plan and no closure evidence |
+| Owner questions | 11 on `docs/business/P14_OWNER_UAT.md`, each with a suggestion; none answered. Other lanes' forms: answered, ambiguous or unanswered as listed in matrix §6; an unanswered form is never called confirmed |
 
 
 ## 5. Work packages and acceptance criteria
@@ -118,6 +118,8 @@ the reviewer approves this plan and the project lead authorizes implementation**
 | **WP-7** Re-verification at each merge | When P9 (Paystack), P10, P11, P12, P13 or P15 merges: re-pin, re-read CI, re-run the matrix check, update the parity DEFERRED rows, re-open the affected security items and journeys | Each upstream merge | (a) after each merge a dated entry in a validation log with the new pin; (b) no row cites a file that no longer exists; (c) newly built rules move from NOT BUILT to a real status |
 | **WP-8** Final validation report | The matrix, the parity inventory, the findings register, the integration and UAT results, and the release gates, in one report | P10 to P13 and P15 merged; UAT signed | The exit criterion of the map (every BR-x.y covered, owner signed UAT) is met **and** the report states that production release is blocked until each open release gate has a record from its owner |
 | **WP-9** Hostile validation | The consolidated strategy in `HOSTILE_VALIDATION_STRATEGY.md`: complete the 12-field form for H-11 to H-24, adversarially review every phase plan P5 to P15, then write the combined hostile tests | Design: read-only. Tests: plan approved and authorized; WP-3, WP-5 harness | (a) each phase has a hostile section P14 has read; (b) every High or Critical scenario has a CI test on a named SHA; (c) every failure is a finding, none weakened or skipped; (d) residual risk per scenario; closure gates G-1 to G-8 met |
+
+| **WP-10** Closure evidence for P-25, P-22, P-24 | Execute the closure plans after approval: the diagnostics, the reproduction, the manifest validator, the deployment check, with the sabotage runs | Plan approved and authorized; the manifest (P15) | Each closure plan's evidence list met, **and recorded as evidence with run ids**; until then each is OPEN and no document says otherwise |
 
 **Order.** WP-3, WP-1, WP-2 and WP-4 are read-only and can start the moment the plan is approved. WP-6's drafting can start
 beside them; its dry run and WP-5 need code authorization. WP-7 runs from the first upstream merge to the end. WP-8 is last.

@@ -1,5 +1,7 @@
 # Consolidated hostile-validation strategy
 
+**Pins:** the SHAs below are historical; the governing pins are in `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`.
+
 **Status:** draft for the independent reviewer and the parent's cross-phase architecture review. **Pins:** `main`
 `031e4db138c6955d16a17b27998c5dc54a26eb10`; `feat/p9-paystack` `7a80448022bd88d4c34d99645b4066f0b18aaf9d`; other lanes as in plan §6.
 **No test, tool or script is written or run by this document.** It defines what will be attacked, how, and what counts as proof.

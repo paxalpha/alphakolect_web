@@ -1,6 +1,6 @@
 # Security review plan
 
-**Status:** draft for the independent reviewer. **Pins:** `main` `031e4db`; P9 Paystack revision `feat/p9-paystack` `7a80448`.
+**Status:** draft for the independent reviewer. **Pins:** the SHAs in this file's header are historical; the governing pins are in `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`. The pooler item (P-24) is replaced by the no-pooler decision and `P24_CLOSURE_PLAN.md`; the worker-role item by `P22_CLOSURE_PLAN.md`. **Pins:** `main` `031e4db`; P9 Paystack revision `feat/p9-paystack` `7a80448`.
 **What this is:** how the system's security is reviewed in P14, what can start now, and what has to exist before the review can
 finish. **What this is not:** a finding list. No finding is claimed here; the items below are things to look at, with the
 evidence that already exists. Nothing is run against production, with a live key, or against any system the project does not own.

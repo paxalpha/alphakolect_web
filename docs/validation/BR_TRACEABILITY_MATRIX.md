@@ -126,7 +126,7 @@ Depth **B** rows were read in full for this pass; all others are **T**. Test fil
 | 12.2 | Businesses are told in advance of new features and price changes | PROC | PROCESS | None yet | - | A communication process; the announcements feature is P12. Needs an owner-defined process |
 | 12.3 | Any promise to a business is written down and honoured | PROC | PROCESS | None | - | A business process; no software evidence |
 | T1 | Money can move between virtual accounts | EXT | EXTERNAL **REWORDING** | Owner's note: "between virtual and normal bank accounts"; P9 §16.2: Paystack has no transfer between accounts | - | The answer on the form is moot after the provider change; see P-01 |
-| T2 | How the provider tells us money arrived and how we verify it | EXT | COVERED (test mode) | db: `payments.test.ts` "provider events (TA-8; the forged and the replayed)"; api: `payments/transactpay-provider.test.ts`; Paystack: signature on the exact bytes, then confirmed (P9 §16.3) | T | **TransactPay on `main`; Paystack on PR #13**. The real deposit through the provider is a SANDBOX/PROD item, not yet observed (P9 §16.4 condition 1) |
+| T2 | How the provider tells us money arrived and how we verify it | EXT | PARTIAL | db: `payments.test.ts` "provider events (TA-8; the forged and the replayed)"; api: `payments/transactpay-provider.test.ts`; Paystack: signature on the exact bytes, then confirmed (P9 §16.3) | T | **TransactPay on `main`; Paystack on PR #13**. **Downgraded from COVERED:** the tests that cover forged and replayed events are real, but on the Paystack path a missing fee is read as zero and credited (**F-1**, critical), so "verified and credited correctly" is not shown; the P9 adapter acceptance is conditional on the correction. The real deposit through the provider is a SANDBOX/PROD item, not yet observed (P9 §16.4 condition 1) |
 | T3 | Virtual account cost; can unused ones be closed | EXT | EXTERNAL | P9-34: the DVA fee is modelled at the published 1% (capped ₦300), unconfirmed | - | Awaits Paystack's reply (sent 28 November 2026) |
 
 ## 4. Summary of the first pass
@@ -135,8 +135,8 @@ Counted from the table above by a script that read the Status column (50 rows):
 
 | Status | Rows | Which |
 |---|---|---|
-| COVERED | 18 | 2.1, 2.2, 2.3, 3.1, 4.3, 5.1, 5.2, 5.3, 6.1, 6.2, 7.1, 7.3, 7.4, 10.6b, 11.1, 11.3, 11.4, and T2 (test mode only) |
-| PARTIAL | 8 | 3.0, 4.1, 4.4, 5.5, 5.6, 7.2, 9.1, 11.2 |
+| COVERED | 17 | 2.1, 2.2, 2.3, 3.1, 4.3, 5.1, 5.2, 5.3, 6.1, 6.2, 7.1, 7.3, 7.4, 10.6b, 11.1, 11.3, 11.4 |
+| PARTIAL | 9 | 3.0, 4.1, 4.4, 5.5, 5.6, 7.2, 9.1, 11.2, T2 (F-1) |
 | GAP | 1 | 4.5 (a negative test, due when P8b lands) |
 | NOT BUILT | 12 | 1.3, 2.5, 5.4, 8.1, 8.2, 8.3, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6a |
 | EXTERNAL | 4 | 2.4, 4.2, T1, T3 |
@@ -145,7 +145,7 @@ Counted from the table above by a script that read the Status column (50 rows):
 
 **What this does and does not say.**
 
-- **18 COVERED is implementation evidence at title depth.** Only five of them (2.3, 5.3, 6.1, 7.3, 7.4) had their test body read
+- **17 COVERED is implementation evidence at title depth.** Only five of them (2.3, 5.3, 6.1, 7.3, 7.4) had their test body read
   in this pass. The rest are COVERED on the strength of a title that matches the rule; WP-2 reads each body and either confirms
   or downgrades the row.
 - **Billing (10.1 to 10.6a, 2.5, 1.3) and loans (8.x) are entirely unbuilt**, which is 11 of the 12 NOT BUILT rows. Of the

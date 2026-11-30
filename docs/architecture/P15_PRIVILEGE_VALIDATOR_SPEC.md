@@ -37,7 +37,7 @@ For every identity:
 | 9 | **Default privileges** | `pg_default_acl` holds the migrator's `REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` effect | any default-privilege entry that would grant on a **future** object to a login role or PUBLIC |
 | 10 | **Function properties** | owner migrator; `SECURITY DEFINER` where the manifest says so; **`search_path` pinned** on every definer function (`proconfig`); volatility as stated | a definer function without a pinned `search_path` (a privilege-escalation path); a function whose owner is not the migrator; a function the manifest lists as `invoker` that is `definer` |
 | 11 | **Row security** | RLS enabled on every tenant table (the existing catalogue guard's list) | a table the manifest marks tenant-scoped with RLS disabled; the app role owning a table (which would bypass RLS) |
-| 13 | **The scheduler allow-list table** (register §16.2) | the table P12 names exists, is owned by the migrator, and its rows equal the manifest's list; every `destructive` row has a non-null bound per run and a stated gate | any login role with INSERT, UPDATE, DELETE or TRUNCATE on it; a task in the table that is not in the manifest, or a manifest task missing from the table; a destructive row with no bound or no gate; `jobs.run_scheduled_task` containing a task reference not backed by a row |
+| 13 | **The scheduler allow-list table `jobs.task_catalog`** (register §16.2; P12 `18e2268` §20.5) | the table exists, is owned by the migrator, and its rows equal the manifest's list; every `destructive` row has a non-null bound per run and a stated gate | any login role with INSERT, UPDATE, DELETE or TRUNCATE on it; a destructive row whose bound, gate or counted-deletion flag is missing (P12's check constraint is **not** relied on: the validator reads the rows); a task in the table that is not in the manifest, or a manifest task missing from the table; a destructive row with no bound or no gate; `jobs.run_scheduled_task` containing a task reference not backed by a row |
 | 14 | **Connection labels** (register §16) | `pg_stat_activity` sessions of each login role carry the `application_name` the manifest assigns | a session whose `application_name` belongs to another role's row, or no label; a login role with a session and no manifest row (the label is **not** a security control, `current_user` is) |
 | 12 | **Connection limits** | `rolconnlimit` as the manifest proposes, once adopted | a role with no limit where one is required; limits that sum above `max_connections` (V-7) |
 
@@ -89,6 +89,8 @@ Each of the **ten mutations** of matrix §7.2 is applied to a clean, migrated, b
 ## V-11. What it does not prove
 
 That a function's *body* behaves correctly; that a granted function does not return more data than intended; that secrets are separated at runtime (plan §5 and the I2 job do that); that the application uses its role (the startup identity checks, matrix §7.5, do that); or that the deployed database is the one the manifest describes **unless** P14 runs it there. It proves the **privilege surface** is exactly the reviewed one, which is the claim the reviewer asked to make executable.
+
+**This is still a specification.** No script, query file, CI job or migration exists for the validator; the manifest is checked against the migrations by job I3b, **also unbuilt**. Both are built only after the plan is approved.
 
 ## V-12. Dependencies and ownership
 

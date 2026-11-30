@@ -762,7 +762,7 @@ No (b) dependency needs a merge or a wait that the branch structure does not alr
 ### 21.2 What P10 owns
 
 - **Schema `billing` (new, wholly P10's):** tables `settings`, `switch_history`, `merchant_billing`, `periods` (view `invoices`), `charge_attempts`, `price_lists`, `price_tiers`, `custom_prices`, `exemption_history`, `lifecycle_history`, `release_approvals`; functions `run_business`, `settle_merchant`, `pay_now`, `record_fault`, `reverse_charge`, `release_hold`, `set_enabled`, the exemption, price and approval functions, `verify_charges`, and the reads. Lock category 19.
-- **Shared objects P10 extends:** the permission catalog (flag `allowed_while_suspended`), the platform chart (a VAT-payable account and a template, unused until a treatment is recorded) and, if §11.2 stays, a merchant chart account and templates for payout charges. **Chart and template rows belong to the ledger's owner (P6); P10 adds rows by forward migration and asks that other lanes' chart migrations be ordered with it.**
+- **Shared objects P10 extends:** the permission catalog (the operation-category column of K5), the platform chart (a VAT-payable account and a template, unused until a treatment is recorded) and, if §11.2 stays, a merchant chart account and templates for payout charges. **Chart and template rows belong to the ledger's owner (P6); P10 adds rows by forward migration and asks that other lanes' chart migrations be ordered with it.**
 - **Modified functions (P3, P4, P5):** listed in §15.2.
 - **Not owned and not touched:** everything in `payments` and the Paystack adapter.
 

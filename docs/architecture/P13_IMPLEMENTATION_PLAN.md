@@ -58,13 +58,13 @@ The legacy UI is the most valuable carried-over asset (map §2): screens are por
 | Merchant: tenancy | `branchManagement`, `staffManagement`, `components/EditStaffModal`, `settings` | `(merchant)/branches`, `/team`, `/roles`, `/settings` | Ready (P4, P5) |
 | Merchant: agents | `agents`, `view-agent`, `view-agent/[id]` | `(merchant)/agents` | Ready as membership management; "last activity" (BR-10.6a) to be verified against the member schema |
 | Merchant: customers | `customer`, `dashboard/customer/[id]` | `(merchant)/customers`, `/customers/[id]` | Ready (P7) for the customer and savings parts; Live wallet part gated (P9) |
-| Merchant: savings | `package/**`, `collection/**`, `components/{Single,Bulk}CollectionForm` | `(merchant)/packages`, `/collections`, `/remittances`, customer withdrawal | Ready for packages, enrolment, collections list/cancel, remittances, withdrawals (P8); **merchant-side recording has no endpoint** (§6.3, G1) |
+| Merchant: savings | `package/**`, `collection/**`, `components/{Single,Bulk}CollectionForm` | `(merchant)/packages`, `/collections`, `/remittances`, customer withdrawal | Ready for packages, enrolment, collections list/cancel, remittances, withdrawals (P8); **merchant-side recording is not ported: owner decision OD-2, agents record and the web approves; G1 withdrawn** |
 | Merchant: ledger and accounting | `accounting/**` | `(merchant)/accounting/*` | Ready (P6) |
 | Merchant: dashboard home | `dashboard/page.tsx` | `(merchant)/` | **No aggregate endpoint** (§6.3, G2): waits |
 | Merchant: wallet | `wallet` | `(merchant)/wallet` | Endpoints in `main`; P9 open; gated (§6.2) |
 | Merchant: subscription | `subscription` | `(merchant)/subscription` | Waits for P10 |
 | Merchant: loans, investments | `loan/**`, `investment/**`, `src/components/Investment*Form` | `(merchant)/loans`, `/investments` | Waits for P11 |
-| Merchant: charges | `charges` | none yet | Map says re-scope before porting (owner question Q3) |
+| Merchant: charges | `charges` | none | **Not ported: owner decision OD-1 (30 November 2026), package fees cover it** |
 | Platform shell | `admin/layout`, `admin/dashboard/layout`, `components/admin/*`, `admin/utilis/sidebarmenuitems`, `admin/global2.css` | `(platform)/layout` | Ready |
 | Platform: merchants, staff, audit | `merchants/**`, `staffs`, `auditlogs`, `components/tables/{merchants,Staff,auditslogs}` | `(platform)/merchants`, `/staff`, `/audit` | Ready (P4, P5) |
 | Platform: payments views | `transactions`, `components/tables/transactions` | `(platform)/payments` | Endpoints in `main` (findings, unmatched, wallets); P9 open; gated |
@@ -138,12 +138,13 @@ apps/web/
 3. Modules import the design system and `src/api`/`src/session`, never each other's internals; shared pieces go to `components/` or `src/lib/`.
 4. No import from `legacy/`. Porting copies the file (§2.3).
 5. No reference to a `process.env` value outside `src/env.ts`.
+6. No export, print, download or clipboard feature (owner decision OD-5): lint forbids `window.print`, `URL.createObjectURL`, `navigator.clipboard`, `<a download>` and Blob construction in `src/`, with a test that proves each fires.
 
 ## 4. Design system and routing
 
 ### 4.1 Design system
 
-- **Tokens first.** Colours, type scale, spacing, radius, shadow and motion are CSS variables in one `globals.css`, light and dark. They are extracted from the legacy stylesheets (`globals.css`, `global.css`, `admin/global2.css`, `tailwind.config.js`) by reading the values actually used, not by redrawing the interface. The look the owner knows is the baseline; any visual change is listed in the port ledger and shown to the owner before it ships (question Q8).
+- **Tokens first.** Colours, type scale, spacing, radius, shadow and motion are CSS variables in one `globals.css`, light and dark. They are extracted from the legacy stylesheets (`globals.css`, `global.css`, `admin/global2.css`, `tailwind.config.js`) by reading the values actually used, not by redrawing the interface. The look the owner knows is the baseline; any visual change is listed in the port ledger and shown to the owner before it ships (owner decision OD-4).
 - **One kit, two shells.** The kit (`components/ui`): button (loading state replaces `LoadingButton`), input, select (ported from `src/components/ui/select.tsx`), checkbox, switch, textarea, phone input (the legacy `react-phone-input-2` use is replaced or wrapped), money input (decimal string, kobo-safe), date input, modal, drawer, toast, tabs, table with cursor pagination, badge/status chip, empty state, error state, skeleton, confirm dialog with reason field (for deactivations and reversals that require a reason). Two shells: merchant and platform, visually related, differently labelled; the legacy merchant and admin layouts become these.
 - **States are part of the component.** Every data component has loading, empty, error (by envelope code) and forbidden variants, so a screen cannot ship with only the happy path.
 - **Accessibility floor.** Keyboard operable, visible focus, labelled controls, error text associated with fields, colour contrast AA, reduced-motion respected, dialogs trap focus. Checked by axe in component tests and in Playwright (§8).
@@ -257,7 +258,7 @@ Rule (lane document): a screen is never built against an assumed API. "Ready" me
 
 | Id | Need | Owner | Effect if it never comes |
 |---|---|---|---|
-| G1 | A merchant-side collection recording operation (map §2.3: "recording kept for staff with permission; channel = cash; idempotency key per submission"). Only `POST /v1/agent/collections` (bearer, mobile) exists | P8 (or a lead decision to drop it) | `SingleCollectionForm`/`BulkCollectionForm` are not ported; the web approves collections that agents recorded |
+| G1 | ~~A merchant-side collection recording operation~~ **Withdrawn: owner decision OD-2 (30 November 2026): agents record on the phone, the web only approves** | none | The forms are not ported; no request is made to P8 |
 | G2 | Aggregate dashboard figures for merchant and platform home pages (map §2.3: "Stats from API aggregates, no JS summing") | P6/P8, platform reporting | Home pages show navigation and the reports that exist (trial balance, P&L); no summary cards |
 | G3 | Public pricing tiers (BR-10.2) | P10 | `/pricing` stays out of the build |
 | G4 | How the web learns a merchant is suspended (BR-10.4) and the amount owed | P10 | No suspension screen or redirect |
@@ -299,7 +300,7 @@ Login CSRF is handled by the API (JSON-only login, ADR-14 login-CSRF rule). The 
 - Headers: `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` (and `no-referrer` on pages that carry a token in the URL), `Permissions-Policy` denying camera/microphone/geolocation, `Cross-Origin-Opener-Policy: same-origin`.
 - Token pages (verify, reset, setup, invitation) set `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, and strip the token from the URL on load.
 - No `dangerouslySetInnerHTML`; user-supplied text is rendered as text (customer names, business names, ledger narratives, audit details). Help articles are static content in the repo.
-- Downloads and uploads: none in P13 until P12 (documents, signed URLs). Reports are shown on screen; CSV export, if the owner wants it, is a later decision (Q10).
+- Downloads and uploads: none in P13 until P12 (documents, signed URLs). Reports are shown on screen; CSV, PDF and print export are **not in the first release** (owner decision OD-5, 30 November 2026).
 - Dependencies: exact pins, `pnpm install --frozen-lockfile`, the existing allow-list for install scripts; a dependency audit step is part of the web job (§8).
 
 ### 7.5 What the web refuses to do by design
@@ -316,7 +317,7 @@ Login CSRF is handled by the API (JSON-only login, ADR-14 login-CSRF rule). The 
 
 ### 7.6 Privacy
 
-Customer personal data appears only where the API returned it for the caller's permission. It is never put in a URL, a query string, an analytics event, a client-side log or an error report. Anonymised customers are rendered as the API returns them. Table exports, copy-to-clipboard of personal data and "print" views are out until the owner decides (Q10).
+Customer personal data appears only where the API returned it for the caller's permission. It is never put in a URL, a query string, an analytics event, a client-side log or an error report. Anonymised customers are rendered as the API returns them. Table exports, copy-to-clipboard of personal data and "print" views are **out of the first release** (owner decision OD-5, 30 November 2026): no control for them is built.
 
 ### 7.7 Gated switches
 
@@ -356,7 +357,7 @@ Mocks are typed from the generated `paths`, so a spec change that matters breaks
 - Services: PostgreSQL 16 (as `ci.yml`), Mailpit (`axllent/mailpit`, pinned by digest) as the SMTP sink for the API's existing SMTP adapter; the API and the web are started from their production builds; Playwright waits on `/v1/health` and the web's root.
 - **No new API behaviour is needed**: the verification, reset and setup links are read from Mailpit's HTTP API. All credentials are CI-only values defined in the workflow file; none is a real secret.
 - Test data is created through the application: signup, the bootstrap CLI for the first super admin, invitations, and the public agent sign-in for setup. The tests never write to the database directly and never use the `FakeProvider` outside what the API wires itself.
-- Browsers: Chromium only. `__Secure-` cookies are accepted on `http://localhost` by Chromium; WebKit's treatment differs, so cross-browser runs are a later decision (Q11), not an assumption.
+- **Browsers (owner decision OD-3: current Chrome, Edge, Safari and Firefox).** Playwright runs the core journeys (every audience's sign-in, one path per module, the hostile security rows) on **Chromium, Firefox and WebKit**; Edge is Chromium and is covered by the Chromium project, with one channel run of the sign-in path on `msedge`. `__Secure-` cookies are accepted on `http://localhost` by Chromium, but WebKit treats them differently, so the end-to-end job serves the web and API over HTTPS with a certificate generated inside the job (CI-only, never stored), proven by a spike in P13.2 before the auth screens depend on it. If the spike fails, that is a finding and a question to the lead, not a reason to drop WebKit. Viewports: 360 px for the merchant dashboard and 768 px for the platform console are asserted in component and end-to-end layout tests (no horizontal scroll, controls reachable).
 - Artifacts: Playwright traces, screenshots and the HTML report are uploaded on failure only. Traces must contain no real data; the data is synthetic.
 - Runs are serial per spec file with unique data per test (a run id in emails and business names) so retries do not collide.
 
@@ -484,7 +485,7 @@ P13 is closed in this order, and this lane signs off nothing of its own:
 1. **Technical completion.** The §9.4 items hold on the final head, with CI read on that exact SHA: all three existing checks plus `web-e2e`, quoted by run id. Every module is built and accepted, or recorded "deferred, not done" with its blocker.
 2. **Evidence pack** for the reviewer, in `docs/architecture/evidence/`: the port ledger, the operation manifest, the CI run ids, the security self-review, the accessibility results, and a list of every deviation from this plan with the reason.
 3. **The independent reviewer** gives a verdict on the final head. The lane never approves its own work (standing rule); the reviewer's approval is recorded here with date and head.
-4. **The project lead** records closure. Owner-visible changes (§4.1, Q8) have been shown to the owner.
+4. **The project lead** records closure. Every module was shown to the owner before it went out (OD-4, M9), and any visual change was listed and approved (§4.1).
 5. **Technical completion is not release.** A phase can be technically complete while its release stays blocked by an external approval; the record says which. For P13 the blockers outside this lane are: P9's live-money gates (provider contract confirmations, OPEN-12 for customer Live wallets), P10's go-live decisions, and P15's hosting. None of them is a reason to hold P13's technical closure, and none is bypassed by it: with those gates shut, the corresponding screens are not shipped.
 6. **Interim closure of the ready modules** (P13.1 to P13.5) is allowed only if the lead decides to split the phase (Q1); otherwise P13 stays open until P13.6 to P13.9 are built, so the map's "complete user journeys" is not claimed early.
 
@@ -499,7 +500,7 @@ Found while reading; none was waiting to be told. Each has an owner and what hap
 | # | Finding | Evidence | Consequence and handling |
 |---|---|---|---|
 | N1 | **Remittance "approve / reject / partial" (map §2.3, OPEN-4) does not match the contract.** There is no approve, reject or partial operation. Approval **is** `createRemittance` (the remittance object holds `approvedByMembershipId` and "an agent's cash, approved for the collections it covers"); rejection is `cancelCollection` (before approval, with a reason, P8 Q6) | `savings.ts` Remittance schema; operations list | The screens follow the contract: select recorded collections → approve as a remittance; cancel the ones not accepted. The map wording is updated in the port ledger, not in the code. The exit item "collection → remittance → approval" is read as in §8.2 |
-| N2 | **Merchant-side collection recording has no endpoint** (G1). Map §2.3 keeps `SingleCollectionForm` and `BulkCollectionForm` "for staff with permission" | operations list: only `POST /v1/agent/collections` (bearer) | Not ported until the lead decides (Q5); the web approves what agents recorded |
+| N2 | **Merchant-side collection recording had no endpoint** (G1). Map §2.3 kept `SingleCollectionForm` and `BulkCollectionForm` "for staff with permission" | operations list: only `POST /v1/agent/collections` (bearer) | **Closed by owner decision OD-2 (30 November 2026):** not ported; the web approves what agents recorded. The map wording is superseded by the owner |
 | N3 | **No aggregate endpoint for dashboards** (G2) although the map says "stats from API aggregates, no JS summing of full histories" | operations list | Home pages carry no summary cards until one exists; the legacy JS summing is forbidden |
 | N4 | **Suspension (BR-10.4, exit item) depends on a P10 contract that does not exist** (G4); the map's exit list was written before any billing design | no billing operation in the spec | Item stays open; no suspension code before the contract |
 | N5 | **`createPlatformWallet` is in the contract on `main`** although the Platform Live wallet is a P9 switch the lead keeps off the web | `payments.ts`; lane document | Hooks are produced from a manifest, not from the whole spec; the deny-list test and bundle scan (§5.4) make the control structural |
@@ -510,7 +511,7 @@ Found while reading; none was waiting to be told. Each has an owner and what hap
 | N10 | **Legacy styling is internally inconsistent**: Tailwind 3.4 and `@tailwindcss/postcss` 4 are both declared; two `postcss.config.*`; `global.css` vs `globals.css` vs `admin/global2.css` | legacy `package.json`, file list | Settled once, at P13.1 (assumption A2) |
 | N11 | **Hosting topology is undefined**: cookies are specified for `.alphakolect.com` but no document says where the web and the API are served | TARGET_ARCHITECTURE §3.2; `.env.example` | Same-site is required by the cookie policy; the web is written to be indifferent (rewrite or sub-domain). Q4 |
 | N12 | **Server-side rendering cannot refresh an expired access cookie** | Next.js behaviour; D5 lifetimes (15 min) | The refresh route handler of §5.3, proven by an end-to-end test; confirmed in a P13.2 spike before the auth screens are built on it |
-| N13 | **Legacy "charges" overlaps package fee rules** and the map itself says to re-scope before porting | map §2.3 | Not ported; an owner question (Q3) |
+| N13 | **Legacy "charges" overlaps package fee rules** and the map itself says to re-scope before porting | map §2.3 | **Closed by owner decision OD-1 (30 November 2026):** not ported |
 | N14 | **`/pricing` must read tiers from the API (BR-10.2)** but no public tiers operation exists | spec | Page absent until P10 (G3) |
 | N15 | **The lane document gives the opening date as 29 November 2026; the first commit of the lane is dated 28 November 2026 (02:49 +0100)**; today is 28 November 2026 | `git log`, lane document | A date typo in a lane document; harmless, recorded so the reviewer is not surprised |
 | N16 | **The reviewer's P9 approval was for the TransactPay adapter**, and P9 revision 8 switches the provider; the P9 full re-review is pending | P9 plan header on `feat/p9-paystack` | Every payment-related assumption here is pinned (§10) and conditional |

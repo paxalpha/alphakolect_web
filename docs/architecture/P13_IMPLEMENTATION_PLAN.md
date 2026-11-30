@@ -966,3 +966,35 @@ Register items that touch P13, carried here and in §17: **X-16** (P6 owns share
 **Always, regardless of any wait:** no speculative endpoints (the web calls only operations in `main`'s `openapi/v1.json` that are in the manifest, never a path from a plan or proposal, never a mock or feature flag standing in for an unmerged operation); **no client-side money logic** (the web formats API strings; it does no arithmetic, rounding, fee or share computation, conversion, preview or total); **no UI for anything P9 keeps gated** (R-1); **no suspension behaviour** before R-2 is satisfied.
 
 Status log, revision 5 (2026-11-30): §20 replaced: no other lane's SHAs, references to the register, only what P13 relies on, invalidation, presence in this branch; first slice and the waiting list. §17.6 added; the reviewer's order on states and amounts applied. Fixes found by re-reading the whole plan are listed in the revision commits. Nothing else changed; no code.
+
+## 21. Decision log
+
+Dates are the dates of the decision. "On a suggested option" is read from the form as committed (`ecbcf23`): the mark is the owner's words "I choose this" next to an option; this plan does not infer a mark that is not there.
+
+### 21.1 Owner decisions, 30 November 2026 (`docs/business/P13_OWNER_FRONTEND.md`, answered by the person named on its first line, dated 30 November 2026)
+
+| Id | Form question | The owner's mark | On a suggested option? | Decision | Effect on this plan |
+|---|---|---|---|---|---|
+| OD-1 | Q1 The old "Charges" page | "I choose this" next to "Leave it out: package fees cover it" | **Yes** | The Charges page is not ported; package fees cover it | §2.1 charges row: not ported; N13 closed |
+| OD-2 | Q2 Recording a collection from the web | "I choose this" next to "Agents record on the phone; the website only approves" (the owner typed a doubled hyphen before the words; the mark is still on that option) | **Yes** | The web does not record collections; agents record on the phone and the web approves | `SingleCollectionForm` and `BulkCollectionForm` are not ported; **G1 is withdrawn** (no request to P8); N2 closed |
+| OD-3 | Q3 Phones and browsers | "I choose this" next to "The business dashboard must work well on a phone... the AlphaKolect admin console on a tablet or larger. Current Chrome, Edge, Safari and Firefox" | **Yes** | The dashboard works well on a phone, the console on a tablet or larger; current Chrome, Edge, Safari and Firefox are supported | A11 confirmed; A6 withdrawn: end-to-end on Chromium, Firefox and WebKit (§8.3); phone and tablet viewports in tests |
+| OD-4 | Q4 Should the screens look the same | "I choose this" next to "Keep today's look. Only fix what is broken or inconsistent. Show you each part before it goes out" | **Yes** | Keep today's look; fix only what is broken or inconsistent; **show the owner each part before it goes out** | A9 confirmed; an **owner preview** step is added to every module (§11, M9) |
+| OD-5 | Q5 Exports, printing, copying customer data | "I choose this" next to "Not in the first release: reports are read on screen" | **Yes** | No CSV, PDF, print or copy-of-personal-data features in the first release | §7.6 and §3.3 rule 6: no such control is built; hostile row G7 |
+| (open) | Q6 Anything else on the first screens | **No mark; the field is blank** | Not applicable (free text, no suggestion) | **Unanswered.** Nothing is recorded for it | None. It stays on the open list |
+
+**The owner's note.** At the foot of the form the owner wrote "I go with all suggestions and reccomendations" (spelling as written). Every question that has a suggestion carries its own mark on the suggested option, so the note agrees with them and changes none. **It is not read as an answer to Q6**, which has no suggestion and is blank: if Q6 matters the owner is asked again. No mark sits on a non-suggested option, and no question with options is unmarked.
+
+(The earlier P8 form was signed "Mayowa Edward Fadahunsi"; this one is signed "Mayow Edward Fadahunsi". The words are left exactly as written; the spelling is recorded only so that a reader who compares forms is not surprised.)
+
+### 21.2 Decisions taken by this lane under the standing instruction (recommended option; the reviewer may overrule)
+
+| Date | Id | Decision |
+|---|---|---|
+| 2026-11-28 | Q1 | P13 closes only when every module is built, unless the lead splits the phase |
+| 2026-11-28 | Q2 | One pull request (PR #17) with reviewer checkpoints per module |
+| 2026-11-28 | Q4 | Same-origin proxy is the default; the refresh route handler is proven by a spike in P13.2 |
+| 2026-11-28 | Q6 | Tailwind v4, `openapi-react-query`, Radix-based owned components, TanStack Table, Vitest, Playwright |
+| 2026-11-28 | Q9 | No third-party scripts in P13 |
+| 2026-11-30 | Q11 | Superseded by OD-3 (cross-browser end-to-end) |
+| 2026-11-28 | D-09 | Money is presentation-only in the web |
+| 2026-11-30 | R-1, R-2 | The web never exposes a gated Live-wallet or payout capability; suspension screens follow P10 only once approved |

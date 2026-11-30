@@ -1221,6 +1221,24 @@ Consequences, for the matrix: the platform runtime's executable P12 set is **exa
 
 **P11 must name, for the matrix and the allow-list:** nothing further for maturity (names, signatures, security and footprint are stated in its §25.1); for verification, counts-only wrappers (P11 and P6); for any reminder, the event, its envelope, its dedupe key, its sequence rule and the read entry point.
 
+### 20.4 What P15 must decide about the platform runtime identity (register §14, priority 7)
+
+Nothing about the platform runtime is approved: its role name, `<platform-role>`, is not approved and **P12 grants nothing to it until these are decided**. The exact list, each with P12's recommendation:
+
+| # | Decision for P15 | P12's recommendation |
+|---|---|---|
+| 1 | **The role's name**, and whether the relay, delivery, documents and scheduler passes run as **one role** or are split (one for relay and delivery with the mail key, one for documents with the storage key) | one role per runtime image configuration, the minimum that lets each credential be held by one runtime; split documents from relay if the matrix would otherwise give the mail runtime the storage key |
+| 2 | **Credentials per runtime:** the mail provider key, the storage key (and whether the same runtime holds both), the SMTP stand-in outside production, the logging sink for the sent-key line | the mail key only on the relay and delivery runtime; the storage key only on the documents runtime; never the API's keys |
+| 3 | **Which runtime executes `jobs.run_scheduled_task`**, and therefore starts P11's ledger-posting maturity chain and any P6 verification. The platform runtime then holds `EXECUTE` on one function that can start a ledger posting through a definer chain | a runtime that holds `EXECUTE` only on `jobs.run_scheduled_task`, decided explicitly, with the allow-list (§20.2a, §20.3) as the control; or a separate scheduler runtime so the mail runtime never starts postings |
+| 4 | **The exact grant list**, from §20.2: `jobs.claim_events`, `record_event_dispatched`, `claim_deliveries`, `record_delivery_result`, `claim_schedule`, `record_schedule_run`, `run_scheduled_task`, `claim_document_work`, `record_document_work`, `resolve_recipients`, `relay_state`; nothing in `payments`, `ledger`, `kyc`, `support`, `documents`, `notifications`, `identity`, `tenancy` directly | adopt exactly that list, and the negative tests of §20 and §20.2 |
+| 5 | **The operator role** for `jobs.relay_hold`, `relay_release` and `reconcile_after_restore`, distinct from the migrator, and the **monitor** counts-only function (`jobs.relay_health`) with its narrow role | the register's decision (§14.3): a narrow operator role; the migrator for migrations only |
+| 6 | **Provisioning and rotation** of the role and each credential in every environment; the startup identity check that makes the runtime refuse to start if its database role holds excess privilege | a per-role check that rejects excess, not only confirms sufficiency (P-22, register D-07) |
+| 7 | **Egress:** the relay to the email provider only; the documents runtime to the object store only | allow-listed destinations |
+| 8 | **Replicas and release order:** P12's passes are safe with several replicas (leases, unique keys); zero replicas stops delivery, validation, expiry and the scheduler | alert on the lag counts P12 emits; no stop-then-start constraint from P12 |
+| 9 | **Restore and replay (D-10):** the procedure that holds the relay (`jobs.relay_hold`), restores, supplies the sent-key list from **logs and the provider's log held outside the database**, runs `reconcile_after_restore`, and releases; the **retention of the sent-key log lines** must be at least the longest restore window | P15 writes it; P14 validates it with a restore test |
+| 10 | **The webhook secret** for the email provider's delivery events: held by the API runtime, not the worker | API runtime only |
+| 11 | **Pooler:** none in the first release (register §14.3); P12's claim functions use `SKIP LOCKED` and session-level behaviour that a statement pooler would break | assert no pooler in the deployment check |
+
 ## 21. Durable deduplication, and a restore that must not replay sent mail (revision 3, decision D-10)
 
 **Position.** The outbox is **safe at-least-once with durable deduplication**. It never promises exactly-once. P12 owns durable event and delivery deduplication and states where it happens and how long its state lives. P15 owns the restore and replay procedure and never replays pending rows blindly. P14 validates duplicate delivery after a restore.

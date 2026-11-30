@@ -508,7 +508,7 @@ The business's 1100 falls by A + F + D, as does Paystack's one balance, so the *
 - **The reconciler's sum is unchanged by a charge:** `payments.reconcile_wallets` summed over active wallets before and after a charge is equal. With the platform's wallet row not active, the charge returns `wallet_inactive` and posts nothing, and a deliberately forced posting (a test-only direct call) is shown to be the case that would break the sum.
 
 **Sufficiency (Q5, Q6, G2)**
-- Balance exactly N pays and leaves zero. N minus one kobo takes nothing, suspends, and reports the shortfall.
+- Settled share exactly N pays and leaves zero. With L below N by one kobo it takes nothing, suspends, and reports the shortfall. With L covering N and S one kobo short it takes nothing, **does not suspend**, and returns `awaiting_settlement`.
 - Two months owed, a wallet covering one: neither is taken, the state is `suspended`. Covering both: both, together, oldest first.
 - A held month and a new month, the wallet covering only the new one: the new one is taken, the held one is not, the business is not suspended and not kept suspended. The wallet covering both takes both and ends the hold.
 - **Inside the locks.** A concurrent debit of business 1100 and a concurrent deposit credit, each racing the charge, are serialized by the projection lock: the check never sees a stale balance and the balance never goes negative (the ledger's own refusal is exercised separately by forcing the aggregate check to agree with a ledger that disagrees: a fault, never a suspension).

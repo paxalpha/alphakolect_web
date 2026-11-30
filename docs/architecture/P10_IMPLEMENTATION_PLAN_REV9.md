@@ -98,7 +98,7 @@ Everything below was read at the pinned commits (§0). **[V]** unless marked.
 
 1. **Wallet creation is off** (P9-23) and awaits Paystack (§16.4 item 3). Until it is on, no business has a wallet to load or to be charged (§10, H1).
 2. **The reconciler's sum covers only active wallet rows** (C3), so the platform's wallet must be active before any charge.
-3. **Books credit at confirmation, not at settlement** (P9-35). A business's 1100 may hold money Paystack has not yet settled. Charging it moves no Paystack money, so it is allowed (§9, decision 2), but a settlement-aware reconciliation is P9's gate before live money.
+3. **Books credit at confirmation, not at settlement** (P9-35). A business's 1100 may hold money Paystack has not yet settled. **An internal charge calls no provider, and that does not permit spending unsettled money:** by the planning default a charge spends only the settled share (§23.16), and a settlement-aware reconciliation is P9's gate before live money.
 4. **P9 itself is open** (PR #13). Its live-money conditions (§16.4, 13 items) are unmet or provisional: custody, identity, the live account, the first real deposit.
 
 ## 4. Business rules and the owner's answers, mapped to the new design

@@ -581,6 +581,7 @@ P12 is **technically complete** when every item below is true on one head of PR 
 | AC16 | The plan's decisions (§3), the runbook entries (rotation, provider switch, dead-letter handling, storage lifecycle rules) and the closure record are written | documents in the PR |
 | AC17 | The hostile scenarios of §17 each have a named CI test shown to fail against a broken control, listed with the head SHA and run that evidenced them | §17.9 |
 | AC18 | The lock-order guard passes with every P12 table in its category (22, 24 to 28; 23 is P10's) and no P12 function locks out of order; the pre-build run against the P9, P10 and P11 tips is recorded with their SHAs | the guard's suite in CI; §5.1 |
+| AC19 | **No runtime role holds `EXECUTE` on any `kyc` function, on `jobs.enqueue_event`, or on any internal function of §20.2; each role's effective executable set equals its row once P15's matrix names the roles; `jobs.enqueue_event` follows the strict contract of §6.5 (duplicate, payload conflict, sequence gap, repeat and regress, cross-tenant) and `kyc.run_scheduled` is reachable only through `jobs.run_scheduled_task`** | the negative privilege tests of §6.5, §20.1, §20.2a; catalogue tests |
 
 ## 11. Dependencies, pinned commits and cross-lane interfaces
 

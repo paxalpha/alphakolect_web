@@ -546,12 +546,12 @@ Found while reading; none was waiting to be told. Each has an owner and what hap
 | A3 | `openapi-react-query` provides the "generated hooks" (types generated, hooks typed from them) | An orval/hey-api generator would add a second pipeline; the manifest and tests are unchanged |
 | A4 | Same-site topology (reverse proxy or `api.` sub-domain) is delivered by P15; locally a Next rewrite is used | Cross-site cookies would break D7; the API's CORS and cookie settings would need a decision |
 | A5 | Playwright reads email from Mailpit through the API's existing SMTP adapter; no API change is needed | A test-only mailbox endpoint would be an API change and needs P3's owner |
-| A6 | Chromium alone is enough for the exit criteria | WebKit and Firefox runs are added (Q11); `__Secure-` handling on localhost differs in WebKit |
+| A6 | ~~Chromium alone is enough for the exit criteria~~ **Withdrawn: owner decision OD-3 requires Chrome, Edge, Safari and Firefox** | End-to-end on Chromium, Firefox and WebKit for the core journeys; the `__Secure-` cookie question on WebKit is proven by a spike in P13.2 (§8.3) |
 | A7 | The operations and schemas on this branch equal `main` at `031e4db` for P3 to P8 | The CI breaking-change check would already have flagged a difference |
 | A8 | Closed phases P3 to P8 are contained in `031e4db` as the map and the lead's notes say; this lane did not re-verify closure dates | A module's gate would be re-opened |
-| A9 | Legacy screen visuals are the baseline and only deliberate, listed changes are made | Q8 |
+| A9 | Legacy screen visuals are the baseline and only deliberate, listed changes are made | **Confirmed by owner decision OD-4 (30 November 2026)** |
 | A10 | UI copy is English only (Nigerian English); no i18n framework in P13 | Adding i18n later touches every string |
-| A11 | Merchant dashboard must work from 360 px; platform console from 768 px | Q7 |
+| A11 | Merchant dashboard must work from 360 px; platform console from 768 px | **Confirmed by owner decision OD-3 (30 November 2026)**: the business dashboard works well on a phone, the admin console on a tablet or larger |
 
 ### 14.3 Questions and decisions
 
@@ -564,17 +564,9 @@ Found while reading; none was waiting to be told. Each has an owner and what hap
 | Q4 | Same-origin proxy or `api.` sub-domain; and is the refresh route handler of §5.3 acceptable? | Same-origin proxy is the web's default and development setup; the sub-domain stays possible. Refresh handler to be proven in a P13.2 spike, with P15 told |
 | Q6 | Tailwind v4, `openapi-react-query`, Radix-based owned components, TanStack Table, Vitest and Playwright | As §3.2 |
 | Q9 | Third-party scripts (analytics, chat widgets) | None in P13; CSP stays strict |
-| Q11 | Cross-browser end-to-end | Chromium only for the exit criteria; others after P13.5 if the owner's users need them |
+| Q11 | Cross-browser end-to-end | **Changed by owner decision OD-3 (30 November 2026):** current Chrome, Edge, Safari and Firefox are supported, so end-to-end runs on Chromium, Firefox and WebKit (§8.3) |
 
-**Questions only the owner can answer** (the form is `docs/business/P13_OWNER_FRONTEND.md`; form items F1 to F5 are Q3, Q5, Q7, Q8 and Q10 below, and F6 is free text; no answer is assumed):
-
-| Id | Question |
-|---|---|
-| Q3 | The legacy "Charges" page: what is it for, and does it become anything beyond package fee rules? |
-| Q5 | Merchant-side collection recording on the web (G1): keep it for staff with a permission, which needs a new P8 endpoint, or let agents record on mobile and the web only approve? |
-| Q7 | Which devices and browsers must the web support, and does the owner use the dashboard on a phone? |
-| Q8 | May the interface be visually modernised, or must it look like today's? Does the owner want to see each module before it ships? |
-| Q10 | Are CSV or PDF exports, printing and copy of customer data wanted in the first release? |
+**Questions only the owner can answer: answered on 30 November 2026** in `docs/business/P13_OWNER_FRONTEND.md` (committed exactly as the owner left it). The decisions, one by one, with whether each mark sits on a suggested option, are in the decision log, §21. The form numbers its questions Q1 to Q6; this plan calls the five that were answered **OD-1 to OD-5** so they are not confused with the lead-level Q-numbers above. **Still open: form Q6 (anything else for the first screens), which the owner left blank.** It is not inferred from the owner's general note (§21).
 
 **For other lanes** (sent only after approval of this plan): G1 (P8 and the lead), G2 (P6 and P8), G3 and G4 (P10), schema confirmation (P9), topology (P15).
 

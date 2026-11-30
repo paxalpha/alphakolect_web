@@ -106,6 +106,39 @@ A failing test is a finding, never weakened or skipped.
 
 **Recommendation [R]: B**, as the register recommends, **both options need the reviewer's authorization, and B goes through the same plan review as any migration.** Nothing is built before then.
 
+
+### 7.1 Option B: the exact semantics (register §15.1)
+
+**Status: recommended; not authorized; nothing is written.** The forward migration's name is not allocated.
+
+| Rule | Semantics |
+|---|---|
+| **`amount_minor` keeps its present meaning: the net credited.** | No existing financial record is redefined. The posted ledger entry, the receipt (`payments.receipts.amount_minor`) and the reconciler's books figure all stay net |
+| **New columns** | `payments.provider_transactions.gross_amount_minor bigint` and `payments.provider_transactions.provider_fee_minor bigint`, both nullable, whole minor units |
+| **A fee of zero is a value; a missing or null fee is invalid.** | `provider_fee_minor = 0` records that the provider reported zero. Absent or `null` is never stored as zero and is never credited (section 2). Until Paystack's written reply permits a zero fee, the adapter refuses one (section 2, item 2); the column can hold it once the reviewed change lifts that gate |
+| **Historical rows stay explicitly unknown.** | A row made before this migration has **both columns `NULL`, meaning "recorded before gross and fee were stored; the provider's split was not kept"**. They are **not** backfilled, derived from a published rate or computed from the net. A check makes a row **fully known or fully unknown**: `(gross_amount_minor IS NULL) = (provider_fee_minor IS NULL)` |
+| **All values whole non-negative minor units** | `gross_amount_minor >= 1`, `provider_fee_minor >= 0`, integers (the `bigint` type), inside the one range rule P6 will own (`P9_DEPENDENCY_CONTRACT.md` §15.3) |
+| **A fee greater than the gross is refused** | and so is a fee equal to the gross, because the net must be at least 1 |
+| **The invariant for a verified deposit** | `gross_amount_minor − provider_fee_minor = amount_minor` for every row where the columns are known: a table `CHECK`, and the function derives the net it posts from the two, so the three cannot disagree |
+| **No credit on any validation failure** | `record_event` takes gross and fee instead of a net amount. A missing, null, negative, decimal, wrong-typed or oversized figure, a fee at or above the gross, or a wrong currency: **nothing posts**, the event stays pending with a backoff and a finding naming the event opens at once (B2 and B3 below). It never raises out of the worker's pass |
+| **A repeat is compared on all three** | A second confirmation of the same transaction with a different gross, fee or net goes to `review`, as a different net does today. Same values: a duplicate |
+| **What it does not do** | **Recording gross and fee improves the audit trail. It does not show that the money has settled or is available:** settlement is its own state (`P9_DEPENDENCY_CONTRACT.md` §14 and §19). It changes **no** posted ledger entry, no receipt, and not the pooled reconciliation |
+
+**What else B contains.** **B2:** an unusable answer makes `record_event` return `pending` with a backoff instead of raising (section 6, G-A). **B3:** a per-event reference on `payments.reconciliation_findings`, with uniqueness per event beside the existing one, so a finding names its event (section 3).
+
+**How the migration is tested (CI, when authorized), on a throwaway database:**
+
+| Case | Passes when |
+|---|---|
+| **Existing rows** | rows created by the earlier function before the migration keep `amount_minor`, get `NULL` in both new columns, satisfy every new check, and **their ledger entries, receipts and journal lines are identical, byte for byte, before and after** (a hash of the entries compared) |
+| **Duplicate webhook delivery** | the same signed notification delivered twice, and concurrently, gives one transaction, one entry, one receipt, with the gross and fee of the first |
+| **Retries** | an event refused for an invalid fee, then confirmed correctly, credits exactly once with `gross − fee = net`; an event refused then never fixed stays pending |
+| **Reconciliation** | the pooled and per-wallet comparisons give the same result before and after, on the same data; no new finding appears from the migration |
+| **The checks refuse** | a direct insert with only one of the two columns, a fee above the gross, a negative fee or a net that is not `gross − fee` is refused by the database, not only by the function |
+| **A contradiction** | a repeat with a different fee goes to `review` and changes no ledger entry |
+| **Grants and lock plan** | the new `record_event` signature is granted to `alphakolect_worker` only; `function-grants.test.ts` and `lock-plan.ts` are updated and pass; the old signature is dropped, as `20261119000100` dropped the claims'  two-argument forms |
+| **Never alters a posted entry** | a test that runs the migration over a database with posted entries and asserts none is updated or deleted |
+
 ## 8. What this plan does not do
 
 It does not change any other payment behaviour, switch anything on, define the settlement source (`P9_DEPENDENCY_CONTRACT.md` §14), or decide whether Paystack permits a zero fee. Whether a null fee can legitimately mean "no fee" for a dedicated-account deposit is for Paystack's written reply and a real test deposit (D2c), neither of which exists.

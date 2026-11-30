@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 14 (2026-12-01), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 15 (2026-12-01), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -741,6 +741,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 15 | 2026-12-01 | P15's PR-14: §29.9 the operator's findings read returns counts, codes and an opaque `finding_ref` only; the detail is `loans.read_balance_finding_detail` on the platform-staff path under a new proposed permission `platform.loans.audit` (owner approval of wording), audited as a sensitive read |
 | 14 | 2026-12-01 | The reviewer's fourth verdict (register §17 at `dcf5a27`): §29.1 `loans.verify_balances` is **mutating**, scheduler-called, definer-only, S7, one check per WAT day, with separate operator reads `loans.read_balance_checks` and `loans.read_balance_findings` (decision P11-17: findings capped per run); §29.2 five outcomes and `deferred_restricted` as a successful deferral; §29.3 the exact request to P6 for the charge, the charge leg gated on it; §29.4 core-jobs runtime; §29.5 cash repayment unanswered; §29.6 re-read status of P12 `18e2268` and P15 `663a387`, both stale on P11; §29.8 seven findings; stale "operator" statements corrected in place |
 | 13 | 2026-12-01 | P15's conflicts resolved (register §16 at `075c59c`): §28.1 `loans.verify_balances` is scheduler-called through `jobs.run_scheduled_task` (decision P11-16: it records findings in `loans.balance_checks` and `loans.balance_findings`, ids only; the operator reads them through `loans.read_balance_findings` and cannot run it); §28.2 `investments.mature_investment` is S8 (defer while restricted), footprint `14, 21, 23, +15`, new outcome `deferred_restricted`, tests R-1 to R-6; §28.3 P12's allow-list confirmed by name at `e673465` (two gaps asked of P12); §28.4 Q4 resolved and the cash repayment strict; §28.6 pins from the register |
 | 12 | 2026-12-01 | The owner's answers of 2026-11-30 (forms committed as left): §27.1 **Q4 resolved: the charge is taken from the Collection wallet** (decision log P11-8, S-6 withdrawn, charge back in the first slice, three points for P6 to confirm); §27.2 the suspended-business form is ambiguous (no option is marked recommended), strict refusal kept, the exact sentence to ask the owner; §27.3 §22 reconciled |
@@ -1664,7 +1665,7 @@ P10 at `29958ec60c65048d3ae7047a3bcdf9c38f89aef7` (§23.17, §23.18 input for P1
 | Cadence (a request to P12) | once per WAT day, after WAT midnight (`util.wat_date()`); a missed run is picked up late; nothing depends on it for correctness |
 | What it does | **Computes L-1 to L-6 (§5.9) each in one SQL statement, so one snapshot** (no isolation-level setting is needed and no projection is locked: a check that locked every projection would stall postings), then **records** a run row and **one finding row per difference** in P11's own tables, `loans.balance_checks` (run time, counts per invariant) and `loans.balance_findings` (invariant code, **ids only**: merchant, customer or loan; the expected and actual amounts) |
 | Footprint | **no lock held; `+20` inserts last** (the findings), no outbox (27), no category above 20 |
-| The operator's part | **reads** the findings through `loans.read_balance_findings(p_limit integer, p_after uuid)`, an **operator-role** read-only definer function (ids and amounts, no names); the operator **cannot run** the check and holds no EXECUTE on `verify_balances` |
+| The operator's part | **reads** the findings through `loans.read_balance_findings` (§29.1, **revised in §29.9: a reference and a code only**), an **operator-role** read-only definer function; the operator **cannot run** the check and holds no EXECUTE on `verify_balances` |
 | Alerting | the run row's counts are what P12's run record already holds (counts, never ids); a non-zero count is P12's alert condition. Any notification would need an event (§28.5) and is not defined |
 | Classification | P10's input (§23.18): a read-only check, **S7, continue while restricted** (P10's proposal; **P11 classifies it S7**) |
 | New (decision **P11-16**) | the two tables and the read function are a P11 design addition forced by the ruling ("the operator may read findings"): without a store the findings would vanish in the scheduler's counts-only record. If the reviewer prefers another place for findings, only these two tables move |
@@ -1775,11 +1776,11 @@ correcting on their side: P15's manifest I4 lists `verify_balances` as state-cha
 
 | | `loans.read_balance_checks` | `loans.read_balance_findings` |
 |---|---|---|
-| Signature | `(p_limit integer DEFAULT 30, p_after date DEFAULT NULL) RETURNS TABLE(check_id uuid, check_date date, ran_at timestamptz, invariant text, differences integer)` | `(p_check_id uuid, p_limit integer DEFAULT 100, p_after uuid DEFAULT NULL) RETURNS TABLE(finding_id uuid, invariant text, merchant_id uuid, customer_id uuid, loan_id uuid, expected_minor text, actual_minor text)` |
+| Signature | `(p_limit integer DEFAULT 30, p_after date DEFAULT NULL) RETURNS TABLE(check_id uuid, check_date date, ran_at timestamptz, invariant text, differences integer)` | `(p_check_id uuid, p_limit integer DEFAULT 100, p_after uuid DEFAULT NULL) RETURNS TABLE(finding_ref uuid, invariant text)` **(return shape changed in §29.9: counts and codes and an opaque reference only; no merchant, customer or loan id, no amount)** |
 | Schema, owner | `loans`; the migrator role | same |
 | Security | `SECURITY DEFINER`, `search_path` pinned, `PUBLIC` revoked, **read-only** | same |
 | Grant | **EXECUTE to the operator role only** (the role name is P15's: the operator's own login, which holds no migrator credential, §17.2) | same |
-| Reads | `loans.balance_checks` | `loans.balance_findings`: **ids and amounts, no names**; cross-tenant by design, as an operator read |
+| Reads | `loans.balance_checks` | `loans.balance_findings`: **only the finding's opaque reference and invariant code** (§29.9); the detail is not returned to the operator |
 | Locks | none | none |
 | Tests | positive: the operator reads a recorded check and its findings, in pages; negative: `alphakolect_app`, the worker roles and **the operator cannot write** or call `verify_balances`; a non-operator cannot read | same |
 
@@ -1841,4 +1842,29 @@ The maturity functions (`list_due_maturities`, `mature_investment`) and `verify_
 | F-11 | The charge leg was declared "in the slice" (§27.1) without noting the register's gate on P6's confirmation | narrowed in §29.3 |
 | F-12 | P12 and P15 hold stale P11 pins; their "operator" statements come from them | §29.0, asked to re-pin |
 | F-13 | The plan said "the platform runtime's scheduler pass" (§25.1) | core-jobs runtime (§29.4) |
+
+### 29.9 (PR-14) The operator reads counts, codes and an opaque reference only; detail goes through the platform-staff path
+
+P15's PR-14: an operator read that returns merchant, customer and loan ids with amounts is not free of customer data. **Ruling (recommended; the project lead confirms): the operator gets counts and codes and an opaque finding reference, nothing else.** Applied:
+
+| | Before (§29.1) | **Now** |
+|---|---|---|
+| `loans.read_balance_checks` | counts per invariant | **unchanged**: counts and codes (it never returned ids) |
+| `loans.read_balance_findings` | `…(finding_id, invariant, merchant_id, customer_id, loan_id, expected_minor, actual_minor)` | **signature and owner unchanged** (`(p_check_id uuid, p_limit integer DEFAULT 100, p_after uuid DEFAULT NULL)`, `loans` schema, migrator-owned, `SECURITY DEFINER`, `search_path` pinned, `PUBLIC` revoked, EXECUTE to the operator role only), **return shape now `TABLE(finding_ref uuid, invariant text)`**: an opaque reference and the invariant code; **no merchant, customer or loan id and no amount** |
+| The reference | the table's key | `finding_ref` is a random value kept on the finding row and **derived from no merchant, customer or loan id**; it identifies a finding for follow-up, nothing more |
+
+**The detail is read through the platform-staff path** (an authorized platform session; never the operator role):
+
+| | |
+|---|---|
+| Function | `loans.read_balance_finding_detail(p_session_id uuid, p_finding_ref uuid) RETURNS TABLE(outcome text, invariant text, merchant_id uuid, customer_id uuid, loan_id uuid, expected_minor text, actual_minor text, found_at timestamptz)` |
+| Owner, security | the migrator role; `SECURITY DEFINER`; `search_path` pinned; `PUBLIC` revoked |
+| Caller, grant | the API's application role (direct EXECUTE), for a **platform-staff session**; the business is not taken from the session (platform audience); **no operator, worker or scheduler role** |
+| Authorization | a **new platform permission, proposed `platform.loans.audit`** (read a loan-balance finding's detail), **grantable only by the Super Admin** and approved in wording by the owner before it exists (the owner's rule: platform staff see a business's money records only if granted; never inferred) |
+| Audit | a **sensitive read**: `loans.balance_finding_read` recorded atomically with the actor, in P5's sensitive-read class; outcomes `ok`, `forbidden`, `not_found` |
+| Endpoint | `GET /v1/platform/loan-balance-findings/{findingRef}` (platform audience; restriction class **S9**, not affected) |
+| Locks | none held (a single read) |
+| Tests | positive: a platform member holding the permission reads the detail, and the read is audited; negative: a platform member **without** it is refused; a merchant, agent or customer session is refused; **the operator role cannot call it** and the operator's findings read returns **no id or amount** (a column-set assertion on the result type); an unknown reference is `not_found` |
+
+This **opens, for findings only, the platform read of loans that G-8 recorded as absent**; no other platform read of loans is created. Requests (not facts): **P15** — row I4's findings read has the new shape; the new function and permission appear among the API role's grants and the permission catalogue; **P5/owner** — approval of the permission's wording.
 

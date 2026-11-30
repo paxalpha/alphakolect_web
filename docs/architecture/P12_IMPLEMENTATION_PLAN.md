@@ -111,10 +111,10 @@ Four kinds, kept apart so the reviewer can see what is binding.
 | D5 | Upload path | Two keys. The client uploads to a **quarantine** key through a pre-signed POST policy (`content-length-range`, `Content-Type`, the key fixed by the server). A validation job reads the object, checks size, sniffs the type from the bytes, computes SHA-256, and only then copies it to its final key and marks the row `available`. | A MIME header and a file name are chosen by the client; only the bytes are evidence. |
 | D6 | Signed GET lifetime | 60 seconds by default, never over 300; issued per request after the policy check; `Content-Disposition: attachment`; the signature binds the key and the response headers. | A leaked link is useless almost at once. |
 | D7 | Limit counting | A per-subject, per-window **usage row locked `FOR UPDATE`** inside the transaction in which P9 creates the order, **after payments (18) and in lock category 22** (§5.1); reserve at creation, settle or release when the order ends. | Two concurrent orders must not each pass a limit the pair exceeds. |
-| D8 | Outflow versus inflow | **Outflow limits block** (payouts, transfers between wallets) at order creation. **Inflow limits and the maximum balance cannot refuse money** AlphaKolect does not control; they **flag**: the credit is recorded, the business is marked over-limit, verification staff are notified and may restrict outflows until review. The subscription charge (business to platform, P10) is **exempt** from outflow limits. | G7: refusing a bank transfer is not available to us. Q3 asks the owner. |
+| D8 | Outflow versus inflow | **Outflow limits block** (payouts, transfers between wallets) at order creation. **Inflow limits and the maximum balance cannot refuse money** AlphaKolect does not control; they **flag**: the credit is recorded, the business is marked over-limit, verification staff are notified and may restrict outflows until review. The subscription charge (business to platform, P10) is **exempt** from outflow limits. | G7: refusing a bank transfer is not available to us. Q3 asks the owner. **Owner-confirmed 30 Nov 2026 (§14.3).** |
 | D9 | Template engine | Code-defined templates, one module each, with a zod schema for their parameters, plain text first (HTML arrives with the provider), the version stored in the delivery row; no third-party templating engine. | Smallest surface; typed parameters; snapshot-testable. |
 | D10 | Outbox payloads | Ids and a small allow-listed parameter set only. No personal details beyond the recipient's address, no amounts beyond what the template needs. A guard test over the event catalog, as P7 did for audit summaries (TA-14). | E8; keeps the outbox out of the personal-data retention problem. |
-| D11 | Retention | In-app notifications 90 days after read (180 unread); delivery and outbox rows 30 days after a terminal state; poison rows 90 days. | Bounded growth; none of this is a money record. Q4 confirms with the owner. |
+| D11 | Retention | In-app notifications 90 days after read (180 unread); delivery and outbox rows 30 days after a terminal state; poison rows 90 days. | Bounded growth; none of this is a money record. Q4 confirms with the owner. **Owner-confirmed 30 Nov 2026 (§14.3).** |
 | D12 | Permissions added | `merchant.support.create`, `merchant.support.read`, `merchant.kyc.read`, `merchant.kyc.request`, `platform.support.read`, `platform.support.manage`, `platform.kyc.read`, `platform.kyc.review`, `platform.kyc.tiers.manage`, `platform.documents.read_private`, `platform.notifications.operate`. | §6.1. Each goes through the P5 catalog and the matrix tests. |
 
 ### 3.3 Assumptions (stated, unverified; each has a way to be checked)
@@ -125,9 +125,9 @@ Four kinds, kept apart so the reviewer can see what is binding.
 | A2 | The chosen storage supports POST-policy uploads with `content-length-range` and a presigned GET with response-header overrides. | Q2. MinIO and S3 do; others differ. If not, validation after upload (D5) still holds and the size is enforced by the validator. |
 | A3 | P9 publishes its hook and dependency contract before anything of P12's limit policy is wired in. | P9's contract; §18.7. |
 | A4 | A limit check needs only the business, the direction, the order kind, the amount and the window's totals. | the hook's contract once P9 publishes it; Paystack's own account limits are separate and unknown (Q3). |
-| A5 | An upgrade request needs no second reviewer (no maker-checker, as OPEN-6's default). | Q6. |
+| A5 | An upgrade request needs no second reviewer (no maker-checker, as OPEN-6's default). | Q6. **Owner-confirmed 30 Nov 2026 (§14.3).** |
 | A6 | Order volume is small enough that a locked usage row per subject is no contention problem. | the concurrency suite in CI (§9). |
-| A7 | A 30-second poll is acceptable latency for email and notifications. | Q8; the interval is a constant. |
+| A7 | A 30-second poll is acceptable latency for email and notifications. | Q8; the interval is a constant. **Owner-confirmed 30 Nov 2026 (§14.3).** |
 
 The questions for the owner are in `docs/business/P12_OWNER_PLATFORM_SERVICES.md` (§14).
 
@@ -683,7 +683,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 
 ### 14.1 For the owner
 
-`docs/business/P12_OWNER_PLATFORM_SERVICES.md`, Q1 to Q10: the email service and sending domain; storage, region and scanning; **tier names and every limit figure**, how an over-limit deposit is treated and the subscription exemption; retention; announcements and FAQs; who approves a tier move; who may open tickets; the speed of messages and SMS; the purge reminder; data protection. **Unanswered; none inferred.** Until Q3 is answered the tiers are seeded at zero and `KYC_LIMITS` stays off.
+**Answered on 30 November 2026** (§14.3). Still open for the owner: **the level names and every naira figure** (Q3: no suggestion was stated and none is inferred; follow-up form `docs/business/P12_OWNER_TIER_FIGURES.md`), the email and storage provider choices the son proposes (Q1, Q2), and the document retention that belongs in the privacy form (Q4). An action for the project lead: ask the data-protection adviser (Q10).
 
 ### 14.2 For the reviewer and the project lead (the standing instruction takes the recommended option unless the reviewer rules otherwise)
 
@@ -696,6 +696,32 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | Q-R5 | Event and notification catalog ownership across lanes | P12 owns the catalog and the guard tests; other lanes add rows by reviewed change |
 | Q-R6 | Whether announcements and FAQs are P12 (G3) | yes, last, cuttable; the owner decides in Q5 |
 | Q-R7 | Where the platform's operational alerts go before P15 | structured log lines and a read function only |
+
+### 14.3 Owner decisions recorded (30 November 2026)
+
+**The source.** `docs/business/P12_OWNER_PLATFORM_SERVICES.md`, committed exactly as the owner left it (`18ff847`): Mayowa Edward Fadahunsi, 30 November 2026, answered Q1 to Q10 with "I go with your suggestions" and added the note "I go with all your suggestions and recomendations" (the owner's spelling is kept). **Each question on the form states its own suggestion, so each answer is explicit** for what the suggestion states. Where a question states no suggestion for a particular item, **nothing is inferred**: it is listed below as still open. The note covers the form's suggestions; it does not decide the reviewer's and project lead's questions (Q-R1 to Q-R7, §14.2).
+
+| Q | The suggestion the owner accepted | Decision recorded | Still open, or an action it creates |
+|---|---|---|---|
+| **Q1** email service | the son chooses between the usual services (Postmark, Amazon SES, Resend) on price and delivery record, tells the owner, the owner approves; emails come from a sub-address such as `mail.alphakolect.com` | **the process and the sending sub-address are decided; the provider is not.** E9 and A1 stand | the son's choice and the owner's approval of that choice; the provider's written capabilities (A1) |
+| **Q2** storage and scanning | a standard private file store from a major provider, chosen by the son and approved by the owner, in a region he proposes with the reason; scanning added when a scanner is chosen, and until then the system **says plainly that a file has been checked for its format only** | **decided**, including the plain statement (§4.4, step 5 and the `scan_status` the interface shows) | the provider, region and scanner choices; the region's reason goes to the data-protection adviser (Q10) |
+| **Q3** tiers and limits | (a) start with two levels and add more later; (b) an in-limit or highest balance never blocks a deposit: it is recorded, the business is marked over its limit, the owner and verification team are told, and outflows stay limited until review; (c) the subscription is never blocked by a level limit | **(a), (b) and (c) are decided** (D8 is now the owner's decision, not a recommendation) | **the level names and every naira figure: the form stated no suggested figures and the owner gave none, so none is inferred.** Tiers stay seeded at zero, `KYC_LIMITS` stays `off`, and a follow-up form asks for them (`docs/business/P12_OWNER_TIER_FIGURES.md`) |
+| **Q4** retention | in-app messages 90 days after read (180 unread); send records 30 days (without their text); tickets and messages kept until the owner decides otherwise; attachments kept with their ticket; level-request documents to be set in the privacy form before any is collected | **D11 is confirmed for in-app and send records; tickets and attachments are kept until the owner says otherwise** | the document retention (in the privacy form, before any identity collection). **A finding, below:** attachments kept with a ticket are kept for as long as the ticket |
+| **Q5** announcements and FAQs | build them now, last, as a small part of support | **decided**: step 10, built last (§12) | none |
+| **Q6** who approves a tier move | one verification-team member decides, recorded by name, the owner is told | **decided: no second reviewer (A5 resolved)** | none |
+| **Q7** who can open a ticket | the business owner and staff the owner allows; agents and customers contact their own business | **decided**: `merchant.support.create` for owner and permitted staff; no agent or customer ticket route | none |
+| **Q8** speed and text messages | a minute is fine; no text messages before launch | **decided**: a 30-second poll is accepted (A7 resolved); SMS and SMS sign-in are out (G5 closed) | none |
+| **Q9** the monthly purge | remind and warn by email and in the app; the operator runs the clean-up by hand; a working day is Monday to Friday, public holidays count as working days | **decided as §4.7 designed** (Q-R2's recommended option is the owner's choice) | none |
+| **Q10** data protection | ask a data-protection adviser to check the privacy form before any identity document is collected, and to say whether AlphaKolect must register or name a data-protection officer | **decided**, and it becomes **condition (2) of §1.1's identity gate** | **an action nobody has taken:** someone must ask the adviser; it is a project-lead action, not a P12 build step |
+
+**Effect on the first slice (§12.1): none.** The outbox foundation depends on no owner decision; Q4's confirmation of the 30-day terminal-row retention is already what `jobs.purge_terminal` implements. **What the answers unblock and what they do not:** the support, documents and announcement designs now have their owner rules; email, storage and the limit figures still wait (Q1, Q2 and Q3 above).
+
+**Effect on hostile validation (§17).**
+- **G4, G7 (retention) and S17:** the owner's figures are now the tested thresholds; the retention clock tests use 90, 180 and 30 days and "kept until the owner decides" for tickets.
+- **A new finding (G8).** Q4 keeps an attachment as long as its ticket. §1.1 item 5 had relied on a short attachment retention to limit a stray identity photo attached to a ticket; **the owner's answer leaves it kept indefinitely.** Mitigation proposed, not decided: an audited operator action that deletes one attachment's object on a privacy incident (the document states `erasing` then `erased`, §4.4), and the adviser's view (Q10). Until decided the residual risk stands as written in §1.1.
+- **H2 (support abuse):** Q7 removes agent and customer ticket entry points, so the abuse surface is the business owner and permitted staff only.
+- **B6 (KYC):** Q6 confirms no two-person rule; the self-review refusal (reviewer is not the requester's own identity) is unchanged.
+- **E1 and C2 (email):** unchanged until the provider is chosen.
 
 ## 15. Self-review, risks and revision log
 

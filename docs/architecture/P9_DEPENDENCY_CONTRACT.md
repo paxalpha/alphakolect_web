@@ -653,7 +653,7 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 
 | Link | Function | Security | Who may execute it |
 |---|---|---|---|
-| 1 | The worker's sweep and run call `billing.settle_merchant(merchant, trigger)` | P10's definer function, **the only code that posts a subscription** (P10 §6) | `alphakolect_worker` alone |
+| 1 | The core-jobs runtime's sweep and run call `billing.settle_merchant(merchant, trigger)` | P10's definer function, **the only code that posts a subscription** (P10 §6) | **the core-jobs role alone, not `alphakolect_worker`** (§5.1: billing passes do not run on the payments runtime) |
 | 1b | A business's "pay now" calls `billing.pay_now`, a session-checked wrapper, which calls `settle_merchant` inside the request | P10's definer wrapper | `alphakolect_app` executes **the wrapper only**, not `settle_merchant` |
 | 2 | `settle_merchant` calls **`payments.check_settled_share(p_merchant_id, p_amount_minor)`** | P9's definer function, read-only | **No login role.** Not `alphakolect_app`, not `alphakolect_worker`, not `PUBLIC`: it runs through the definer chain with the owner's rights |
 | 3 | `check_settled_share` reads P9's own rows (the merchant's wallet, its transactions and their settlement state) and the books' 1100 projection | | none: it is not reachable except from link 2 |
@@ -678,7 +678,7 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 
 **Never spendable funds from uncertainty.** Every doubt (an undecided source, a stale poll, a missing line, a held transaction) can only **lower** S or return `unknown`. No branch of the function raises S above what the settlement state proves.
 
-**Tests (CI, when authorized):** positive: `settle_merchant` gets each outcome for a locked merchant; the wrapper path gets the same; negative: `alphakolect_app` and `alphakolect_worker` cannot call `check_settled_share` directly, `PUBLIC` cannot, and `settle_merchant` cannot be called by the app role; a merchant that does not match the locked billing row yields no charge; concurrency: a reversal committing while a charge runs either makes the charge see it or makes the reversal wait, never both unseen; a stale or missing source gives `unknown`.
+**Tests (CI, when authorized):** positive: `settle_merchant` gets each outcome for a locked merchant; the wrapper path gets the same; negative: `alphakolect_app`, `alphakolect_worker` and the platform role cannot call `check_settled_share` directly, `PUBLIC` cannot, and `settle_merchant` cannot be called by the app, payments or platform roles; a merchant that does not match the locked billing row yields no charge; concurrency: a reversal committing while a charge runs either makes the charge see it or makes the reversal wait, never both unseen; a stale or missing source gives `unknown`.
 
 
 ### 18.2 The settled-share function, exact (register §17.2)

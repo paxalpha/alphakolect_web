@@ -266,7 +266,7 @@ A fault (step 7's exception) is recorded by a second, separate transaction, `bil
 
 ### 6.4 Sufficiency, inside the locks
 
-**Definitions** (under the held locks): **balance** is business 1100's projection; **N** is the sum of `open`, non-held invoices; **H** is the sum of the held ones.
+**Definitions** (under the held locks): **L**, the confirmed ledger share, is business 1100's projection; **S**, the settled share, is what P9's function reports (§23.16); **N** is the sum of `open`, non-held invoices; **H** is the sum of the held ones. Wherever this plan says "balance" below, it means **S** for what may be spent and **L** for whether the business is short; the two are never swapped.
 
 - **Non-held invoices are taken only if balance ≥ N**, all together. If not, none is taken (Q6) and the business is suspended (Q5, BR-10.4).
 - **A held invoice is taken only when balance ≥ N + H**, after the others, and its retry is due (§6.6). A held month never counts towards the shortfall that suspends, and so cannot suspend a business by itself (G2).

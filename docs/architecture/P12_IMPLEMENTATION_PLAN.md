@@ -617,7 +617,7 @@ The order is dependency-first, each step a migration with its tests, or a small 
 | Step | Content | Why here |
 |---|---|---|
 | 0 | **Lock-order guard check** (§5.1): the guard run against the tips of `main` and the P9, P10 and P11 branches with P12's categories 22 and 24 to 28 added; each tip SHA and the result recorded | before any P12 table exists |
-| 1 | Outbox: `jobs` tables and functions, `Outbox.enqueueWithin`, event catalog, tests, worker role grants | everything else emits events |
+| 1 | Outbox: `jobs` tables and functions, `Outbox.enqueueWithin`, event catalog, tests; **no grant to any runtime role until the role matrix (§20.4)** | everything else emits events |
 | 2 | Scheduler: `jobs.schedules`, `runDueTasks`, the purge task for the outbox | later tasks register here |
 | 3 | Email port: the richer result, the stand-in provider, delivery state machine, templates module, suppression | before any real notification |
 | 4 | Dispatcher, deliveries, in-app notifications and their routes | the first consumer of 1 to 3 |
@@ -632,6 +632,35 @@ The order is dependency-first, each step a migration with its tests, or a small 
 | 13 | Runbook entries, `.env.example`, the closure record | last |
 
 Each step's own plan note (files, migration name, tests) goes in its first commit, and every step ends with its CI run read. Steps 1 to 5 can be reviewed as one batch, 6 alone, 7 to 11 as another, since a reviewer's time is a cost too; the reviewer may say otherwise.
+
+### 12.1 The first slice, and what waits (register §14)
+
+**The first slice P12 may build once the plan is approved and the project lead authorises it: the outbox foundation.** It is chosen because it depends on no open owner decision, no provider, no other lane's unmerged code, and no role name.
+
+| In the first slice | Detail |
+|---|---|
+| Step 0 | the lock-order guard check with P12's categories added (§5.1), recorded with the tip SHAs, **before any table** |
+| Migration 1 | `jobs.event_types` (the catalog, seeded with P12's own events only), `jobs.subject_sequences`, `jobs.dedupe_keys`, `jobs.outbox_events`, `jobs.relay_state`; categories 26 and 27 added to the guard's map |
+| Functions | `jobs.enqueue_event` (§6.5), `jobs.claim_events`, `jobs.record_event_dispatched` **created and granted to no role** (no role matrix yet, §20); `jobs.relay_state`, `jobs.purge_terminal`, `jobs.purge_dedupe_keys` |
+| Test harness | a P12 harness producer definer function standing in for P10; the harness role created by the test harness only |
+| Tests (all in CI) | RC-1 to RC-7 and RC-12 (§19.5); the full §6.5 list: strict duplicate, dedupe payload conflict, cross-tenant, sequence gap, repeat and regress, rollback, the negative privilege tests for every role, the catalogue test, the lock-order guard showing 27 last; the replay tests of §21.3 that need no relay |
+| Not in it | any grant to a runtime role, the dispatcher, deliveries, the email port and any provider, documents, storage, KYC, support, announcements, the scheduler's task table beyond the retention tasks, the webhook |
+
+**What waits, and for what:**
+
+| Waits | For |
+|---|---|
+| Grants to any runtime role; the relay running in `worker.ts` | P15's approved role and runtime matrix (§20.4); the platform role's name |
+| The dispatcher, deliveries, in-app notifications and their routes | the first slice merged; the templates module is code only and can follow without a provider |
+| Email provider adapter and webhook | the owner's Q1 and the provider's written capabilities (A1) |
+| Documents and storage | Q2 (storage and scanner); the CI MinIO service |
+| KYC tiers and requests | Q3 (tier names and figures), Q6; no identity data in any case |
+| Limit functions wired into payments | P9's hook published as `available` (§18.7) and P9's lock plan declaring the nested footprints |
+| Any limit window, retention rule or scheduler rule that needs the WAT date | P10's `util.wat_date` and `util.wat_midnight` migration merged and on the integration base |
+| The P11 maturity row in the scheduler | the scheduler (step 2) and P15's matrix row for P11's two functions |
+| Support, announcements and FAQs | Q5 and Q7; S11b for any business operation while restricted |
+| The audit purge reminder | the scheduler and P12's registry rows only; the purge itself stays an operator command |
+| Identity collection | all four conditions of §1.1 |
 
 ## 13. Closure and release
 

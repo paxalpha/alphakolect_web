@@ -1,6 +1,6 @@
 # P13 implementation plan — frontend
 
-**Status: revision 3, DRAFT for the independent reviewer (rev 1: 2026-11-28; rev 2: cross-phase decisions D-05 and D-09 applied, §17 and §18 added; rev 3: 2026-11-30, pins re-made by path and last-change commit, §19; rev 4: 2026-11-30, path-level pins refreshed with full SHAs and implementation boundaries, §20). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
+**Status: revision 5, DRAFT for the independent reviewer (rev 1: 2026-11-28; rev 2: cross-phase decisions D-05 and D-09 applied, §17 and §18 added; rev 3: 2026-11-30, pins re-made by path and last-change commit, §19; rev 4: 2026-11-30, path-level pins; rev 5: 2026-11-30, §20 replaced by references to the pin register, §17.6 states and amounts, fixes from a full re-read). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
 
 | | |
 |---|---|
@@ -917,7 +917,7 @@ Status log: revision 2 (2026-11-28): money presentation-only (D-09); stale-contr
 
 ## 19. Current pins, by path and last-change commit (supersedes the historical pins of §10, §15 and §18)
 
-**Superseded in revision 4 by §20** (refreshed paths and full commits, with presence in this branch). The rules of §19.1 stand.
+**Superseded by §20** (revision 5: references to the pin register, no other lane's SHAs). The rules of §19.1 stand.
 
 Added in revision 3 after the reviewer's preliminary verdict of 30 November (`CROSS_PHASE_DECISIONS.md`, last changed `9e44a16`): this plan still carried historical pins. From here a pin names **a path and the commit that last changed it** on the owning lane's branch, read with `git fetch` and `git log -1 -- <path>` on 2026-11-30. A SHA in §10, §15 or §18 that differs from this table is historical and is not relied on. The pins are the heads the parent named; whether the reviewer has now seen each of them is the parent's and the reviewer's to confirm, and a later change to a path means this table is re-read, not silently kept.
 

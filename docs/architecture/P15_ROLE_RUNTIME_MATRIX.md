@@ -23,7 +23,8 @@ A role that does not exist yet and is under discussion (D-02): a role for the **
 |---|---|---|---|---|
 | **API** | `api` | `alphakolect_app` | database (app role); token signing and MFA keys; SMTP only if the API still sends mail directly; Paystack secret key (verification) and webhook signing secret | yes |
 | **Payments runtime** | `worker` with the payments duties enabled | `alphakolect_worker` | database (worker role); Paystack secret key; nothing else | **Per workload.** Today (D-01, **temporary**) the *billing* workload is deployed as one instance with stop-then-start releases: a precaution on that one workload, not the architecture. It **ends when P10 shows overlap safety in CI** (claim races, duplicate delivery, retry after an interrupted run, termination mid-process, two attempts on one subscription and period). P9's own tasks are lease-claimed and are not limited this way |
-| **Platform runtime** | `worker` with the platform duties enabled | `<platform-role>` [not approved] | database (platform role); SMTP; an object-storage credential if its tasks delete or expire objects | yes, once P12 shows its relay dedupes |
+| **Core jobs runtime** (recommended; PR-12) | `worker` with the core-jobs duties | `<core-jobs-role>` [not approved] | database (its role) **only**: no Paystack key, no mail, no storage, no API secret | **P10's billing workload: one instance, stop-then-start, temporary (D-01)**; the scheduler's tasks are lease-claimed |
+| **Platform runtime** (relay and delivery; documents when switched on) | `worker` with the relay duties | `<platform-role>` [not approved] | database (its role); the mail credential; **the storage credential only if the documents duties run here (P12 recommends a separate documents runtime, §9.3)** | yes, once P12 shows its relay dedupes |
 | **Migrate step** | `migrate` | `alphakolect_migrator` | database (migrator); exists only during a release | no |
 | **Operator (routine)** | a named person's machine or tool | `<operator-role>`, a **dedicated narrow role** (register §14.3; name not approved): exactly the functions of §4A.9, **no table privilege, no general customer-data access** | database (operator role) | no |
 | **Administrative procedures** (migrations; the audit purge on the designated operator machine, `AUDIT_PURGE.md`) | the release step; the operator machine | `alphakolect_migrator` only | database (migrator) | no |
@@ -38,9 +39,11 @@ Each lane writes its own rows in `infrastructure/worker-duties.md`; this table i
 | Duty | Lane | Runtime | Needs from the database | Needs outside |
 |---|---|---|---|---|
 | Wallet requests and claims, provider event processing, order sending and lookup, wallet reconciliation | P9 | Payments | the ten `payments.*` functions in §4 | Paystack |
-| Billing charges and decisions | P10 | Payments (the billing workload as one instance for now, D-01) | B1 to B6 (§4A.7): signatures MISSING; **none granted until this matrix is approved** | Paystack only to pay out; a subscription payment is a book entry |
-| Investment maturity (due list, maturing one investment) | P11 (logic); P12 (scheduler) | **Platform runtime, as a scheduled task** through P12's `jobs.run_scheduled_task`; **no login-role grant** (definer-only, §4A.6); the staff command `mature_now` is the API's | `investments.list_due_maturities` and `mature_investment` on the owner path; `mature_now` for the API role | none |
-| Outbox relay and delivery, notification expiry, scheduled reminders, retention of terminal outbox rows, orphan document expiry | P12 | Platform | exactly P12's entry points J1 to J11 (§4A.5); internal functions have no grant | SMTP, storage |
+| Billing charges and decisions | P10 | **Core jobs runtime** (P10 asks for a database-only identity, not the payments runtime; D-01 single instance for now) | B1 to B6 (§4A.7): signatures MISSING; **none granted until this matrix is approved** | none: a subscription payment is a book entry, billing needs no Paystack key |
+| Investment maturity (due list, maturing one investment) | P11 (logic); P12 (scheduler) | **Core jobs runtime**, through P12's `jobs.run_scheduled_task`; **no login-role grant** (definer-only, §4A.6); the staff command `mature_now` is the API's | `investments.list_due_maturities` and `mature_investment` on the owner path; `mature_now` for the API role | none |
+| Outbox relay and delivery | P12 | **Platform runtime** | J1 to J4, J10, J11 (§4A.5); internal functions have no grant | the mail provider |
+| Scheduled tasks: retention purges, KYC checks, document and support housekeeping, the purge reminder | P12 | **Core jobs runtime** through `jobs.run_scheduled_task` (J5 to J7) | J5, J6, J7; internal functions have no grant | none |
+| Document validation and erasure | P12 | Platform runtime until a documents runtime exists; **gated: document features are off** | J8, J9 | the object store |
 | Outflow and inflow policy decisions: decide an outflow, settle it, record an inflow (the KYC and limits policy) | P12 (owns the functions); P9 (calls them) | **Not a runtime duty.** Called by P9's own `SECURITY DEFINER` functions on the payment path (CF-15); no runtime executes them directly | **No runtime role holds EXECUTE** on `kyc.decide_outflow`, `kyc.settle_outflow` or `kyc.record_inflow`; they are executable only along the definer chain, migrator-owned, PUBLIC revoked | none |
 | Redaction of finished stored provider events (plan §12) | P15 / P9 area | Payments (the table belongs to `payments`) unless the project lead decides otherwise (Q-L8) | one definer function | none |
 | The monthly audit purge | P5 | **Neither.** The operator machine (`AUDIT_PURGE.md`) | migrator | none; P12 owns the reminder logic, P15 only the alert transport (D-10) |
@@ -331,6 +334,8 @@ From P9's dependency contract `docs/architecture/P9_DEPENDENCY_CONTRACT.md`, las
 | Paystack webhook signing secret | yes | no | no | no | no |
 | SMTP credential | yes if the API sends | no | yes | no | no |
 | Storage credential | yes (uploads, signed access) | no | only if a platform task needs it | no | no |
+
+**The core jobs runtime holds its database URL and nothing else.** It has no Paystack key, no mail credential, no storage credential, no token-signing or MFA key, and no other role's URL. The email provider's **delivery-webhook secret** is held by the **API runtime only** (P12 §20.4 item 10).
 
 A cell marked **no** is a test (plan §13 jobs I2 and I4), not an intention. This table is the allowed-names list of plan §6.3 in prose.
 

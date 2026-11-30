@@ -687,6 +687,33 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 | A residual of 1,200,000 with ΣP 990,000 | 1,200,000 | 0 | 0 | 990,000 | residual exceeds ΣP: **difference finding**, not T |
 | Unmatched 198,000 beside a pending deposit | 1,188,000 | 0 | 198,000 | 990,000 | T = 990,000; U kept apart |
 
+
+
+### 19.1 The reporting-lag lifecycle (register §15.3)
+
+**Status: design, undecided, unbuilt.** A `T` item is a record in a table P9 would add by its own forward migration (not option B's); nothing exists.
+
+**Lifecycle: `settled_unattributed` → `matched` → `resolved`.**
+
+| State | Meaning | Entered when | Leaves when |
+|---|---|---|---|
+| **`settled_unattributed`** | Money the pool shows as settled (in **A**) for credited deposits whose **per-transaction report line has not yet arrived**. It is attributed to a **wallet** (the deposits are in the books) but to no named **transaction** yet | **It opens** when the pool check finds a residual `A − ΣS − U` that is positive and admissible (`0 ≤ T ≤ ΣP`, and due by the T+1 expectation, §19 rule 2). The item records its amount, the wallet or wallets whose pending deposits could explain it, the time it opened and the candidate transactions | a report line matches (below), or it is resolved by a person, or its age bound is passed (then a finding opens, and it stays) |
+| **`matched`** | A report line names a transaction, and its gross, fee and net equal what P9 recorded | A line arrives that matches by provider reference **and** amounts (this is where option B's gross and fee are needed, §7.1) | the item's whole amount is matched: `resolved` |
+| **`resolved`** | The item's amount is fully matched, or a person closed it with a reason | all candidate transactions settled, or a person's resolution | terminal |
+
+**How it matches a report line.** By the provider's transaction reference, then by amounts: **gross, fee and net must all equal** the stored values. On a full match the transaction's state becomes `settled` and S rises by its net; T falls by the same amount, so `ΣS + U + T = A` stays true through the match.
+
+| Situation | What happens |
+|---|---|
+| **A late report** | T stays `settled_unattributed`, ages and shows its age. S does not rise. Past the **age bound** (the reviewer's, from Paystack's terms) a **finding opens** for T, separate from a difference finding; T is neither cleared nor promoted to S. A report arriving later still matches, closes the finding with a note, and resolves the item |
+| **A conflicting amount** | A line whose gross, fee or net differs from the record **does not mark the transaction settled**; the transaction goes to `review` (held), a finding opens naming it, and **T does not fall**. A person decides which figure is right; nothing is changed automatically |
+| **A report that never arrives** | The age bound passes, a finding opens, and T stays; **it is never silently written off and never counted as settled**. A person resolves it with Paystack's own statement. Until then S excludes it, so nothing is spendable on its strength |
+| **A line for a transaction P9 does not know** | Not matched to any item; recorded as an unattributed report line for a person, never creating a credit |
+
+**How it sits in `ΣS + U + T = A`.** ΣS is the sum of every settled share (business shares and the platform's) **proven by report lines**; U is unmatched money; T is the unattributed settled residual. T is bounded by ΣP, so it cannot absorb a real shortfall.
+
+**Why T differs from U.** **U is money in the pool that no wallet claims**: it is not in the books, and a person must decide whose it is. **T is money the books already credit to a wallet** (the deposit was confirmed and posted), which the pool shows as settled and **only the per-transaction report line is missing** to say which transaction it was. U needs an ownership decision; T needs a report. A recorded deposit is never U, and an unmatched one is never T.
+
 ## 20. Pins (register §14.4, X-20)
 
 The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pin register; **this lane cites it and does not keep a competing table.** **§13 and §17 of this file remain as the P9 lane's own record by path, full hash and last-change commit, and are regenerated whenever a P9 document changes** (the contract's own row names the commit that carries it, since a commit cannot name itself). **The register lists P9's head as `239cef9b153af289b14b34033f6fa558a79ef1c0` and the contract's last-change commit as `9284bc6…`; both are older than this revision, and a lane relying on this section re-reads what changed since** (a path-level difference, not a head).

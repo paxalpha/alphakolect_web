@@ -19,8 +19,7 @@ run on. Consequences for this plan:
 2. **Any later pooler is a gate**: it may not be introduced until the full suite of §4 has passed **in the mode that will be deployed**
    (session, transaction; **statement mode is refused outright**), on the exact head, and the deployment check is changed by a reviewed
    change at the same time. Until then adding one is a defect found by the check.
-3. P-24 is **closed for the first release** when §2 and §3 are in place and passing and P15's PROD record exists; it **re-opens** the day
-   a pooler is proposed.
+3. P-24 is **closed for the first release only when both** hold: **the direct-connection evidence is complete** (E-1 to E-4 green on the union of branches, with the new lanes' tables and endpoints in the matrices) **and the deployment check proves no pooler** (D-1 to D-6 passing in CI with the sabotage runs failing, and P15's PROD record). Either alone closes nothing. It **re-opens** the day a pooler is proposed.
 
 ## 2. The deployment check that asserts no pooler (design)
 

@@ -383,7 +383,14 @@ guard is **not** relied on for any row until P-25 is understood.
 | H-42 | The reporting-lag item T | 3 | Designed in `EXECUTABLE_TESTS.md` §6; the settlement source is undecided |
 | H-43 | The settled-share definer chain | 3 | Designed in `EXECUTABLE_TESTS.md` §7; the function and its figure do not exist |
 
-**Tally (counted from the table by script, 43 rows):** class 1: 0; class 2 (implemented, not demonstrated): 11 (H-09, H-13, H-14, H-17, H-18, H-19, H-20, H-22, H-23, H-31, H-33); class 3 (designed, not implemented): 25; class 4 (open): 7 (H-07, H-08, H-15, H-21, H-37, H-38, H-39).
+| H-44 | The reporting-lag residual treated as spendable (candidate residual) | 3 | `EXECUTABLE_TESTS.md` §8.2 (RL-10 to RL-15); the settlement source is undecided |
+| H-45 | A runtime starting a task of another runtime (three-runtime separation) | 3 | `EXECUTABLE_TESTS.md` §8.3 (RT-1 to RT-7); the three runtimes are a recommended decision awaiting the lead |
+| H-46 | The operator holding the migrator credential | 3 | `EXECUTABLE_TESTS.md` §8.4 (OP-1 to OP-6); the operator role is P15's draft |
+| H-47 | A due investment of a restricted business (`deferred_restricted`) | 3 | `EXECUTABLE_TESTS.md` §8.5 (DR-1 to DR-6); P11 and P12 unbuilt |
+| H-48 | An S5 operation that does not take the restriction lock (the unlisted closed-phase functions) | 3 | `EXECUTABLE_TESTS.md` §8.6 (SC-1 to SC-6); **the list of S5 operations does not exist (P-30)** |
+| H-49 | A caller migrated before the object it calls (integration order) | 3 | `INTEGRATION_ORDER_VALIDATION.md` (IO-1 to IO-10); the integration branch is not created |
+
+**Tally (counted from the table by script, 49 rows):** class 1: 0; class 2 (implemented, not demonstrated): 11 (H-09, H-13, H-14, H-17, H-18, H-19, H-20, H-22, H-23, H-31, H-33); class 3 (designed, not implemented): 31; class 4 (open): 7 (H-07, H-08, H-15, H-21, H-37, H-38, H-39).
 
 ## 11. Money primitives: the result of the D-09 / CF-09 inventory (re-read on P9 `9e44a16`, 30 November 2026)
 

@@ -592,7 +592,7 @@ needs the owner's answers last, so a late answer delays only that step.
 | 6 | **Repayment from savings**: the `withdrawal.*_to_loan` source of step 5, with the savings wallets' locks; the races of §9.2 against P8's withdrawal | 5 |
 | 7 | Loan reads, `overdue`, the customer's `self_loans`, `default`, `loans.verify_balances()` | 5 |
 | 8 | The loans API module (repository, service, routes), the audit catalog mirror, refusal wording, the contract and matrix tests | 7 |
-| 9 | Migration `…_investments_core` and `…_investments_functions`; products, applications, funding, `mature_due`, withdrawal, funding reversal; category 21; the worker task and its role test | 8; Q11–Q13 |
+| 9 | Migration `…_investments_core` and `…_investments_functions`; products, applications, funding, `mature_investment`, withdrawal, funding reversal; category 21; the worker task and its role test | 8; Q11–Q13 |
 | 10 | The investments API module and the customer's reads; matrices | 9 |
 | 11 | The property run, the seven races, the static guards, the anonymisation tests; the whole-phase gate in CI | 10 |
 | 12 | **Write-off (Q10 answered yes, §22), only after P6 accepts the submission of §20.1 (S-1 to S-3):** `write_off`, its permission and tests. P11 writes no chart or template migration | 11; accountant (OPEN-8) |
@@ -783,7 +783,7 @@ migrations, types or services. This plan does not change the branch structure.
 | API contracts added | The endpoints of §7: 31 merchant operations and 4 customer reads, grouped under `loan-products`, `loan-applications`, `loans`, `investment-products`, `investment-applications`, `investments`; no change to an existing contract |
 | Wallet and ledger responsibilities | **Record wallets only.** P11 posts to `1300`, `2100`, `2110`, `2120`, `1200`, `2300`, `4200`, `4300`, `5300` through P6 templates. It **never touches a Live wallet** (`1100`) and holds no provider state. Wallet disbursement and repayment are not built (§5.4–5.5) |
 | Shared services used | The ledger's posting and reversal, the idempotency pattern (own-row keys, P8-9), the permission catalog, the audit catalog, the lock-order and grants guards, the contracts registry. **Nothing is duplicated**: no second posting path, no second idempotency store, no second payment adapter |
-| Worker and deployment assumptions | One periodic task (`investments.mature_due`), idempotent, run by the existing worker process under a role granted execute on that one function. Loans need no worker. No new service, queue, secret, environment variable, flag or infrastructure; migrations apply in order with the others (timestamps after the latest on the merged `main`). No deployment is part of P11 |
+| Worker and deployment assumptions | One periodic task (`investments.mature_investment`), idempotent, called by P12's scheduler through definer entry points (§25.1); **no runtime role is granted EXECUTE on any P11 function** (superseded wording: an earlier revision granted the worker role). Loans need no worker. No new service, queue, secret, environment variable, flag or infrastructure; migrations apply in order with the others (timestamps after the latest on the merged `main`). No deployment is part of P11 |
 
 ## 19. Hostile validation (added after the reviewer's request, rev 2)
 
@@ -860,7 +860,7 @@ customer; PL = platform staff; X = an outside attacker with no session; W = a ma
 
 | ID | Asset · actor · entry · preconditions | Scenario | Control | Failure behaviour | Test | Sev / Lik, why | Owner |
 |---|---|---|---|---|---|---|---|
-| F1 | Worker role · W | The worker role is used to call more than its one function, or to read loans directly | Grants: execute on `investments.mature_due` only; no table privilege | `42501` | worker-role test (the P9 pattern) and the grants inventory | H / low | P11 (framework from P9) |
+| F1 | Runtime role · W | A worker, API or scheduler role calls a P11 function directly or reads loans (**revised in rev 11: no runtime role holds EXECUTE on any P11 maturity function; the only path is P12's definer scheduler function, or the session wrapper for the API role**) | No grant to any runtime role; no table privilege; `PUBLIC` revoked | `42501` | per-role check: no login role's effective EXECUTE set contains `list_due_maturities` or `mature_investment`; the API role holds `mature_now` only; the worker roles hold none | H / low | P11 (framework from P9) |
 | F2 | Maturity run · W | Run twice, concurrently, late, or after a crash | Idempotent keys; `SKIP LOCKED`; catch-up on `matures_on ≤ today` | Interest posted once | races + restart test | H / med | P11 |
 | F3 | Clock · W/host | A wrong host clock matures investments early | Maturity compares to the **database's** date, never the process clock | No early maturity from the app clock | test with a skewed app clock | H / low | P11 |
 | F4 | Task flood · W | Thousands due at once | A bounded batch per run | Remaining rows next run | batch test | M / low | P11 |
@@ -954,15 +954,15 @@ disbursement, repayment, reversals, application decisions):**
    disbursement per loan) is the last line of defence, independent of the ledger.
 4. **No lease needed.** Operations are short single transactions; no row is held across a call to anything outside the
    database, so there is nothing to expire. (If a later phase adds an external call, it adds its own lease; P11 has none.)
-5. **No result depends on how often it is called.** `mature_due(limit)` called any number of times, in any overlap, yields
+5. **No result depends on how often it is called.** `mature_investment` called any number of times, in any overlap, yields
    the same books as one call.
 
 **Tests (CI, against database state, not process exit codes; the P6 to P8 staged-race style, 50 runs each where concurrent):**
 
 | # | Scenario | Assertion |
 |---|---|---|
-| T-1 | `mature_due` called twice in sequence | one `investment.interest` entry per investment; `5300` and `2120` change once; second call returns zero rows processed |
-| T-2 | Two connections call `mature_due` at once, **different** batches | each investment matured exactly once, none skipped, none twice (`SKIP LOCKED`) |
+| T-1 | `mature_investment` called twice in sequence for one investment | one `investment.interest` entry per investment; `5300` and `2120` change once; second call returns zero rows processed |
+| T-2 | Two runs of `list_due_maturities` then `mature_investment` at once over the same candidates | each investment matured exactly once, none skipped, none twice (`SKIP LOCKED`) |
 | T-3 | Two connections race for the **same** investment | one posts, the other no-ops; one entry |
 | T-4 | **Termination mid-process:** an injected failure after the posting and before the commit, then a rerun | nothing posted after the failure; the rerun posts once; status and entry agree |
 | T-5 | **Duplicate delivery** of each command (the same request body and key, then a different key for the same subject) | the first answer / `409 LOAN_STATE`; one set of entries; every derived key present exactly once |
@@ -988,12 +988,12 @@ publish the role and privilege matrix (D-02, D-07).** The role name `alphakolect
 Everything else in P11 is a session command (staff or customer), executed by the API's application role, **not** by a
 worker. Loans have no time-driven operation at all (§5.6). Until the matrix exists:
 
-- `investments.mature_due` is created **without** any worker grant (privileges follow P8's pattern: no app privilege on the
+- `investments.mature_investment` is created **without** any worker grant (privileges follow P8's pattern: no app privilege on the
   tables, the function reachable only by its stated role once one is named);
 - **maturity runs only as a staff command** (`POST …/investments/{id}/maturity`, permission `investments.approve`, same
   function, same idempotency) — which is also the fallback of §18; no scheduling is needed for correctness;
 - F1's test (§19.5) is re-stated: *no grant on any P11 function to any worker role exists*, and when the matrix names a role
-  the test becomes *that role holds execute on `investments.mature_due` and nothing else of P11's*, rejecting excess as the
+  the test becomes *that role holds execute on `investments.mature_investment` and nothing else of P11's*, rejecting excess as the
   reviewer's `worker-role.sql` rule requires.
 
 ### 20.4 (D-05) Suspension: classification waits for P10's table; the extension is not added
@@ -1010,7 +1010,7 @@ operations and what each *is*, which is **not a classification and not binding**
 | Moves money records between a customer's wallets | repayment (cash, from Collection or Target Savings); investment withdrawal into Collection |
 | Corrects | reversals (repayment, disbursement, funding); default |
 | Administrative data | products, applications (create, cancel, reject) |
-| Time-driven | `investments.mature_due` (and its staff command) |
+| Time-driven | `investments.mature_investment` (and its staff command) |
 
 Open points P10's table must answer for P11 (asked, not assumed): whether a **repayment** by a suspended business's staff
 or customer is allowed (BR 10.4 makes customers read-only while suspended, which would block a customer repaying from the
@@ -1080,7 +1080,7 @@ reviewer**, so nothing is built on it). Docs only.
 date (Africa/Lagos, UTC+1, no daylight saving) computed in the database by the platform's one shared function**:
 
 - a loan's **instalment due dates** (disbursement date + n frequency steps);
-- an investment's **`funded_on` and `matures_on`**, and the test "is it due" in `mature_due`;
+- an investment's **`funded_on` and `matures_on`**, and the test "is it due" in `mature_investment`;
 - a repayment's **cutoff**: the date received may not be after today's WAT date nor before the loan's disbursement date; an
   instalment is **overdue** when its due date is before today's WAT date;
 - the ledger entries' **effective date** for every P11 posting.
@@ -1102,8 +1102,8 @@ application clock, to show the result does not depend on them):**
 | W-1 | 22:59:59 | same calendar day as UTC: a loan disbursed here has its first weekly instalment seven WAT days on |
 | W-2 | 23:00:00 | the **next** WAT day |
 | W-3 | 23:30:00 | the next WAT day: a disbursement at 23:30 UTC on the 1st is dated the 2nd; its instalments follow from the 2nd |
-| W-4 | 23:30 UTC on the day before `matures_on` (WAT) | the investment **is due** (it is the maturity day in WAT) and `mature_due` matures it once |
-| W-5 | 22:30 UTC on the day before `matures_on` (WAT) | **not due** yet: `mature_due` is a no-op |
+| W-4 | 23:30 UTC on the day before `matures_on` (WAT) | the investment **is due** (it is the maturity day in WAT) and `mature_investment` matures it once |
+| W-5 | 22:30 UTC on the day before `matures_on` (WAT) | **not due** yet: `mature_investment` returns `not_due` and writes nothing |
 | W-6 | 23:30 UTC | a repayment dated "tomorrow in UTC" but today in WAT is accepted; dated the day after WAT-today is refused |
 | W-7 | 23:30 UTC on an instalment's due day eve | the instalment is not overdue until the WAT day after its due date begins |
 
@@ -1124,7 +1124,7 @@ approved. The table below is **a proposal for that approval**, not a classificat
 | **S3** business reads of its records (refused) | `GET` loan products, loan applications, loans (list, one), `overdue`, investment products, applications, investments (list, one) — 11 reads |
 | **S4** business writes (refused) | create or edit a loan product or investment product; create, approve-decide (reject, cancel) an application; **approve a loan application** (creates an unfunded approval; no money moves); **default**; the three **reversals** (repayment, disbursement, funding) |
 | **S5** customer-visible money movement initiated by the business (refused; **defer**) | **disburse a loan**; **record a repayment** (`POST …/repayments`: **one endpoint, classified at its strictest source**, because a repayment from Collection or Target Savings moves a customer's wallet; a cash-only repayment would be S4, and splitting the endpoint by source is an option for the reviewer); **fund an investment** (approval of an investment application); **withdraw a matured investment** into Collection |
-| **S8** business-effect scheduled job (**defer**, unless the reviewer rules otherwise) | `investments.mature_due` and its staff command: interest is what a customer is *paid*, so P11 proposes **defer**, not S7, and asks the reviewer (P10's table says the owning lane argues S7 for pure record-keeping; P11 does not) |
+| **S8** business-effect scheduled job (**defer**, unless the reviewer rules otherwise) | `investments.mature_investment` and its staff command: interest is what a customer is *paid*, so P11 proposes **defer**, not S7, and asks the reviewer (P10's table says the owning lane argues S7 for pure record-keeping; P11 does not) |
 | **S10** customer reads (allowed; writes refused) | the four customer reads (`GET /v1/customer/loans`, `…/{loanId}`, `/investments`, `…/{investmentId}`); the customer has no write in P11 |
 | S1, S2, S6, S7, S9, S11 | none of P11's operations |
 
@@ -1396,7 +1396,7 @@ narrow definer entry points; P12 never reads or writes a P11 table, and P11 neve
 | Function | Signature | Owner | Security | Grant path | Does |
 |---|---|---|---|---|---|
 | `investments.list_due_maturities` | `(p_limit integer DEFAULT 100) RETURNS TABLE(investment_id uuid)` | the migrator role | `SECURITY DEFINER`, `search_path` pinned, `PUBLIC` revoked | **no runtime role receives EXECUTE.** P12's definer scheduler entry point (owner path) calls it; if the matrix needs a grant it is the one P15 names for that owner path | Read-only: ids of `active` investments with `now() >= util.wat_midnight(matures_on)`, oldest first, no lock held. Names no merchant, customer or amount |
-| `investments.mature_investment` | `(p_investment_id uuid) RETURNS TABLE(outcome text, entry_id uuid)` | the migrator role | `SECURITY DEFINER`, `search_path` pinned, `PUBLIC` revoked | as above | Matures **one** investment in its own transaction; `outcome` ∈ `ok`, `already_matured`, `not_due`, `not_found`; actor is the system (`system:scheduler`) on the activity event, no session |
+| `investments.mature_investment` | `(p_investment_id uuid) RETURNS TABLE(outcome text, entry_id uuid)` | the migrator role | `SECURITY DEFINER`, `search_path` pinned, `PUBLIC` revoked | as above | Matures **one** investment in its own transaction; `outcome` ∈ `ok`, `already_matured`, `not_due`, `not_found`; actor columns **NULL** on the activity event, as P9's worker functions write theirs (`payments_functions`, `payments.wallet_provisioned`); no session |
 | `investments.mature_now` (session) | `(p_session_id uuid, p_investment_id uuid) RETURNS TABLE(outcome text, entry_id uuid)` | the migrator role | `SECURITY DEFINER`; checks `investments.approve` and branch scope | the API's application role (as P8's commands) | The staff command (the fallback of §20.3); calls the same internal core |
 
 **Why one investment per call, not a batch:** a batch in one transaction would hold the first investment's row lock (category 21)

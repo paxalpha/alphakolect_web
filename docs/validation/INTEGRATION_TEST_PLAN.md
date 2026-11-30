@@ -61,20 +61,11 @@ That is what this phase adds. It also adds the **post-journey invariant check** 
 
 ## 4. The post-journey invariant check
 
-One shared assertion, called at the end of every journey (and its absence from a journey is a defect in the journey):
-
-1. **Every entry balances;** every projection equals the sum of its lines; the business's trial balance sums to zero.
-2. **No row of money was changed or deleted:** the row counts and checksums of immutable ledger tables only grew.
-3. **Every customer balance is non-negative,** and equals deposits approved minus withdrawals.
-4. **Every state-changing request left an activity row** with who and when (rule 11.4), and **no row, response or log line
-   contains a secret or a customer's personal detail** (the existing sweep's check, reused).
-5. **No business's data appears in another's reads:** a fixed second business is read after each journey and shows only its own
-   rows.
-6. **The provider's books agree** where a provider exists: the fake provider's balance equals the sum of wallet postings; any
-   difference is a recorded finding, never silent.
-
-These are properties the existing tests already prove one at a time; the check proves them **after realistic sequences**, which
-is where legacy defects such as the ₦2,500 over-credit appeared (inventory §0.3).
+**Superseded by `FINANCIAL_INVARIANT_CHECK.md`**, which defines the reusable end-to-end check as eight questions (FI-1 to FI-8: the state
+changed exactly once; entries balance; the projection matches the ledger; the provider record agrees; the outbox record exists; a
+duplicate does not duplicate; a rollback leaves nothing; an unauthorized tenant cannot do or see it) and maps every journey to
+the checks it must call. The earlier six-point list is kept in git history; where it differs, the new file governs. Any journey that
+moves or records money ends by calling the check; omitting it is a defect in the journey.
 
 ## 5. Other suites in this plan
 

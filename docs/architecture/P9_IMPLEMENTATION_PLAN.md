@@ -352,7 +352,7 @@ adapter, the webhook and a few rules around them change. What was read of Paysta
   is refused (401) and **not stored**; one that passes is stored as it arrived and is still only a lead, confirmed by the API
   (P9-2, P9-15). Only `charge.success` carries a reference to confirm.
 - **Two switches, both off by default** (P9-22, P9-23): wallet creation and payouts. They gate what AlphaKolect cannot yet do correctly (a customer's phone and identity; payout fees in the books).
-- **Fees.** The books are credited what arrived: the amount less the fee Paystack names (P9-14). Both figures are Paystack's.
+- **Fees.** The books are credited what arrived: the amount less the fee Paystack names (P9-14). Both figures are Paystack's. **Correction (revision 8, 30 November 2026, F-1): the code reads a missing or null fee as zero and credits the gross; "the fee Paystack names" holds only when Paystack names one. See `P9_FEE_CORRECTION_PLAN.md`.**
 - **One balance.** `perAccountBalance` is false, so the reconciler compares the one balance against the sum of every wallet's
   1100 (P9-3, built before). A test shows that what the balance gains is what the books gain, fees included.
 - **No transfer between accounts** (`vaTransfer` false). A business's payment to AlphaKolect (P10) cannot be a call to the

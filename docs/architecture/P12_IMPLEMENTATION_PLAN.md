@@ -309,7 +309,6 @@ A reservation row per order makes the totals **rebuildable**: a nightly check (t
 | `kyc.recheck_usage` | nightly | recomputes limit totals from reservations and alerts on a mismatch (§4.5.4) |
 | `audit.purge_due` | the first working day of each month | notifies that the purge is due and raises the two alerts of map §7.2 item 6; **does not run the purge** (see below) |
 | `investments.maturity` | daily after WAT midnight, then hourly until a run lists nothing | calls P11's two entry points (§20.3) |
-| `verification.nightly` | nightly | **conditional**: P6's and P11's counts-only wrappers, once named (§19.7) |
 
 Every task is started through the one runtime-facing entry point `jobs.run_scheduled_task`; the KYC tasks through the one KYC entry point `kyc.run_scheduled` (§20.2); no runtime role calls a task function directly.
 
@@ -760,6 +759,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | 3e | 2026-11-29 | Reviewer verdict (register §10, `cc71cea`): lock map renumbered to 22, 24 to 28 with P10 keeping 23 and P9 asked to declare nested footprints (CF-14); no direct EXECUTE on the three kyc functions, with signatures and tests (CF-15); the envelope table and producer EXECUTE rule (CF-16); the suspension summary limited to Q13 and S11a (CF-18); stale statements fixed and the pins table with exact heads (CF-13); P11 removed from producers |
 | 3f | 2026-11-30 | Reviewer's 30 Nov verdict (register §11, `9e44a16`): the `jobs.enqueue_event` contract in full (§6.5); P10's envelope adopted as the one table with P12's corrections (§19.6); every `jobs.*` function with caller, grant and lock category (§20.2); pins by path and last-change commit (§22.2) |
 | 3g | 2026-11-30 | Reviewer's way-forward (register §12, `0d0341f`): strict duplicate policy with the conflict counter withdrawn, consistency not entitlement, a dense sequence rule, the version never encoded twice (X-01 to X-03, §6.5, §19.6); scheduler and relay reach internal functions only through named `jobs` entry points (X-06, §20.2); P11's requests accepted or declined (X-07, §20.3); pins by full path hash with present or absent (X-20, §22.2) |
+| 3h | 2026-11-30 | Register §14 and §15: P11's actual entry points and retry, doubled-run and lease behaviour in the allow-list (§20.3); the one KYC scheduler entry point `kyc.run_scheduled` (§20.2a); identity collection restated as structurally off (§1.1); the first slice and what waits (§12.1); the eleven platform-runtime decisions for P15 (§20.4); pins re-read from `git log` (§22.2); a whole-plan re-read fixing stale text (§4.2, §19.2, §15.2); P11 withdraws the nightly verification request; the owner's answers recorded (§14.3, `18ff847`) and a follow-up form for the tier figures |
 
 
 ## 16. Cross-phase architecture statement (added in revision 2, at the parent's request)
@@ -1099,7 +1099,7 @@ Each producer's own suite (P10, P11, P7) must show that a **retried business ste
 
 ### 19.7 P11 and P12 (answered in §20.3)
 
-P11's plan (`20fdc0d`, §25.1) states **no events**, names the two maturity entry points, and makes requests R1 to R6 of P12. P12's answers, request by request, and the allow-list rows are in §20.3. The one P11 request still open on P11's side is the nightly verification: P11 names `loans.verify_balances()` and P6 `ledger.verify_projections()`, both described as read-only operator functions that "return the differences"; P12 will schedule them only through a **counts-only, definer-owned wrapper** that returns a coded result and never tenant detail, which P11 and P6 are asked to name.
+P11's plan (`05253ef`, §25.1 and §26.2) states **no events**, names the two maturity entry points, and asked P12 for requests R1 to R6. P12's answers and the allow-list rows are in §20.3. **P11 withdrew its request that P12 run the nightly verification:** `loans.verify_balances()` is an **operator** function (P15's operator row), not a scheduler task, so the scheduler has no verification row and §4.7's conditional `verification.nightly` task is removed.
 
 ## 20. Runtime identity and the inputs P12 gives the role matrix (revision 3, decisions D-02, D-07)
 
@@ -1243,9 +1243,9 @@ Consequences, for the matrix: the platform runtime's executable P12 set is **exa
 
 **Which runtime triggers it** is P15's decision (§20.4 item 3): the entry point is runtime-agnostic, and a runtime that holds only `EXECUTE` on `jobs.run_scheduled_task` can start a ledger-posting definer chain, which is a privilege decision, not an accident.
 
-**Nightly verification:** still conditional (§19.7); the only P6 and P11 function names known are `ledger.verify_projections()` and `loans.verify_balances()`, described as returning differences, which P12 will not call directly.
+**Nightly verification: not a P12 duty.** P11 withdrew the request (plan `05253ef` §26.2): `loans.verify_balances()` is an operator-only function, as P6's `ledger.verify_projections()` is. P12 schedules neither and calls neither.
 
-**P11 must name, for the matrix and the allow-list:** nothing further for maturity (names, signatures, security and footprint are stated in its §25.1); for verification, counts-only wrappers (P11 and P6); for any reminder, the event, its envelope, its dedupe key, its sequence rule and the read entry point.
+**P11 must name, for the matrix and the allow-list:** nothing further for maturity (names, signatures, security, caller, grant path, footprint and tests are in its §26.2, the table P11 handed to P15 and P12; **P12 confirms the two scheduler-path rows and confirms `mature_now` is the API role's, which the scheduler never calls**); for any reminder, the event, its envelope, its dedupe key, its sequence rule and the read entry point.
 
 ### 20.4 What P15 must decide about the platform runtime identity (register §14, priority 7)
 
@@ -1324,12 +1324,12 @@ The owner decides S11b; **nothing is inferred** (standing rule). P10 prepares th
 
 ### 22.2 Pins (register §5, CF-13, X-20 and the pin register), by path and last-change commit
 
-**The register is `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`** (P9 `c0cd988`; last change `3050c00f7cd989e69d0cfe8164329e6722394143`, generated by the parent from `git log -1 --format=%H -- <path>` on each branch). This plan cites it and records here only what P12 relies on, **re-read from `git log` at the heads below**, not copied. Heads read on 30 November 2026: P9 `c0cd988`, P10 `3cc3f91`, P11 `20fdc0d`, P15 `c742b7d`. **P12's own tree is `main` at `031e4db` plus this lane's documents**; each row says whether the path is **present or absent in this branch**. Nothing is rebased and no branch structure changes. P12 re-pins only to heads the reviewer has seen.
+**The register is `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`** (P9 `c0cd988`; last change `3050c00f7cd989e69d0cfe8164329e6722394143`, generated by the parent from `git log -1 --format=%H -- <path>` on each branch). This plan cites it and records here only what P12 relies on, **re-read from `git log` at the heads below**, not copied. Heads read on 30 November 2026: P9 `bfa338a`, P10 `3cc3f91`, P11 `05253ef`, P15 `c742b7d`. **P12's own tree is `main` at `031e4db` plus this lane's documents**; each row says whether the path is **present or absent in this branch**. Nothing is rebased and no branch structure changes. P12 re-pins only to heads the reviewer has seen.
 
 | Path (head read) | Full last-change hash | In this branch | Relied on | Class |
 |---|---|---|---|---|
 | `apps/api/src/worker.ts`, `apps/api/src/platform/email.ts`, `packages/db/test/support/lock-analysis.ts`, `packages/db/sql/bootstrap/roles.sql`, `apps/api/src/modules/audit/purge-host.ts` (`main` `031e4db`) | `d7a37afe9f566dad4cfa47bc319dc43650a3fcff`; `225132e3a7b37098b36228513ba0ae5754ce0e8d`; `426fc437e9257c3b1ed528c06aab9e498016e5e9` (both test and roles files); `29352608a55bea3362e4b9fe32b53b42afa8aab7` | **present** | the worker entry point, the email port, the lock guard and roles, the purge's host binding | implementation-required (the first two, the guard) / planning-only (purge) |
-| `docs/architecture/CROSS_PHASE_DECISIONS.md` (P9 `c0cd988`) | `c0cd9883551546e5e7da66b0322c5d9c3f6b540c` | **absent** | D-01 to D-11, §10 to §14 | planning-only |
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` (P9 `bfa338a`) | `456ea4c2c66727334ae1ebc6991a2f964c65b36c` | **absent** | D-01 to D-11, §10 to §15 (§15: option B, the S5 share lock in category 23, the validator, no pooler) | planning-only |
 | `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` (P9 `c0cd988`) | `3050c00f7cd989e69d0cfe8164329e6722394143` | **absent** | the register itself | planning-only |
 | `docs/architecture/P9_DEPENDENCY_CONTRACT.md` (P9 `c0cd988`) | `9284bc63a5bd0a16f32e056bf8f908177e675eea` | **absent** | the hook (`planned`), typed refusals, tests P9 owns | planning-only until `available` |
 | `docs/architecture/P9_CROSS_PHASE_CONTRACT.md` (P9 `c0cd988`) | `a06e5f633bb36ed54fbf411dcd80262cd8cb1b83` | **absent** | the cross-phase ownership contract | planning-only |
@@ -1338,7 +1338,7 @@ The owner decides S11b; **nothing is inferred** (standing rule). P10 prepares th
 | `docs/architecture/SUSPENSION_SEMANTICS.md` (P10 `3cc3f91`) | `f5f897fd0e7ee639ca308570f0eb245844957a1c` | **absent** | S11a and S11b (§22.1) | planning-only |
 | `docs/architecture/P10_RESTRICTION_COMPATIBILITY.md` (P10 `3cc3f91`) | `5751426ef25417dec6af5ed8447288c395f7f636` | **absent** | the restriction signature and outcome `restricted` (read in outline only) | planning-only |
 | `docs/architecture/P10_P9_CONTRACT_REQUESTS.md` (P10 `3cc3f91`) | `96ff04cdf2127bf59a8097b8a7e21bd432cd1b1d` | **absent** | P10's requests of P9 | planning-only |
-| `docs/architecture/P11_IMPLEMENTATION_PLAN.md` (P11 `20fdc0d`) | `20fdc0d87152875c3663c3e13158693c76da2262` | **absent** | §25.1: `investments.list_due_maturities`, `investments.mature_investment`, requests R1 to R6; lock categories 20 and 21 | planning-only; implementation-required for the scheduler row |
+| `docs/architecture/P11_IMPLEMENTATION_PLAN.md` (P11 `05253ef`) | `05253efb30228fa5b0815fad3db9bb1b4b2f5f32` | **absent** | §25.1 and §26.2: `investments.list_due_maturities`, `investments.mature_investment` (scheduler path, definer-only), `investments.mature_now` (API role, not ours), `loans.verify_balances` (operator, withdrawn from P12); requests R1 to R6; lock categories 20 and 21 | planning-only; implementation-required for the scheduler row |
 | `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` (P15 `c742b7d`) | `260a4c9c806dbf36fb0f7f3f1f70515f91cbbd3d` | **absent** | the runtime identities; the rows P12 gives in §20.1 to §20.4 | planning-only; implementation-required for any grant |
 | `docs/architecture/P15_IMPLEMENTATION_PLAN.md` (P15 `c742b7d`) | `c742b7d6c6c8af708fb938a8b81c446fe035f9ba` | **absent** | the runtime and deployment assumptions of §16.4 | planning-only |
 | P13 and P14 documents | not re-read for this revision; the register lists P13 `4c7dcede588ef31fd1161454a614e23d211d3456` and P14 `9800fb5e4bc42a1fd2d472da39e627105ade0c10` as heads | **absent** | consumers of P12's contracts; producer-consumer validation | planning-only |

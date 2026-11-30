@@ -1377,3 +1377,46 @@ P14 derived **eleven** definer functions on `main` that call the ledger's postin
 | Counted differently | `ledger.post_manual_entry` and `ledger.reverse_entry` | folded into one earlier row; two now (#5, #6) |
 
 **Result:** P10's table now has **eleven rows plus P10's own**, function for function the same set as P14's. **The change to each S5 row is a forward migration of its owner** (P8 rows 1 to 4, P6 rows 5 and 6, P9 row 7), adding the share-lock step and its test; none is made in P10's migration unless the lead assigns it. Of the eleven, **seven are S5** (two of them by default pending P6's ruling), one S4, one S7, one S6, one S9.
+
+### 23.21 The fifth verdict applied (register §19 at `274db89`): the classifications re-derived from the function bodies
+
+The reviewer read the P8 SQL and did not accept all eleven. **Every classification below is re-derived from the function body** (migration `20261027000300_savings_review` for P8, `20261028000200_payments_functions` for P9, `20261023000300_ledger_commands_and_reads` for P6, read at P10's tree), with the evidence stated. **This table replaces §23.20's.**
+
+**Two rules, kept apart (the reviewer's point).** **(A) Who may do what while restricted** is decided by the **audience and the owner's Q13 answer**, and by the operation's category for the audiences Q13 allows: **an agent may only sign in and out and read its session; the owner and staff may use S1, S2 and the suspension notice (S11a).** So an agent's `record_collection` is **refused under a billing restriction whatever its label**, and so is every staff write that Q13 does not list. **(B) The lock** (`FOR SHARE` on the restriction state row, category 23) is taken **only by an operation that moves a customer's or the business's spendable share**, so that a suspension cannot commit between its admission and its money move. **The category label decides only (B).** A label with no lock never means the operation is allowed for a restricted business.
+
+**Sub-labels added to S6, to reconcile `record_event` and `classify_receipt` by meaning** (`SUSPENSION_SEMANTICS.md` §4 is amended to match): **S6a, provider-side ingestion** (money arriving from outside: the credit and the receipt row it creates): **continue**, never blocked; **S6b, business-side bookkeeping of money already received** (an agent or staff recording cash that is already in hand): **no lock, because no spendable share moves**; admission by rule (A): refused while restricted unless the owner allows (P11's cash-repayment question and its form).
+
+| # | Function | Evidence from the body (template, accounts, caller) | Class | Lock (B) | Admission under a billing restriction (A) |
+|---|---|---|---|---|---|
+| 1 | `savings.record_collection` (P8) | Caller: an **agent session** (`validate_session … audience = 'agent'`, an active agent membership). Posts `collection.cash_recorded`: **Dr 1210 cash with the agent / Cr 2190 collections awaiting confirmation**. **No 1100, no customer account (2100), no wallet movement.** (The wallet-funded template `collection.live`, Dr 1100 / Cr 2100, is **not used by any P8 function**; if a later phase uses it, that function is classified then.) | **S6b** (an agent records cash it already holds) | **none** | **refused**: an agent is refused entirely (Q13), whatever the label |
+| 2 | `savings.cancel_collection` (P8) | Caller: owner or staff with `merchant.remittances.approve`. Allowed only when the collection's status is `recorded` (**before approval**: any other status returns `invalid_status`). Reverses the recorded entry with `post_reversal_locked` (**Dr 2190 / Cr 1210** back). **Nothing reaches a customer or 1100.** | **S4** (a business correction of a pending record) | **none**: a correction is not S5 merely because it posts a reversal | refused (a staff write Q13 does not list) |
+| 3 | `savings.approve_remittance` (P8) | Caller: owner or staff with `merchant.remittances.approve`. Posts, per collection, `collection.cash_confirmed`: **Dr 1200 cash at office / Cr 1210 agent cash / Dr 2190 / Cr 2100 (the customer's savings)**, and the fee templates (**Dr 2100 / Cr 4100 or 4110**). | **S5** | **`23:S`** | refused |
+| 4 | `savings.move_savings` (P8) | Caller: owner or staff with `merchant.withdrawals.create`. Posts `withdrawal.savings_cash` (**Dr 2100 / Cr 1200**), `withdrawal.target_cash` (**Dr 2110 / Cr 1200**) or `savings.to_target` (**Dr 2100 / Cr 2110**). The loan templates (`withdrawal.*_to_loan`) are not used in P8. | **S5** (accepted) | **`23:S`** | refused |
+| 5 | `ledger.post_manual_entry` (P6) | A staff-posted journal entry over any active account; may touch 1100 | **S5**, conservative **pending P6** (S4 if P6 forbids a manual entry on 1100 and on any account that mirrors a wallet) | **`23:S`** | refused |
+| 6 | `ledger.reverse_entry` (P6) | Reverses any entry, wallet movements included | **S5**, conservative pending P6 | **`23:S`** | refused |
+| 7 | `payments.create_order` (P9) | Creates a **payout** order against a wallet; off (P9-22) | **S5 when payouts are enabled** | **`23:S`** | refused |
+| 8 | `payments.record_order` (P9) | Records and posts the result of an order the provider has already acted on | **S7** (accepted) | none | not a business request (a worker) |
+| 9 | `payments.record_event` (P9) | Credits an inbound provider deposit and creates the receipt row | **S6a**, continue (accepted) | none | never blocked |
+| 10 | `payments.classify_receipt` (P9) | Caller: a business actor with `merchant.wallet.classify`. Posts **Dr 2290 (money received, to classify) / Cr the business's own chosen account**; the function **refuses 1100 and 2290 as the target** (`v_account.code IN ('1100', '2290')`). **1100 is explicitly untouched.** | **S4** (a **merchant classification** among its own accounts; **not** the S6a ingestion of the receipt, which `record_event` did). §4's earlier "receipts" example meant the ingested receipt row, now S6a | **none**: it moves no spendable share | refused |
+| 11 | `payments.resolve_unmatched` (P9) | Caller: platform staff; credits money that arrived for no known wallet | **S9** (accepted) | none | not affected |
+| (P10) | `billing.settle_merchant` | The subscription charge | **S7** (accepted; §23.19) | `23:NKU` only where it raises or lifts | not blocked |
+
+**Counts after re-derivation:** **S5: five** (rows 3, 4, 5, 6, 7; rows 5 to 7 conservative or conditional); S4: two (rows 2 and 10); S6a: one; S6b: one; S7: one (row 8) plus P10's; S9: one. Rows 1 and 2 **leave the S5 list**; their reasons are the evidence above, not the presence of a reversal.
+
+**K1 to K9, with the reviewer's positions (domain owners still approve).**
+
+| # | Change | Reviewer's position |
+|---|---|---|
+| K1 | the restriction records table and the per-merchant state row (P4) | **accept in principle** (ownership, lifecycle, RLS, backfill) |
+| K2 | `tenancy.apply_restriction` | **accept in principle** (a definer-only issuing-authority path, no caller-supplied authority) |
+| K3 | `tenancy.lift_restriction` | **accept in principle** (the same) |
+| K4 | `assert_authority` returns `restricted` (P5) | **accept** (same signature, outcomes and precedence kept, all call sites tested) |
+| K5 | the permission catalog's operation category (P5) | **accept** (unclassified permissions fail closed) |
+| K6 | `verify_email`, `set_merchant_status`, `signup_merchant_owner` extended (P3, P4) | **in principle** (P3 and P4 approve) |
+| K7 | the S5 share-lock rule | **in principle once the S5 list is corrected** (this section), **both race directions are tested, and P-25 is resolved** |
+| K8 | the settlement exception | **accept** |
+| K9 | forward migrations adding `23:S` to existing S5 functions | **DEFERRED** until this list is correct and P14 has verified it. **Rows 3, 4, 5, 6 and 7 are the only candidates** |
+
+**P-30 inputs for P14** (the classification register is correct only when its code-derived test checks it): per function, **the template code, the accounts it debits and credits, the caller's audience and permission, and whether it touches 1100 or a customer account**: all in the table above. **P14's SC-1 (every posting or order-creating definer function has a class) and SC-2 (every S5 function blocks on the restriction row) run against rows 3 to 7 and the P10 function; SC-6's sabotage runs against `move_savings`.** P-30 stays open until P14 verifies this table against the code.
+
+**Merchant derivation.** The earlier text in §23.16 that called the merchant derivation an unresolved difference with P9 is **removed**: P9's later contract agrees that a definer function passes the merchant it has locked.

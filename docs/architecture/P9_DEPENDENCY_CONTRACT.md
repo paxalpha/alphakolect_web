@@ -714,6 +714,17 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 
 **Why T differs from U.** **U is money in the pool that no wallet claims**: it is not in the books, and a person must decide whose it is. **T is money the books already credit to a wallet** (the deposit was confirmed and posted), which the pool shows as settled and **only the per-transaction report line is missing** to say which transaction it was. U needs an ownership decision; T needs a report. A recorded deposit is never U, and an unmatched one is never T.
 
+
+### 19.2 T reworded: a heuristic and a candidate residual, not a match (register §17.1)
+
+**This overrides any wording above that reads as if T were proven to be specific transactions.** `ΣS + U + T = A` is a **reconciliation heuristic**: that a residual falls inside the pending total ΣP **does not show that those deposits caused it.**
+
+1. **T is a candidate residual.** The item records the **candidate wallets and the possible transactions** that could explain it, **and claims none of them as matched.** A transaction is matched **only** by a report line that names it with equal gross, fee and net (§19.1).
+2. **T is non-spendable.** It never raises S, never counts toward `ok`, and never reaches any spend or charge. **S rises only on a matched report line.** If the report is late, S stays low and T ages.
+3. **Other provider-side adjustments are named, so that none is absorbed into T.** Each of these changes Paystack's balance without being a deposit in the report, and **each is its own named reconciliation item or finding, never T:** a refund; a chargeback or dispute hold; a reversal in transit; a settlement hold or reserve; **the provider's fees and any VAT on them when collected at settlement rather than at the deposit**; a transfer's fee and the stamp duty on payouts (when payouts exist); a transfer in flight or reversed; rounding; a manual adjustment by the provider; and money from **other activity on the same integration** (another product, a test transaction). A residual that one of these could explain is **not admitted as T**; it is a difference finding naming the candidate adjustment.
+4. **The bound on T stays** (`0 ≤ T ≤ ΣP`, due by the T+1 expectation), and its age bound and own finding. **T+1 is an expectation, not proof.**
+5. **T is not a statement that money settled to a business.** It is a statement that the pool's available balance is above what the report accounts for, by an amount that pending deposits could, but are not shown to, explain.
+
 ## 20. Pins (register §14.4, X-20)
 
 The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pin register; **this lane cites it and does not keep a competing table.** **§13 and §17 of this file are historical and are no longer maintained: they cite older commits. Use the register, which the parent regenerates by path and last-change commit.** **The register lists P9's head as `239cef9b153af289b14b34033f6fa558a79ef1c0` and the contract's last-change commit as `9284bc6…`; both are older than this revision, and a lane relying on this section re-reads what changed since** (a path-level difference, not a head).

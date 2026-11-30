@@ -464,7 +464,7 @@ Paystack has one balance and **no per-business figure**, so **S cannot be read f
 1. **State per transaction** in P9's payments tables, beside the transaction and not in the ledger: `pending` (credited, not settled), `settled` (source 2 or 3 says so), `held` (a contradiction or reversal reported: the `review` state of §2.1). A `settled_at` and the source's reference are recorded with the state.
 2. For a business: **P** = the sum of its credited deposits (net) in `pending`; **D** = the sum in `held`. **S = max(0, L − P − D).**
    This is the **conservative rule**: spending consumes settled money first, so pending and held money is never treated as spendable. If L is smaller than P + D (spent more than settled; possible only after a reversal, or under alternative 1 of §2.5) S is 0 and the shortfall is a **finding**.
-3. **The pool check:** the sum of every S (businesses and platform) plus **U** (unmatched money at Paystack, not yet in the books) equals **A**. A difference is a finding (§2.3), changing nothing.
+3. **The pool check:** the sum of every S (businesses and platform) plus **U** (unmatched money at Paystack, not yet in the books) equals **A**. **Extended by the reporting-lag item T in §19: `ΣS + U + T = A`.** A difference is a finding (§2.3), changing nothing.
 4. **Lag.** S lags real settlement by the polling interval plus Paystack's reporting delay; the lag **only makes S smaller**, which fails safe. A source that is unavailable leaves S unchanged and the pass reports "unknown", never a guess.
 5. **Who may read it:** one P9 definer function returns `(L, S, P, D)` for a business, taking the business from the caller's session or order and never from an argument (the P9-9 rule); it is the only way another phase reads them.
 

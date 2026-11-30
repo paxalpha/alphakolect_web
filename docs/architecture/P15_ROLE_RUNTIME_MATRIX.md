@@ -480,8 +480,10 @@ The platform role's **name stays unapproved.** The decision list below is what t
 | **PR-7** | **Startup identity checks** | §7.5, with its role name | the process refuses to start as the wrong role |
 | **PR-8** | **Rotation** | its own password rotates with the bootstrap and a restart of that runtime only; the storage and SMTP credentials rotate independently (plan §7.4) | the rotation drill |
 | **PR-9** | **Operator and monitor roles' names** | `<operator-role>`, `<monitor-role>` (§4A.9) | provisioning |
-| **PR-10** | **`requeue` on the operator or the API role** (§4A.9) | API role, as P12 states | the operator's exact list |
-| **PR-11** | **`loans.verify_balances` path** (§4A.6 conflict 2) | scheduler path and operator grant | the operator's list and the scheduler allow-list |
+| **PR-10** | ~~`requeue` on the operator or the API role~~ **Resolved (register 16.2 item 3): the API role staff function only; not the operator** | settled | none |
+| **PR-12** | **A database-only core jobs runtime and role** (`<core-jobs-role>`) for P10's billing tasks and P12's scheduler, as P10 and P12 ask | recommended: yes (§9.3 decision 3), so the mail runtime never starts a ledger posting and the payments runtime holds no billing function | where B1 to B6 and J5 to J7 live; the system then has three worker runtimes |
+| **PR-13** | Whether the **documents** work gets its own runtime and role when switched on (P12 recommends it) | recommended: provisioned only when document features are on | the storage credential's holder |
+| **PR-11** | ~~`loans.verify_balances` path~~ **Resolved by ruling (16.2 item 2): scheduler-called; the operator reads findings** | settled; **the operator findings-read function is still MISSING**, and P11 and P12 plans still say operator | P12 or P11 to name the read function |
 
 ### 9.2 What P15 still needs from other lanes
 
@@ -496,3 +498,23 @@ The platform role's **name stays unapproved.** The decision list below is what t
 | Q-M11 | P12's statement that O-4's inputs and outputs carry no recipient data, and P6's `ledger.verify_projections` signature | P12, P6 |
 
 Other open points carried over: P12 must fix the exact parameter lists in its migration commits; the monitor's counts-only function (plan §9.1 M4, M5) needs a name and an owner.
+
+### 9.3 P12's eleven runtime decisions (P12 `e673465` §20.4), with P15's position
+
+P12 asks P15 to decide eleven things about the platform runtime identity and grants nothing until they are decided [V: read at `e673465`]. Each is the project lead's to confirm; **P15's position is a recommendation [R]**.
+
+| # | P12's question | P15's position |
+|---|---|---|
+| 1 | The role's name; one role or a split of relay, delivery, documents and scheduler | **Name not approved.** Split by credential: the **relay and delivery** role holds the mail key; a **documents** role holds the storage key and is **provisioned only when document features are switched on** (identity collection is structurally off in P12's plan, so document work is gated); the scheduler is **not** in the mail role (decision 3) |
+| 2 | Credentials per runtime | the mail key only on the relay and delivery runtime; the storage key only on the documents runtime; **no API secret anywhere else**; the sent-key log sink is a logging pipeline **outside the database**; the credential table (§5) carries each |
+| 3 | **Which runtime executes `jobs.run_scheduled_task`** (it can start P11's ledger-posting maturity chain through a definer chain and the retention purges) | **A database-only runtime that holds no mail, storage or Paystack credential: the `<core-jobs-role>` runtime** (also the recommended home of P10's billing tasks, which P10 itself asks to be database-only and not in the payments runtime). The mail runtime must **not** be able to start a ledger posting. This moves J5 to J7 from the platform role to `<core-jobs-role>` |
+| 4 | The exact grant list | P12's list, **partitioned** by decisions 1 and 3: relay and delivery (J1 to J4, J10, J11); `<core-jobs-role>` (J5 to J7, plus P10's B1 to B6); documents (J8, J9) when switched on. Nothing in `payments`, `ledger`, `kyc`, `support`, `documents`, `notifications`, `identity`, `tenancy` directly for any role |
+| 5 | The operator role and the monitor | the dedicated operator role of §4A.9; **the monitor needs its own counts-only function**: P12's `jobs.relay_health` is the **API role's** platform-staff route (J14), and a monitoring tool must not reuse the API's function or role; P12 names a monitor function or accepts the one P15 proposes |
+| 6 | Provisioning, rotation, and the startup identity check that refuses excess privilege | §6, §7.5, §8 of this matrix and the validator specification; the startup check is `current_user`, no `BYPASSRLS`, owns nothing, no membership, TLS; **the per-role excess check is the validator, not the process** |
+| 7 | Egress | relay and delivery: the email provider only; documents: the object store only; `<core-jobs-role>`: the database only; payments: the database and `api.paystack.co`; the API: database, SMTP (if it still sends), Paystack for verification [A1: the host can filter egress] |
+| 8 | Replicas and release order | P12's passes are safe with replicas (leases, unique keys); **P10's billing workload is the exception** (single instance, stop-then-start, temporary, D-01); alert on P12's lag counts |
+| 9 | Restore and replay | plan §8.9; the sent-key log lines are **hashes only, outside the database**, kept **at least as long as the longest restore window** (the 35-day backup window, so a log retention of **not less than 40 days** [A], a figure for the owner's privacy policy to confirm) |
+| 10 | The webhook secret for the email provider's delivery events | **the API runtime only** (§5) |
+| 11 | Pooler | **none in the first release**; asserted by the deployment check (§7.4, job I3c) |
+
+**What this changes in the matrix if the project lead agrees (PR-12, PR-13):** one more worker runtime and role (`<core-jobs-role>`, name unapproved), so the system has the API plus **three** worker runtimes (payments, core jobs, relay and delivery) and a documents runtime later, all from one image with different configuration. The manifest rows use the placeholders `<platform-role>` (relay, delivery, documents) and `<core-jobs-role>` until the decision; **the validator cannot check a role that has no name**.

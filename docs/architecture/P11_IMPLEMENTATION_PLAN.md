@@ -1646,3 +1646,84 @@ does not infer one** (the standing rule). The form is committed **unchanged**. *
 | The sign-off "all suggestions accepted" | now consistent with every marked choice |
 | Open owner items | **one**: the suspended-business cash repayment (§27.2); plus the platform's read of loans (G-8), never put to the owner |
 
+
+## 28. Revision 13: P15's conflicts, resolved (register §16 at `075c59c`)
+
+Source: `CROSS_PHASE_DECISIONS.md` §16 at `075c59ccb9f8cd4588e55ffda5513bb00cec0256` (read 2026-12-01); P12 at `e67346532fe7c00103c65caf1fd08f0418c388a6`;
+P10 at `29958ec60c65048d3ae7047a3bcdf9c38f89aef7` (§23.17, §23.18 input for P11); P15 at `353765828aef24c572174de5b3e58b3360ddab1c` (matrix §4A.6). Docs only.
+
+### 28.1 `loans.verify_balances` is scheduler-called through `jobs.run_scheduled_task`; the operator reads findings, does not run it (ruling)
+
+**Corrects §26.2 and §26.3** (which made it operator-only). The ruling: P12 orchestrates, P11 owns the logic. Consequences, stated by P11:
+
+| Item | Revised |
+|---|---|
+| Caller | **P12's scheduler**, through `jobs.run_scheduled_task('loans.verify_balances', lease, …)`; **definer-only** (no login role holds EXECUTE), as the two maturity functions |
+| Cadence (a request to P12) | once per WAT day, after WAT midnight (`util.wat_date()`); a missed run is picked up late; nothing depends on it for correctness |
+| What it does | **Computes L-1 to L-6 (§5.9) each in one SQL statement, so one snapshot** (no isolation-level setting is needed and no projection is locked: a check that locked every projection would stall postings), then **records** a run row and **one finding row per difference** in P11's own tables, `loans.balance_checks` (run time, counts per invariant) and `loans.balance_findings` (invariant code, **ids only**: merchant, customer or loan; the expected and actual amounts) |
+| Footprint | **no lock held; `+20` inserts last** (the findings), no outbox (27), no category above 20 |
+| The operator's part | **reads** the findings through `loans.read_balance_findings(p_limit integer, p_after uuid)`, an **operator-role** read-only definer function (ids and amounts, no names); the operator **cannot run** the check and holds no EXECUTE on `verify_balances` |
+| Alerting | the run row's counts are what P12's run record already holds (counts, never ids); a non-zero count is P12's alert condition. Any notification would need an event (§28.5) and is not defined |
+| Classification | P10's input (§23.18): a read-only check, **S7, continue while restricted** (P10's proposal; **P11 classifies it S7**) |
+| New (decision **P11-16**) | the two tables and the read function are a P11 design addition forced by the ruling ("the operator may read findings"): without a store the findings would vanish in the scheduler's counts-only record. If the reviewer prefers another place for findings, only these two tables move |
+
+Requests (not facts): **P12** — add `loans.verify_balances` as a third allow-list row (batch task, one call per run, outcome counts, never ids; its present plan says "not a P12 duty": `e673465` §20.2). **P15** — I3 in the manifest: `loans.verify_balances()` definer-only, and `loans.read_balance_findings` on the operator row; remove the "operator-only run" wording.
+
+### 28.2 `investments.mature_investment` is a business-effect job (S8, defer while restricted): footprint 21 then 23
+
+| | Footprint |
+|---|---|
+| Before (§26.2) | `14:NKU`, `21:NKU`, `+15` |
+| **Now** | **`14:NKU` (the `2120` customer and `5300` projections, one sorted call) → `21:NKU` (the investment, `SKIP LOCKED`, status re-checked) → `23:S` (`FOR SHARE` on that merchant's `tenancy.restriction_state` row) → `+15` (entry and lines)**; ends at 15, **no outbox (27)**, because P11 enqueues nothing |
+
+The restriction row is P10's (one row per merchant, `version`, `blocked_categories`, created with the merchant; P10 §23.17). **Order is ascending (14, 21, 23).**
+After taking the share lock the function reads `blocked_categories`; **if S8 (the business-effect job category) is blocked**, it writes **nothing** and returns a **new outcome
+`deferred_restricted`**; otherwise it matures as before. A restriction that commits while a maturity is mid-flight serialises on the lock: **either the maturity completed before
+the restriction took effect, or it defers: never half of each.** The investment stays `active`; after the cure, the late run matures it once at its stored amount (§25.1).
+
+**Outcome set is now** `ok`, `already_matured`, `not_due`, `not_found`, **`deferred_restricted`**. Request to P12: treat `deferred_restricted` as **success** (it will be listed again), like `not_due`.
+`investments.mature_now` (the staff command, §20.3) is classified **S5** (a business-initiated money movement) and refused for a restricted business; it takes the same `23:S` and returns the same outcome.
+The §26.2 table's footprint cells are replaced by the row above. **Whether pure record-keeping at maturity may continue for a restricted business is the reviewer's ruling** (S8's exception, P10 §23.18); P11 proposes none and defers.
+
+**Tests (CI):**
+| # | Scenario | Assertion |
+|---|---|---|
+| R-1 | An investment due, the business **restricted** with S8 blocked | `deferred_restricted`; no entry, no status change, no event |
+| R-2 | The restriction **lifted**, the scheduler lists and calls again | matures once at the stored amount; `1` entry |
+| R-3 | A restriction commits **while** a maturity holds its locks (staged, 50 runs): the restriction waits for the maturity's share lock, or the maturity then sees it | each run ends either fully matured (before) or deferred (after); never an entry for a deferred investment, never a matured investment without its entry |
+| R-4 | Lock order | the lock-order guard's footprint for the function reads `14, 21, 23, +15` and passes ascending; a mutation that takes 23 before 21 fails it |
+| R-5 | A restricted business with S8 **not** blocked (a different restriction type) | matures normally |
+| R-6 | `mature_now` for a restricted business | refused (S5), same share lock, no entry |
+
+These are added to T-1 to T-9 (§20.2) and to AC-12.
+
+### 28.3 P12's allow-list names both maturity functions: confirmed
+
+**Confirmed by reading P12 at `e67346532fe7c00103c65caf1fd08f0418c388a6`** (§20.2 "The actual P11 entry points, now in the scheduler's allow-list", table rows for
+`investments.list_due_maturities` and `investments.mature_investment`, each by exact name, signature and security; R1, R2, R3, R5 and R6 accepted; R4 not accepted). The only gaps: (a) the
+new outcome `deferred_restricted` (§28.2), and (b) `loans.verify_balances` (§28.1), which P12 still lists as "not a P12 duty": **both asked of P12**; P15's manifest I1/I2 still say "P12 has not named" (stale at `353765828`; P15's to refresh).
+
+### 28.4 Q4 and the cash repayment: unchanged
+
+Q4 stands **resolved as the Collection wallet** (§27.1; Mayowa Edward Fadahunsi, 2026-11-30). The suspended-business cash repayment remains **ambiguous: the strict refusal (S5) stands** until the owner ticks one option (§27.2, the exact sentence stands).
+
+### 28.5 Notifications: still no P11 event
+
+No change: P11 is off the producer list; nothing here enqueues, so no footprint ends at 27.
+
+### 28.6 Pins (supersedes §26.1's rows; paths absent from this branch)
+
+From `git log -1 --format=%H -- <path>` at the tips (read 2026-12-01); the register itself is `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`.
+
+| Path | Branch @ tip | Last-change commit |
+|---|---|---|
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `feat/p9-paystack` @ `075c59ccb9f8cd4588e55ffda5513bb00cec0256` | `075c59ccb9f8cd4588e55ffda5513bb00cec0256` |
+| `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` | same | `bfa338a6906efbb02ae2aa592c5945e65338ab86` |
+| `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` | `feat/p10-billing-paystack` @ `29958ec60c65048d3ae7047a3bcdf9c38f89aef7` | `87a2aafc9deb0c22c50f7ea79123f431b95a22e4` |
+| `docs/architecture/SUSPENSION_SEMANTICS.md` | same | `549a6610c18d4276914b71a479c5767a2514870b` |
+| `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `feat/p12-platform-services` @ `e67346532fe7c00103c65caf1fd08f0418c388a6` | `e67346532fe7c00103c65caf1fd08f0418c388a6` |
+| `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` | `feat/p15-infrastructure` @ `353765828aef24c572174de5b3e58b3360ddab1c` (as read) | `7e51c00a3c02dfc54117d9c9ff834a8c1736db67` |
+| `docs/architecture/P15_PRIVILEGE_MANIFEST.md` | same | `b2f8618cb118fe19639b2cbfd19d09f9ac8af49c` |
+
+`P9_DEPENDENCY_CONTRACT.md`, `P9_PAYOUT_DEPENDENCY_RECORD.md`, `P9_IMPLEMENTATION_PLAN.md`: unchanged from §26.1 (not re-read this revision).
+

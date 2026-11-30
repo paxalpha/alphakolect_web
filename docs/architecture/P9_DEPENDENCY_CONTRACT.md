@@ -503,7 +503,7 @@ Under the planning default (§2.5 alternative 3), **every operation that spends 
 
 ### 14.6 A late deposit reversal after a subscription charge (X-10)
 
-Unchanged: the **three alternatives of §2.5** stand, none adopted: (1) the subscription stays posted and the business owes AlphaKolect (a negative 1100, which conflicts with P6's non-negative invariant unless P6 approves it); (2) the subscription is reversed and the invoice reopens; (3) a subscription cannot draw on unsettled money. **The reviewer, P6's owner and the project lead decide.** P10's recommendation is **alternative 2 (reverse and reopen)**; P9's planning default stays **alternative 3** (§10.4 of the register), which makes the question arise only if an unsettled deposit was drawn on. P9 states no preference between 1 and 2 beyond what 2.5 records, and holds the facts: the finding, the figures L, S, P and D, and the `held` state.
+**Register §17.1: the late reversal stays an open decision for the owner, P6 and the reviewer; no automatic negative balance and no automatic reversal is introduced by assumption.** Unchanged: the **three alternatives of §2.5** stand, none adopted: (1) the subscription stays posted and the business owes AlphaKolect (a negative 1100, which conflicts with P6's non-negative invariant unless P6 approves it); (2) the subscription is reversed and the invoice reopens; (3) a subscription cannot draw on unsettled money. **The reviewer, P6's owner and the project lead decide.** P10's recommendation is **alternative 2 (reverse and reopen)**; P9's planning default stays **alternative 3** (§10.4 of the register), which makes the question arise only if an unsettled deposit was drawn on. P9 states no preference between 1 and 2 beyond what 2.5 records, and holds the facts: the finding, the figures L, S, P and D, and the `held` state.
 
 
 ## 15. Planned tests the reviewer found missing (O4, O5, X-16)
@@ -543,7 +543,7 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 | Provider parser `kobo()` (`paystack-provider.ts`) | a JSON number that is a safe integer (at most 2^53 − 1, 9,007,199,254,740,991) and not negative; or a string matching `^\d{1,18}$` (**up to 18 digits, leading zeros allowed**) |
 | Wire contract `AmountMinor` (`packages/contracts/openapi/v1.json`) | a string matching `^(0\|[1-9][0-9]{0,18})$`: **up to 19 digits, no leading zero** |
 | SQL (`amount_minor bigint`) | at most **9,223,372,036,854,775,807** (19 digits) |
-| **Table `CHECK`** on `provider_transactions` and `receipts` | `amount_minor BETWEEN 1 AND 10000000000000`: **a fourth rule, 10^13 kobo (₦100 billion), and a minimum of 1**, so a net of zero or above the ceiling makes `record_event` raise (`P9_FEE_CORRECTION_PLAN.md` §6, G-A) |
+| **Table `CHECK`** on `provider_transactions` and `receipts` | `amount_minor BETWEEN 1 AND 10000000000000`: **a fourth rule, 10^13 kobo (₦100 billion), and a minimum of 1, which is P6's shared money-range rule and not decided inside P9 (register §17.1)**, so a net of zero or above the ceiling makes `record_event` raise (`P9_FEE_CORRECTION_PLAN.md` §6, G-A) |
 
 **Three differences, and one fact the reference does not state (the table `CHECK` is the third, found while reading the credit path).** The parser accepts 18 digits and the wire contract 19. **The wire contract's 19-digit pattern admits values from 9,223,372,036,854,775,808 to 9,999,999,999,999,999,999, which a `bigint` column cannot hold:** the wire contract alone would let an amount through that SQL rejects with an overflow error.
 

@@ -74,8 +74,8 @@ With the new design a subscription is either recorded or not, in one step, so no
 
 Paystack sometimes confirms a deposit to AlphaKolect on the day but only pays it into AlphaKolect's balance the next working day. AlphaKolect records the money in the business's wallet when Paystack confirms it. Because a subscription is only a record moved between two wallets, it moves no money at Paystack.
 
-- ☐ **A business can pay its subscription from money that Paystack has confirmed, even if Paystack has not yet settled it. The subscription income only becomes cash AlphaKolect can take out once Paystack has settled it, and taking money out stays switched off** *(Our suggestion: the business shouldn't be suspended for a delay at Paystack, and no money can leave before it is settled.)*
-- ☐ Only money Paystack has already settled counts
+- ☐ **Only money Paystack has already settled counts. A business whose money is confirmed but not yet settled is not suspended; its subscription simply waits until the money settles** *(What applies until you answer, and our default: nothing is taken from money that might still be reversed or held.)*
+- ☐ A business can pay its subscription from money that Paystack has confirmed, even if Paystack has not yet settled it (the subscription income only becomes cash AlphaKolect can take out once Paystack has settled it, and taking money out stays switched off)
 - ☐ Other: ______
 - ☐ Not sure
 

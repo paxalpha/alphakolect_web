@@ -63,7 +63,7 @@ A typed `reason` accompanies `INVALID_EVENT` for logs and the finding; **no valu
 ## 4. The fake provider
 
 `FakeProvider` has **no fee concept** [V: the file has no mention of `fee`]. Every deposit through the fake therefore carries no fee, which is exactly the shape the correction refuses. The fake must be changed in the same step:
-- its deposits carry an explicit `feeMinor` (default a non-zero figure the tests choose);
+- **its deposits carry the same required fee as Paystack's: a test must state the fee, there is no default and no omitted-fee shortcut** (F-6, register §16.1);
 - it can be told to **omit, null, make negative or decimal, exceed the gross, equal the gross, or state zero**, so that every row of 2.1 runs through the same worker code path as Paystack's;
 - the port's contract suite, which runs against every adapter (plan §3.1), asserts the same distinction for both.
 

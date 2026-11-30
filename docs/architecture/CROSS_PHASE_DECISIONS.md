@@ -356,3 +356,16 @@ Confirmed by the reviewer and read again by the parent **[V]**: the adapter read
 **Restriction race (O-1).** The authorization check is the point at which an operation is permitted; a request that passed before the restriction committed may finish. **Operations that move money (category S5) recheck the restriction inside their own transaction after their existing locks, with no new lock category.** P4 and P5 and the project lead accept this explicitly, or revise it.
 **Pooler.** **No pooler in the first release** (direct connections; the isolation tests already run that way), and the deployment check asserts none; any later pooler is a gate that needs the full P-24 suite in its deployed mode first; statement mode is refused outright.
 **Operator and monitor.** A **dedicated narrow operator role** for routine duties (hold the relay, requeue, restore reconciliation); the migrator only for migrations and named administrative procedures; a counts-only monitor function behind a narrow role. **Machine-readable manifest.** P15 drafts the grant manifest (one row per role and function: signature, owner, caller, grant path, data read, state changed, lock categories, tests) as a document; P14 compares it with the live catalogue. **Pins.** The generated `CROSS_PHASE_PIN_REGISTER.md` is the register; lanes cite it and re-read what changed.
+### 14.4 Final-review checklist, per lane (the single list the lanes answer against)
+
+| Lane | To be shown |
+|---|---|
+| P9 | the fee correction plan and options A and B; the settlement source, `T` and the settled-share function with owner and privilege path; the late-reversal alternatives; the complete function list with callers; O4 and O5 tests; D2 gates unchanged |
+| P10 | the settled-share consumption and `awaiting_settlement`; consistency of the "no drawing on unsettled money" default everywhere; the restriction race and S5 recheck; P4 and P5 approvals asked; owner decision S11 isolated; build steps split |
+| P11 | maturity functions in P12's allow-list and P15's matrix; Q4 isolated; cash-repayment default stated; pins fresh; arithmetic on P6's rule |
+| P12 | scheduler allow-list names P11's functions; one KYC scheduler entry point with owner, signature, caller; identity collection structurally off; pins fresh |
+| P13 | pins fresh by path; implementation boundaries; nothing speculative |
+| P14 | closure evidence plans for P-25, P-22, P-24; stale wording fixed; combined invariant checks listed; pins fresh |
+| P15 | one complete function-level matrix and the manifest; platform role decision list; operator and monitor; pooler statement; stale 4A and 4C replaced; maturity and KYC rows; startup identity checks |
+
+**Not authorized by this round or by any plan approval:** D2a, D2b, D2c; any tunnel or signing secret; wallet creation; a real deposit; a payout; deployment or cutover; live provider operation; identity collection; any assumption of Paystack custody or legal approval; the fee correction's **code** until the reviewer (and the project lead) authorize it.

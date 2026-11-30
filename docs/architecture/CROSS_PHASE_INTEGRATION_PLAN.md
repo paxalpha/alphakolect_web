@@ -18,3 +18,19 @@
 | The limit hook in payments order creation | P9 owns, P12 supplies the functions | P12 KYC limits | no | after P9 defines the hook | the hook's signature |
 
 **Existing money-moving operations the restriction lock must cover.** P8's savings withdrawals and wallet movements are S5 and live in a closed phase: the lock (category 23, after their own locks) is a change to P8-owned functions by forward migration. **P10's classification table lists every existing S5 operation, and P14 verifies the list against the code**; a missed one is a hole in the restriction.
+## 2. Waves (proposal)
+
+**Wave 0, shared foundations (small, independent, each reviewed alone):** the WAT functions (P10, step 0a); P6's arithmetic and range rule; the guard's category map for 18 to 28 together with a **fixed P-25** (the guard is not evidence until then); the role matrix and manifest skeleton (P15).
+**Wave 1, the contracts' first implementations:** P12's outbox and `jobs.enqueue_event` with the strict duplicate policy; P10's restriction record (with P4 and P5 approval); P9's fee correction (once authorized; the schema migration for gross and fee, with the incidence constraint, after Paystack confirms).
+**Wave 2, the domains:** P10 billing (needs waves 0 and 1 and P9's settled-share function); P11 loans, its first slice without the charge, then the charge after P6's confirmation (needs wave 0 and the restriction lock); P9's settlement implementation once the source is decided.
+**Wave 3, around them:** the rest of P12 (notifications, documents, support, KYC limits through P9's hook); P15 runtimes, the executable validator and the deployment checks; P13 screens, each only against merged and reviewed API contracts.
+**Wave 4, combined validation:** P14's journeys and invariants on the integrated result; the closures of P-22, P-24 and P-25 with evidence.
+**Work that depends on no open decision may start earlier inside its lane once that lane's plan is approved** (for example P11's products and applications, P13's shell and authentication, P10's invoice calculation, P12's outbox tables).
+
+## 3. How the existing topology is integrated (no restructure now)
+
+The parent-owned integration branch of decision D-11 is created **at the start of wave 1**, from `main`, and merges each lane's reviewed change in the order above, each only after the reviewer's verdict on that slice and green CI on its own head; every integrated SHA is recorded. P10's and P15's older base (`7a80448`, documents only against the current P9) is reconciled by the pin register, not by rebasing. P12, P11, P13 and P14 stay on `main` until their slice is integrated. **Planning-only dependencies** (decisions cited, nothing called) need no code on the base; **implementation-required** ones need the object in the integration base before the caller's migration runs, and a clean database install must apply them in that order. **Which upstream change re-opens a downstream review:** the last column of section 1.
+
+## 4. What this plan does not do
+
+It authorizes no merge and no code. D2a to D2c, wallets, deposits, payouts, tunnels, signing secrets, deployment, identity collection and live provider operations remain separate authorizations that no plan approval grants.

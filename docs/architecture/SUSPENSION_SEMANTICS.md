@@ -89,3 +89,14 @@ Each operation, in the API or a job, belongs to exactly one category. A lane cla
 - **The state row** exists from the moment the merchant exists (created with it, backfilled for existing merchants) so there is always a row to lock.
 - **Staff-recorded cash repayment while suspended** (P11's question): **refused by default** (P11's strict S5). It is classified **S6 (inbound money already received)** **only if the owner allows it**, on `docs/business/P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md` (unanswered). P10 does not decide it.
 - **S11b stays refused** until the owner answers form J1; the original Q13 scope is in force.
+
+## 8. Register §16: named job classifications
+
+| Operation | Owner | Category | Job value | Permit point |
+|---|---|---|---|---|
+| `investments.mature_investment` | P11 | **S8** business-effect job | **defer while restricted** | `FOR SHARE` on the merchant's `tenancy.restriction_state` row (category 23), after P11's category-21 locks and before the outbox enqueue (27) (§7) |
+| `investments.list_due_maturities` | P11 | S7 (read-only listing for the scheduler) | continue | none |
+| `loans.verify_balances` | P11 (scheduler-called through `jobs.run_scheduled_task`) | S7 (read-only check) | continue | none; P11 classifies, this is P10's proposal |
+| `billing.run_pass`, `sweep_pass`, `warn_pass`, `settle_merchant` | P10 | S7 (billing's own jobs; settle is the cure) | **continue** | none: a restriction must not block the charge that lifts it |
+
+Whether pure record-keeping at maturity may continue for a restricted business remains the reviewer's ruling (S8's exception).

@@ -166,22 +166,22 @@ The plan builds (a), and designs the outbox payload and the delivery row so (b) 
 
 **Recipients.** An identity in an audience (merchant owner or staff, platform staff, agent, customer), or an address for a pre-account email (an invitation). A notification to a membership is addressed to the **identity**, so it is not lost if the membership changes; a read checks the caller's current audience and tenant.
 
-**Dispatch rules** (code, one table in `notifications/rules.ts`; closed): an event type maps to channels, a template, and a recipient resolver. Examples the plan commits to for P12, all new (none replaces the six existing emails, R1):
+**Dispatch rules** (code, one table in `notifications/rules.ts`; closed; the canonical names, fields and policies are in §19.1, which governs): an event type maps to channels, a template, and a recipient resolver. Examples the plan commits to for P12, all new (none replaces the six existing emails, R1):
 
 | Event | Recipients | Channels |
 |---|---|---|
-| `support.ticket_opened` | platform staff with `platform.support.manage` | in-app |
-| `support.reply_added` | the ticket's requester, or its assignee | in-app, email |
-| `support.ticket_status_changed` | the requester | in-app |
-| `kyc.request_submitted` | platform staff with `platform.kyc.review` | in-app |
-| `kyc.request_decided` | the business's owner | in-app, email |
-| `kyc.limit_exceeded` (flag, D8) | the owner; staff with `platform.kyc.review` | in-app, email to staff |
-| `document.rejected` | the uploader | in-app |
-| `announcement.published` | the merchants it targets | in-app |
-| `ops.purge_copy_awaited`, `ops.purge_copy_waiting_7_days` | the super admin | in-app, email |
-| `ops.delivery_dead` | staff with `platform.notifications.operate` | in-app |
+| `support.ticket.opened.v1` | platform staff with `platform.support.manage` | in-app |
+| `support.message.added.v1` | the ticket's requester, or its assignee | in-app, email |
+| `support.ticket.status_changed.v1` | the requester | in-app |
+| `kyc.request.submitted.v1` | platform staff with `platform.kyc.review` | in-app |
+| `kyc.request.decided.v1` | the business's owner | in-app, email |
+| `kyc.limit.exceeded.v1` (flag, D8) | the owner; staff with `platform.kyc.review` | in-app, email to staff |
+| `document.upload.rejected.v1` | the uploader | in-app |
+| `announcement.published.v1` | the merchants it targets | in-app |
+| `ops.audit_purge.copy_awaited.v1`, `ops.audit_purge.copy_waiting_7d.v1` | the super admin | in-app, email |
+| `ops.delivery.dead.v1` | staff with `platform.notifications.operate` | in-app |
 
-P10's and P11's events (the billing warning, the suspension, the restore, loan decisions) are **added by their lanes** to the same catalog, through a reviewed change to `jobs.event_types` and `rules.ts` (§11.2).
+P10's billing events are in §19.3 and enter the same catalog by reviewed change (`jobs.event_types`, `rules.ts`). **P11 states no events** (§19.2); loan notices wait for a P11 event design (§20.3).
 
 **In-app.** `notifications.notifications`: recipient identity, audience, tenant (null for platform), type, title and body from the template, `read_at`, `created_at`. Routes (contract, §6.2): list (cursor-paginated, newest first, an `unread` filter), unread count, mark one read, mark all read. A person sees only their own. No notification holds a link with a credential, a full account number, or an amount beyond the template's allow-list.
 
@@ -297,6 +297,10 @@ A reservation row per order makes the totals **rebuildable**: a nightly check (t
 | `kyc.release_stale_reviews` | hourly | returns a review idle over 24 h to the queue |
 | `kyc.recheck_usage` | nightly | recomputes limit totals from reservations and alerts on a mismatch (§4.5.4) |
 | `audit.purge_due` | the first working day of each month | notifies that the purge is due and raises the two alerts of map §7.2 item 6; **does not run the purge** (see below) |
+| `investments.maturity` | daily after WAT midnight, then hourly until a run lists nothing | calls P11's two entry points (§20.3) |
+| `verification.nightly` | nightly | **conditional**: P6's and P11's counts-only wrappers, once named (§19.7) |
+
+Every task is started through the one runtime-facing entry point `jobs.run_scheduled_task`; the KYC tasks through the one KYC entry point `kyc.run_scheduled` (§20.2); no runtime role calls a task function directly.
 
 **The audit purge, precisely (G4, and a contradiction found).** The map says `audit:purge` "runs on the owner's chosen frequency once a job runner exists" (§7.2 item 6). **The built command cannot be started by the worker.** `apps/api/src/modules/audit/purge-host.ts` binds every purge command to the operator's own machine and account (a per-account kernel lock, a named pipe or abstract socket) and **refuses on another platform and inside a container**, because the report copy is written to the operator's machine (P5 plan §8.6 item 1). A containerised worker is exactly what it refuses. So the scheduler cannot "run the purge" without redesigning a reviewed, closed P5 interface.
 
@@ -672,7 +676,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 - The behaviour of `create_order` after P9's Paystack change and P10's reservation (read-only knowledge of the merged signature only; the branches' code was not read for this plan).
 - Any provider's or storage's actual features (A1, A2).
 - Whether P5's Part 2 retention design touches the notification or document tables (nothing in P5's plan names them; to be confirmed at the first migration review).
-- The P11 branch carries no plan yet, so loan documents and loan notifications are listed as needs, not read requirements.
+- P11's plan was read only at §25.1 (the scheduler contract) and where it names P12; its other sections (loans, instalments, the loan documents purpose) were not read for this plan.
 - **CF-03, not P12's and not understood:** on head `f2f28b5` attempt 1 of run 46228214842 failed `apps/api/test/locks/transaction-classes.test.ts` (`lock-analysis.ts:452`, a function definition read as null) and attempt 2 passed. P12 changed only documents. The root cause is **unconfirmed**; the register (§8.6) assigns it to the lock analysis's owner through P14. P12 does not treat a green re-run as an explanation, does not skip or weaken the test, and its own new database tests must not share mutable function state with it (they run against the same disposable database: a P12 migration must not drop or replace a function another suite reads).
 - Local test runs: none. Nothing in this plan has been run; CI on this PR covers format, lint, typecheck, the existing tests, build, the contract check and the secret scan against these documents only.
 
@@ -942,7 +946,7 @@ Retention: the outbox row lives 30 days after its terminal state, the dedupe key
 | Domain | State | What is known |
 |---|---|---|
 | Billing (P10) | **registry supplied**: `docs/architecture/BILLING_EVENT_REGISTRY.md`, P10's registry, read at `048936d`; the eight rows are in §19.3, **meaning stays P10's** |
-| Loans and investments (P11) | no plan yet | to be supplied by P11 |
+| Loans and investments (P11) | **P11's plan exists and states no events** (`P11_IMPLEMENTATION_PLAN.md` §25.1); P11 is **off the producer list** | an event, if wanted, is a reviewed P11 change with its footprint (P11's request R4); none is designed |
 | Identity emails (verification, reset, setup, invitations, app invitations) | stay on `Mailer.dispatch` (R1, Q-R1) | they join the registry only if the reviewer rules R1 option (b) |
 | Payments (P9) | none requested | if P9 wants a deposit or payout notice it supplies the event |
 
@@ -1027,9 +1031,9 @@ Each producer's own suite (P10, P11, P7) must show that a **retried business ste
 4a. **Two more questions to P10 (P10-N8, P10-N9).** P10-N8: the envelope writes `event_name` as `billing.invoice.paid.v1` beside `schema_version = 1`, which encodes the version twice; the name argument is to be `billing.invoice.paid`. P10-N9: P10's rank-encoded sequence is not accepted (gaps by design, and a regress on reversal then held); P10 is asked to allocate a dense per-subject sequence under its own subject-row lock (the business, invoice or period row it already locks) and to state that for each of its six functions.
 5. **Per-producer restriction is a static check, not a database privilege.** The functions that call `jobs.enqueue_event` are all migrator-owned definer functions, so the database sees the same caller for each; PostgreSQL gives the callee no identity of the calling function. The earlier claim that "each P10 function can enqueue only its own eight types" was **a statement P12 cannot enforce at run time and is withdrawn**. The control is a static check in the guard suite that reads each producer function's definition (`pg_get_functiondef`, as the lock analysis does) and fails the build if it calls `jobs.enqueue_event` with an event name other than its own row in P10's producer table (§19.6 above) or in the P12 catalog.
 
-### 19.7 P11 and the platform runtime (questions, not accepted)
+### 19.7 P11 and P12 (answered in §20.3)
 
-P11's plan (`89b29b8`, `P11_IMPLEMENTATION_PLAN.md`) states **no events**, so P12 lists P11 as no producer (§5.1). It records two requests of P12: notices of due and overdue instalments (using `GET /v1/merchant/loans/overdue`), and a nightly run of `ledger.verify_projections` and `loans.verify_balances` "P12's obligation". P12 has accepted neither. **Questions to P11 and the reviewer:** (1) will P11 state events (and their lock footprint) for due and overdue notices, in which case they join §19 as P11-owned rows, or is the notice deferred; (2) the nightly verification calls ledger and loans functions that read tenant data, and the role matrix gives the platform runtime no such privilege; who runs it, under which role, and does P12 only schedule and alert on a result, or is it P6's and P11's own job?
+P11's plan (`20fdc0d`, §25.1) states **no events**, names the two maturity entry points, and makes requests R1 to R6 of P12. P12's answers, request by request, and the allow-list rows are in §20.3. The one P11 request still open on P11's side is the nightly verification: P11 names `loans.verify_balances()` and P6 `ledger.verify_projections()`, both described as read-only operator functions that "return the differences"; P12 will schedule them only through a **counts-only, definer-owned wrapper** that returns a coded result and never tenant detail, which P11 and P6 are asked to name.
 
 ## 20. Runtime identity and the inputs P12 gives the role matrix (revision 3, decisions D-02, D-07)
 

@@ -18,7 +18,7 @@
 
 **Inputs:** the manifest; a connection to the database under check (administrator, read-only). **Optional:** the expected pooler setting (none, §V-7).
 
-**Identities checked** (the manifest's M-1): `alphakolect_migrator`, `alphakolect_app`, `alphakolect_worker`, `alphakolect_readonly`, `<platform-role>`, `<operator-role>`, `<monitor-role>` (the last three once they exist and are named), **PUBLIC**, and **any other role in the cluster that can log in** (an unlisted login role is itself a failure).
+**Identities checked** (the manifest's M-1): `alphakolect_migrator`, `alphakolect_app`, `alphakolect_worker`, `alphakolect_readonly`, `alphakolect_platform`, `alphakolect_operator`, `alphakolect_monitor` (the last three once they exist and are named), **PUBLIC**, and **any other role in the cluster that can log in** (an unlisted login role is itself a failure).
 
 ## V-3. What it asserts, by category
 

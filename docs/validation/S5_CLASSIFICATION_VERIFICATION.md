@@ -48,3 +48,26 @@ function or inserts a payment order. On `main` (56 migrations), on P10's tree an
 **P-30 stays OPEN.** The list is now the same eleven, and I have read each row against the code. It stays open because: (a) **P-32** and **P-33** are
 for P10 to correct or rule on; (b) the classes of rows 5 and 6 await P6, and of row 7 the payouts switch; (c) **K9 is deferred**; (d) the
 catalogue-driven test (SC-1, SC-2, SC-7 to SC-11) **does not exist**, so nothing prevents a twelfth function appearing unclassified.
+
+## 5. Re-verification: P10 at `a750de6`, against `main` and P9 `ff472ea` (4 December 2026)
+
+**What changed since the first reading.** P10 added §23.22 (P9's Option B code) and a few pins; the §23.21 table's classes are unchanged, row 9 gained a note. **P9's code moved:** compared function by function (last definition, whitespace ignored) between `main` `031e4db` and P9 `ff472ea`:
+**ten of the eleven bodies are identical; only `payments.record_event` differs** (redefined in `20261130000100_payments_gross_and_fee`). P9 adds one function, `payments.refuse_event`, and changes `record_finding` and the three `claim_*` functions, none of which posts or creates an order. On `ff472ea` my search again finds **the same eleven** posting-or-order functions. No `apps/` or `packages/` file differs between `ff472ea` and the P9 branch head at reading. **P10's branch does not contain `ff472ea`** (its §23.22 says so), so P10's own CI says nothing about Option B. Reading only; nothing executed.
+
+| # | Function | P10 (`a750de6`) | Against `main` | Against P9 `ff472ea` | Verdict |
+|---|---|---|---|---|---|
+| 1 | `savings.record_collection` | S6b, no lock | as §2 | identical body | **agree** (facts; the class is P10's) |
+| 2 | `savings.cancel_collection` | S4, no lock | as §2 | identical | **agree** |
+| 3 | `savings.approve_remittance` | S5, `23:S` | as §2 | identical | **agree** |
+| 4 | `savings.move_savings` | S5, `23:S` | as §2 | identical | **agree** |
+| 5 | `ledger.post_manual_entry` | S5 pending P6 | may touch 1100 (reading) | identical | **agree** |
+| 6 | `ledger.reverse_entry` | S5 pending P6, "reverses any entry, wallet movements included" | refuses non-`manual` entries | identical | **DISAGREE on the evidence (P-32, not corrected)**; class defensible on the other ground |
+| 7 | `payments.create_order` | S5 when payouts on, `23:S` before `+18`; "refused" while restricted | inserts an order; no session or restriction check; no login role may execute it | identical | **DISAGREE on two points (P-33, not addressed)**: no admission mechanism exists; lock order differs from register §15.2 |
+| 8 | `payments.record_order` | S7 | worker only | identical | **agree** |
+| 9 | `payments.record_event` | S6a, continue; footprint unchanged | posts `wallet.received` | **new body**: takes gross, fee and credit; posts the same templates with the **net** amount; worker only; planned footprint `14:NKU, 18:NKU, 18:W, +15, +18` as P10 states | **agree** |
+| 10 | `payments.classify_receipt` | S4 | refuses 1100 and 2290 | identical | **agree** |
+| 11 | `payments.resolve_unmatched` | S9 | raises a business's 1100 | identical | **agree** |
+| - | `payments.refuse_event` (new) | outside the set: posts nothing | not on `main` | posts nothing, creates no order; worker only; planned `18:NKU, 18:W, +18` | **agree** |
+
+**Result:** nine rows agree, two disagree (6 and 7). **P-30 stays OPEN.** Agreement here is a reading of documents against code; it does not show that any lock is taken, because no S5 function takes one yet (K9 deferred), and the catalogue test (SC-1, SC-2, SC-7 to SC-11) is not built. When `ff472ea` merges, the catalogue test must run on it, since `record_event`'s signature differs.
+

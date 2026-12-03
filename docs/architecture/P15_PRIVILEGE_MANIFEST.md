@@ -121,13 +121,29 @@ scheduled_task_allowlist:
   rule: jobs.run_scheduled_task runs only tasks listed in an allow-list TABLE that changes by reviewed migration (register 16.2); P12 supplies the table name and rows
   table: jobs.task_catalog (P12 18e2268 s20.5)
   required_columns: [task, internal_function, kind, destructive, max_per_run, gate, restriction_class, owner, enabled]
-  required_rows_known: [loans.verify_balances (enabled once listed), jobs.purge_terminal, jobs.purge_dedupe_keys, documents.expire_uploads, kyc.run_scheduled, support.close_resolved, support.fan_out_announcement, jobs.purge_reminder_state, investments.list_due_maturities, investments.mature_investment, loans.verify_balances]
   checks: no login role holds INSERT/UPDATE/DELETE/TRUNCATE on the table; owner is the migrator; every row with destructive=true has a non-null bound and gate; the row set equals this manifest's list
   status: P12 18e2268: the table exists in the plan; the dispatcher is a static CASE over its rows and a test fails if arms and rows differ either way (P12 owns that test; the validator checks the table against this manifest)
 default_privileges:
   rule: pg_default_acl holds only the migrator's entry REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC (database.sql [V]); no entry grants anything on a future object to any login role or PUBLIC
   required_entries:
     - for_role: alphakolect_migrator, object_type: functions, grantee: PUBLIC, privilege: EXECUTE, effect: revoked
+```
+
+**Expected rows of `jobs.task_catalog`** (P12 plan at `37cc7db`, read at `77f91f1` for the table values [V]; eleven tasks, each named identically by the dispatcher, the `CASE` and the table; `ledger.verify_projections` is **not a task**; `loans.verify_balances` appears **once**). The validator compares these values; the kyc task keys' exact spelling is P12's to confirm.
+
+```psv
+task|internal_function|kind|destructive|max_per_run|gate|restriction_class|owner|enabled
+jobs.purge_terminal|jobs.purge_terminal(p_batch)|destructive|true|5000 rows per table|terminal rows older than D11 only; relay running; counted deletions|none|P12|true
+jobs.purge_dedupe_keys|jobs.purge_dedupe_keys(p_batch)|destructive|true|5000 rows|only keys older than dedupe_ttl (default 400 days); relay running; counted|none|P12|true
+documents.expire_uploads|documents.expire_uploads(p_batch)|destructive|true|500 rows|pending_upload or uploaded rows older than 1 hour, never available; expired only after object deletion confirmed; counted|none|P12|false until documents exist
+kyc.run_scheduled:recheck_usage|kyc.recheck_usage(p_batch)|read|false|500 businesses per run, one per call|none needed (alerts only)|none|P12|false until KYC exists
+kyc.run_scheduled:release_stale_reviews|kyc.release_stale_reviews(p_batch)|state_change|false|500 reviews|reviews idle over 24 h only; never decides one|none|P12|false until KYC exists
+support.close_resolved|support.close_resolved(p_batch)|state_change|false|1000 tickets|resolved for 14 WAT days; never reopens|none|P12|false until support exists
+support.fan_out_announcement|support.fan_out_announcement(p_announcement_id,p_batch)|state_change|false|500 businesses per call|announcement published and unexpired; one event per business|none|P12|false until announcements exist
+jobs.purge_reminder_state|jobs.purge_reminder_state()|read|false|one row set|reads P5 purge request and handover rows; edits nothing|none|P12|true
+investments.list_due_maturities|investments.list_due_maturities(p_limit)|read|false|500|read-only, ids only|S8|P11|false until P15 lists it (now listed)
+investments.mature_investment|investments.mature_investment(p_investment_id)|state_change|false|one id per call, 100 per lease|id returned by list_due under the same lease; schedule lease held|S8 (FOR SHARE on restriction row, category 23)|P11|false until listed and P10's restriction table is published
+loans.verify_balances|loans.verify_balances()|state_change|false|one call per run, one run per WAT day, findings capped at 1000|schedule lease held; no projection locked; counts only in P12's record|S7|P11|false until every dependency is approved
 ```
 
 ## M-3. Functions

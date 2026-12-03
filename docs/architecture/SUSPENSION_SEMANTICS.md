@@ -98,7 +98,7 @@ Each operation, in the API or a job, belongs to exactly one category. A lane cla
 | `investments.mature_investment` | P11 | **S8** business-effect job | **defer while restricted** | `FOR SHARE` on the merchant's `tenancy.restriction_state` row (category 23), after P11's category-21 locks and before the outbox enqueue (27) (§7) |
 | `investments.list_due_maturities` | P11 | S7 (read-only listing for the scheduler) | continue | none |
 | `loans.verify_balances` | P11 (scheduler-called through `jobs.run_scheduled_task`) | S7 (read-only check) | continue | none; P11 classifies, this is P10's proposal |
-| `billing.run_pass`, `sweep_pass`, `warn_pass`, `settle_merchant` | P10 | S7 (billing's own jobs; settle is the cure) | **continue** | none: a restriction must not block the charge that lifts it |
+| `billing.run_pass`, `sweep_pass`, `warn_pass`, `settle_merchant` | P10 | S7 (billing's own jobs; settle is the cure) | **continue** | none: a restriction must not block the charge that lifts it (entry points renamed: `run_business`, `settle_due`, `warn_upcoming`, `verify_charges`; plan 23.24) |
 
 Whether pure record-keeping at maturity may continue for a restricted business remains the reviewer's ruling (S8's exception).
 

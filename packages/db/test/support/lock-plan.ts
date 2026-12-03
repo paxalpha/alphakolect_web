@@ -380,6 +380,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'payments.provider_events',
       'payments.provider_transactions',
       'payments.receipts',
+      // Option B: unusable figures open a finding at once, through record_finding.
+      'payments.reconciliation_findings',
       'audit.audit_events',
     ],
   },

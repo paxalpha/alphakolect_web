@@ -1913,3 +1913,85 @@ P5/P6/P8 permission form manner) **before** it is created, and until then the de
   P6 confirms that no template, account or ledger change is needed for that refusal. The exact request is in §29.3; its point (2) includes this. **Not confirmed.** Disbursement of a zero-charge product is not gated.
 - **A cash repayment recorded while a business is suspended stays refused (strict)** until the owner ticks one option (§27.2).
 
+
+## 31. Revision 17: the charge request, P15 checked at `2375fe1`, the first implementation slice, pins
+
+Docs only; nothing is authorized to build.
+
+### 31.1 The loan charge: the confirmation request is its own document
+
+`docs/architecture/P11_P6_CHARGE_CONFIRMATION_REQUEST.md` is the self-contained request to P6's owner or the reviewer (`2100` debit, `4300` credit,
+`charge.loan_application` version 1 for a charge taken at disbursement, the non-negative behaviour, the reversal, the evidence on `main` by file and line, six
+questions answered yes / no / change). **Unanswered. The charge leg stays gated** (§29.3, §30.2).
+
+### 31.2 P15 at `2375fe199ebefe9c6d434a1b5aec6d60e88cfe97` against P11's functions
+
+Read: `P15_ROLE_RUNTIME_MATRIX.md` (last changed `2375fe1`) and `P15_PRIVILEGE_MANIFEST.md` (last changed `b3edffc`).
+
+**Matching:** I1 signature, definer-only, no lock; I2's five outcomes and footprint `14, 21, 23, +15` with no 27, S8; the core-jobs runtime and J7; I4 definer-only, mutating, S7,
+one run per WAT day, 1,000-row cap, `+20` last; I5 and I6 signatures, return columns and operator-only grant; I7 signature, return columns, `alphakolect_app` for a platform
+session, the permission marked as needing the owner's wording; the operator's list (O-5, O-6) excludes `verify_balances` and the detail read.
+
+**Mismatches and stale statements (P15's to correct; each is a request):**
+
+| # | Where in P15 | What it says | What P11 specifies |
+|---|---|---|---|
+| M-1 | Manifest row I3 (`mature_now`) | footprint `2, A3, 14, 21, +15` | **`2, A3, 14, 21, 23 (FOR SHARE on the restriction row), +15`** (§28.2). The matrix's I3 says "then as I2", which includes 23, so **matrix and manifest disagree** |
+| M-2 | Matrix and manifest I3 | negative tests: permission, other business, not due | add **refused for a restricted business (S5)**, with no entry (R-6, §28.2), and state the class and the five outcomes explicitly |
+| M-3 | Matrix I4 | returns "a coded run result and counts" (the manifest gives no return) | `TABLE(check_id uuid, invariant text, differences integer)`, one row per invariant (§29.1); P12's plan at `37cc7db` already states this |
+| M-4 | Matrix I7, manifest I7 | lock "none" | no lock of its own; the platform session check takes P5's usual session prefix (`2:S`, `A3:NKU` at most) (§30.1). Minor |
+| M-5 | `jobs.task_catalog` row for `investments.list_due_maturities` | restriction class `S8` | P11 never classified this read. It returns ids across businesses and changes nothing; **deferral is decided per business inside `mature_investment`**. P11 asks that one business's restriction never suppress the listing |
+| M-6 | Matrix §4A.6 header; manifest I2, I3, I4 to I7 | cite P11 `5137bda`, `d9ad774`, `90d4558` | stale pins: re-pin to this revision's head |
+| M-7 | PR-11 (matrix) | "the operator findings-read function is still MISSING, and P11 and P12 plans still say operator" | stale: I5 to I7 exist in the same matrix, and P11 corrected its statement in `4cc666b` and `b31185e` |
+| M-8 | Matrix row 6 of the MISSING table and the §4A.6 resolutions | "five rows, I1 to I5" | the table holds **I1 to I7** |
+
+### 31.3 The first implementation slice and its entry conditions
+
+**Slice A — loan products and applications.** Chosen because it needs **no money arithmetic, no business date, no ledger posting and no other lane's function**.
+
+| In slice A | Not in slice A |
+|---|---|
+| Contracts, error codes and OpenAPI for loan products and applications | approval (it computes interest) |
+| Permissions `merchant.loans.read`, `.manage`, `.apply`, `.approve` (reject only) | disbursement, schedules, repayments, reversals, default, write-off |
+| Tables `loans.products` (with `charge_minor`, stored and never posted here) and `loans.applications`; RLS, no app privilege, composite foreign keys, one-pending index, immutable-terms trigger | `loans.loans`, instalments, repayments |
+| Commands: create, rename and archive a product; record, cancel and reject an application; reads | the charge posting; investments |
+| Tenancy, authorization and policy matrices; lock-order guard category 20 and footprints; audit events | any scheduler or operator function |
+
+Slice A restates §25.2 items 1 to 3 and **removes the approval decision from item 3**, because approving fixes the interest and so needs the arithmetic.
+
+**Entry conditions for slice A (all of them):**
+
+| # | Condition | State today |
+|---|---|---|
+| E-1 | The reviewer's verdict approving this plan | not given |
+| E-2 | The project lead's authorization to implement | not given |
+| E-3 | The owner's sight of the four permissions' catalogue wording (the names were accepted in Q14) | form to be written at that step |
+| E-4 | P10's suspension classification approved, so that each new operation carries its class (S3, S4) and none is unclassified (D-05) | P10's table is not approved |
+| E-5 | Lock category 20 confirmed by the guard against the branch tips, **and P-25 resolved or its risk accepted by its owner** (the guard is not evidence until then) | P-25 open |
+| E-6 | The branch built from the base the parent names (the integration plan), `main` or otherwise | not named for P11 |
+
+**Slice B — approval, schedule, disbursement without a charge, repayments, reversals, default, loan reads.** All of A's conditions, and:
+
+| # | Condition | State today |
+|---|---|---|
+| E-7 | **P10's `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date` and `util.wat_midnight(p_date date) RETURNS timestamptz`** present on the integration base, applied first, their boundary tests passing | planned in P10 (step 0a); **on no base P11 can build on** |
+| E-8 | **P6's shared arithmetic**: one SQL function set and one TypeScript module, with names and signatures published, meeting the vectors of §25.3, and the shared range rule | **not published on any branch P11 read**; `main` holds only `apps/api/src/platform/money.ts` (a `Money` type and a positivity check) |
+| E-9 | G-1 ruled (whether `cash.drawn_from_bank` is added) | open; without it a cash loan is limited to office cash |
+| E-10 | The owner's answer on a suspended business's cash repayment, **or** the strict S5 refusal built as the default | strict default available |
+
+**The charge leg** is added to slice B only when the six questions of §31.1 are all answered yes. **Slice C — investments** needs A, B's E-7 and E-8, P12's `task_catalog` rows and
+dispatcher, P15's matrix approved, and P10's restriction state row (category 23) on the base.
+
+### 31.4 Pins refreshed (`git log -1 --format=%H -- <path>`, read 2026-12-04; all absent from this branch)
+
+| Path | Branch @ tip | Last-change commit |
+|---|---|---|
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `feat/p9-paystack` @ `598c93b7d41d446b88d44dc139b051f292739107` | `5eabaa46bd1247e12aeeacdcef1b51d8d790ccc9` |
+| `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` | same | `274db8959f9d820aaf04b6ea4861220ed2d7d614` |
+| `docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md` | `feat/p10-billing-paystack` @ `a750de6d22bb839c5cf6ff5e6b9cee8f98082dda` | `8b4efb107d869d0dca8ddac36439e64346ad333a` (the two `util.wat_*` signatures checked present at the tip) |
+| `docs/architecture/SUSPENSION_SEMANTICS.md` | same | `a750de6d22bb839c5cf6ff5e6b9cee8f98082dda` (**changed; not re-read line by line this revision**) |
+| `docs/architecture/P12_IMPLEMENTATION_PLAN.md` | `feat/p12-platform-services` @ `37cc7db6bf9fc1bba1924578c58a55878be9474f` | `37cc7db6bf9fc1bba1924578c58a55878be9474f` (read for the `loans.verify_balances` rows only) |
+| `docs/architecture/P15_ROLE_RUNTIME_MATRIX.md` | `feat/p15-infrastructure` @ `2375fe199ebefe9c6d434a1b5aec6d60e88cfe97` | `2375fe199ebefe9c6d434a1b5aec6d60e88cfe97` (read, §31.2) |
+| `docs/architecture/P15_PRIVILEGE_MANIFEST.md` | same | `b3edffc3d1de817373b9a02019e3d48ae1d45dd0` (read, §31.2) |
+| `main` | `031e4db138c6955d16a17b27998c5dc54a26eb10` | the ledger evidence of §31.1 |
+

@@ -1344,7 +1344,7 @@ The customer and tenancy functions of P7 (customers, assignments, invitations) p
 |---|---|---|---|
 | K7 | the S5 share-lock rule | P5, with P4 | `FOR SHARE` on the per-merchant `tenancy.restriction_state` row (category 23), after the operation's own locks and before the outbox (27); `apply_restriction` and `lift_restriction` `FOR NO KEY UPDATE` on the same row; that a suspension **waits for in-flight money moves of that one business**; that the admission check stays lock-free |
 | K8 | the **settlement exception** | P5, with P4 | that `settle_merchant` is S7: blocked by no restriction, no share lock, and `FOR NO KEY UPDATE` on the row only where it raises or lifts |
-| K9 | the **forward migrations adding `23:S` to existing S5 functions** (table above) | P8, P6 and P9 | one small migration per owner, extending each function's footprint in `lock-plan.ts` and its tests; none loosens an existing test |
+| K9 | the **forward migrations adding `23:S` to existing S5 functions** (table above) | P8, P6 and P9 | one small migration per owner, extending each function's footprint in `lock-plan.ts` and its tests; none loosens an existing test | **[DEFERRED by the reviewer (register §19.2) until the S5 list is corrected (§23.21) and verified by P14.]**
 
 ### 23.20 P14's eleven (EXECUTABLE_TESTS §8.6, problems log P-30): the S5 table, function for function **[the classifications are re-derived and replaced by §23.21; the function list and the reconciliation note stand]**
 

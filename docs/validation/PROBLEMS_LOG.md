@@ -20,7 +20,7 @@ note. "Owner" is the phase that must act; P14 fixes none of them.
 
 | Field | Value |
 |---|---|
-| ID and status | **P-34. INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED.** One occurrence. Reported by the parent; I read the failed log and the test |
+| ID and status | **P-34. INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED.** **Three occurrences of the existing test** (see "update 2" below; the fields in this table describe the first). Reported by the parent; I read the failed log and the test |
 | Run | PR #14 (`feat/p10-billing-paystack`), run `47019141939`, **attempt 1**, head `938b8c5fceb83391d71724174255f8628c8ab729`, started 2026-12-03 02:22:15 UTC. **Not re-run** |
 | Test | `apps/api/test/payments/worker-process.test.ts`, "the worker process (Linux) > runs successive passes, says so, and ends cleanly on SIGTERM with its connections closed", line 118; introduced in `f545b3f` (27 November, P9) |
 | Failure | `AssertionError: expected 6 to be less than 5`: in the captured log lines, "Worker stopped: its database connections are closed" appears at position 5, **before** "Worker stopping" at position 6, where the test requires the reverse. The earlier assertions in the test had passed, including exit code 0 and stopping within 10 seconds |
@@ -33,7 +33,7 @@ note. "Owner" is the phase that must act; P14 fixes none of them.
 | Rules while open | Not re-run to obtain green; the test is **not** weakened, skipped or re-ordered to pass; closure needs a demonstrated cause, a fix and regression evidence |
 | Next steps for the owner, in order | (1) keep the failing log; (2) have the failure print every captured line with its time and stream; (3) reproduce deterministically; (4) classify the cause from that evidence; (5) fix it, add the regression test, and count failures over a stated number of runs before and after |
 
-### P-34 update (4 December 2026): the reproducing test does not reproduce the race
+### P-34 update 1 (4 December 2026): the FIRST version of the reproducing test did not reproduce the race (**SUPERSEDED by update 2**: P9 has redesigned that test; the result below stands only for the first version)
 
 Source: `docs/architecture/CROSS_PHASE_HEAD_UPDATE_6.md` on `origin/feat/p9-paystack` (read at `598c93b`); I read both runs' logs.
 
@@ -43,6 +43,43 @@ Source: `docs/architecture/CROSS_PHASE_HEAD_UPDATE_6.md` on `origin/feat/p9-pays
 | #21 (test only) | `87a183696649068fbdc264d7890a3caefa4192ca` | **without** it | `47023668986`, attempt 1, all jobs green | **passed** (1639 ms) |
 
 `git diff` between the two heads names one file, `apps/api/src/worker.ts`. **A test that passes with and without the change does not separate fixed from unfixed code: it does not reproduce the race, and the pass on #20 is not evidence for the change.** The mechanism named F-11 has not been shown in CI (the head update reports a local reproduction by the lane, which I have not seen). **P-34 stays open, cause UNCONFIRMED.** Closure still needs a demonstrated cause, a test that fails without the fix and passes with it, and the fix; or a stated reason, accepted by the owner, why such a test is impractical.
+
+### P-34 update 2 (4 December 2026): three occurrences of the existing test, and the redesigned F-11 test
+
+Reported by the parent; **I read the three logs below myself.** Excerpts are in `docs/validation/evidence/p34-worker-process/`.
+
+**The existing test** ("runs successive passes, says so, and ends cleanly on SIGTERM with its connections closed"), same assertion each time,
+`expected 6 to be less than 5` ("Worker stopped…" captured before "Worker stopping"):
+
+| # | PR | Head | Run (attempt 1, not re-run) | Line | API tests in that run |
+|---|---|---|---|---|---|
+| 1 | #14 (P10) | `938b8c5` | `47019141939` | 118 | 1 failed, 2167 passed, 3 skipped |
+| 2 | #21 (P9 test only, **without** the logger change) | `e90a72cf2203bdbe70519923308d55130f5eae79` | `47224462197` | 125 | **2 failed** (this and the F-11 test), 2207 passed, 3 skipped |
+| 3 | #13 (P9), **no logger change** | `7e10da9e9273bc820e9915fba42478c22ce915de` | `47224772069` | 118 | 1 failed, 2207 passed, 3 skipped |
+
+`git diff ff472ea 7e10da9 -- apps packages` is **empty**: occurrence 3 is on the same code as run `47021788741` on `ff472ea`, which passed. A pass on
+the same code closes nothing.
+
+**The redesigned F-11 test** ("writes its last two lines in order even while the thread pool is busy"):
+
+| PR | Head | Logger change | Run | F-11 test | Existing SIGTERM test | Job |
+|---|---|---|---|---|---|---|
+| #21 | `e90a72c` | **without** | `47224462197` | **FAILED**, `expected 4 to be less than 3` (line 150) | failed | failed |
+| #20 | `c6f560f41a7a4e76c222abf95dc849de1f773d50` | **with** | `47224497337` | **passed** (6559 ms) | passed (2650 ms) | succeeded: API 2209 passed, 3 skipped; database 938; concurrency 38 |
+
+`git diff e90a72c c6f560f` names one file, `apps/api/src/worker.ts`.
+
+**What this does and does not show.**
+- It is the **first time a CI test of this separates the two trees**: it failed without the change and passed with it. **One run of each is
+  preliminary.** It does not give a failure rate for either tree, and a single pass is exactly what the unchanged code also produces most of the time.
+- It does **not** by itself establish the cause of the existing test's three failures, which is **still UNCONFIRMED**; I attribute none. The new test
+  shows a way to provoke the ordering; whether the three observed failures happened that way is not shown.
+- **Count, with its limit:** 3 failures of the existing test among **at most 90** CI runs on P9-based branches (P9, P10, P15 and the proposals) since
+  27 November; that includes 16 cancelled runs and runs that failed before reaching the test, so it is **not** a rate. Of the 9 failed runs among them,
+  these three mention the test; older logs may have expired.
+- **What closure still needs:** the F-11 test **repeated** a stated number of times on both trees (failing without, passing with, counts and run ids),
+  the owner's account of why the existing test's failure is the same mechanism, the fix reviewed and authorized, and the regression test kept. A later
+  passing run closes nothing. **P-34 stays OPEN.** PR #20 is a proposal, not authorized.
 
 ## A. Contradictions between documents
 

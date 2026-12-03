@@ -74,7 +74,7 @@ catalogue-driven test (SC-1, SC-2, SC-7 to SC-11) **does not exist**, so nothing
 ## 6. P10 moved again: `1cf411cfd982c4e08b5bdbe6f3a4bb9c55c7d411` (read 4 December 2026)
 
 - **The §23.21 rows 6 and 7 are textually unchanged**, so **P-32 and P-33 stand**, and §5's result stands: nine agree, two disagree.
-- **P10's billing design changed** (§23.24, §23.25): `run_pass`, `sweep_pass`, `warn_pass` and `retry_held_pass` are withdrawn as single looping
+- **P10's billing design changed** (§23.24 to §23.26): `run_pass`, `sweep_pass`, `warn_pass` and `retry_held_pass` are withdrawn as single looping
   functions; core jobs is to call per-business entry points (among them `billing.settle_due`, which alone calls `settle_merchant` as the owner, and a
   direct `run_business` after a `due_businesses` listing); `settle_merchant` keeps **no runtime EXECUTE**. None of these exists in any migration I read.
   **Consequence for the catalogue test:** when they are built, SC-1 must classify every new posting function among them, and SC-5 (the S7 exception) must

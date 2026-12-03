@@ -978,7 +978,7 @@ Status log, revision 5 (2026-11-30): §20 replaced: no other lane's SHAs, refere
 
 The register file on `feat/p9-paystack` was **not regenerated** after 30 November (its own last change there is `274db8959f9d820aaf04b6ea4861220ed2d7d614`; the head it lists for P9 is `f698c27`, and several documents have changed since). The parent's order of 4 December is to refresh the pins with the register **and** `git log -1 --format=%H -- <path>` on each lane's remote branch. The table below is that reading, taken on 2026-12-04. It records provenance only: **a last-change commit is not a compatibility approval**, and nothing here is copied into this branch. "Re-review" names who must look again if the path changes, as the register requires of the relying lane's table.
 
-Branch heads at the reading: `main` `031e4db`; P9 `598c93b` (documents only after Option B `ff472ea`); P10 `a750de6`; P11 `21034bd`; P12 `37cc7db`; P14 `3b2514a`; P15 `2375fe1`.
+Branch heads at the reading: `main` `031e4db`; P9 `7e10da9` (documents only after Option B `ff472ea`); P10 `01e7bf7`; P11 `cb2294b`; P12 `6158b8a`; P14 `63cdbec`; P15 `a67825f`. The lanes pushed while revision 7 was being written; the table is the second reading. Between the two readings only documents changed and every `packages/contracts` tree stayed as it was. In the lines matched as web-relevant, nothing changes this plan: P10 renames billing job entry points and keeps API routes out of its first slices; P10's form J1 is still blank; P14 records that the first test for P-34 did not reproduce it.
 
 | Path (branch) | Class | Last change now | Register row (30 November) | What invalidates the pin | Re-review |
 |---|---|---|---|---|---|

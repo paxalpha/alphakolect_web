@@ -58,14 +58,14 @@ roles:
     schema_create: none
     function_execute: none today
     used_by: [reporting and support people]
-  - name: "<platform-role>"
+  - name: "alphakolect_platform"
     status: NOT APPROVED, does not exist
     attributes_required: same as alphakolect_worker
     owns: nothing
     table_privileges: none
     function_execute: J1-J4 and J8-J11 (M-3, runtime=platform: relay, mail and storage); not J5-J7 (core jobs); no financial scheduled work (register 17.2)
     used_by: [platform runtime]
-  - name: "<core-jobs-role>"
+  - name: "alphakolect_core_jobs"
     status: NOT APPROVED, does not exist; register 17.2 recommends it (three runtimes); the project lead confirms
     attributes_required: same as alphakolect_worker
     owns: nothing
@@ -74,7 +74,7 @@ roles:
     credentials_held: its database URL only (no Paystack, mail, storage, token or MFA key)
     application_name: alphakolect-core-jobs
     used_by: [core jobs runtime: billing tasks, the scheduler]
-  - name: "<operator-role>"
+  - name: "alphakolect_operator"
     status: NOT APPROVED, does not exist (register 14.3: dedicated narrow operator role)
     attributes_required: same as alphakolect_worker
     owns: nothing
@@ -83,7 +83,7 @@ roles:
     credentials_held: its own database URL only; never the migrator URL (register 17.2)
     connection_limit: proposed 2
     used_by: [named operator, routine relay and verification duties]
-  - name: "<monitor-role>"
+  - name: "alphakolect_monitor"
     status: NOT APPROVED, does not exist; proposal only
     attributes_required: same as alphakolect_worker
     owns: nothing
@@ -93,7 +93,7 @@ roles:
     used_by: [monitoring tool]
 application_names:
   rule: every live session's usename and application_name match one row; the label is not a security control, current_user is
-  expected: {alphakolect_app: alphakolect-api, alphakolect_worker: alphakolect-payments, '<core-jobs-role>': alphakolect-core-jobs, '<platform-role>': alphakolect-platform, alphakolect_migrator: alphakolect-migrator, '<operator-role>': alphakolect-operator, '<monitor-role>': alphakolect-monitor}
+  expected: {alphakolect_app: alphakolect-api, alphakolect_worker: alphakolect-payments, 'alphakolect_core_jobs': alphakolect-core-jobs, 'alphakolect_platform': alphakolect-platform, alphakolect_migrator: alphakolect-migrator, 'alphakolect_operator': alphakolect-operator, 'alphakolect_monitor': alphakolect-monitor}
 public:
   function_execute: none on any function the migrator creates
   schema_usage: none on any module schema
@@ -161,20 +161,20 @@ K3|kyc.record_inflow|p_merchant_id uuid,p_amount_minor bigint,p_balance_after_mi
 U1|util.wat_date|p_at timestamptz DEFAULT now()|migrator|invoker,stable,search_path=pg_catalog;pg_temp|none|any definer caller|owner path only|none|none|none|PT-D|NT-ALL,EG|proposed V|P10_IMPLEMENTATION_PLAN_REV9@3cc3f91 s23.12-23.13
 U2|util.wat_midnight|p_date date|migrator|invoker,immutable,search_path=pg_catalog;pg_temp|none|any definer caller|owner path only|none|none|none|PT-D|NT-ALL,EG|proposed V|P10_IMPLEMENTATION_PLAN_REV9@3cc3f91 s23.12-23.13
 E1|jobs.enqueue_event|p_event_name text,p_schema_version integer,p_merchant_id uuid,p_subject_ref text,p_sequence integer,p_dedupe_key text,p_occurred_on date,p_payload jsonb|migrator|definer|none|producers' definer functions only|owner path only|subject sequences,dedupe keys|insert outbox event,dedupe key,sequence|27 last (subject_sequences,dedupe_keys,outbox_events)|PT-D|NT-ALL,EG|proposed V (contract)|P12_IMPLEMENTATION_PLAN@06840f2 s6.5
-J1|jobs.claim_events|p_limit integer,p_lease_seconds integer|migrator|definer|<platform-role>|platform runtime|direct|event payloads|lease|27 (skip locked)|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
-J2|jobs.record_event_dispatched|p_event_id uuid,p_lease_token uuid,p_deliveries jsonb|migrator|definer|<platform-role>|platform runtime|direct|recipients|deliveries,event state|27 then 28|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
-J3|jobs.claim_deliveries|p_limit integer,p_lease_seconds integer|migrator|definer|<platform-role>|platform runtime|direct|recipient addresses|lease|28 (skip locked)|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
-J4|jobs.record_delivery_result|p_delivery_id uuid,p_lease_token uuid,p_outcome text,p_provider_message_id text,p_error_code text|migrator|definer|<platform-role>|platform runtime|direct|codes only|delivery state|28|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
-J5|jobs.claim_schedule|p_lease_seconds integer|migrator|definer|<core-jobs-role>|core jobs runtime|direct|schedule rows|lease|26 (skip locked)|PT-R|NT-OTH,EG|proposed U|P12@e673465 s20.2; register 17.2
-J6|jobs.record_schedule_run|p_task text,p_lease_token uuid,p_result text|migrator|definer|<core-jobs-role>|core jobs runtime|direct|schedule rows|next_run_at,counted deletions|26|PT-R|NT-OTH,EG|proposed U|P12@e673465 s20.2; register 17.2
-J7|jobs.run_scheduled_task|p_task text,p_lease_token uuid,p_batch integer DEFAULT 100,p_subject_id uuid DEFAULT NULL|migrator|definer|<core-jobs-role>|core jobs runtime after claim_schedule|direct|jobs.task_catalog rows|per task (retention deletes counted; may start a ledger posting through P11's definer chain)|per task|PT-R|NT-OTH,EG|proposed U|P12@18e2268 s20.5; register 17.2
-J8|jobs.claim_document_work|p_kind text,p_lease_seconds integer|migrator|definer|<platform-role> (relay, mail and storage; register 17.2)|platform runtime (document work gated: documents off)|direct|document metadata|lease|24 (skip locked)|PT-R|NT-OTH,EG|proposed U|P12@e673465 s20.2
-J9|jobs.record_document_work|p_kind text,p_document_id uuid,p_lease_token uuid,p_result jsonb|migrator|definer|<platform-role> (holds the storage credential)|platform runtime (gated)|direct|validation result|document state|24|PT-R|NT-OTH,EG|proposed U|P12@e673465 s20.2
-J10|jobs.resolve_recipients|p_event_id uuid,p_lease_token uuid|migrator|definer|<platform-role>|platform runtime|direct|identity ids,addresses of the event's business|none|none|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
-J11|jobs.relay_state||migrator|definer|<platform-role>,<operator-role>|platform runtime,operator|direct|hold,epoch|none|26 (for share)|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
-O2|jobs.relay_hold|p_reason text|migrator|definer|<operator-role>|operator|direct|relay state|hold|26|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
-O3|jobs.relay_release|p_epoch bigint|migrator|definer|<operator-role>|operator|direct|relay state|release|26|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
-O4|jobs.reconcile_after_restore|p_restored_to timestamptz,p_sent_keys jsonb|migrator|definer|<operator-role>|operator|direct|dedupe keys (hashes),delivery state|dedupe keys,delivery state|26,27,28|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
+J1|jobs.claim_events|p_limit integer,p_lease_seconds integer|migrator|definer|alphakolect_platform|platform runtime|direct|event payloads|lease|27 (skip locked)|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
+J2|jobs.record_event_dispatched|p_event_id uuid,p_lease_token uuid,p_deliveries jsonb|migrator|definer|alphakolect_platform|platform runtime|direct|recipients|deliveries,event state|27 then 28|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
+J3|jobs.claim_deliveries|p_limit integer,p_lease_seconds integer|migrator|definer|alphakolect_platform|platform runtime|direct|recipient addresses|lease|28 (skip locked)|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
+J4|jobs.record_delivery_result|p_delivery_id uuid,p_lease_token uuid,p_outcome text,p_provider_message_id text,p_error_code text|migrator|definer|alphakolect_platform|platform runtime|direct|codes only|delivery state|28|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
+J5|jobs.claim_schedule|p_lease_seconds integer|migrator|definer|alphakolect_core_jobs|core jobs runtime|direct|schedule rows|lease|26 (skip locked)|PT-R|NT-OTH,EG|proposed U|P12@e673465 s20.2; register 17.2
+J6|jobs.record_schedule_run|p_task text,p_lease_token uuid,p_result text|migrator|definer|alphakolect_core_jobs|core jobs runtime|direct|schedule rows|next_run_at,counted deletions|26|PT-R|NT-OTH,EG|proposed U|P12@e673465 s20.2; register 17.2
+J7|jobs.run_scheduled_task|p_task text,p_lease_token uuid,p_batch integer DEFAULT 100,p_subject_id uuid DEFAULT NULL|migrator|definer|alphakolect_core_jobs|core jobs runtime after claim_schedule|direct|jobs.task_catalog rows|per task (retention deletes counted; may start a ledger posting through P11's definer chain)|per task|PT-R|NT-OTH,EG|proposed U|P12@18e2268 s20.5; register 17.2
+J8|jobs.claim_document_work|p_kind text,p_lease_seconds integer|migrator|definer|alphakolect_platform (relay, mail and storage; register 17.2)|platform runtime (document work gated: documents off)|direct|document metadata|lease|24 (skip locked)|PT-R|NT-OTH,EG|proposed U|P12@e673465 s20.2
+J9|jobs.record_document_work|p_kind text,p_document_id uuid,p_lease_token uuid,p_result jsonb|migrator|definer|alphakolect_platform (holds the storage credential)|platform runtime (gated)|direct|validation result|document state|24|PT-R|NT-OTH,EG|proposed U|P12@e673465 s20.2
+J10|jobs.resolve_recipients|p_event_id uuid,p_lease_token uuid|migrator|definer|alphakolect_platform|platform runtime|direct|identity ids,addresses of the event's business|none|none|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
+J11|jobs.relay_state||migrator|definer|alphakolect_platform,alphakolect_operator|platform runtime,operator|direct|hold,epoch|none|26 (for share)|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
+O2|jobs.relay_hold|p_reason text|migrator|definer|alphakolect_operator|operator|direct|relay state|hold|26|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
+O3|jobs.relay_release|p_epoch bigint|migrator|definer|alphakolect_operator|operator|direct|relay state|release|26|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
+O4|jobs.reconcile_after_restore|p_restored_to timestamptz,p_sent_keys jsonb|migrator|definer|alphakolect_operator|operator|direct|dedupe keys (hashes),delivery state|dedupe keys,delivery state|26,27,28|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
 J14|jobs.relay_health||migrator|definer|alphakolect_app|API platform-staff route|direct|counts|none|none|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
 J15|jobs.requeue_delivery|p_delivery_id uuid|migrator|definer|alphakolect_app|API platform-staff route|direct|delivery row|requeue (audited)|28|PT-R|NT-OTH,EG|proposed U|P12@06840f2 s20.2
 X1|jobs.purge_terminal|p_batch integer|migrator|definer|none|jobs.run_scheduled_task|owner path only|terminal rows|deletes terminal rows|27,28|PT-D|NT-ALL,EG|proposed U|P12@06840f2 s20.2
@@ -195,18 +195,18 @@ I1|investments.list_due_maturities|p_limit integer DEFAULT 100|migrator|definer|
 I2|investments.mature_investment|p_investment_id uuid|migrator|definer|none|jobs.run_scheduled_task (task_catalog row; id must come from list_due_maturities under the same lease)|owner path only|investment,projections,amounts|matures one investment,posts interest; outcomes ok,already_matured,not_due,not_found,deferred_restricted|14,21,23 (FOR SHARE restriction row; S8),+15 (no 27)|PT-D|NT-ALL,EG|proposed U|P11@d9ad774 s26.2,s28.2; P12@18e2268 s20.5
 I3|investments.mature_now|p_session_id uuid,p_investment_id uuid|migrator|definer|alphakolect_app|API staff command|direct|session,role,branch;as I2|as I2|2,A3,14,21,+15|PT-R|NT-OTH,EG|proposed U|P11@5137bda s26.2
 I4|loans.verify_balances||migrator|definer|none|jobs.run_scheduled_task (S7; scheduler-called, definer-only; the operator has no EXECUTE)|owner path only|projections,loan rows (computed in one statement)|MUTATING: inserts loans.balance_checks run row and loans.balance_findings rows (ids only,amounts)|none held;+20 inserts last;no 27|PT-D|NT-ALL,EG|proposed U|P11@d9ad774 s28.1
-I5|loans.read_balance_findings|p_limit integer,p_after uuid|migrator|definer|<operator-role>|operator|direct|loans.balance_findings (ids and amounts, no names)|none (read-only)|none|PT-R|NT-OTH,EG|proposed U|P11@d9ad774 s28.1
-B1|billing.settle_merchant|(merchant,trigger) types MISSING|migrator|MISSING|<core-jobs-role> (recommended; P10 asks for a database-only identity)|core jobs runtime;billing.pay_now via chain|direct|both ledgers' accounts|posts the subscription|14,18,19,19,+15,+27;23 on restriction change;S5 share lock on 23 (P10 to state)|PT-R|NT-OTH,EG|MISSING signature|P10@3cc3f91
-B2|billing.record_fault|MISSING|migrator|MISSING|<core-jobs-role> (recommended; P10 asks for a database-only identity)|core jobs runtime|direct|business row,invoice|counters,hold|19,19,+27|PT-R|NT-OTH,EG|MISSING signature|P10@3cc3f91
-B3|billing.run_business|MISSING|migrator|MISSING|<core-jobs-role> (recommended; P10 asks for a database-only identity)|core jobs runtime|direct|business row,histories|issues invoice|19,+19,+27|PT-R|NT-OTH,EG|MISSING signature|P10@3cc3f91
-B4|billing.warn_upcoming|MISSING|migrator|MISSING|<core-jobs-role> (recommended; P10 asks for a database-only identity)|core jobs runtime|direct|business row|enqueues warning|19,+27|PT-R|NT-OTH,EG|MISSING signature|P10@3cc3f91
-B5|billing.<hold retry>|MISSING|migrator|MISSING|<core-jobs-role> (recommended)|core jobs runtime|direct|MISSING|MISSING|MISSING|PT-R|NT-OTH,EG|MISSING name|P10@3cc3f91
-B6|billing.verify_charges||migrator|MISSING|<core-jobs-role> (recommended; P10 asks for a database-only identity)|core jobs runtime;platform status|direct|charges,ledgers|finding per cause|MISSING|PT-R|NT-OTH,EG|MISSING owner,security|P10@3cc3f91
+I5|loans.read_balance_findings|p_limit integer,p_after uuid|migrator|definer|alphakolect_operator|operator|direct|loans.balance_findings (ids and amounts, no names)|none (read-only)|none|PT-R|NT-OTH,EG|proposed U|P11@d9ad774 s28.1
+B1|billing.settle_merchant|(merchant,trigger) types MISSING|migrator|MISSING|alphakolect_core_jobs (recommended; P10 asks for a database-only identity)|core jobs runtime;billing.pay_now via chain|direct|both ledgers' accounts|posts the subscription|14,18,19,19,+15,+27;23 on restriction change;S5 share lock on 23 (P10 to state)|PT-R|NT-OTH,EG|MISSING signature|P10@3cc3f91
+B2|billing.record_fault|MISSING|migrator|MISSING|alphakolect_core_jobs (recommended; P10 asks for a database-only identity)|core jobs runtime|direct|business row,invoice|counters,hold|19,19,+27|PT-R|NT-OTH,EG|MISSING signature|P10@3cc3f91
+B3|billing.run_business|MISSING|migrator|MISSING|alphakolect_core_jobs (recommended; P10 asks for a database-only identity)|core jobs runtime|direct|business row,histories|issues invoice|19,+19,+27|PT-R|NT-OTH,EG|MISSING signature|P10@3cc3f91
+B4|billing.warn_upcoming|MISSING|migrator|MISSING|alphakolect_core_jobs (recommended; P10 asks for a database-only identity)|core jobs runtime|direct|business row|enqueues warning|19,+27|PT-R|NT-OTH,EG|MISSING signature|P10@3cc3f91
+B5|billing.<hold retry>|MISSING|migrator|MISSING|alphakolect_core_jobs (recommended)|core jobs runtime|direct|MISSING|MISSING|MISSING|PT-R|NT-OTH,EG|MISSING name|P10@3cc3f91
+B6|billing.verify_charges||migrator|MISSING|alphakolect_core_jobs (recommended; P10 asks for a database-only identity)|core jobs runtime;platform status|direct|charges,ledgers|finding per cause|MISSING|PT-R|NT-OTH,EG|MISSING owner,security|P10@3cc3f91
 B7|billing.pay_now|MISSING|migrator|definer (session wrapper)|alphakolect_app|API|direct|session,business|calls settle_merchant|2,A3,7,12,14,18,19,19,+15 (+23 S5)|PT-R|NT-OTH,EG|MISSING signature|P10@3cc3f91
 B8|billing.set_enabled / set_exemption / lift_exemption|MISSING|migrator|definer|alphakolect_app|API super admin|direct|settings,business rows|switch,exemption|A1,19,19,+19,+27|PT-R|NT-OTH,EG|MISSING signatures|P10@3cc3f91
 B9|billing.reverse_charge|session,merchant,billing_on,reason,idempotency_key (types MISSING)|migrator|definer|alphakolect_app|API super admin|direct|both ledgers|reverses a charge|A1,12,14,18,19,19,+15,+27|PT-R|NT-OTH,EG|partial|P10@3cc3f91
 B10|payments.check_settled_share|p_merchant_id uuid,p_amount_minor bigint (P9 proposal; return type disagreement text vs TABLE)|migrator|definer,read-only|none|billing.settle_merchant only, after locks 18 then 19, merchant from the locked billing row|owner path only|L,S,P,D for one business|none|takes nothing P10 does not hold|PT-D|NT-ALL,EG|proposed (planned, not built)|P9@eeddff6 s18; P10@29958ec s23.18; register 16.1
-M1|<monitor counts-only function> (name MISSING)|MISSING|migrator|definer|<monitor-role>|monitoring tool|direct|counts and ages only|none|none|PT-R|NT-OTH,EG|MISSING proposal|plan 9.1
+M1|<monitor counts-only function> (name MISSING)|MISSING|migrator|definer|alphakolect_monitor|monitoring tool|direct|counts and ages only|none|none|PT-R|NT-OTH,EG|MISSING proposal|plan 9.1
 R1|payments.<event redaction> (name MISSING)|MISSING|migrator|definer|alphakolect_worker|payments runtime|direct|raw events (to redact)|redacts finished events|MISSING|PT-R|NT-OTH,EG|MISSING proposal|plan 12
 ```
 
@@ -219,7 +219,7 @@ R1|payments.<event redaction> (name MISSING)|MISSING|migrator|definer|alphakolec
 Tables, sequences, columns and their privileges are **not hand-listed**: they are produced by the validator's dump mode from a database built by the migrations (§V-9), reviewed as a diff in every pull request, and stored beside this file as `P15_PRIVILEGE_MANIFEST.generated.md` **when the first implementation unit exists** (not before; nothing is generated now).
 
 **Rules the generated section is held to, whatever it contains [E from existing facts]:**
-- `alphakolect_worker`, `<platform-role>`, `<operator-role>` and `<monitor-role>` hold **no privilege on any table, view or sequence**, and **no column privilege**.
+- `alphakolect_worker`, `alphakolect_platform`, `alphakolect_operator` and `alphakolect_monitor` hold **no privilege on any table, view or sequence**, and **no column privilege**.
 - `alphakolect_app` has no privilege on the raw payments tables (`provider_events`, `live_wallets`, `provider_transactions`, `receipts`, `payment_orders`, `reconciliation_findings`) [V: `REVOKE ALL … FROM alphakolect_app`, payments migration `…000100`]; its per-table grants in other schemas are as each phase's migrations give them, and it **cannot UPDATE or DELETE** journal entries, journal lines or activity entries (ledger and audit migrations) [V per `TARGET_ARCHITECTURE` §19].
 - `alphakolect_readonly` may SELECT `payments.live_wallets`, `provider_transactions`, `receipts`, `payment_orders` and `reconciliation_findings` and **nothing in** `payments.provider_events` [V]; it cannot read the activity record's `ip` and `user_agent` columns [`TARGET_ARCHITECTURE` §19; **column-level revoke to be confirmed in the generated list**]; for P12's schemas it holds nothing [U].
 - Every table in a tenant schema has row-level security enabled and the app role is never an owner (the existing RLS catalogue guard, P1 [V per the map]).

@@ -148,6 +148,9 @@ loans.verify_balances|loans.verify_balances()|state_change|false|one call per ru
 
 ## M-3. Functions
 
+**Functions that exist today (P1 to P9) are in `P15_FUNCTION_INVENTORY_GENERATED.md`** (generated from P9's tested grants map at `ff472ea`; 193 functions, with login-role grantees; `alphakolect_readonly` executes none; the migrator owns all). That file is the manifest's function section for what is migrated; the rows below add detail for payments and hold the **planned** functions of P10 to P12 and the roles that do not exist yet.
+
+
 **One row per function and principal.** Fields, in the order of the pipe-delimited block: `id | schema.name | identity arguments | owner | security | login-role principal(s) with EXECUTE | caller | grant path | data read | state changed | lock categories | positive test | negative test | status | source (path @ last-change commit)`.
 
 **Owner** is `alphakolect_migrator` for every function (P9 states this as an assumption for its 23 [U]; the validator makes it a fact). **Security** is `DEFINER` with a pinned `search_path` unless stated. **Principal `none`** means **no login role holds EXECUTE; only the owner path (a definer function owned by the migrator) can call it.** `PUBLIC` holds no EXECUTE on any row.

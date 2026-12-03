@@ -1286,7 +1286,7 @@ Superseding §5's field names and the sequence rule. **One contract, P12's eight
 | Step | Function | Called by | Who may execute it | How the subject is known |
 |---|---|---|---|---|
 | 1 | `billing.pay_now(session, key)` | the API | the application role (D-07 matrix row) | the session's merchant, after `assert_authority` |
-| 1' | `billing.run_pass`, `billing.sweep_pass`, `billing.warn_pass` | the billing worker | the billing worker's identity (below), these three only | iterate businesses from billing's own tables |
+| 1' | `billing.run_pass`, `billing.sweep_pass`, `billing.warn_pass` | the billing worker | the billing worker's identity (below), these three only | iterate businesses from billing's own tables **[Withdrawn: see the function table and 23.24.]** |
 | 2 | **`billing.settle_merchant(merchant, trigger)`**: **the one P10 function that calls P9's** | steps 1 and 1' | the owner path only: no login role | the merchant of the row being processed |
 | 3 | **P9's settled-share function** (`payments.check_settled_share`, §23.18) | step 2 only | the owner path only: **no login role** | **the merchant taken from P10's locked `merchant_billing` row and passed as the argument; never a caller value** |
 

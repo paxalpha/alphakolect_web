@@ -220,13 +220,61 @@ describe('confirming a transaction', () => {
     expect((await p.getTransaction('R1')).status).toBe(expected);
   });
 
-  it('no fee is no fee; a fee beyond the payment, or one that is not an amount, is no event', async () => {
-    expect((await provider(() => paid({ fees: null })).p.getTransaction('R1')).feeMinor).toBeUndefined();
-    expect((await provider(() => paid({ fees: 0 })).p.getTransaction('R1')).feeMinor).toBeUndefined();
-    for (const fees of [150_051, -1, 1.5, 'abc'])
-      await expect(provider(() => paid({ fees })).p.getTransaction('R1')).rejects.toMatchObject({
-        code: 'INVALID_EVENT',
-      });
+  // F-1 (register §19.1). "The provider said zero" and "the provider said nothing" are kept apart, and neither is a
+  // fee of zero that may be credited: the first is refused until Paystack confirms it, the second always.
+  it.each([
+    ['missing', undefined, 'fee_absent'],
+    ['null', null, 'fee_absent'],
+    ['zero', 0, 'fee_zero_unconfirmed'],
+    ['zero as a string', '0', 'fee_zero_unconfirmed'],
+    ['negative', -1, 'fee_invalid'],
+    ['fractional', 1.5, 'fee_invalid'],
+    ['fractional as a string', '1.5', 'fee_invalid'],
+    ['not a number', 'abc', 'fee_invalid'],
+    ['a boolean', true, 'fee_invalid'],
+    ['an array', [], 'fee_invalid'],
+    ['an object', {}, 'fee_invalid'],
+    ['an unsafe number', 2 ** 53, 'fee_invalid'],
+    ['too many digits', '1234567890123456789', 'fee_invalid'],
+    ['above the payment', 150_051, 'fee_above_gross'],
+    ['the whole payment', 150_050, 'net_below_one'],
+  ])('a deposit whose fee is %s is refused, never credited', async (_name, fees, reason) => {
+    await expect(provider(() => paid({ fees })).p.getTransaction('R1')).rejects.toMatchObject({
+      code: 'INVALID_EVENT',
+      reason,
+    });
+  });
+
+  it.each([
+    ['nothing', 0],
+    ['above the ceiling', 10_000_000_000_001],
+  ])('a deposit of %s is refused: the credit would be out of range', async (_name, amount) => {
+    await expect(provider(() => paid({ amount, fees: 1 })).p.getTransaction('R1')).rejects.toMatchObject({
+      code: 'INVALID_EVENT',
+      reason: 'gross_invalid',
+    });
+  });
+
+  it.each([
+    [1, 1n],
+    ['1500', 1_500n],
+    [150_049, 150_049n],
+  ])('a stated fee of %s is read as it is, with the payment', async (fees, feeMinor) => {
+    const tx = await provider(() => paid({ fees })).p.getTransaction('R1');
+    expect(tx.amount).toEqual(ngn(150_050n));
+    expect(tx.feeMinor).toBe(feeMinor);
+  });
+
+  it('a refusal names the rule and never a figure from the answer', async () => {
+    const error = await provider(() => paid({ fees: 987_654 }))
+      .p.getTransaction('R1')
+      .catch((e: unknown) => e as Error);
+    expect((error as Error).message).not.toContain('987654');
+  });
+
+  it('a payment that is no deposit into an account needs no fee: it is never credited', async () => {
+    const tx = await provider(() => paid({ channel: 'card', fees: null })).p.getTransaction('R1');
+    expect(tx.to.kind).toBe('bank');
   });
 
   it('P9-R4: an amount that is not whole kobo in naira is refused, never cut', async () => {

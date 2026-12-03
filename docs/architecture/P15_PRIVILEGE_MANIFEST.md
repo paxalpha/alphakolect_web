@@ -29,7 +29,7 @@ roles:
     owns: every schema object (schemas, tables, functions, sequences) created by migrations
     schema_create: yes (CREATE on the database, public, and each module schema, for migrations)
     connection_limit: proposed 5
-    used_by: [release step, operator machine for the audit purge (named administrative procedure)]
+    used_by: [release step: migrations ONLY (register 19.3); the audit purge no longer uses it]
   - name: alphakolect_app
     status: exists [V]
     login: true
@@ -59,14 +59,14 @@ roles:
     function_execute: none today
     used_by: [reporting and support people]
   - name: "alphakolect_platform"
-    status: NOT APPROVED, does not exist
+    status: does not exist yet; name DECIDED (register 19.3)
     attributes_required: same as alphakolect_worker
     owns: nothing
     table_privileges: none
     function_execute: J1-J4 and J8-J11 (M-3, runtime=platform: relay, mail and storage); not J5-J7 (core jobs); no financial scheduled work (register 17.2)
     used_by: [platform runtime]
   - name: "alphakolect_core_jobs"
-    status: NOT APPROVED, does not exist; register 17.2 recommends it (three runtimes); the project lead confirms
+    status: does not exist yet; name DECIDED (register 19.3)
     attributes_required: same as alphakolect_worker
     owns: nothing
     table_privileges: none
@@ -75,16 +75,24 @@ roles:
     application_name: alphakolect-core-jobs
     used_by: [core jobs runtime: billing tasks, the scheduler]
   - name: "alphakolect_operator"
-    status: NOT APPROVED, does not exist (register 14.3: dedicated narrow operator role)
+    status: does not exist yet; name PROPOSED (register 19.3)
     attributes_required: same as alphakolect_worker
     owns: nothing
     table_privileges: none (no general customer-data access)
-    function_execute: exactly jobs.relay_state, jobs.relay_hold, jobs.relay_release, jobs.reconcile_after_restore and loans.read_balance_findings; not requeue, not verify_balances, not ledger.verify_projections
+    function_execute: exactly jobs.relay_state, jobs.relay_hold, jobs.relay_release, jobs.reconcile_after_restore, loans.read_balance_checks and loans.read_balance_findings; not requeue, not verify_balances, not loans.read_balance_finding_detail, not ledger.verify_projections
     credentials_held: its own database URL only; never the migrator URL (register 17.2)
     connection_limit: proposed 2
     used_by: [named operator, routine relay and verification duties]
+  - name: "alphakolect_audit_purge"
+    status: does not exist yet; name PROPOSED by P15 (matrix 4A.10); replaces the migrator for the audit purge; needs a P5-area grant migration and runbook change
+    attributes_required: same as alphakolect_worker
+    owns: nothing
+    table_privileges: none
+    function_execute: exactly the P5 purge functions of M-3 (AP rows)
+    application_name: alphakolect-audit-purge
+    used_by: [a named person on the designated operator machine, for the purge procedure only]
   - name: "alphakolect_monitor"
-    status: NOT APPROVED, does not exist; proposal only
+    status: does not exist yet; name PROPOSED (register 19.3)
     attributes_required: same as alphakolect_worker
     owns: nothing
     table_privileges: none
@@ -93,7 +101,7 @@ roles:
     used_by: [monitoring tool]
 application_names:
   rule: every live session's usename and application_name match one row; the label is not a security control, current_user is
-  expected: {alphakolect_app: alphakolect-api, alphakolect_worker: alphakolect-payments, 'alphakolect_core_jobs': alphakolect-core-jobs, 'alphakolect_platform': alphakolect-platform, alphakolect_migrator: alphakolect-migrator, 'alphakolect_operator': alphakolect-operator, 'alphakolect_monitor': alphakolect-monitor}
+  expected: {alphakolect_app: alphakolect-api, alphakolect_worker: alphakolect-payments, 'alphakolect_core_jobs': alphakolect-core-jobs, 'alphakolect_platform': alphakolect-platform, alphakolect_migrator: alphakolect-migrator, 'alphakolect_operator': alphakolect-operator, 'alphakolect_monitor': alphakolect-monitor, alphakolect_audit_purge: alphakolect-audit-purge}
 public:
   function_execute: none on any function the migrator creates
   schema_usage: none on any module schema

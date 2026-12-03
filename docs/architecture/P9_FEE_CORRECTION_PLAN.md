@@ -184,3 +184,21 @@ A failing test is a finding, never weakened or skipped.
 ## 8. What this plan does not do
 
 It does not change any other payment behaviour, switch anything on, define the settlement source (`P9_DEPENDENCY_CONTRACT.md` §14), or decide whether Paystack permits a zero fee. Whether a null fee can legitimately mean "no fee" for a dedicated-account deposit is for Paystack's written reply and a real test deposit (D2c), neither of which exists.
+
+## 9. What was built under the authorization (register §19.1)
+
+**Status: code written on `feat/p9-paystack`; the result is whatever CI says on the head that carries it, not this section.** Disposable databases only; the migration is applied to no shared or live database; no provider was called.
+
+| Part | What |
+|---|---|
+| One rule for a deposit's fee | `deposit-fee.ts`: stated, whole, non-zero, not above the gross, a net of at least 1; used by the Paystack adapter and the fake alike. The port's `feeMinor` is required |
+| Adapter | a deposit into a dedicated account is answered only with a usable fee; a missing or null fee is never zero (F-1) |
+| Fake provider | every deposit states its fee, with no default; `stateFee` gives any raw answer (F-6) |
+| Migration `20261130000100_payments_gross_and_fee` | `gross_amount_minor`, `provider_fee_minor` (both null on older rows, nothing backfilled), validity checks, **no gross-minus-fee constraint**; event findings keyed by the provider's reference, with the event and a reason; `record_finding` and `record_event` replaced (grants to `alphakolect_worker` only) |
+| `record_event` | takes gross, fee and credit; unusable figures credit nothing, raise nothing, back off and open the finding at once (F-4); a repeat with another gross or fee goes to review; an older row is never filled in |
+| Worker | records the three figures (credit = gross less fee, **a provisional policy**); a refused answer opens the event's finding at the first look; an event the books cannot take is caught, backed off and found, and the pass goes on (F-4, F-5) |
+| Tests | the test that read null and zero as the same is replaced; adapter, fake, worker, database (the migration over recorded money in a database of its own), grant inventory and lock plan |
+
+**Differences from the plan above, stated.** (1) A finding is keyed by the provider's reference, not the stored row, because the same notification delivered twice is two rows and must be one finding. (2) `record_finding` kept its name and gained two defaulted arguments, so the audit event keeps one writer; no `record_event_finding` exists. (3) The database accepts a fee of zero as a value; the **rejection of zero is the adapter's** (and the fake's). (4) `platform_list_findings` was **not** changed, so the platform list does not yet show the event or the reason (a contract change, not authorized here). (5) The old shared event marker is no longer written by the worker; rows that exist are left as they are. (6) F-9 and F-10 are not addressed.
+
+**Not tested:** a database failure forced inside `record_event` to exercise the worker's catch (the refusals above it make it hard to reach); nothing against Paystack.

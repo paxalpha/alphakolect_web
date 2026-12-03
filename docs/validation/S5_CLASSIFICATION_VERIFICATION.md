@@ -1,0 +1,50 @@
+# P10's re-derived S5 classification, verified against the code (P-30)
+
+**What was checked:** `P10_IMPLEMENTATION_PLAN_REV9.md` §23.21 (with the footprints of §23.20) at P10 `19461097839ee749872c4103bf5e20fb77ea6a02`
+(`feat/p10-billing-paystack`). **How:** by **reading** the function bodies, posting templates, `GRANT` statements and `lock-plan.ts` on
+`main` `031e4db138c6955d16a17b27998c5dc54a26eb10`. The three migrations P10 cites and `lock-plan.ts` are identical on P10's tree
+(`git diff --stat` shows no difference). **Nothing was executed.** This is a reading, **not closure evidence**: no catalogue-driven test exists.
+
+## 1. The set of functions
+
+I re-derived the set independently, from the **last definition** of every function in the migrations: those whose body calls a ledger posting
+function or inserts a payment order. On `main` (56 migrations), on P10's tree and on `feat/p9-paystack` `274db89` (57 each) the result is the same
+**eleven** as P10's table (the posting core itself excluded). `billing.settle_merchant` exists on none of them.
+
+## 2. Function by function
+
+| # | Function | P10's class and lock | What the code shows | Verdict on P10's evidence |
+|---|---|---|---|---|
+| 1 | `savings.record_collection` | S6b, no lock | Agent session (`audience = 'agent'`, active membership); posts template `collection.cash_recorded` = **Dr 1210 (agent) / Cr 2190**. No 1100, no 2100. `EXECUTE`: `alphakolect_app`. Footprint matches `lock-plan.ts` | **Confirmed.** The template `collection.live` (Dr 1100 / Cr 2100) is posted by none of the eleven |
+| 2 | `savings.cancel_collection` | S4, no lock | Merchant session, `merchant.remittances.approve`; returns `invalid_status` unless the collection is `recorded`; reverses the recorded entry (`post_reversal_locked`), so Dr 2190 / Cr 1210 | **Confirmed** |
+| 3 | `savings.approve_remittance` | S5, `23:S` | Merchant session, `merchant.remittances.approve`; posts `collection.cash_confirmed` = Dr 1200 / Cr 1210 / Dr 2190 / **Cr 2100**, and `fee.first_contribution` or `fee.percentage` = **Dr 2100** / Cr 4100 or 4110 | **Confirmed** |
+| 4 | `savings.move_savings` | S5, `23:S` | Merchant session, `merchant.withdrawals.create`; posts `withdrawal.savings_cash` (Dr 2100 / Cr 1200), `withdrawal.target_cash` (Dr 2110 / Cr 1200) or `savings.to_target` (Dr 2100 / Cr 2110). The `*_to_loan` templates are not used | **Confirmed** |
+| 5 | `ledger.post_manual_entry` | S5 pending P6, `23:S` | Merchant session, `merchant.ledger.post`; posts caller-supplied lines through `ledger.post_entry`, which refuses unknown, inactive and **control** accounts. A control account is a system account whose chart template has a subject type; **1100 has none**, and I found no other check against it. So a manual entry **can** touch 1100 | **Confirmed** (read, not run: no test I found posts a manual entry to 1100) |
+| 6 | `ledger.reverse_entry` | S5 pending P6, `23:S`; evidence: "**Reverses any entry, wallet movements included**" | Merchant session, `merchant.ledger.post`; reads the entry type and returns **`not_reversible` unless it is `'manual'`**. It therefore **cannot** reverse a collection, a withdrawal, a deposit or a payout | **The evidence sentence is wrong (P-32).** The class can still be defended on a different ground: a manual entry may touch 1100, so reversing one moves it back |
+| 7 | `payments.create_order` | S5 when payouts are enabled, `23:S` "before `+18`"; restricted admission "refused" | Inserts a payment order; **posts nothing**. No session or permission check inside the function. `REVOKE ALL ... FROM PUBLIC` and **no `GRANT EXECUTE` to any login role** on `main` | Class **consistent**. Two points for P10 (**P-33**): admission "refused" has **no mechanism in this function** (whatever future caller reaches it must enforce rule (A)); and placing category **23 before the `+18` insert** differs from §15.2's order (share lock **after** the domain locks, payments 18 included) |
+| 8 | `payments.record_order` | S7, none | `EXECUTE`: `alphakolect_worker`; posts the result of an order | **Confirmed** (caller and posting; which template per outcome not traced) |
+| 9 | `payments.record_event` | S6a, none | `EXECUTE`: `alphakolect_worker`; posts `wallet.received` (Dr 1100 / Cr 2290) or its platform form | **Confirmed** |
+| 10 | `payments.classify_receipt` | S4, none | Merchant session, `merchant.wallet.classify`; refuses target accounts 1100, 2290 and subject-type controls; posts Dr 2290 / Cr the chosen account | **Confirmed.** 1100 is not touched |
+| 11 | `payments.resolve_unmatched` | S9, none | `EXECUTE`: `alphakolect_app`, platform permission `platform.payments.resolve`; posts `wallet.received`, so it **raises a business's 1100** | **Confirmed** as a platform operation on inbound money; note that it increases a restricted business's wallet share, which is consistent with S9 |
+
+**Footprints:** the eleven "footprint today" strings in §23.20 equal the `planned` arrays in `lock-plan.ts` on `main`.
+**Counts:** S5 rows 3 to 7 (five); S4 rows 2 and 10; S6a row 9; S6b row 1; S7 row 8; S9 row 11. Eleven.
+
+## 3. What the code-derived check must now cover (replaces SC-2's list; SC-1 unchanged)
+
+| ID | Given / when | Then | Plan | Evidence |
+|---|---|---|---|---|
+| **SC-1** | Catalogue: every definer function that posts or inserts a payment order, taken from the **last** definition, joined to the classification | Every one has a class; an unclassified one fails, naming it | `EXECUTABLE_TESTS.md` §8.6 | none |
+| **SC-2** (corrected list) | Hold `FOR UPDATE` on the restriction row, then call each of **`approve_remittance`, `move_savings`, `post_manual_entry`, `reverse_entry`, `create_order`** | The call blocks; after a committed restriction it is refused with no entry or order. **`create_order` has no login role**, so the test reaches it through its owner or definer caller, and says so | this | none |
+| **SC-7** | Under a committed restriction, call `record_collection` (agent), `cancel_collection`, `classify_receipt` | Each is **refused by the admission rule** (rule A of §23.21), though it takes no lock | this | none |
+| **SC-8** | Under a committed restriction, run `record_event`, `record_order`, `resolve_unmatched` | Each **continues** and posts exactly as unrestricted | this | none |
+| **SC-9** | After a sequence of every non-S5 function, inspect the posted lines | `record_collection` and `cancel_collection` never touch 1100 or 2100; `classify_receipt` never touches 1100. A new template on one of them that does fails the test | this | none |
+| **SC-10** | `reverse_entry` on each non-manual entry type | `not_reversible`, nothing posted; on a manual entry that touched 1100 it is subject to SC-2 | this | none |
+| **SC-11** | The race of §4 (SR-1 to SR-3) for the non-locking row 1: admission passes, then a restriction commits, then `record_collection` posts | **Recorded as accepted residual or not, by P10 and the reviewer**: no spendable share moves, but an agent's record can land after the restriction commits | this | none |
+| **SC-6** sabotage | Remove the share-lock step from `move_savings`; add an unclassified posting function | SC-2 and SC-1 fail | `EXECUTABLE_TESTS.md` §8.6 | none |
+
+## 4. P-30's state
+
+**P-30 stays OPEN.** The list is now the same eleven, and I have read each row against the code. It stays open because: (a) **P-32** and **P-33** are
+for P10 to correct or rule on; (b) the classes of rows 5 and 6 await P6, and of row 7 the payouts switch; (c) **K9 is deferred**; (d) the
+catalogue-driven test (SC-1, SC-2, SC-7 to SC-11) **does not exist**, so nothing prevents a twelfth function appearing unclassified.

@@ -132,8 +132,16 @@ describe.skipIf(!posix)('the worker process (Linux)', () => {
     'F-11: writes its last two lines in order even while the thread pool is busy',
     { timeout: 150_000 },
     async () => {
-      const w = startWorker(1, true);
-      await until('a completed pass', () => passesOf(w.lines).length >= 1, 120_000);
+      // The two lines can only change places if 'Worker stopping' is itself the write in flight at exit: if an earlier line is
+      // still being written, both wait in the buffer and are flushed in order. So: one pass, a long interval, and the signal
+      // only once the last line of that pass has arrived (its write is done) and the writer has had time to settle.
+      const w = startWorker(60, true);
+      await until(
+        'the first reconciliation',
+        () => w.lines.some((l) => l.msg === 'Reconciliation completed'),
+        120_000,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
       w.child.kill('SIGTERM');
       expect(await w.exit).toBe(0);
       const messages = w.lines.map((l) => l.msg);

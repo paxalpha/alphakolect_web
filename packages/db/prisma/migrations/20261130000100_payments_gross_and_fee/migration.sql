@@ -72,8 +72,8 @@ BEGIN
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
      summary)
   VALUES (NULL, NULL, NULL, NULL, 'payments.finding_recorded', 'reconciliation_finding', v_id::text, 'success',
-          jsonb_strip_nulls(jsonb_build_object('scope', p_scope, 'providerMinor', p_provider_minor::text,
-                             'booksMinor', p_books_minor::text, 'eventId', p_event_id::text, 'reason', p_reason)));
+          jsonb_build_object('scope', p_scope, 'providerMinor', p_provider_minor::text,
+                             'booksMinor', p_books_minor::text));
   RETURN 'recorded';
 END
 $function$;

@@ -53,7 +53,7 @@ Each lane writes its own rows in `infrastructure/worker-duties.md`; this table i
 
 **`alphakolect_worker`** may execute exactly these **eleven** functions at P9 `ff472ea`, from `20261028000200_payments_functions`, `20261119000100_payments_provider_scoped_claims` and `20261130000100_payments_gross_and_fee` (the third adds `payments.refuse_event` and replaces the signatures of `record_event` and `record_finding`; full signatures in §4A.1). The eleven: `payments.request_wallets`, `claim_wallets`, `record_wallet_created`, `record_wallet_failed`, `claim_events`, `record_event`, `claim_orders`, `record_order`, `reconcile_wallets`, `record_finding`, `refuse_event`. Nothing else, and no table, view or sequence privilege. [V: `packages/db/test/function-grants.test.ts` at `ff472ea` lists the three changed or new functions as the worker's.]
 
-**`alphakolect_app`** (payments only; its identity, tenancy, audit and other-domain grants are listed by the owning phases, not in this first draft): `payments.store_event`, `merchant_wallet`, `list_receipts`, `classify_receipt`, `request_platform_wallet`, `platform_list_wallets`, `platform_list_findings`, `platform_list_unmatched`, `resolve_finding`, `resolve_unmatched`. It has **no** privilege on `provider_events` or any other raw payments table (revoked in `…000100`). It cannot execute the worker's ten.
+**`alphakolect_app`** (payments only; its identity, tenancy, audit and other-domain grants are listed by the owning phases, not in this first draft): `payments.store_event`, `merchant_wallet`, `list_receipts`, `classify_receipt`, `request_platform_wallet`, `platform_list_wallets`, `platform_list_findings`, `platform_list_unmatched`, `resolve_finding`, `resolve_unmatched`. It has **no** privilege on `provider_events` or any other raw payments table (revoked in `…000100`). It cannot execute the worker's eleven.
 
 **`alphakolect_readonly`**: SELECT on `live_wallets`, `provider_transactions`, `receipts`, `payment_orders`, `reconciliation_findings` by policy; **no grant on `provider_events`**.
 
@@ -104,7 +104,7 @@ The API's grants in identity, tenancy, audit, customers, ledger and other schema
 | A9 | `payments.resolve_finding(uuid, uuid, text, text, text, text)` | A difference understood, with a note | note text | yes: closes a finding | a person resolves a finding |
 | A10 | `payments.resolve_unmatched(uuid, uuid, text, uuid, text, text, text, text)` | Credit unmatched money to a business's active wallet, or mark it returned or dismissed | amounts; **posts to the ledger** | **yes** | a person resolves unmatched money |
 
-Argument lists above are abbreviated where long; the check uses the full signature from `pg_proc`. The API has **no** privilege on any raw payments table (`REVOKE ALL … FROM alphakolect_app`, `…000100`) and **cannot execute W1–W10**.
+Argument lists above are abbreviated where long; the check uses the full signature from `pg_proc`. The API has **no** privilege on any raw payments table (`REVOKE ALL … FROM alphakolect_app`, `…000100`) and **cannot execute W1–W11**.
 
 ### 4A.3 P12's three limit functions: no direct runtime grant (CF-15)
 
@@ -409,7 +409,7 @@ Each test runs in CI (plan §13 job I3) against a migrated database, as the role
 
 | Role | Must be denied | Why it matters |
 |---|---|---|
-| `alphakolect_app` | all ten of the worker's `payments.*` functions; **all three `kyc.*` functions**; every `jobs.*` function [U] | A flaw in the API must not fabricate a confirmed credit, decide a limit or release an outbox row |
+| `alphakolect_app` | all eleven of the worker's `payments.*` functions; **all three `kyc.*` functions**; every `jobs.*` function [U] | A flaw in the API must not fabricate a confirmed credit, decide a limit or release an outbox row |
 | `alphakolect_worker` (payments runtime) | every `alphakolect_app` function in `payments`, identity, tenancy, audit and other schemas; every `jobs.*` function [U]; **every `kyc.*` function, all three included (CF-15)**; every function in a schema no row names | The strongest runtime role must hold only what it needs; a direct call to the limit functions would bypass P9's own checks |
 | `alphakolect_platform` (name decided, §19.3) | every `payments.*` function; **all three `kyc.*` functions** [U]; every app function; every function in a schema no row names | The mail and notification runtime must never reach money or policy |
 | `alphakolect_readonly` | every function not on its own short list, and every raw table it has no grant on (`provider_events`) | Reporting must not write or read raw provider text |
@@ -423,7 +423,7 @@ Two further tests protect the matrix itself: **a function added by a later migra
 
 **What exists today:** P9's `worker-role.sql` verifies the worker's attributes, memberships, table, view and sequence privileges, create rights and CONNECT. It **does not enumerate the functions the worker can execute and does not reject an excess one** [V in the script; the parent's reading of P9's dependency contract item 7 agrees, U]. So the **negative half for functions is work still to do, not a control**, and nothing in this document may be cited as proof of least privilege until it is built and green.
 
-**Positive half: each role can do what it needs.** For every row of §4A, the principal can execute the function and obtain its documented outcome. Source: the existing P9 suites for W1–W10 and A1–A10 where they exist; P15's job I3 repeats a call per row from the release image. A row with no positive test is listed as such.
+**Positive half: each role can do what it needs.** For every row of §4A, the principal can execute the function and obtain its documented outcome. Source: the existing P9 suites for W1–W11 and A1–A10 where they exist; P15's job I3 repeats a call per row from the release image. A row with no positive test is listed as such.
 
 **Negative half: each role cannot do anything else.** The per-role check (§7) must reject, for each principal:
 1. **an unrelated sensitive function**: any function in any schema not on its row, including functions other principals hold (§7.1);

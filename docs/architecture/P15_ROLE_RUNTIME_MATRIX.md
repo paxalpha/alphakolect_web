@@ -29,7 +29,7 @@ Marks as in the plan: **[V]** read in the code at the named commit; **[E]** an a
 | **Operator (routine)** | a named person's machine or tool | `alphakolect_operator`, a **dedicated narrow role** (register §14.3; name **proposed**): exactly the functions of §4A.9, **no table privilege, no general customer-data access** | database (operator role) | no |
 | **Migrations** | the release step | `alphakolect_migrator`, **for migrations only** (register §19.3) | database (migrator) | no |
 | **Audit purge** (the P5 procedure on the designated operator machine, `AUDIT_PURGE.md`) | a named person on that machine | **`alphakolect_audit_purge`** (proposed, §4A.10): EXECUTE on P5's purge functions only; **not** the migrator and **not** the routine operator role | its own database URL, issued per procedure | no |
-| **Monitor** | the monitoring tool | `alphakolect_monitor` (proposal, name not approved) with one counts-only function | its own token | n/a |
+| **Monitor** | the monitoring tool | `alphakolect_monitor` (name proposed) with one counts-only function | its own token | n/a |
 
 The two worker runtimes are **the same image started with different configuration**: a duty list selects which tasks run, and each process's own configuration schema (plan §5.3) refuses every credential outside its duty list. The image is shared; credentials and privileges are not.
 
@@ -350,7 +350,7 @@ P12 gives **proposed names**; **parameter lists are fixed in each migration comm
 
 ## 5. Credentials per runtime
 
-Three worker runtimes plus the API (register §17.2, recommended; the project lead confirms): **payments** (Paystack only), **platform** (relay, mail and storage), **core jobs** (database only: billing, investment maturity, loan verification, retention purges, KYC scheduling). Role names other than the four that exist are **not approved**. The **operator** has its own login and URL; **it is never given the migrator URL**.
+Three worker runtimes plus the API (register §17.2, recommended; the project lead confirms): **payments** (Paystack only), **platform** (relay, mail and storage), **core jobs** (database only: billing, investment maturity, loan verification, retention purges, KYC scheduling). `alphakolect_platform` and `alphakolect_core_jobs` are decided names (register 19.3); the operator, monitor and audit-purge names are proposed. The **operator** has its own login and URL; **it is never given the migrator URL**.
 
 | Credential | API | Payments | Core jobs | Platform | Migrate step | Operator | Monitor |
 |---|---|---|---|---|---|---|---|
@@ -510,7 +510,7 @@ These checks are tested in CI with mutations (grant `BYPASSRLS`; make the role a
 
 ## 9. Open points: what the project lead must decide about the platform role, and what P15 still needs
 
-The platform role's **name stays unapproved.** The decision list below is what the project lead (with the reviewer) must settle before the role exists. Until then the matrix says `alphakolect_platform`.
+The platform and core jobs role **names are decided** (register 19.3); no role exists yet. The decision list below records what is settled and what the project lead must still decide. Until then the matrix says `alphakolect_platform`.
 
 ### 9.1 The platform role: what the project lead decides
 

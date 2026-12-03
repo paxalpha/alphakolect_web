@@ -1005,6 +1005,22 @@ Branch heads at the reading: `main` `031e4db`; P9 `598c93b` (documents only afte
 - **P12, P14:** no operation the web could call. P14 records two intermittent API test failures with unconfirmed cause (§22.3 says how this lane reports one).
 - **P15:** the web is a `web` image target that P13 supplies the build and start commands for (now an exit item of §22.1). P15's own table still cites P13 at the first plan head; that is P15's to refresh.
 
+### 20.4 Does P9 Option B change a contract the web consumes? **No**
+
+Checked on 2026-12-04, after `git fetch`:
+
+| Check | Result |
+|---|---|
+| Tree of `packages/contracts` at `7a80448` (before Option B), at `ff472ea` (Option B) and at the P9 head `598c93b` | The same object, `11aa296c234b46aeed5bf0ce72236d5f77b3ed12`, at all three |
+| `git diff --stat 7a80448 ff472ea -- packages/contracts` | Empty |
+| `git log 7a80448..origin/feat/p9-paystack -- packages/contracts apps/api/src/modules/payments/routes.ts` | Empty |
+| Last change of `openapi/v1.json` on the P9 branch | `5c53edb6b3216621b601ec08d09fd71c74f5c55e`, older than Option B |
+| What Option B did change | Files under `apps/api` and `packages/db` only (provider fee handling, worker tasks, tests, one migration, the Prisma schema) |
+
+So Option B adds **no gross or fee field to any response**, renames nothing and removes nothing the web could call. The web therefore shows no gross or provider fee (§17.6 stands) and the first slice is untouched. One thing to watch, not a contract change: Option B's new event findings are stored in the findings table whose existing response shape already allows the scope `event` with a null wallet and merchant; the platform findings screen (P13.6) must render such a row, with a component test.
+
+The older difference between `main` and the P9 contract (the webhook rename, `PlatformWalletRequested`, `ReconciliationFinding`, the platform findings path) is unchanged and still concerns P13.6 only. P10's and P15's branches carry the same `packages/contracts` tree as P9; P11's, P12's and P14's carry `main`'s.
+
 ## 21. Decision log
 
 Dates are the dates of the decision. "On a suggested option" is read from the form as committed (`ecbcf23`): the mark is the owner's words "I choose this" next to an option; this plan does not infer a mark that is not there.

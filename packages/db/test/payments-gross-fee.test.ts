@@ -45,14 +45,24 @@ type Answer = {
   fee: number | string | null;
   credit: number | string | null;
 };
-const confirm = async (eventId: string, a: Answer) =>
+const record = async (eventId: string, token: string, a: Answer) =>
   (
     await one(
       `SELECT payments.record_event($1, $2, true, $3, $4, $5::bigint, $6::bigint, $7::bigint, 'NGN', 'successful',
                                     now(), 5) AS o`,
-      [eventId, await claim(eventId), a.tx, ACCOUNT, a.gross, a.fee, a.credit],
+      [eventId, token, a.tx, ACCOUNT, a.gross, a.fee, a.credit],
     )
   ).o as string;
+const refuse = async (eventId: string, token: string, reason: string) =>
+  (await one(`SELECT payments.refuse_event($1, $2, $3) AS o`, [eventId, token, reason])).o as string;
+/** As the worker does it: one claim; an answer the books refuse is then refused under that claim. */
+const confirm = async (eventId: string, a: Answer) => {
+  const token = await claim(eventId);
+  const outcome = await record(eventId, token, a);
+  if (outcome.startsWith('invalid:'))
+    expect(await refuse(eventId, token, outcome.slice('invalid:'.length))).toBe('refused');
+  return outcome;
+};
 
 /** Everything the books hold, as it stands: what must not move unless money is credited. */
 const books = async () => ({
@@ -179,10 +189,10 @@ describe('recording a deposit with its gross and fee', () => {
       const tx = id();
       const stood = await books();
       const event = await storeEvent(tx);
-      expect(await confirm(event, { tx, ...answer })).toBe('invalid');
-      expect(await confirm(event, { tx, ...answer })).toBe('invalid');
+      expect(await confirm(event, { tx, ...answer })).toBe(`invalid:${reason}`);
+      expect(await confirm(event, { tx, ...answer })).toBe(`invalid:${reason}`);
       // The same notification delivered again is another stored row of the same payment.
-      expect(await confirm(await storeEvent(tx), { tx, ...answer })).toBe('invalid');
+      expect(await confirm(await storeEvent(tx), { tx, ...answer })).toBe(`invalid:${reason}`);
       expect(await openFindings(tx)).toEqual([{ reason, provider_event_id: event }]);
       expect(await transaction(tx)).toBeUndefined();
       expect(await books()).toEqual(stood);
@@ -198,7 +208,7 @@ describe('recording a deposit with its gross and fee', () => {
   it('a later usable answer credits once, however often the payment is confirmed', async () => {
     const tx = id();
     const event = await storeEvent(tx);
-    expect(await confirm(event, { tx, gross: 1000, fee: null, credit: 1000 })).toBe('invalid');
+    expect(await confirm(event, { tx, gross: 1000, fee: null, credit: 1000 })).toBe('invalid:fee_absent');
     expect(await confirm(event, { tx, gross: 1000, fee: 10, credit: 990 })).toBe('credited');
     expect(await confirm(await storeEvent(tx), { tx, gross: 1000, fee: 10, credit: 990 })).toBe('duplicate');
     expect(
@@ -217,6 +227,15 @@ describe('recording a deposit with its gross and fee', () => {
     const stood = await books();
     expect(await confirm(await storeEvent(tx), { tx, gross: 1010, fee: 20, credit: 990 })).toBe('review');
     expect(await books()).toEqual(stood);
+  });
+
+  it('refusing answers only to the claim that holds the event: an older one opens nothing', async () => {
+    const tx = id();
+    const event = await storeEvent(tx);
+    const older = await claim(event);
+    await claim(event);
+    expect(await refuse(event, older, 'fee_absent')).toBe('stale');
+    expect(await openFindings(tx)).toEqual([]);
   });
 
   it('two events with unusable answers have a finding each, each naming its own', async () => {

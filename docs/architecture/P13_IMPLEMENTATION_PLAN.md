@@ -518,6 +518,7 @@ Found while reading; none was waiting to be told. Each has an owner and what hap
 | N16 | **The reviewer's P9 approval was for the TransactPay adapter**, and P9 revision 8 switches the provider; the P9 full re-review is pending | P9 plan header on `feat/p9-paystack` | Every payment-related assumption here is pinned (§10) and conditional |
 | N17 | **Legacy had no `middleware.ts` and kept tokens in `localStorage`** (22 files): the guards in the map are new work, not a port | legacy tree | Treated as new design (§5.5, §7) with its own tests |
 | N18 | **A 2,375-line `api.tsx` and per-page `fetch` in the legacy** hide which endpoints the old UI really used; some are known to be non-existent | map §2.3 | The port ledger lists, per legacy page, the operations now used, which feeds P14's parity checklist |
+| N19 | **The plan promised a web build "with a production env fixture" in the existing checks job (§8.1) while also keeping P13 out of `ci.yml` (§8.3).** The two do not fit: that job sets no web value, so a build that refuses to start without them (F2) would fail there | `ci.yml` on `main`: job env holds database values only. The edits of P9, P10 and P15 to `ci.yml` seen on 2026-12-04 are in the contract job, not at the build step | Proposed: one `env:` block on the `pnpm build` step, non-secret values, reviewed as a shared-file change (E7). The rejected alternative is a committed default file, which is the fallback F2 forbids. If not accepted, another way is needed before S1 |
 
 ## 14. Established decisions, assumptions, and questions
 

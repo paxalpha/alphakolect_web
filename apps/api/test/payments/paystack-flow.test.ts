@@ -370,7 +370,7 @@ describe('payouts', () => {
   const BANK = '{"accountNumber":"0123456789","bankCode":"058"}';
   async function funded() {
     const w = await activeWallet();
-    await signed(event(paystackApi.deposit(w.wallet.account_number, 100_000, 0)));
+    await signed(event(paystackApi.deposit(w.wallet.account_number, 101_500, 1_500)));
     await worker.confirmEvents();
     const ledger = (await one(`SELECT id FROM ledger.ledgers WHERE merchant_id = $1`, [w.b.merchantId])).id;
     const reference = `AKO-${randomBytes(8).toString('hex')}`;

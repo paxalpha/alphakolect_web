@@ -1464,3 +1464,28 @@ P9 reports PR #13 green at `ff472ea` with Option B implemented. **P9's code has 
 | `docs/architecture/CROSS_PHASE_DECISIONS.md` | `5eabaa46bd1247e12aeeacdcef1b51d8d790ccc9` | **absent** | (a) |
 
 P10 did **not** re-read the full text of the three P9 documents at these commits for this update; it read P9's code diff and migration. **Integration before any build:** P10's branch needs P9's `ff472ea` (or the commit the reviewer names) by merge or by retargeting after P9 merges; the parent and the reviewer decide which and when.
+
+### 23.23 What the CI runs on PR #14 test, and how P10's base takes accepted Option B
+
+**A correction to my own record.** §23.22 said a green run on PR #14 tests P10's older payments code and says nothing about Option B. **That was wrong.** CI on a pull request checks out **the merge of the head into the base branch's head at that moment**. Run `47024126680` on head `a750de6` tested **merge `cdbee09`: `a750de6` into P9's `ff472ea`**, so it **ran with Option B**: db 49 files, 938 tests (including `payments-gross-fee.test.ts`, 24 tests); API all 66 files, 2208 passed, 3 skipped **[V: the run's log]**. **P10's branch itself still descends from `7a80448`** and does not contain Option B. The same holds for earlier runs: `47019141939` (the F-11 failure on `938b8c5`) tested merge `d054fb9` into P9's `274db89`, before Option B (db 914 tests); `46502363755` on `2ec391e` tested merge `6c02ffa` into `f654202`. A run's result belongs to its merge commit; a moving base is **not** a pin.
+
+**How P10's base takes accepted Option B, before any implementation** (integration plan §3, `CROSS_PHASE_INTEGRATION_PLAN.md` last changed at `e4d89678d1380162dcd75538e5f05a313c172c8c`; **no branch restructuring now**):
+
+1. **Now:** nothing moves. P10 cites Option B at `ff472ea` as planning-only (§23.22).
+2. **When the reviewer accepts Option B at a named commit,** and before the first P10 implementation step that needs payments code (any group-B step of §23.15): the parent chooses one of the two ways the integration plan allows, and P10 does not choose for itself. **(a)** the parent-owned integration branch of D-11, created at the start of wave 1 from `main`, merges P9's accepted commit and then P10's reviewed slices; or **(b)** if the parent asks, **one forward merge of the accepted commit** (that SHA, not the branch head) into `feat/p10-billing-paystack`, recorded in a commit that names it; no rebase, no change of PR base. P10's recommendation is **(a)**.
+3. **P10 step 0a (the WAT functions) needs no payments code** and does not wait.
+4. **Migration order:** every P10 migration is dated after `20261130000100_payments_gross_and_fee`, and a clean install applies P9's first.
+
+**What P10 verifies after taking it, on the exact commit, in CI:**
+
+| Check | Expected |
+|---|---|
+| `payments.record_event` | `(uuid, uuid, boolean, text, text, bigint, bigint, bigint, text, text, timestamptz, integer)`; `alphakolect_worker` may execute; `PUBLIC` may not |
+| `payments.record_finding` | `(text, uuid, bigint, bigint, uuid DEFAULT NULL, text DEFAULT NULL)`; the same grants; the reconciler's four-argument call still works |
+| `payments.refuse_event` | `(uuid, uuid, text)`; the same grants |
+| Lock plan | `record_event` `14:NKU, 18:NKU, 18:W, +15, +18`; `record_finding` `18:W, +18`; `refuse_event` `18:NKU, 18:W, +18` |
+| Effect on P10's footprints | **none expected.** P10 calls none of the three. A charge and a deposit meet only on the 1100 projection (14, sorted in both) and then ascend (18, 19 for P10; 18 for P9). `refuse_event` takes no projection |
+| Columns | `gross_amount_minor`, `provider_fee_minor` nullable; P10 reads neither; `amount_minor` still what the books credit, so L is unchanged |
+| The reconciler's sum | AC-9's test passes on the merged tree |
+| Settled share | `payments.check_settled_share` still absent: the charge stays gated |
+| Whole suite | at least the counts observed on `cdbee09` (db 938; API 2208 passed, 3 skipped), with no test removed or loosened |

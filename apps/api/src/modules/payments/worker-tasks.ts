@@ -46,9 +46,9 @@ async function recordEvent(
   event: ClaimedEvent,
   money: ProviderTransaction | null,
   unavailable: boolean,
-): Promise<void> {
-  await tx.query(
-    `SELECT payments.record_event($1, $2, $3, $4, $5, $6::bigint, $7::bigint, $8::bigint, $9, $10, $11, $12)`,
+): Promise<string> {
+  const [row] = await tx.query<{ outcome: string }>(
+    `SELECT payments.record_event($1, $2, $3, $4, $5, $6::bigint, $7::bigint, $8::bigint, $9, $10, $11, $12) AS outcome`,
     [
       event.id,
       event.lease_token,
@@ -64,6 +64,12 @@ async function recordEvent(
       EVENT_MAX_ATTEMPTS,
     ],
   );
+  return row!.outcome;
+}
+
+/** An event whose answer cannot be recorded: it stays pending and backs off, and its own finding names the rule. */
+async function refuseEvent(tx: Queryable, event: ClaimedEvent, reason: string): Promise<void> {
+  await tx.query(`SELECT payments.refuse_event($1, $2, $3)`, [event.id, event.lease_token, reason]);
 }
 
 /** The one open finding of an event, naming it: seen again, it is refreshed, never doubled (the amounts are a marker). */
@@ -213,26 +219,26 @@ export class PaymentsWorker {
       // Could not ask: found, still pending. Unknown to the provider, or not money arriving (an order is settled by its
       // own lookup): not found. Otherwise what the provider said.
       const money = !unavailable && tx?.to.kind === 'va' ? tx : null;
-      try {
-        await db.transaction(async (t) => {
-          await recordEvent(t, e, money, unavailable);
-          // Refused figures are told at once, not after the looks: the money is real and the books will not show it.
-          if (refused) await eventFinding(t, e.id, refused);
-        });
-      } catch (err) {
-        // One event the books cannot take must not stop the pass or go unseen (F-4): it backs off, with a finding.
-        logger.error(
-          { eventId: e.id, code: (err as { code?: string }).code },
-          'An event could not be recorded',
-        );
-        await db.transaction(async (t) => {
-          await recordEvent(t, e, null, true);
-          await eventFinding(t, e.id, 'record_failed');
-        });
-        continue;
+      if (!refused) {
+        try {
+          const outcome = await db.transaction((t) => recordEvent(t, e, money, unavailable));
+          // The books refuse figures too, and say by which rule.
+          if (outcome.startsWith('invalid:')) refused = outcome.slice('invalid:'.length);
+        } catch (err) {
+          // One event the books cannot take must not stop the pass or go unseen (F-4).
+          logger.error(
+            { eventId: e.id, code: (err as { code?: string }).code },
+            'An event could not be recorded',
+          );
+          refused = 'record_failed';
+        }
       }
-      if (refused) logger.error({ eventId: e.id, reason: refused }, 'The provider’s figures were refused');
-      else if (unavailable && e.attempts >= EVENT_STUCK_ATTEMPTS) {
+      if (refused) {
+        // Told at once, not after the looks: the money may be real and the books will not show it.
+        const reason = refused;
+        logger.error({ eventId: e.id, reason }, 'An event’s answer was refused');
+        await db.transaction((t) => refuseEvent(t, e, reason));
+      } else if (unavailable && e.attempts >= EVENT_STUCK_ATTEMPTS) {
         // Money may be behind it, and the books will not show it: the event's own finding says so.
         logger.error({ eventId: e.id }, 'An event has had no usable answer from the provider');
         await db.transaction((t) => eventFinding(t, e.id, 'no_usable_answer'));

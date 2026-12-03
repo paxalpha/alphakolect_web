@@ -106,7 +106,7 @@ Whether pure record-keeping at maturity may continue for a restricted business r
 
 - **`billing.settle_merchant` is an intentional S7 exception.** It moves a business's own share to the platform, which is an obligation to the platform and **how a billing restriction ends**. It is **not blocked by** a restriction and takes **no `FOR SHARE`** on the restriction state row; where it **raises or lifts** a restriction it takes the row **`FOR NO KEY UPDATE`** (category 23, after 19), which serializes it with every S5 operation. A restriction that blocked the charge that lifts it could never end, and a share-then-update upgrade in one transaction would deadlock against another. Tests and reasons: plan rev 9 §23.19.
 - **The functions that post to the ledger or create a payment order today** are classified, each from its body, in plan rev 9 §23.21 (which replaces the earlier list). The share-lock candidates are `savings.approve_remittance`, `savings.move_savings`, `ledger.post_manual_entry` and `ledger.reverse_entry` (conservative, pending P6) and `payments.create_order` (when payouts are enabled). `savings.record_collection` (S6b) and `savings.cancel_collection` (S4) take no lock. The forward migrations that add `23:S` (K9) are **deferred** until P14 has verified the list.
-- **Inbound money** (`payments.record_event`) is S6 and continues: money arriving is never blocked.
+- **Inbound money** (`payments.record_event`) is S6 and continues: money arriving is never blocked. At P9's `ff472ea` an answer it cannot record goes to the new `payments.refuse_event`, which posts nothing; it is provider-side ingestion too (S6a) and continues.
 
 ## 10. Register §19: two rules, kept apart
 

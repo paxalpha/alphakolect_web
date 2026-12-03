@@ -380,8 +380,6 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'payments.provider_events',
       'payments.provider_transactions',
       'payments.receipts',
-      // Option B: unusable figures open a finding at once, through record_finding.
-      'payments.reconciliation_findings',
       'audit.audit_events',
     ],
   },
@@ -405,6 +403,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'payments.payment_orders',
       'audit.audit_events',
     ],
+  },
+  // Option B: an event whose answer cannot be recorded, backed off with its finding (written by record_finding).
+  'payments.refuse_event': {
+    class: 'operation',
+    planned: ['18:NKU', '18:W', '+18'],
+    writes: ['payments.provider_events', 'payments.reconciliation_findings', 'audit.audit_events'],
   },
   'payments.record_finding': {
     class: 'operation',

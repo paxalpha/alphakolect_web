@@ -142,9 +142,11 @@ BEGIN
   IF p_status NOT IN ('successful', 'failed', 'reversed') OR coalesce(p_provider_tx_id, '') !~ '^[\x21-\x7e]{1,128}$' THEN
     RAISE EXCEPTION 'payments: an unusable confirmation for event %', v_event.id USING ERRCODE = 'invalid_parameter_value';
   END IF;
-  -- Figures that cannot be recorded credit nothing and raise nothing (F-4): the event stays pending, backs off, and one
-  -- finding names it at once. The adapter refuses these first; this is the books' own refusal. A fee of zero is a value to
-  -- the table; refusing it until the provider confirms it is the adapter's rule.
+  -- Figures that cannot be recorded credit nothing and raise nothing (F-4): the answer names the rule, nothing is written,
+  -- and the caller keeps its claim to refuse the event with refuse_event, which backs it off and opens its finding. The
+  -- finding is not written here: a contested insert would then come before the locks this function still waits for. The
+  -- adapter refuses these first; this is the books' own refusal. A fee of zero is a value to the table; refusing it until
+  -- the provider confirms it is the adapter's rule.
   v_invalid := CASE
     WHEN p_currency IS DISTINCT FROM 'NGN' THEN 'currency_invalid'
     WHEN p_gross_amount_minor IS NULL OR p_gross_amount_minor NOT BETWEEN 1 AND 10000000000000 THEN 'gross_invalid'
@@ -155,12 +157,7 @@ BEGIN
     WHEN p_amount_minor > 10000000000000 THEN 'net_above_ceiling'
   END;
   IF v_invalid IS NOT NULL THEN
-    UPDATE payments.provider_events e
-       SET status = 'pending', lease_until = NULL, lease_token = NULL,
-           next_check_at = now() + make_interval(mins => least(60, power(2, least(e.attempts, 6))::integer))
-     WHERE e.id = v_event.id;
-    PERFORM payments.record_finding('event', NULL, 1, 0, v_event.id, v_invalid);
-    RETURN 'invalid';
+    RETURN 'invalid:' || v_invalid;
   END IF;
   -- Acted on before: the same answer again is a duplicate. An answer that contradicts what was recorded (another status,
   -- amount or destination account) goes to the platform team for review, whatever had been done with it — nothing is
@@ -244,3 +241,36 @@ $function$;
 
 REVOKE ALL ON FUNCTION payments.record_event(uuid, uuid, boolean, text, text, bigint, bigint, bigint, text, text, timestamp with time zone, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION payments.record_event(uuid, uuid, boolean, text, text, bigint, bigint, bigint, text, text, timestamp with time zone, integer) TO alphakolect_worker;
+
+-- An event whose answer cannot be recorded, as one operation: it stays pending and backs off, and its finding is opened or
+-- seen again. The event first, the contested insert last.
+CREATE FUNCTION payments.refuse_event(p_event_id uuid, p_lease_token uuid, p_reason text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_event payments.provider_events%ROWTYPE;
+BEGIN
+  SELECT * INTO v_event FROM payments.provider_events e WHERE e.id = p_event_id FOR NO KEY UPDATE;
+  IF v_event.id IS NULL THEN
+    RETURN 'not_found';
+  END IF;
+  IF v_event.status IN ('done', 'rejected') THEN
+    RETURN 'duplicate';
+  END IF;
+  IF p_lease_token IS NULL OR v_event.lease_token IS DISTINCT FROM p_lease_token THEN
+    RETURN 'stale';
+  END IF;
+  UPDATE payments.provider_events e
+     SET status = 'pending', lease_until = NULL, lease_token = NULL,
+         next_check_at = now() + make_interval(mins => least(60, power(2, least(e.attempts, 6))::integer))
+   WHERE e.id = v_event.id;
+  PERFORM payments.record_finding('event', NULL, 1, 0, v_event.id, p_reason);
+  RETURN 'refused';
+END
+$function$;
+
+REVOKE ALL ON FUNCTION payments.refuse_event(uuid, uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION payments.refuse_event(uuid, uuid, text) TO alphakolect_worker;

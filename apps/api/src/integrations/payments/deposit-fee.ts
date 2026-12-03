@@ -12,8 +12,7 @@ export type DepositRefusal =
   | 'fee_invalid'
   | 'fee_zero_unconfirmed'
   | 'fee_above_gross'
-  | 'net_below_one'
-  | 'net_above_ceiling';
+  | 'net_below_one';
 
 const refuse = (reason: DepositRefusal): never => {
   // The message names the rule, never the value or the provider's answer.
@@ -27,7 +26,7 @@ const wholeMinor = (raw: unknown): bigint | undefined => {
   return undefined;
 };
 
-/** The fee of a deposit of `grossMinor`, or a refusal. The net (gross less fee) must be between 1 and the ceiling. */
+/** The fee of a deposit of `grossMinor`, or a refusal. The net (gross less fee) must be at least 1. */
 export function depositFee(rawFee: unknown, grossMinor: bigint): bigint {
   if (grossMinor < 1n || grossMinor > MAX_CREDIT_MINOR) return refuse('gross_invalid');
   if (rawFee === undefined || rawFee === null) return refuse('fee_absent');
@@ -36,6 +35,5 @@ export function depositFee(rawFee: unknown, grossMinor: bigint): bigint {
   if (fee === 0n) return refuse('fee_zero_unconfirmed');
   if (fee > grossMinor) return refuse('fee_above_gross');
   if (grossMinor - fee < 1n) return refuse('net_below_one');
-  if (grossMinor - fee > MAX_CREDIT_MINOR) return refuse('net_above_ceiling');
   return fee;
 }

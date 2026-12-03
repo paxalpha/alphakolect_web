@@ -375,7 +375,7 @@ describe('events (TA-8; the exit’s forged and replayed)', () => {
     await expect(
       webDb.transaction((tx) =>
         tx.query(
-          `SELECT payments.record_event(gen_random_uuid(), gen_random_uuid(), true, 'tx', $1, 100, 'NGN', 'successful', now(), 5)`,
+          `SELECT payments.record_event(gen_random_uuid(), gen_random_uuid(), true, 'tx', $1, 101, 1, 100, 'NGN', 'successful', now(), 5)`,
           [wallet.account_number],
         ),
       ),

@@ -96,7 +96,7 @@ roles:
     attributes_required: same as alphakolect_worker
     owns: nothing
     table_privileges: none
-    function_execute: one counts-only function (M-3, name MISSING)
+    function_execute: P12 J-19 jobs.relay_health (counts and ages only); a payments counts function is still MISSING
     connection_limit: proposed 2
     used_by: [monitoring tool]
 application_names:

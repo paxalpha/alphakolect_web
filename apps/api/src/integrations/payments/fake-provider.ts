@@ -159,9 +159,11 @@ export class FakeProvider implements PaymentProvider {
     const tx = this.transactions.find((t) => t.providerTxId === providerTxId);
     if (!tx) throw new ProviderError('NOT_FOUND', 'Transaction not found');
     if (tx.from.kind !== 'external') return tx;
-    // The same rule as the real adapter: a deposit is answered only with a usable fee.
+    // The same rule as the real adapter: a deposit is answered only with a usable fee. The rule reads a provider's raw
+    // answer (a number or digits), so the fake states its own stored fee the way a provider writes it.
     const stated = this.statedFees.get(providerTxId);
-    return { ...tx, feeMinor: depositFee(stated ? stated.raw : tx.feeMinor, tx.amount.amountMinor) };
+    const raw = stated ? stated.raw : tx.feeMinor.toString();
+    return { ...tx, feeMinor: depositFee(raw, tx.amount.amountMinor) };
   }
 
   async listTransactions(account: VaRef, since: Date, cursor?: string): Promise<Page<ProviderTransaction>> {

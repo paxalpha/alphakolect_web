@@ -226,8 +226,8 @@ An alternative is reading each secret from a file path (`*_FILE`, as many images
 | `AUTH_SIGNING_JWK`, `AUTH_SIGNING_JWK_PREVIOUS` | api | overlapping validity by key id |
 | `MFA_ENCRYPTION_KEY`, `MFA_ENCRYPTION_KEY_PREVIOUS` | api | |
 | `SMTP_URL` | api (and the worker once P12 adds the relay) | may contain credentials |
-| `PAYSTACK_SECRET_KEY` | api and worker | live key in production only (P9-19); shared by design |
-| `PAYSTACK_WEBHOOK_SIGNING_SECRET` | api only | |
+| `PAYSTACK_SECRET_KEY` | the **payments runtime** (it calls Paystack); the API **today**, only because the legacy `x-paystack-signature` is an HMAC with this key (matrix §5.1) | live key in production only (P9-19); **not** least-privilege until the API gets a verification-only interface |
+| `PAYSTACK_WEBHOOK_SIGNING_SECRET` | api only (it verifies notifications; verification only) | the payments runtime does not need it, though P9's contract still lists it there (conflict for P9) |
 | `alphakolect_core_jobs` database credential | the core jobs runtime | **nothing else**: no Paystack, mail, storage or API secret (matrix §5) |
 | `alphakolect_operator` database credential, `alphakolect_monitor` database credential | the operator's tool; the monitoring tool | each its own; neither can read customer data; both unapproved names (matrix §9.1) |
 | Registry credentials, deploy credentials, backup-storage credentials, monitoring and alerting tokens, Sentry DSN | the CI, the host adapter, the backup job, the monitor | each separate; the backup writer cannot read data, the monitor cannot change it |

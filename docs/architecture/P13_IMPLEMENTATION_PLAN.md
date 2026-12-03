@@ -1,6 +1,6 @@
 # P13 implementation plan — frontend
 
-**Status: revision 7, DRAFT for the independent reviewer (rev 1: 2026-11-28; rev 2: cross-phase decisions D-05 and D-09 applied, §17 and §18 added; rev 3: 2026-11-30, pins re-made by path and last-change commit, §19; rev 4: 2026-11-30, path-level pins; rev 5: 2026-11-30, §20 replaced by references to the pin register, §17.6 states and amounts, fixes from a full re-read; rev 6: 2026-11-30, the owner's answers recorded and applied, §21 decision log). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
+**Status: revision 7, DRAFT for the independent reviewer (rev 1: 2026-11-28; rev 2: cross-phase decisions D-05 and D-09 applied, §17 and §18 added; rev 3: 2026-11-30, pins re-made by path and last-change commit, §19; rev 4: 2026-11-30, path-level pins; rev 5: 2026-11-30, §20 replaced by references to the pin register, §17.6 states and amounts, fixes from a full re-read; rev 6: 2026-11-30, the owner's answers recorded and applied, §21 decision log; rev 7: 2026-12-04, pins re-read, P9 Option B checked, Q6 sentence, §22 first slice and CI plan). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
 
 | | |
 |---|---|

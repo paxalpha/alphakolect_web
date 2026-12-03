@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { ngn, type Money } from '../../platform/money.js';
+import { depositFee } from './deposit-fee.js';
 import {
   ProviderError,
   type BankAccount,
@@ -288,8 +289,8 @@ export class PaystackProvider implements PaymentProvider {
       throw new ProviderError('UNKNOWN_OUTCOME', 'The lookup named another transaction');
     if (data.currency !== 'NGN') throw new ProviderError('INVALID_EVENT', 'Not a payment in naira');
     const amount = kobo(data.amount, 'The amount');
-    const fee = data.fees === null || data.fees === undefined ? 0n : kobo(data.fees, 'The fee');
-    if (fee > amount) throw new ProviderError('INVALID_EVENT', 'The fee is more than the payment');
+    // Only a deposit into a dedicated account is credited, so only its fee is required (and refused when unusable).
+    const fee = data.channel === 'dedicated_nuban' ? depositFee(data.fees, amount) : 0n;
     const received = new Date(text(data.paid_at) ?? text(data.created_at) ?? Date.now());
     const createdAt = Number.isNaN(received.getTime()) ? new Date() : received;
     const authorization = asJson(data.authorization);
@@ -302,7 +303,7 @@ export class PaystackProvider implements PaymentProvider {
       reference,
       status: transactionStatus(data.status),
       amount: ngn(amount),
-      ...(fee > 0n ? { feeMinor: fee } : {}),
+      feeMinor: fee,
       from: { kind: 'external', description: 'inbound' },
       to:
         data.channel === 'dedicated_nuban'

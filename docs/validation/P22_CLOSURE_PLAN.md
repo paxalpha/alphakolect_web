@@ -18,7 +18,7 @@ deliberate break is applied to a fresh database and the check must **fail**, nam
 
 1. **The manifest exists and is complete.** P15 drafts the grant manifest (decisions §14.3): **one row per role and function**, with
    the signature, owner, caller, grant path, data read, state changed, lock categories and tests. **That manifest is the thing the
-   check compares the live catalogue with.** It covers every role (`alphakolect_app`, `alphakolect_worker`, `alphakolect_readonly`,
+   check compares the live catalogue with.** It covers every role (`alphakolect_app`, `alphakolect_worker` (payments), `alphakolect_platform`, `alphakolect_core_jobs`, `alphakolect_readonly`,
    `alphakolect_migrator`, the dedicated narrow operator role, the counts-only monitor role, any scheduler or relay role) and every
    function (P9 payments, P10 billing and WAT, P11 maturity, P12 `jobs.*`, `kyc.*` and its one scheduler entry point,
    `notifications.*`, and the audit and identity functions already on `main`). The reviewer found rows missing; **until they are filled
@@ -40,6 +40,8 @@ Per role in the manifest, compared **exactly** (not "includes"), read from the c
 | 6 | **Future default privileges**: what a function or table created later by the migrator receives | `pg_default_acl` for each owner role |
 | 7 | **Missing** privilege: every function a role needs is executable by it | the manifest |
 | 8 | Three-way drift: **manifest**, migrations and bootstrap, **live catalogue** (the manifest is the reference; a function or privilege in the catalogue and not in the manifest fails, as does the reverse) | the three sources |
+
+**`PUBLIC` is a pseudo-role (register §19.3 d):** it is checked as ACL entries whose **grantee is 0** on functions, tables, schemas and the database, never as a role that logs in; real roles are checked by effective privilege; tests catch both a `PUBLIC` grant and a direct role grant.
 
 ## 4. The mutation tests (each must FAIL the check)
 

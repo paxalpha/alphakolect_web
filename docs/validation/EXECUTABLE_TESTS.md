@@ -199,7 +199,7 @@ all values whole non-negative minor units; fee greater than gross refused; the i
 | **GF-1** invariant | Insert and process verified deposits with (gross, fee) = (150000, 2250), (100, 0), (1, 0) | Stored net = gross − fee in every row; the entry credits the **net**; `provider_transactions` has all three values | this section | none |
 | **GF-2** the CHECK | `INSERT` with gross 100, fee 30, net 69 | **Refused** (`amount_minor = gross_amount_minor - provider_fee_minor`) | this | none |
 | **GF-3** missing fee gives no credit | A verified deposit whose fee is absent, null, negative, decimal, wrong type, unsafe, or greater than gross | **No ledger credit**; event pending; a finding opens at once (F-1) | `X_ACTION_TESTS.md` T-F1a | none |
-| **GF-4** a stated zero | Fee 0 reported | Stored as a **value** 0 (not as unknown); accepted only as the written reply permits (T-F1b) | this | none |
+| **GF-4** a stated zero | Fee 0 reported | **Rejected** until Paystack confirms the treatment (register §19.1): no credit, a finding, the event retryable. If Paystack later confirms zero, it is stored as a **value** 0, never as unknown, by a reviewed change | this | none |
 | **GF-5** historical rows stay unknown | Seed rows before the migration; apply the migration | The historical rows have `gross_amount_minor IS NULL AND provider_fee_minor IS NULL`; **no invented values**; a CHECK refuses a row with exactly one of the two null | this | none |
 | **GF-6** the ledger is never altered | Checksum `ledger.journal_entries`, `journal_lines` and `balance_projection` over the seeded rows before and after the migration | **Byte-identical**: the migration changed no posted entry | this | none |
 | **GF-7** replay and retry | The same notification twice, concurrently and a day apart; a retried worker pass; a reconciliation run | One row, one credit, the same gross and fee; no second entry | this | none |
@@ -300,7 +300,7 @@ other provider-side adjustments are **named** so they cannot be absorbed into T.
 
 ### 8.3 Three runtimes: the relay and mail runtime cannot start a financial scheduled task
 
-**§17.2 (recommended; the lead confirms):** **payments** (Paystack only), **platform** (relay, mail, storage), **core jobs** (database only; billing,
+**Decided by the reviewer (register §19):** **payments** = `alphakolect_worker` (the Paystack API key only), **platform** = `alphakolect_platform` (database, mail, storage), **core jobs** = `alphakolect_core_jobs` (database only); the API stays `alphakolect_app`; the platform runtime **never runs `jobs.run_scheduled_task`**; `alphakolect_operator` and `alphakolect_monitor` are proposed names until confirmed. Core jobs covers (billing,
 investment maturity, loan verification, retention purges, KYC scheduling). Billing needs no Paystack credential and must not share that boundary.
 
 **Test file (proposed):** `packages/db/test/runtime-separation.test.ts`, plus the deployment check of §2 run per runtime.
@@ -383,3 +383,45 @@ money movement initiated by the business or its customers); I do not decide it. 
 | **SC-6** sabotage | Remove the share-lock step from `move_savings`; add an unclassified posting function | SC-2 and SC-1 fail | this | none |
 
 Owner: P10 (classification and the lock rule), P4 and P5 (approval), P8 (the migration to its functions), P9, P11. Class: designed, not implemented.
+
+---
+
+## 9. P14's cross-checks of P9's Option B code (register §19.1, read at `274db89`)
+
+**What is authorized:** the reviewer authorized the narrow Option B **code** on `feat/p9-paystack` (adapter validation, worker failure handling, the
+additive migration, the database function and finding changes, tests), exercised only on disposable databases in GitHub Actions. **Not authorized:**
+applying the migration anywhere shared or live, real Paystack calls, wallets, deposits, payouts, tunnels, webhook registration, merge or deployment.
+F-9 and F-10 are not included. **No `amount_minor = gross - fee` constraint** (not frozen); **an explicit zero fee stays rejected** until Paystack
+confirms; netting is a provisional policy.
+
+**The evidence rule here:** a row's Evidence stays **none** until a CI run on the exact head is **read** and shows that row's check passing. A test
+title in a diff is not evidence. A run that fails or is cancelled shows nothing.
+
+### 9.1 The runs seen on P9's Option B heads (3 December 2026)
+
+| P9 head | Run | Result | What it shows |
+|---|---|---|---|
+| `9c53092` | `47019502514`, attempt 1 | The "Format, lint, typecheck, test, build" job **cancelled** (secret scan and contract check passed) | Nothing about Option B |
+| `d79c0ff` | `47020065532`, attempt 1 | The "Format, lint, typecheck, test, build" job **failed**: in `packages/db`, **12 of 937 tests failed** (2 of 49 files): `lock-order-guard.test.ts` "enforcing mode (R34): no finding at all" (1) and `payments-gross-fee.test.ts` (11, in "recording a deposit with its gross and fee"). Secret scan and contract check passed | **No row below is evidenced.** The failure is P9's to read; it is **not** the P-25 error. I did not diagnose it |
+
+### 9.2 The cross-checks
+
+The "P9 test that claims it" column names a test **title read in the code at `d79c0ff`** (`packages/db/test/payments-gross-fee.test.ts` unless stated);
+it is a pointer for the reader, **not** a result.
+
+| ID | What must be true | Sabotage that must fail it | P9 test that claims it | Plan | Evidence |
+|---|---|---|---|---|---|
+| **OB-1** | A fee that is **missing, null, zero, negative, fractional, of the wrong type or unsafe** is refused by the adapter | Treat absent as zero | `apps/api/test/payments/paystack-provider.test.ts` (the replaced test); `fake-provider.test.ts` | this | **none** |
+| **OB-2** | A **fee above the gross**, and a **credit outside the range**, are refused | Drop the range check | the `credits nothing` cases ("a fee above the gross", "a credit of nothing", "a credit above the ceiling") | this | **none** |
+| **OB-3** | An invalid fee gives **no credit and no receipt** | Credit gross when the fee is unusable | "with … credits nothing, raises nothing, and tells the platform team once"; the worker test through the API suite | this | **none** |
+| **OB-4** | The event stays **retryable** with **exactly one finding**; a **duplicate delivery** adds no second finding and no credit | Key findings by attempt; remove the one-finding key | the same cases; "two events with unusable answers have a finding each, each naming its own" | this | **none** |
+| **OB-5** | A **later valid answer credits once**, however often confirmed | Remove the idempotency | "a later usable answer credits once, however often the payment is confirmed" | this | **none** |
+| **OB-6** | Another fee for the same credit is a **contradiction**: for a person, nothing more posted | Overwrite the stored fee | "another fee for the same credit is a contradiction…" | this | **none** |
+| **OB-7** | **Historical rows keep gross and fee `NULL`**: nothing fabricated; their amount unchanged | Backfill from the net | "leaves the split of an older row unknown, and its amount as it was: nothing is derived"; "the same money confirmed again is a duplicate, and the older row is not filled in" | this | **none** |
+| **OB-8** | The migration **touches no ledger entry, line or balance** | Make the migration post or rewrite | "touches no ledger entry, line or balance" | this | **none** |
+| **OB-9** | New rows carry **both** values; the table refuses invalid ones | Allow one without the other | "keeps both beside the credit, and the books receive the credit"; "the table refuses …" | this | **none** |
+| **OB-10** | **No** CHECK equates `amount_minor` with gross minus fee | Add the constraint | **No title found that asserts its absence**: P14 requests one, or P14's FI-U1 catalogue check supplies it | this | **none** |
+| **OB-11** | The **fake provider obeys the same contract** as the real adapter | Make the fake lenient | `fake-provider.test.ts` | this | **none** |
+| **OB-12** | The old test that treated `null` and zero as equal is **replaced**, not supplemented | Restore it | `paystack-provider.test.ts` at `d79c0ff` (diff of `274db89..9c53092`) | this | **none** |
+| **OB-13** | The new migration is forward-only: earlier migrations unchanged, and it is applied only to disposable databases | Edit an earlier migration | IO-5; the migration is `20261130000100_payments_gross_and_fee` | this | **none** |
+| **OB-14** | The grant inventory and lock plan name the new signatures; no new role gains a privilege | Grant `record_finding` to a runtime | `function-grants.test.ts`, `support/lock-plan.ts` changes | this | **none** |

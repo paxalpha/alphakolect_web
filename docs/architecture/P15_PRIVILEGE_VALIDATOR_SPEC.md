@@ -95,3 +95,36 @@ That a function's *body* behaves correctly; that a granted function does not ret
 ## V-12. Dependencies and ownership
 
 P9 owns `roles.sql` and `worker-role.sql` (the validator replaces the latter as a reviewed contract change, plan §17); each phase supplies its manifest rows and tests; **P15 owns the manifest, the validator and the CI jobs I3 and the dump comparison**; P14 verifies deployed identities; the reviewer approves the manifest's rows with each phase's plan. Nothing here is built, merged or run before the plan is approved.
+
+## V-13. What remains before the validator exists, and its first slice
+
+**Nothing is built.** What this specification still needs before it can be a program:
+
+| # | Remaining item | Needs |
+|---|---|---|
+| 1 | A **machine-readable manifest file** (today: YAML and pipe-delimited blocks inside Markdown, plus the generated function inventory). A data file under `packages/db/` that the program reads, with the Markdown generated from or checked against it | reviewer approves the format |
+| 2 | The **program**: read-only, categories 1 to 12, check, dump and mutate-test modes | authorization to implement |
+| 3 | The **dump against manifest** job (I3b) and the **mutation tests** (I3, §V-10) | item 2 |
+| 4 | The **table, sequence and column privileges** of every role: **MISSING by hand**; produced by dump mode from a migrated database and reviewed as a diff | item 2 |
+| 5 | **Superseding `worker-role.sql`** (a P9-owned script) | P9 agrees, as a reviewed contract change |
+| 6 | The **new roles** (`alphakolect_platform`, `alphakolect_core_jobs`, and the proposed operator, monitor and audit-purge roles) | the bootstrap change (P9 area) and the names confirmed where proposed |
+| 7 | Rows for P10, P11 and P12 functions as they are migrated; the rows still MISSING (matrix §4A.4) | each owning lane |
+| 8 | Categories 13 (`jobs.task_catalog`) and 14 (connection labels) | P12's migration; the per-runtime `application_name` change |
+| 9 | The **deployed mode** run by P14 | a real non-production environment (stage S) |
+
+### The first slice (S1): the privilege surface that exists today
+
+**Scope.** For the roles that exist (`alphakolect_migrator`, `alphakolect_app`, `alphakolect_worker`, `alphakolect_readonly`) and `PUBLIC`, on the migrations in the integration base: role attributes (category 1), membership (2), ownership (3), database and schema privileges (4), tables, sequences and columns by dump (5, 6), function `EXECUTE` against the generated inventory (7), `PUBLIC` by ACL grantee 0 (8), default privileges (9), definer `search_path` and owner (10), row-level security on tenant tables (11). **No new role, no grant, no migration, no application code, no environment.** It runs only on disposable databases in GitHub Actions.
+
+**What it adds beyond what exists.** `packages/db/test/function-grants.test.ts` already asserts function `EXECUTE` by grantee, effective `EXECUTE`, ownership and pinned `search_path` for module schemas [V, `ff472ea`]. S1 adds what that test does not: role attributes and membership for all four roles, `PUBLIC` on tables, schemas and the database, table, sequence and column privileges, default privileges, and a program that can later run against a database it did not create. It must **agree with the test's map** (a parity check), not become a second hand-kept list.
+
+**Entry conditions (all of them).**
+1. The reviewer approves the plan, the matrix, the manifest format and this specification for S1, and the project lead authorizes implementation.
+2. The branch S1 is built on **contains P9's current migrations** (this branch's tree does not contain `ff472ea`; pull request CI merges the base, but a build needs the code). Whether to update this branch or to wait for P9 to merge is **the parent's decision**.
+3. P9 agrees the validator runs beside `worker-role.sql` until it supersedes it.
+4. The manifest's S1 rows are complete: functions from the generated inventory; tables and columns produced by dump mode **inside the slice** and reviewed as a diff before the check is made blocking.
+5. No other lane is editing the grants during the slice, or the slice pins the base commit it was built against.
+
+**Exit conditions.** On the exact head, in CI: check passes on a clean bootstrapped and migrated database; each S1 mutation (§V-10, those within categories 1 to 11) makes it fail with the right finding; the dump equals the manifest and differs when a row is removed; the parity check with `function-grants.test.ts` passes; no secret in any output. A failing hostile case is a finding, never weakened. **The lock-order guard is not part of S1** (P-25 stays open, and the validator does not rest on it).
+
+**Not in S1:** the new roles, the scheduler table, connection labels, P10 to P12 functions, deployed-environment runs, and any claim that least privilege is achieved: S1 proves the privileges of the **four existing roles** on a CI database equal the reviewed manifest, and nothing more.

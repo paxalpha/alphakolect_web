@@ -1224,6 +1224,7 @@ model ReconciliationFinding {
   resolvedAt           DateTime? @map("resolved_at") @db.Timestamptz(6)
   /// An event finding names its event and why (F-5).
   providerEventId      String?   @map("provider_event_id") @db.Uuid
+  eventKey             String?   @map("event_key")
   reason               String?
 
   event    ProviderEvent? @relation(fields: [providerEventId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_event_fkey")

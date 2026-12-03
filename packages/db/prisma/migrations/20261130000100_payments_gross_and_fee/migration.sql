@@ -12,19 +12,23 @@ ALTER TABLE payments.provider_transactions
   ADD CONSTRAINT provider_transactions_gross_valid CHECK (gross_amount_minor BETWEEN 1 AND 10000000000000),
   ADD CONSTRAINT provider_transactions_fee_valid CHECK (provider_fee_minor BETWEEN 0 AND gross_amount_minor);
 
--- One open finding per event, naming it (F-5). The rows that exist keep their meaning: an event finding without an event is
--- the old shared marker, which nothing writes any more.
+-- One open finding per event, naming it (F-5). "The event" is the provider's transaction a notification names: the same
+-- one delivered twice is two stored rows and one finding, so the key is the provider and that reference (the row's own id
+-- when it names none). The rows that exist keep their meaning: an event finding without an event is the old shared
+-- marker, which nothing writes any more.
 ALTER TABLE payments.reconciliation_findings
   ADD COLUMN provider_event_id uuid,
+  ADD COLUMN event_key text,
   ADD COLUMN reason text,
   ADD CONSTRAINT reconciliation_findings_event_fkey FOREIGN KEY (provider_event_id)
     REFERENCES payments.provider_events (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   ADD CONSTRAINT reconciliation_findings_event_scope CHECK (provider_event_id IS NULL OR scope = 'event'),
+  ADD CONSTRAINT reconciliation_findings_event_keyed CHECK ((provider_event_id IS NULL) = (event_key IS NULL)),
   ADD CONSTRAINT reconciliation_findings_reason_valid CHECK (reason IS NULL OR (scope = 'event' AND reason ~ '^[a-z_]{1,40}$'));
 DROP INDEX payments.reconciliation_findings_one_open;
 CREATE UNIQUE INDEX reconciliation_findings_one_open ON payments.reconciliation_findings
   (scope, coalesce(wallet_id, '00000000-0000-0000-0000-000000000000'::uuid),
-   coalesce(provider_event_id, '00000000-0000-0000-0000-000000000000'::uuid))
+   coalesce(event_key, ''))
   WHERE status = 'open';
 
 -- record_finding takes the event and the reason; the reconciler calls it with four arguments, as before.
@@ -38,21 +42,26 @@ CREATE FUNCTION payments.record_finding(p_scope text, p_wallet_id uuid, p_provid
 AS $function$
 DECLARE
   v_id uuid;
+  v_key text;
 BEGIN
   IF p_provider_minor = p_books_minor THEN
     RETURN 'match';
   END IF;
+  IF p_event_id IS NOT NULL THEN
+    SELECT e.provider || ':' || coalesce(e.reference, e.id::text) INTO v_key
+      FROM payments.provider_events e WHERE e.id = p_event_id;
+  END IF;
   UPDATE payments.reconciliation_findings f
      SET last_seen_at = now(), provider_balance_minor = p_provider_minor, books_balance_minor = p_books_minor, reason = p_reason
    WHERE f.status = 'open' AND f.scope = p_scope AND f.wallet_id IS NOT DISTINCT FROM p_wallet_id
-     AND f.provider_event_id IS NOT DISTINCT FROM p_event_id
+     AND f.event_key IS NOT DISTINCT FROM v_key
   RETURNING f.id INTO v_id;
   IF v_id IS NOT NULL THEN
     RETURN 'seen_again';
   END IF;
   INSERT INTO payments.reconciliation_findings
-    (scope, wallet_id, provider_balance_minor, books_balance_minor, provider_event_id, reason)
-  VALUES (p_scope, p_wallet_id, p_provider_minor, p_books_minor, p_event_id, p_reason)
+    (scope, wallet_id, provider_balance_minor, books_balance_minor, provider_event_id, event_key, reason)
+  VALUES (p_scope, p_wallet_id, p_provider_minor, p_books_minor, p_event_id, v_key, p_reason)
   ON CONFLICT DO NOTHING
   RETURNING id INTO v_id;
   IF v_id IS NULL THEN

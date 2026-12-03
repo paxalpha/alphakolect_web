@@ -576,7 +576,8 @@ The operations under test belong to P10 (c) and the P8b/P11 destination domains 
 | `claim_orders(integer, integer, text)` | worker | `alphakolect_worker` | claims one order to send or look up, by provider |
 | `record_order(uuid, uuid, text, text, text, text)` | worker | `alphakolect_worker` | records an order's outcome and posts once (calls `kyc.settle_outflow` once planned) |
 | `reconcile_wallets()` | worker | `alphakolect_worker` | reads each wallet's books for the reconciler (`STABLE`) |
-| `record_finding(text, uuid, bigint, bigint)` | worker | `alphakolect_worker` | records a reconciliation difference |
+| `record_finding(text, uuid, bigint, bigint, uuid, text)` (Option B; the last two default to null) | worker | `alphakolect_worker` | records a reconciliation difference, or an event's own finding |
+| `refuse_event(uuid, uuid, text)` (Option B) | worker | `alphakolect_worker` | backs off an event whose answer cannot be recorded and records its finding; **there are now 24 functions and eleven granted to the worker** |
 | `store_event(text, jsonb, text, text)` | API webhook handler | `alphakolect_app` | stores a signed notification as it arrived; the API's only write of this kind |
 | `merchant_wallet(uuid)` | API | `alphakolect_app` | a business reads its wallet (by session) |
 | `list_receipts(uuid, boolean, integer, timestamptz, uuid)` | API | `alphakolect_app` | a business lists money received (by session) |

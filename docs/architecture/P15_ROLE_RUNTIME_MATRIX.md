@@ -135,7 +135,7 @@ Each item has its own line and a visible state: **present** (a row with the nine
 | # | Item | State | Where it stands | Owner who must supply it |
 |---|---|---|---|---|
 | 1 | P12's relay, delivery, scheduler, document and recipient entry points (J1 to J15) and internal functions | **proposed (§4A.5)**; read at P12 `e673465` and, for the task catalog, at `18e2268`; parameter lists fixed in each migration | `jobs.run_scheduled_task` and `kyc.run_scheduled` are the entry points; J5 to J7 sit with the **core jobs** role | P12 (confirm) |
-| 2 | **P12's API-role functions** (notification reads and mark-read, document upload request, completion and access, KYC requests, reviews and tier edits, support tickets, messages and announcements, `kyc.policy_status`) | **MISSING**: no names or signatures; P12 says "fixed in each migration commit" | none | P12 |
+| 2 | **P12's API-role functions** | **proposed names (§4A.11); identity arguments MISSING** | P12 `77f91f1` §20.7 | P12 |
 | 3 | P12's scheduler allow-list | **proposed**: the table `jobs.task_catalog` (task, kind, destructive, bound, gate, restriction class, owner, enabled), rows changed only by reviewed migration, a test that the `CASE` arms and the rows agree both ways, destructive bounds and gates, counted deletions (§4A.5); the validator checks it (category 13) | P12 `18e2268` §20.5 [V] | P12 (confirm the rows) |
 | 4 | **P10's billing functions** | **partly present (§4A.7)**: names, a few argument names (`settle_merchant(merchant, trigger)`, `pay_now(session, key)`, `reverse_charge(session, merchant, billing_on, reason, idempotency_key)`) and lock footprints; **types, owner, security context, the hold retry's name MISSING** | P10 `87a2aaf` (diff read from `29958ec`) | P10 |
 | 5 | **The settled-share function** | **proposed, exact signature (§4A.7 B10, §4A.8 P-4):** `payments.check_settled_share(p_merchant_id uuid, p_amount_minor bigint) RETURNS TABLE (outcome text, confirmed_minor bigint, settled_minor bigint, pending_minor bigint, held_minor bigint)`; planned, not built | P9's contract (read at `eeddff6`); register §17.2 says P10 uses this exact signature | P9, P10 |
@@ -144,8 +144,8 @@ Each item has its own line and a visible state: **present** (a row with the nine
 | 8 | **`alphakolect_app` outside `payments`** (identity, tenancy, audit, customers, ledger, savings, loans, billing session functions, P12's API functions, `investments.mature_now`) | **MISSING**, except the rows in §4A.6 (I3) and §4A.7 (B7 to B9) | per phase | P3 to P8, P10, P11, P12 |
 | 9 | **`alphakolect_readonly`** | **payments tables present (§4A.9); other schemas MISSING by hand and to be generated from the migrations (manifest §M-4)** | words and the payments migration | P15 (generation), P9 / P5 (review) |
 | 10 | **`alphakolect_migrator`** | **rule present (§4A.9)**: owns everything; no login-role grant | | P15 |
-| 11 | **The operator** | **present (§4A.9)**: O-1 to O-4 and the findings read `loans.read_balance_findings` (named by P11); no migrator URL | register §14.3, §17.2 | P15, P12, P11 |
-| 12 | **The monitor** | **MISSING, proposal only**: the counts-only function has no name; P12's `jobs.relay_health` is the API role's route, not the monitor's | | P15 with P9 and P12 |
+| 11 | **The operator** | **present (§4A.9)**: O-1 to O-6; no migrator URL | register §14.3, §17.2, §19.3; P11 §29 | P15, P12, P11 |
+| 12 | **The monitor** | **partly present**: P12 proposes `jobs.relay_health` (counts only) as its function (§4A.11); the **payments counts function is MISSING** | P12 `77f91f1`; P9 | P15 with P9 and P12 |
 | 13 | **The event-redaction function** (plan §12) | **MISSING, proposal only** | | P15 with P9 |
 | 14 | **P6's verification function** (`ledger.verify_projections`) | **MISSING**: signature not given; P12's catalog row is **disabled** until P6 confirms a counts-only definer entry | P12 `18e2268` §20.5 [V] | P6 |
 | 15 | The WAT functions | **present (§4B)** | P10 | P10 (confirm) |
@@ -276,6 +276,22 @@ From P9's dependency contract `docs/architecture/P9_DEPENDENCY_CONTRACT.md`, las
 The register asks for either a narrow migrator-owned audit-purge function or wrapper the operator role may execute, or a separate elevated identity with a stated scope. **Recommendation [R]: a separate identity, `alphakolect_audit_purge` (proposed name), not the routine operator role**, because the procedure deletes activity entries and exports personal data for the owner's copy, so it should not be reachable by whoever performs routine relay duties. **Scope:** a login role with `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`, no membership, no ownership, **no table privilege**, and EXECUTE on exactly P5's purge functions: `audit.purge_candidates`, `audit.purge_lease`, `audit.reserve_purge_run`, `audit.renew_purge_run`, `audit.release_purge_run`, `audit.purge_expired_events`, `audit.request_purge_report`, `audit.cancel_purge_report_request`, `audit.begin_purge_export`, `audit.record_export_artifact`, `audit.discard_purge_export`, `audit.confirm_purge_report`, `audit.record_report_handover`, `audit.record_handover_written`, `audit.record_handover_failed`, `audit.record_handover_abandoned`, `audit.record_report_delivery`, `audit.record_report_copy_destroyed`, `audit.record_report_lost` [V: these nineteen names exist in the migrations; **which of them the CLI actually calls, their identity arguments, and whether any relies on being run by the migrator are NOT verified here** (a search found `SECURITY DEFINER` and no grant to another role)]. The password is issued for the procedure and rotated after it; the designated-machine rules of `AUDIT_PURGE.md` are unchanged.
 
 **What this needs from others (it is not done by writing it here):** a P5-area forward migration that grants those functions to the new role; the P5 owner's confirmation that no function depends on `session_user`/ownership by the migrator; a reviewed change to `AUDIT_PURGE.md` (which today says to use the migrator credential and never the application or superuser credentials) and to `apps/api/scripts/audit-purge.ts` (it reads `DATABASE_MIGRATOR_URL`); and the project lead's acceptance of the role's name. **Until then the procedure remains as P5 documents it, and this is an open conflict between the register and the runbook.** Tests: positive, each function the procedure calls succeeds as the new role; negative, it cannot read any table, execute any other function or create anything, and the operator and migrator rows of the validator show no change; effective grants equal this list.
+
+### 4A.11 P12's API-role functions: proposed names (P12 `77f91f1` §20.7)
+
+P12 gives **proposed names**; **parameter lists are fixed in each migration commit and are MISSING**. All are `SECURITY DEFINER`, migrator-owned, PUBLIC revoked, take the session, re-validate it and call `assert_authority`, and are granted to **`alphakolect_app` only**, never to a worker, operator or core-jobs role.
+
+| Family | Functions |
+|---|---|
+| Notifications | `notifications.list_notifications`, `unread_count`, `mark_read`, `mark_all_read`; `notifications.record_provider_event` (the email delivery webhook, after the API verified its signature) |
+| Documents | `documents.request_upload`, `complete_upload`, `issue_access`, `get_document` |
+| KYC, business | `kyc.policy_status`, `create_request`, `update_request`, `submit_request`, `withdraw_request` |
+| KYC, platform | `kyc.list_requests`, `claim_request`, `approve_request`, `reject_request`, `request_information`, `list_tiers`, `set_tier`, `clear_flag` |
+| Support, business | `support.open_ticket`, `add_message`, `list_tickets`, `get_ticket` |
+| Support, platform | `support.list_staff_tickets`, `assign_ticket`, `set_status`, `add_internal_note`, `publish_announcement`, `update_announcement`, `list_announcements`, `set_faq`, `list_faqs` |
+| Operations | `jobs.relay_health` (counts only; **P12 proposes it also as the monitor role's function**), `jobs.requeue_delivery` |
+
+**Position on `jobs.relay_health` for the monitor [R]:** acceptable as one counts-only function granted to both `alphakolect_app` (its platform route) and `alphakolect_monitor`, **provided it returns counts only and takes no argument that selects a business**; the payments counts for the monitor are still MISSING.
 
 ## 4B. The WAT functions (P10 revision 9, CF-04, CF-15): no PUBLIC EXECUTE
 

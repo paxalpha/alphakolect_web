@@ -369,6 +369,73 @@ describe('events (TA-8; the exit’s forged and replayed)', () => {
     expect(await balance(b.merchantId, '1100')).toBe(1_000);
   });
 
+  // F-1, F-4, F-5 (register §19.1): figures that cannot be used credit nothing and are told at once, once per payment.
+  it.each([
+    ['missing', undefined, 'fee_absent'],
+    ['null', null, 'fee_absent'],
+    ['zero', 0, 'fee_zero_unconfirmed'],
+    ['negative', -1, 'fee_invalid'],
+    ['fractional', 1.5, 'fee_invalid'],
+    ['of the wrong type', {}, 'fee_invalid'],
+    ['unsafe', 2 ** 53, 'fee_invalid'],
+    ['above the payment', 1_101, 'fee_above_gross'],
+    ['the whole payment', 1_100, 'net_below_one'],
+  ])(
+    'a deposit whose fee is %s credits nothing, makes no receipt, and has one finding',
+    async (_name, raw, reason) => {
+      const { b, va } = await activeWallet();
+      const inbound = deposited(va, 1_000n);
+      fake.stateFee(inbound.providerTxId, raw);
+      const findings = async () =>
+        (
+          await owner.query(
+            `SELECT f.reason FROM payments.reconciliation_findings f
+               JOIN payments.provider_events e ON e.id = f.provider_event_id
+              WHERE f.status = 'open' AND e.reference = $1`,
+            [inbound.providerTxId],
+          )
+        ).rows;
+      await notify(inbound);
+      await worker.confirmEvents();
+      // Delivered again, and looked at again: still one finding.
+      await notify(inbound);
+      await owner.query(
+        `UPDATE payments.provider_events SET next_check_at = now(), lease_until = NULL WHERE reference = $1`,
+        [inbound.providerTxId],
+      );
+      await worker.confirmEvents();
+      expect(await findings()).toEqual([{ reason }]);
+      expect(await balance(b.merchantId, '1100')).toBe(0);
+      expect(await receiptsOf(b.merchantId)).toBe(0);
+      expect(
+        (
+          await owner.query(`SELECT DISTINCT status FROM payments.provider_events WHERE reference = $1`, [
+            inbound.providerTxId,
+          ])
+        ).rows,
+      ).toEqual([{ status: 'pending' }]);
+
+      // The provider states a usable fee: the payment is credited once, for both stored notifications.
+      fake.stateFee(inbound.providerTxId, 100);
+      await owner.query(
+        `UPDATE payments.provider_events SET next_check_at = now(), lease_until = NULL WHERE reference = $1`,
+        [inbound.providerTxId],
+      );
+      await worker.confirmEvents();
+      expect(await balance(b.merchantId, '1100')).toBe(1_000);
+      expect(await receiptsOf(b.merchantId)).toBe(1);
+      expect(
+        (
+          await owner.query(
+            `SELECT gross_amount_minor::text AS gross, provider_fee_minor::text AS fee, amount_minor::text AS credit
+               FROM payments.provider_transactions WHERE provider_tx_id = $1`,
+            [inbound.providerTxId],
+          )
+        ).rows,
+      ).toEqual([{ gross: '1100', fee: '100', credit: '1000' }]);
+    },
+  );
+
   it('P9-R1: through the API’s own connection, a provider’s confirmation cannot be fabricated', async () => {
     const { b, wallet } = await activeWallet();
     await notify({ type: 'transfer.inbound', providerTxId: `web-${randomBytes(6).toString('hex')}` });

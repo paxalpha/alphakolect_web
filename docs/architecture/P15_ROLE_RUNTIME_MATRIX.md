@@ -39,7 +39,7 @@ Each lane writes its own rows in `infrastructure/worker-duties.md`; this table i
 
 | Duty | Lane | Runtime | Needs from the database | Needs outside |
 |---|---|---|---|---|
-| Wallet requests and claims, provider event processing, order sending and lookup, wallet reconciliation | P9 | Payments | the ten `payments.*` functions in §4 | Paystack |
+| Wallet requests and claims, provider event processing, order sending and lookup, wallet reconciliation | P9 | Payments | the eleven `payments.*` functions in §4 | Paystack |
 | Billing charges and decisions | P10 | **Core jobs runtime** (P10 asks for a database-only identity, not the payments runtime; D-01 single instance for now) | B1 to B6 (§4A.7): signatures MISSING; **none granted until this matrix is approved** | none: a subscription payment is a book entry, billing needs no Paystack key |
 | Investment maturity (due list, maturing one investment) | P11 (logic); P12 (scheduler) | **Core jobs runtime**, through P12's `jobs.run_scheduled_task`; **no login-role grant** (definer-only, §4A.6); the staff command `mature_now` is the API's | `investments.list_due_maturities` and `mature_investment` on the owner path; `mature_now` for the API role | none |
 | Outbox relay and delivery | P12 | **Platform runtime** | J1 to J4, J10, J11 (§4A.5); internal functions have no grant | the mail provider |

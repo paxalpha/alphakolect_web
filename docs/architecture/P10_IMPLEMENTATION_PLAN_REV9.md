@@ -1420,3 +1420,47 @@ The reviewer read the P8 SQL and did not accept all eleven. **Every classificati
 **P-30 inputs for P14** (the classification register is correct only when its code-derived test checks it): per function, **the template code, the accounts it debits and credits, the caller's audience and permission, and whether it touches 1100 or a customer account**: all in the table above. **P14's SC-1 (every posting or order-creating definer function has a class) and SC-2 (every S5 function blocks on the restriction row) run against rows 3 to 7 and the P10 function; SC-6's sabotage runs against `move_savings`.** P-30 stays open until P14 verifies this table against the code.
 
 **Merchant derivation.** The earlier text in §23.16 that called the merchant derivation an unresolved difference with P9 is **removed**: P9's later contract agrees that a definer function passes the merchant it has locked.
+
+### 23.22 P9 at `ff472ea` (Option B): pins and statements about P9's payments functions
+
+P9 reports PR #13 green at `ff472ea` with Option B implemented. **P9's code has moved for the first time since `7a80448`**, so every earlier statement in this plan that "P9's code is unchanged since `7a80448`" held only up to `ff472ea`. Read at `ff472ea` with `git show` and `git diff 7a80448..ff472ea`. **P10's branch does not contain it** (`git rev-list --count HEAD..ff472ea` gave 179 commits when read); the branch structure is not changed and nothing is rebased. **CI on PR #14 therefore tests P10's tree, whose payments code is `7a80448`'s: a green run here says nothing about Option B.**
+
+**What changed in P9's payments functions** (migration `20261130000100_payments_gross_and_fee`):
+
+| Object | At `7a80448` | At `ff472ea` |
+|---|---|---|
+| `payments.provider_transactions` | `amount_minor` only | adds `gross_amount_minor` and `provider_fee_minor`; older rows keep them null; **no `amount = gross - fee` constraint**; `amount_minor` keeps its meaning, what the books credit |
+| `payments.reconciliation_findings` | one shared event finding | adds `provider_event_id`, `event_key`, `reason`: one open finding per event |
+| `payments.record_event` | `(uuid, uuid, boolean, text, text, bigint, text, text, timestamptz, integer)` | `(p_event_id uuid, p_lease_token uuid, p_found boolean, p_provider_tx_id text, p_account_number text, p_gross_amount_minor bigint, p_provider_fee_minor bigint, p_amount_minor bigint, p_currency text, p_status text, p_occurred_at timestamptz, p_max_attempts integer)`; unusable figures are refused without raising. Planned footprint unchanged (`14:NKU, 18:NKU, 18:W, +15, +18`). EXECUTE: `alphakolect_worker` |
+| `payments.record_finding` | `(text, uuid, bigint, bigint)` | `(p_scope text, p_wallet_id uuid, p_provider_minor bigint, p_books_minor bigint, p_event_id uuid DEFAULT NULL, p_reason text DEFAULT NULL)`; the reconciler still calls it with four. EXECUTE: `alphakolect_worker` |
+| `payments.refuse_event` | did not exist | **new** `(p_event_id uuid, p_lease_token uuid, p_reason text)`: an event whose answer cannot be recorded stays pending, backs off, and opens or updates its finding. Planned footprint `18:NKU, 18:W, +18`. EXECUTE: `alphakolect_worker` |
+| The worker (`worker-tasks.ts`) | credited the amount less a fee that could default to zero | credits only with a stated, usable fee; a refused answer goes to `refuse_event`; one unrecordable event no longer stops the pass |
+
+**The impact assessment of §15.3, item by item:**
+
+1. **`payments.live_wallets`:** unchanged. P10's wallet precondition stands.
+2. **The reconciler:** the pooled comparison in `reconcile()` is not changed by the diff (it sits at about lines 332 to 366 of `worker-tasks.ts` at `ff472ea`; this plan's "lines 310 to 318" is the `7a80448` position). AC-9's sum test stands.
+3. **The deposit fee (§1, C9):** gross and fee are now recorded beside the net; **netting remains a provisional policy, not a confirmed Paystack rule**, an explicit zero fee is refused until Paystack confirms, and who bears the fee is not established. `amount_minor`, and so business 1100, keeps its meaning: L is unaffected. §11.2's payout design is untouched.
+4. **The worker harness:** `worker.ts` and `worker-loop.ts` are unchanged.
+5. **`current_date` (§1, C8):** `record_event` still posts with `current_date`; the WAT date for a deposit is decided (register §16.1, §17.1) and not yet in this code.
+6. **Ledger and lock plan:** one new function, `refuse_event`, in category 18; no new category; **no footprint of §7 or §23 changes**.
+
+**The settled-share function does not exist at `ff472ea`:** `payments.check_settled_share` is still planned, so the charge stays gated (§23.15, §23.19).
+
+**The S5 classification (§23.21):** P10 calls none of `record_event`, `record_finding` or `refuse_event`. `record_event` stays **S6a**. `refuse_event` **posts nothing and creates no order**, so it is outside P14's posting-or-order set and takes no restriction lock; like all provider-side ingestion it continues for a restricted business.
+
+**Refreshed pins** (`git log -1 --format=%H ff472ea -- <path>`); they replace the P9 rows of §15.1, §23.14 and §23.15:
+
+| Path (on `feat/p9-paystack`) | Last-change commit | In P10's tree at this content | Class |
+|---|---|---|---|
+| `packages/db/prisma/migrations/20261130000100_payments_gross_and_fee` | `3c34f501147cdb2505a4b75cf56962f3774989e3` | **absent** | (a): P10 calls nothing in it |
+| `packages/db/prisma/migrations/20261028000100_payments_core` (`live_wallets`) | `426fc437e9257c3b1ed528c06aab9e498016e5e9` | present | (b) |
+| `apps/api/src/modules/payments/worker-tasks.ts` | `c29784a7447bf57f7be8afc78d05ec1e5610e50f` | **an older version** | (b) for the pooled comparison; to be integrated before the build |
+| `apps/api/src/worker.ts` | `0c39db468316c73a9b5b92c548d8718b72770b71` | present, unchanged | (b) |
+| `apps/api/src/modules/payments/worker-loop.ts` | `dd7c23d498b4e67d0252edb0b965feb996327140` | present, unchanged | (b) |
+| `packages/db/test/support/lock-plan.ts` | `3c34f501147cdb2505a4b75cf56962f3774989e3` | **an older version** (lacks `refuse_event`) | (b); to be integrated before the build |
+| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` | `becd9c44de762e4e1ecca7c3d342611ff2f8ff98` | **absent** | (a) |
+| `docs/architecture/P9_IMPLEMENTATION_PLAN.md` | `b77d8e5149e2d95fbd871ef2db92a7051a9bda8c` | an older version | (a) |
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `5eabaa46bd1247e12aeeacdcef1b51d8d790ccc9` | **absent** | (a) |
+
+P10 did **not** re-read the full text of the three P9 documents at these commits for this update; it read P9's code diff and migration. **Integration before any build:** P10's branch needs P9's `ff472ea` (or the commit the reviewer names) by merge or by retargeting after P9 merges; the parent and the reviewer decide which and when.

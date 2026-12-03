@@ -70,6 +70,8 @@ export class ProviderError extends Error {
       /** A step before the request that moves money failed: nothing was sent, so the order is failed, not unknown. */
       | 'NOT_SENT',
     message: string,
+    /** Why a deposit's figures were refused (a short rule name, never a value from the provider). */
+    readonly reason?: string,
   ) {
     super(message);
     this.name = 'ProviderError';

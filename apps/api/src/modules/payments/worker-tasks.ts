@@ -180,7 +180,7 @@ export class PaymentsWorker {
           money?.providerTxId ?? null,
           money?.toAccountNumber ?? null,
           // What arrived: the amount less what the provider kept from it (P9-14), both the provider's own figures.
-          money ? (money.amount.amountMinor - (money.feeMinor ?? 0n)).toString() : null,
+          money ? (money.amount.amountMinor - money.feeMinor).toString() : null,
           money?.amount.currency ?? null,
           unavailable ? 'pending' : (money?.status ?? null),
           money?.createdAt ?? null,

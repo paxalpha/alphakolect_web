@@ -70,7 +70,7 @@ roles:
     attributes_required: same as alphakolect_worker
     owns: nothing
     table_privileges: none
-    function_execute: P12 J5-J7 and P10 B1-B6 (M-3, runtime=core jobs); nothing else
+    function_execute: P12 J5-J7 and P10 B1, B3, B4, B8, B11 (M-3, runtime=core jobs; the grant of the P10 passes is proposed, matrix 4A.7 conflict 2); nothing else
     credentials_held: its database URL only (no Paystack, mail, storage, token or MFA key)
     application_name: alphakolect-core-jobs
     used_by: [core jobs runtime: billing tasks, the scheduler]

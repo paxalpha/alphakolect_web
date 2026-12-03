@@ -986,18 +986,18 @@ Branch heads at the reading: `main` `031e4db`; P9 `598c93b` (documents only afte
 | `packages/contracts/openapi/v1.json` (P9) | implementation-required, payments only; not pinned for code | `5c53edb6b3216621b601ec08d09fd71c74f5c55e` | none | P9's closing contract | P13 before P13.6 |
 | `P9_DEPENDENCY_CONTRACT.md` (P9) | planning-only | `becd9c44de762e4e1ecca7c3d342611ff2f8ff98` | `d03d83ec`, **moved** (adds §23) | a status change of items 11 to 13 or 15 | P13 |
 | `P9_MONEY_FLOW_MATRIX.md` (P9) | planning-only | `2f760d9fd4188c9ffbc9103c043cd95dd0054507` | same | the settled-share or fee model | P13 |
-| `P9_HOSTILE_VALIDATION.md` (P9) | planning-only | `e2b2cb672c1fb41b5d51356ca75c40753c09bb60` | `f6542026`, **moved** (3 lines added) | new rows on what a screen may show | P13 |
+| `P9_HOSTILE_VALIDATION.md` (P9) | planning-only | `7e10da9e9273bc820e9915fba42478c22ce915de` | `f6542026`, **moved** (rows and an F-11 note added) | new rows on what a screen may show | P13 |
 | `CROSS_PHASE_DECISIONS.md` (P9) | planning-only | `5eabaa46bd1247e12aeeacdcef1b51d8d790ccc9` | `eef2a24e`, **moved** (fifth verdict, §19) | a new decision | P13 |
 | `CROSS_PHASE_HEAD_UPDATE_6.md` (P9) | planning-only (CI evidence) | `598c93b7d41d446b88d44dc139b051f292739107` | not listed | a later update | none |
-| `P10_IMPLEMENTATION_PLAN_REV9.md` (P10) | planning-only | `8b4efb107d869d0dca8ddac36439e64346ad333a` | `2ec391ed`, **moved** | the billing operations, errors or admission rule | P13 before P13.7 |
-| `SUSPENSION_SEMANTICS.md` (P10) | planning-only now (R-2) | `a750de6d22bb839c5cf6ff5e6b9cee8f98082dda` | `4767e30c`, **moved** | S11, the categories, the owner's answer to P10 form J1 | P13 before P13.7; the reviewer |
+| `P10_IMPLEMENTATION_PLAN_REV9.md` (P10) | planning-only | `01e7bf75fa8ab585600bb3f13acb49a76ecd446b` | `2ec391ed`, **moved** | the billing operations, errors or admission rule | P13 before P13.7 |
+| `SUSPENSION_SEMANTICS.md` (P10) | planning-only now (R-2) | `d07bd54bba57949d323601c651508c1fe9dee035` | `4767e30c`, **moved** | S11, the categories, the owner's answer to P10 form J1 | P13 before P13.7; the reviewer |
 | `P10_RESTRICTION_COMPATIBILITY.md` (P10) | planning-only | `697096fcd90e78b7791be45a241f61bb6f262c72` | same | the restriction signature | P13 before P13.7 |
 | `BILLING_EVENT_REGISTRY.md` (P10) | planning-only | `2aa2e7b1e4fde55dd2d02e2bda74098bb30b8c3f` | same | a renamed event or state a screen would show | P13 before P13.7 |
-| `P11_IMPLEMENTATION_PLAN.md` (P11) | planning-only | `21034bd438e13f9ee94a622f552c201b8ae7dcac` | `39935668`, **moved** (revision 16) | P11's operations | P13 before P13.8 |
-| `P12_IMPLEMENTATION_PLAN.md` (P12) | planning-only | `37cc7db6bf9fc1bba1924578c58a55878be9474f` | `77f91f15`, **moved** | P12's operations | P13 before P13.9 |
-| `P14_VALIDATION_PLAN.md`, `PROBLEMS_LOG.md` (P14) | planning-only | `38cd7c1fff841a75b2b73047b8cd8c7b17dad7cb`, `3b2514a2243c5fa1e978f0216b0da69a1bd9f5f0` | `ab9f86ac`, `5c47856a`, **moved** | the evidence format; the intermittent-failure entries (P-25, P-34) | P13 |
+| `P11_IMPLEMENTATION_PLAN.md` (P11) | planning-only | `cb2294b31daa0746319b8226f5e138ef1d4e620d` | `39935668`, **moved** (revision 16) | P11's operations | P13 before P13.8 |
+| `P12_IMPLEMENTATION_PLAN.md` (P12) | planning-only | `6158b8ac0dda3e98838a4bc608ec90ad5aa99d55` | `77f91f15`, **moved** | P12's operations | P13 before P13.9 |
+| `P14_VALIDATION_PLAN.md`, `PROBLEMS_LOG.md` (P14) | planning-only | `38cd7c1fff841a75b2b73047b8cd8c7b17dad7cb`, `d8975c83502067682e75d43d44f2f153dcc0b781` | `ab9f86ac`, `5c47856a`, **moved** | the evidence format; the intermittent-failure entries (P-25, P-34) | P13 |
 | `HOSTILE_VALIDATION_STRATEGY.md`, `DEPENDENCY_PINS_BY_PATH.md` (P14) | planning-only | `ec87fcac3c09b43fe7f1df5aff2c285e61067c84`, `bdac79257aa57aacd989130bdc6dcf564bd90c21` | same | the evidence format | P13 |
-| `P15_IMPLEMENTATION_PLAN.md`, `P15_ROLE_RUNTIME_MATRIX.md` (P15) | planning-only; input to the `web` image target | `563c87978959b37f799c31f26caa2a9ffbc28306`, `2375fe199ebefe9c6d434a1b5aec6d60e88cfe97` | `883b87ba`, `fefae180`, **moved** | the topology, proxy or web target | P13 and P15 before any release |
+| `P15_IMPLEMENTATION_PLAN.md`, `P15_ROLE_RUNTIME_MATRIX.md` (P15) | planning-only; input to the `web` image target | `85e502de744668ceb81b3d0bce6799c8667813f1`, `2aa8a170411b294218964ad8128674860f185c7c` | `883b87ba`, `fefae180`, **moved** | the topology, proxy or web target | P13 and P15 before any release |
 
 **What the moved documents change for the web** (read as diffs, matched on web-relevant lines; not a full re-read of every other lane):
 

@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 16 (2026-12-03), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 17 (2026-12-04), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -743,6 +743,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 17 | 2026-12-04 | §31: the charge confirmation request to P6 as its own document (unanswered, the leg stays gated); P15 at `2375fe1` checked against P11's functions, eight mismatches (M-1 to M-8); slice A (loan products and applications, no arithmetic, no date, no posting) with entry conditions E-1 to E-6, slices B and C with E-7 to E-10 including P10's WAT functions and P6's shared arithmetic; pins refreshed |
 | 16 | 2026-12-03 | The reviewer's fifth verdict (register §19 at `274db89`): the dates of revisions 11 to 15 corrected to 30 November (chronology note above); §30.1 one table for `loans.read_balance_checks`, `loans.read_balance_findings` and `loans.read_balance_finding_detail`; the permission `platform.loans.audit` is a proposed name whose wording the owner has not approved; §30.2 Q4 resolved, the charge leg gated on P6 (2100, 4300, `charge.loan_application` v1, non-negative refusal), the cash repayment strict |
 | 15 | 2026-11-30 | P15's PR-14: §29.9 the operator's findings read returns counts, codes and an opaque `finding_ref` only; the detail is `loans.read_balance_finding_detail` on the platform-staff path under a new proposed permission `platform.loans.audit` (owner approval of wording), audited as a sensitive read |
 | 14 | 2026-11-30 | The reviewer's fourth verdict (register §17 at `dcf5a27`): §29.1 `loans.verify_balances` is **mutating**, scheduler-called, definer-only, S7, one check per WAT day, with separate operator reads `loans.read_balance_checks` and `loans.read_balance_findings` (decision P11-17: findings capped per run); §29.2 five outcomes and `deferred_restricted` as a successful deferral; §29.3 the exact request to P6 for the charge, the charge leg gated on it; §29.4 core-jobs runtime; §29.5 cash repayment unanswered; §29.6 re-read status of P12 `18e2268` and P15 `663a387`, both stale on P11; §29.8 seven findings; stale "operator" statements corrected in place |

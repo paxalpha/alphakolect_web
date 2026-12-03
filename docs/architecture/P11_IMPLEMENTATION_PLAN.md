@@ -1996,3 +1996,19 @@ dispatcher, P15's matrix approved, and P10's restriction state row (category 23)
 | `docs/architecture/P15_PRIVILEGE_MANIFEST.md` | same | `b3edffc3d1de817373b9a02019e3d48ae1d45dd0` (read, §31.2) |
 | `main` | `031e4db138c6955d16a17b27998c5dc54a26eb10` | the ledger evidence of §31.1 |
 
+### 31.5 P15 moved after §31.2: re-checked at `a67825ffd73386a5a230dc45d964fda5cba097a6`
+
+Read on 2026-12-04: `P15_ROLE_RUNTIME_MATRIX.md` (last changed `2aa8a170411b294218964ad8128674860f185c7c`) and `P15_PRIVILEGE_MANIFEST.md` (last changed `a67825ffd73386a5a230dc45d964fda5cba097a6`). **These two pins replace the P15 rows of §31.4.**
+
+| Mismatch | At `a67825f` |
+|---|---|
+| M-1 (manifest I3 footprint lacks `23`) | **open** |
+| M-2 (I3 lacks the restricted-business refusal, class and outcomes) | **open** |
+| M-3 (matrix I4 return shape) | **open** |
+| M-4 (I7 lock "none") | **resolved in the matrix** (the session prefix, the audit row the only write); the manifest's I7 row still reads "none" |
+| M-5 (`list_due_maturities` classed S8 in the task catalog) | **open** |
+| M-6 (stale P11 pins in I1 to I7) | **open** (I1 `99f42a4`, I2 `d9ad774`, I3 `5137bda`, I4 to I7 `90d4558`) |
+| M-7 (PR-11: read function "still MISSING", plans "still say operator") | **open** |
+| M-8 ("five rows, I1 to I5") | **open** |
+
+The signatures, return columns and grants of I5, I6 and I7 and the operator's list (O-5, O-6) still match.

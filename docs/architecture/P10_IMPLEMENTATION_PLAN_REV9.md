@@ -1531,3 +1531,31 @@ This **corrects §23.16's slice table**, which included items that need K6 or a 
 | F8 | **The switch, approvals and exemption functions,** called as the migrator: refusals without the VAT treatment or either approval | **no API route and no new permission grant** until the role matrix is approved (D-07); no enqueue; the active-platform-wallet check reads P9's table as it stands in the base | F2, F6 |
 
 **Not in the first slices:** the billing row on activation and lifecycle history (**K6**); any API route or runtime grant (**the role matrix**); the suspension mechanism (**K1 to K5, K7, K8**); any posting to or reliance on 1100, the charge, pay now, the sweep, reversal and `walletShort` (**P9-35 and `check_settled_share`**); the outbox (**P12**); the VAT split and payout accounts (**P6**). **Owner forms:** none of F1 to F8 depends on H1 to H7, J1 or P11's form. **Evidence limit:** F5, F6 and F8 pin lock footprints in `lock-plan.ts`, but **the lock-order guard is not reliable evidence until P-25 is resolved or accepted**.
+
+### 23.26 P15's §4A.7 at `2aa8a17` was read from the withdrawn table: the mapping to use
+
+P15 has replaced its billing rows with P10's table **as it stood at `53833ac`** (`P15_ROLE_RUNTIME_MATRIX.md`, last change `2aa8a170411b294218964ad8128674860f185c7c`). That version holds the looping `*_pass` functions that §23.24 withdraws as a design error. **The table to use is `P10_BILLING_FUNCTION_TABLE.md`, last change `87023afb1847ca727476e0b88d38869c054d60f8`.**
+
+| P15 row | Now | P10 table row | Principal |
+|---|---|---|---|
+| B1 `run_pass` | **withdrawn**; replaced by `due_businesses` (listing) and a direct call of `run_business` per business | 1, 2 | `alphakolect_core_jobs` on both |
+| B2 `run_business` (owner path only) | **changes to a core-jobs grant**: the worker calls it | 2 | `alphakolect_core_jobs` |
+| B3 `sweep_pass` | **withdrawn**; `sweep_candidates` and `settle_due(m, 'sweep')` | 3, 6 | `alphakolect_core_jobs` |
+| B4 `retry_held_pass` | **withdrawn**; `held_retry_candidates` and `settle_due(m, 'retry')` | 4, 6 | `alphakolect_core_jobs` |
+| B5 `settle_merchant` | unchanged: **owner path only** | 10 | no login role |
+| B6 `pay_now` | gains `p_fingerprint text` | 13 | `alphakolect_app` |
+| B7 `record_fault` | owner path only; called by `settle_due` and `pay_now` after a sub-transaction rolls back, not by a runtime caller | 11 | no login role |
+| B8 `warn_pass` | **withdrawn**; `warn_candidates` and `warn_upcoming` | 5, 7 | `alphakolect_core_jobs` |
+| B9 `warn_upcoming` (owner path only) | **changes to a core-jobs grant** | 7 | `alphakolect_core_jobs` |
+| B10 `check_settled_share` | unchanged | (P9's) | no login role |
+| B11 `verify_charges` | returns `integer`; **writes findings** (`+19`); not read-only | 8 | `alphakolect_core_jobs` |
+| B12 `reverse_charge` | gains `p_fingerprint text` | 14 | `alphakolect_app` |
+| B13 to B17 | as in the table (rows 15 to 19); `set_exemption`'s `23` and `27` only when it lifts a restriction | 15 to 19 | `alphakolect_app` |
+| B18, B19 | **the columns and arguments P15 marks MISSING are stated** | 20 to 24 | `alphakolect_app` |
+| (new) | `post_invoice_locked` | 9 | no login role |
+
+**So `alphakolect_core_jobs` holds EXECUTE on exactly eight billing functions** (table rows 1 to 8) and on no other.
+
+**P15's two conflicts.**
+1. **Who executes `settle_merchant`:** **no login role.** The core-jobs worker executes **`settle_due`**, which accepts only `run`, `sweep` and `retry` and calls `settle_merchant` as the owner. P9's contract wording that the core-jobs role calls `settle_merchant` should say `settle_due` (**request to P9**).
+2. **How core jobs reaches its functions:** **directly, from its own worker loop,** each call its own transaction. They are **not** called by `jobs.run_scheduled_task` and **need no row in P12's `jobs.task_catalog`**; P10's earlier request to list five tasks is withdrawn (§23.24). If P12 or P15 prefer the scheduler to trigger billing, it must trigger the worker loop; a database function that loops over businesses is not acceptable. **For P12, P15 and the reviewer to confirm.**

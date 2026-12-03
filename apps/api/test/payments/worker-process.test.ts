@@ -40,14 +40,21 @@ type Started = {
 };
 
 /** Start the worker with a rhythm of `passSeconds`, the fake provider, and nothing else of this machine's environment. */
-function startWorker(passSeconds: number): Started {
+function startWorker(passSeconds: number, busy = false): Started {
   const child = spawn(
     process.execPath,
-    ['--conditions=@alphakolect/source', '--import', 'tsx', 'src/worker.ts'],
+    [
+      '--conditions=@alphakolect/source',
+      '--import',
+      'tsx',
+      ...(busy ? ['--import', './test/payments/support/busy-threadpool.mjs'] : []),
+      'src/worker.ts',
+    ],
     {
       cwd: apiDir,
       env: {
         PATH: process.env.PATH ?? '',
+        ...(busy ? { UV_THREADPOOL_SIZE: '1' } : {}),
         HOME: process.env.HOME ?? '',
         DATABASE_URL: connectionUrl('app', database),
         WORKER_DATABASE_URL: connectionUrl('worker', database),
@@ -112,6 +119,23 @@ describe.skipIf(!posix)('the worker process (Linux)', () => {
       w.child.kill('SIGTERM');
       expect(await w.exit).toBe(0);
       expect(Date.now() - stoppedAt).toBeLessThan(10_000);
+      const messages = w.lines.map((l) => l.msg);
+      expect(messages).toContain('Worker stopping');
+      expect(messages).toContain('Worker stopped: its database connections are closed');
+      expect(messages.indexOf('Worker stopping')).toBeLessThan(
+        messages.indexOf('Worker stopped: its database connections are closed'),
+      );
+    },
+  );
+
+  it(
+    'F-11: writes its last two lines in order even while the thread pool is busy',
+    { timeout: 150_000 },
+    async () => {
+      const w = startWorker(1, true);
+      await until('a completed pass', () => passesOf(w.lines).length >= 1, 120_000);
+      w.child.kill('SIGTERM');
+      expect(await w.exit).toBe(0);
       const messages = w.lines.map((l) => l.msg);
       expect(messages).toContain('Worker stopping');
       expect(messages).toContain('Worker stopped: its database connections are closed');

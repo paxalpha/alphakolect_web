@@ -1058,3 +1058,50 @@ No answer, including silence, is read as "Nothing". It does not block the first 
 | 2026-11-30 | Q11 | Superseded by OD-3 (cross-browser end-to-end) |
 | 2026-11-28 | D-09 | Money is presentation-only in the web |
 | 2026-11-30 | R-1, R-2 | The web never exposes a gated Live-wallet or payout capability; suspension screens follow P10 only once approved |
+
+## 22. First implementation slice: shell, authentication, established APIs
+
+Written so that work can start on the day the plan is approved and implementation is authorised in writing. Nothing below is started.
+
+### 22.1 The steps, in order
+
+| Step | Builds | Operations | Done when |
+|---|---|---|---|
+| **S1 Shell** (P13.1) | In small commits, in this order: exact version pins with date and reason; the `apps/web` workspace package and its four scripts (`lint`, `typecheck`, `test`, `build`); `env.ts` with refusal on missing values; the lint rules of §3.3, each with a test that fires it; the port ledger file; Tailwind and the legacy tokens; the owned component kit, one component per commit; the route groups and shells; error and not-found pages; headers and CSP; the marketing pages that need no API; the `web-e2e` workflow with the `/v1/health` smoke; the written build and start commands for P15's `web` target | `/v1/health` only | F1 to F7 on the exact head |
+| **S2 Authentication** (P13.2) | First the two spikes (HTTPS cookies in WebKit; the refresh route handler); then the API client and middleware, one file and its tests per commit; the operation manifest, deny-list and bundle scan **before the first screen**; session provider and guards; the sign-in flows of §7.1 per audience; the Playwright login paths | The authentication and session operations of `main`'s contract, listed in the manifest | A1 to A5 and security tests 1 to 6; **stop for the first code review** |
+| **S3 Established APIs** (P13.3, then P13.4, then P13.5) | Tenancy and authorization; ledger and customers; savings. Inside each: manifest entries, read screens, mutating screens, Playwright path | Operations on `main` for closed phases P4 to P8 only | M1 to M9 per module, each with its own reviewer gate; the double-submit tests before P13.5's gate |
+
+S3 does not start before the S2 review has returned. Payments, billing, suspension, loans, investments, support, documents, KYC and notifications are outside the slice (§20.2).
+
+### 22.2 Entry conditions
+
+| # | Condition | State on 4 December 2026 |
+|---|---|---|
+| E1 | The independent reviewer approves this plan, naming the head | **Not met** |
+| E2 | Written authorisation to implement | **Not met** |
+| E3 | The contract the slice builds against is `main`'s, and this branch carries the same file | Met: `git diff origin/main -- packages apps .github` is empty; contract last change `d9a4ba5` |
+| E4 | If `main` has moved by the start: merge `main` into this branch first (no rebase), re-run the contract reading and record the new base | Not needed today: `main` is `031e4db` |
+| E5 | CI green on the starting head, read and quoted | Met for `df8a3fa`; re-read on the head that starts |
+| E6 | Third-party versions chosen and pinned exactly in the first commits, with date and reason; lockfile committed | At S1 start |
+| E7 | The reviewer accepts the one small change to the shared `ci.yml` of §22.3, or names another way | **Not met** (new, N19) |
+| E8 | The checkpoint structure of §11 is accepted (question 5 of §14.4) | With E1 |
+
+Not entry conditions: any merge of P9 to P15; form Q6; P15's topology decision (same-origin proxy is the working default, §14.3 Q4); anything from Paystack. If P9 merges to `main` first, E4 applies and the slice is otherwise unchanged, because payments operations are not in its manifest.
+
+### 22.3 CI plan for the slice
+
+Everything is read from GitHub on the exact head of PR #17. Locally only quick checks run, in Docker.
+
+| Where | What runs | From |
+|---|---|---|
+| `ci.yml`, job "Format, lint, typecheck, test, build" | Unchanged steps, which are recursive: format check, lint (with the web rules), `openapi:check`, typecheck, unit and component tests (the web's included), concurrency suites, build (`next build` and the bundle scan as part of the web's `build` script) | S1 |
+| The same job, **one change** | The web's build needs its non-secret build values. Proposed: an `env:` block on the existing `pnpm build` step, nothing else (N19). No default is committed to the app, so F2 still holds: the build without them fails | S1 |
+| `ci.yml`, "API contract (breaking-change check)" and "Secret scan (gitleaks)" | Unchanged. P13 changes no contract file | always |
+| New `web-e2e.yml`, job "Web end to end" | Pinned actions as `ci.yml`, `permissions: contents: read`, a concurrency group of its own, a time limit. PostgreSQL 16 and Mailpit (pinned by digest) as services; the repository's own role bootstrap and `migrate:deploy`; a certificate generated in the job; the API and the web started from their production builds; the first super admin by `admin:bootstrap`; CI-only values, no secret from the repository settings | S1 smoke; journeys from S2 |
+| The same, browsers | S1: Chromium smoke. S2 on: Chromium, Firefox and WebKit, plus the `msedge` sign-in run; 360 px and 768 px layout assertions | S1, S2 |
+| Artifacts | Failure traces and report; from S3 the owner-preview screenshots (M9) and the bundle-size report. Synthetic data only | S1, S3 |
+| Optional later | `pnpm audit --prod`, informational until the lead makes it blocking | S1 |
+
+**Evidence per step:** head SHA, both workflows' run ids, each job's conclusion, and the criteria and hostile row IDs (§9, §16) whose named tests passed. A job that is queued, running, cancelled or skipped is reported as that. **No re-run to obtain green.** If an unrelated intermittent failure appears (P14's P-25 or P-34), the run is reported as failed with its id and the failing test, recorded for its owner, and the head is not claimed green; the next real commit produces its own run.
+
+Status log, revision 7 (2026-12-04): pins re-read (§20.3); Option B checked against the contracts (§20.4); Q6 sentence (§21.1); first slice, entry conditions and CI plan (§22); N19 and N20 (§13). Documents only; no code.

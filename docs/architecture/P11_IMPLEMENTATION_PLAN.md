@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 15 (2026-11-30), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 16 (2026-12-03), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -739,8 +739,11 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 ## 16. Revision log
 
+**Chronology note (rev 16).** Revisions 11 to 15 were first dated "1 December 2026" in error. Their commits are dated **30 November 2026** (local time, WAT, +0100; `git log` author dates `01:23`, `02:01`, `02:16`, `20:12` and `21:04`), and the dates below are corrected. Revisions 1 to 7 are 28 to 29 November, revision 8 is 29 November (`08:37`), revisions 9 and 10 are 30 November (`00:25`, `00:53`). Revision 16 is 3 December.
+
 | Rev | Date | Change |
 |---|---|---|
+| 16 | 2026-12-03 | The reviewer's fifth verdict (register §19 at `274db89`): the dates of revisions 11 to 15 corrected to 30 November (chronology note above); §30.1 one table for `loans.read_balance_checks`, `loans.read_balance_findings` and `loans.read_balance_finding_detail`; the permission `platform.loans.audit` is a proposed name whose wording the owner has not approved; §30.2 Q4 resolved, the charge leg gated on P6 (2100, 4300, `charge.loan_application` v1, non-negative refusal), the cash repayment strict |
 | 15 | 2026-11-30 | P15's PR-14: §29.9 the operator's findings read returns counts, codes and an opaque `finding_ref` only; the detail is `loans.read_balance_finding_detail` on the platform-staff path under a new proposed permission `platform.loans.audit` (owner approval of wording), audited as a sensitive read |
 | 14 | 2026-11-30 | The reviewer's fourth verdict (register §17 at `dcf5a27`): §29.1 `loans.verify_balances` is **mutating**, scheduler-called, definer-only, S7, one check per WAT day, with separate operator reads `loans.read_balance_checks` and `loans.read_balance_findings` (decision P11-17: findings capped per run); §29.2 five outcomes and `deferred_restricted` as a successful deferral; §29.3 the exact request to P6 for the charge, the charge leg gated on it; §29.4 core-jobs runtime; §29.5 cash repayment unanswered; §29.6 re-read status of P12 `18e2268` and P15 `663a387`, both stale on P11; §29.8 seven findings; stale "operator" statements corrected in place |
 | 13 | 2026-11-30 | P15's conflicts resolved (register §16 at `075c59c`): §28.1 `loans.verify_balances` is scheduler-called through `jobs.run_scheduled_task` (decision P11-16: it records findings in `loans.balance_checks` and `loans.balance_findings`, ids only; the operator reads them through `loans.read_balance_findings` and cannot run it); §28.2 `investments.mature_investment` is S8 (defer while restricted), footprint `14, 21, 23, +15`, new outcome `deferred_restricted`, tests R-1 to R-6; §28.3 P12's allow-list confirmed by name at `e673465` (two gaps asked of P12); §28.4 Q4 resolved and the cash repayment strict; §28.6 pins from the register |

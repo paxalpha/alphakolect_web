@@ -1,6 +1,6 @@
 # Every billing function: one table for P15's matrix
 
-**From:** P10 (billing). **For:** P15's role and runtime matrix and manifest, and P14's catalogue checks. **Status:** a plan; nothing is built, **no grant is written** (D-07). Signatures are proposals until a migration exists. This version **replaces the one at `2ec391e`**, whose looping `*_pass` functions were a design error (plan rev 9 §23.24).
+**From:** P10 (billing). **For:** P15's role and runtime matrix and manifest, and P14's catalogue checks. **Status:** a plan; nothing is built, **no grant is written** (D-07). Signatures are proposals until a migration exists. This version **replaces the one at `2ec391e`**, whose looping `*_pass` functions were a design error (plan rev 9 §23.24). **Readers of the earlier version at `53833ac` (including P15 matrix section 4A.7): see plan section 23.26 for the row-by-row mapping.**
 
 **Owner and security context, the same on every row:** owned by **the migrator**; **`SECURITY DEFINER`**; `search_path` fixed to `pg_catalog, pg_temp`; **`REVOKE ALL … FROM PUBLIC`**. **"Owner path only"** means no login role holds EXECUTE. **Roles** (register §19): `alphakolect_core_jobs` (database only) and `alphakolect_app` (the API). **The loop over businesses is in the worker process; every call below is its own transaction.** Lock tokens are those of `lock-plan.ts`.
 

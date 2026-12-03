@@ -1489,3 +1489,45 @@ P10 did **not** re-read the full text of the three P9 documents at these commits
 | The reconciler's sum | AC-9's test passes on the merged tree |
 | Settled share | `payments.check_settled_share` still absent: the charge stays gated |
 | Whole suite | at least the counts observed on `cdbee09` (db 938; API 2208 passed, 3 skipped), with no test removed or loosened |
+
+### 23.24 P15's billing rows at `2375fe1`, and a design error of mine they exposed
+
+**The error.** My function table (§23.20's companion, `P10_BILLING_FUNCTION_TABLE.md` at `2ec391e`) had `run_pass`, `sweep_pass`, `retry_held_pass` and `warn_pass` as single database functions that loop over businesses. **A database function is one transaction.** Such a pass would hold many businesses' locks at once, take category 14 for the next business while holding 19 for the last (breaking ascending order, so it can deadlock), and lose every business's charge if one failed: contrary to §5.4, §6.2 and §23.2, which say one transaction per business. **Corrected:** the loop is in the **worker process**. The database offers **read-only candidate listings** and **per-business entry points**, and each call is its own transaction. The four `*_pass` functions are **withdrawn**.
+
+**A second correction.** A fault was to be recorded "in a second transaction by the caller", which would have required a runtime grant on `record_fault`. Instead, `settle_due` and `pay_now` run `settle_merchant` inside a **sub-transaction** (a `BEGIN … EXCEPTION` block): the failed charge rolls back, releasing the locks it took, and `record_fault` then runs in the same transaction, ascending (19 only). `record_fault` is **owner path only**. A cancelled statement or a lock timeout is not caught as a fault: it is `busy` (§6.6). The lock-analyser spike (§16 step 4) covers this block.
+
+**The corrected table is `P10_BILLING_FUNCTION_TABLE.md`** (rewritten in this round), with signature, owner, security context, caller, runtime, grant path and lock footprint on every row.
+
+**P15's rows B1 to B9 against it** (P15 read P10 at `87a2aaf` and `29958ec`, before the function table existed):
+
+| P15 row | P15 says | The answer |
+|---|---|---|
+| B1 `settle_merchant` | types MISSING; EXECUTE to core jobs | full signature (row 10); **no runtime EXECUTE: owner path only.** Core jobs calls **`billing.settle_due`** (row 6) instead |
+| B2 `record_fault` | signature MISSING; core jobs | full signature (row 11); **owner path only** |
+| B3 `run_business` | signature MISSING; "run, sweep, 7-day warning" | full signature (row 2); it issues invoices only; the warning is B4 |
+| B4 `warn_upcoming` | signature MISSING | full signature (row 7) |
+| B5 the hold retry | **name MISSING** | **`billing.held_retry_candidates(p_limit integer)`** (row 4) listing, then **`billing.settle_due(merchant, 'retry')`** (row 6) |
+| B6 `verify_charges` | owner and security MISSING; read-only | full row 8; **it writes findings** to `billing.charge_findings` (once per cause), so it is not read-only |
+| B7 `pay_now` | types MISSING; footprint ends `+15` | full signature (row 13); footprint includes `[23:NKU, +23]` and `+27` |
+| B8 switch and exemptions | signatures MISSING; footprint `+19, +27` for all | rows 16, 18: `set_enabled` emits no event, so no `+27` |
+| B9 `reverse_charge` | types MISSING | full signature (row 14), with the fingerprint every idempotent command takes |
+| **Not in P15 at all** | | the four candidate listings (rows 1, 3, 4, 5), `settle_due` (row 6), `release_hold` (15), `record_release_approval` (17), the price functions (19), and every read (20 to 24) |
+
+**Consequences for P15's text:** core jobs holds EXECUTE on **rows 1 to 8 only**; the check that rejects "any B function beyond B1 to B6" must use that list. **P10 withdraws its earlier request that five passes be rows of P12's `jobs.task_catalog`:** billing's loop is the core-jobs worker's own, one transaction per business; if P12's scheduler is to trigger it, it triggers the worker's loop, never a looping database function (**question for P12 and P15**). P15's §4A.4 can mark P10's item present once it has re-read the table at its new commit.
+
+### 23.25 What can be implemented first, once the plan is approved, without P9-35, owner forms or K approvals
+
+This **corrects §23.16's slice table**, which included items that need K6 or a grant.
+
+| # | Can be built and tested | Limits | Needs only |
+|---|---|---|---|
+| F1 | **`util.wat_date`, `util.wat_midnight`** and their boundary and catalogue tests (step 0a, wave 0) | none | plan approval and the lead's authorization |
+| F2 | **The `billing` schema:** tables, constraints, immutability triggers, row-level security, **no grant to any runtime role** | the VAT account waits for P6 | F1 |
+| F3 | **Prices:** versions, tiers, custom prices, the price seed and its database checks, called as the migrator | no API route | F2 |
+| F4 | **Agent counting** over a window, and the guard test that keeps the evidence | reads existing rows only | F1, F2 |
+| F5 | **Billing dates and `run_business`:** the anchor rules, the decision moment from billing's own histories, one row per business and date, **against test fixtures**; the event enqueue is **not** called | billing rows are inserted by tests: **creating them on activation and recording lifecycle history change P3 and P4 functions (K6)** | F2 to F4 |
+| F6 | **The invoice lifecycle and pricing snapshots:** `open`, `paid`, `waived`, held, the transitions that need no posting, restriction or enqueue | posting, restriction and enqueue steps are stubs that raise | F5 |
+| F7 | **Event definitions** and the sequence table, as data | no call to `jobs.enqueue_event` | F2 |
+| F8 | **The switch, approvals and exemption functions,** called as the migrator: refusals without the VAT treatment or either approval | **no API route and no new permission grant** until the role matrix is approved (D-07); no enqueue; the active-platform-wallet check reads P9's table as it stands in the base | F2, F6 |
+
+**Not in the first slices:** the billing row on activation and lifecycle history (**K6**); any API route or runtime grant (**the role matrix**); the suspension mechanism (**K1 to K5, K7, K8**); any posting to or reliance on 1100, the charge, pay now, the sweep, reversal and `walletShort` (**P9-35 and `check_settled_share`**); the outbox (**P12**); the VAT split and payout accounts (**P6**). **Owner forms:** none of F1 to F8 depends on H1 to H7, J1 or P11's form. **Evidence limit:** F5, F6 and F8 pin lock footprints in `lock-plan.ts`, but **the lock-order guard is not reliable evidence until P-25 is resolved or accepted**.

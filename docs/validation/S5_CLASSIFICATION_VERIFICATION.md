@@ -3,7 +3,7 @@
 **What was checked:** `P10_IMPLEMENTATION_PLAN_REV9.md` §23.21 (with the footprints of §23.20) at P10 `19461097839ee749872c4103bf5e20fb77ea6a02`
 (`feat/p10-billing-paystack`). **How:** by **reading** the function bodies, posting templates, `GRANT` statements and `lock-plan.ts` on
 `main` `031e4db138c6955d16a17b27998c5dc54a26eb10`. The three migrations P10 cites and `lock-plan.ts` are identical on P10's tree
-(`git diff --stat` shows no difference). **Nothing was executed.** This is a reading, **not closure evidence**: no catalogue-driven test exists.
+(`git diff --stat` shows no difference). **Nothing was executed.** (P10 has since moved to `938b8c5`; the two later commits change two lines, marking K9 deferred and replacing the earlier money-moving list in `SUSPENSION_SEMANTICS.md` §9 with the re-derived one. The §23.21 table read here is unchanged.) This is a reading, **not closure evidence**: no catalogue-driven test exists.
 
 ## 1. The set of functions
 

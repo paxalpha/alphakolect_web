@@ -403,6 +403,7 @@ title in a diff is not evidence. A run that fails or is cancelled shows nothing.
 |---|---|---|---|
 | `9c53092` | `47019502514`, attempt 1 | The "Format, lint, typecheck, test, build" job **cancelled** (secret scan and contract check passed) | Nothing about Option B |
 | `d79c0ff` | `47020065532`, attempt 1 | The "Format, lint, typecheck, test, build" job **failed**: in `packages/db`, **12 of 937 tests failed** (2 of 49 files): `lock-order-guard.test.ts` "enforcing mode (R34): no finding at all" (1) and `payments-gross-fee.test.ts` (11, in "recording a deposit with its gross and fee"). Secret scan and contract check passed | **No row below is evidenced.** The failure is P9's to read; it is **not** the P-25 error. I did not diagnose it |
+| `becd9c4` | `47020929131`, attempt 1 | The "Format, lint, typecheck, test, build" job **failed**. `packages/contracts` 105 and `packages/db` **938 of 938 passed** (49 files); the failures are in **`apps/api`**, among them `payments/fake-provider.test.ts` and nine or more in `payments/worker.test.ts` (the output I read was cut at ten lines). Secret scan and contract check passed | **No row is evidenced**: a failed run shows nothing under this rule, even where one package passed. The db-level checks may be sound on this head; they are not recorded as evidence until a head's whole run passes. I did not diagnose the API failures |
 
 ### 9.2 The cross-checks
 

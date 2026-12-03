@@ -347,8 +347,8 @@ Three worker runtimes plus the API (register §17.2, recommended; the project le
 | Operator-role database URL | no | no | no | no | no | **yes (its own)** | no |
 | Monitor-role database URL | no | no | no | no | no | no | yes |
 | Token signing and MFA keys | yes | **no** | **no** | **no** | no | no | no |
-| Paystack secret key | yes (verification) | yes | **no** | **no** | no | no | no |
-| Paystack webhook signing secret | yes | no | no | no | no | no | no |
+| Paystack secret key | **yes, today, only as the HMAC key of the legacy `x-paystack-signature`** (§5.1) | **yes (the API key it calls Paystack with)** | **no** | **no** | no | no | no |
+| Paystack webhook signing secret | **yes (verification only)** | **no** | no | no | no | no | no |
 | SMTP / mail provider credential | yes if the API sends | no | **no** | yes | no | no | no |
 | Email provider delivery-webhook secret | yes | no | no | no | no | no | no |
 | Storage credential | yes (uploads, signed access) | no | **no** | yes (document work) | no | no | no |
@@ -358,6 +358,15 @@ Three worker runtimes plus the API (register §17.2, recommended; the project le
 **The core jobs runtime holds its database URL and nothing else:** no Paystack key, no mail or storage credential, no token-signing or MFA key, no other role's URL. **The platform runtime executes no financial scheduled work**: it relays, delivers and handles documents; the scheduler and every task that can start a ledger posting run in the core jobs runtime. The email provider's delivery-webhook secret is held by the API runtime only (P12 §20.4 item 10).
 
 A cell marked **no** is a test (plan §13 jobs I2 and I4), not an intention. This table is the allowed-names list of plan §6.3 in prose.
+
+### 5.1 What each process needs from Paystack (register §19.3 (e)): the least-privilege truth
+
+**The code today [V: `paystack-provider.ts`, `verifyNotification`; the API's only provider call is `verifyNotification` in `modules/payments/service.ts`; the outbound `transfer` is in the worker's tasks]:**
+- The **newer signature** (`Paystack-Signature`) is verified with the **webhook signing secret**: a verification-only secret that cannot call Paystack.
+- The **legacy signature** (`x-paystack-signature`) is an HMAC of the body **with the secret key**. So while the code accepts it, **the API process holds the full secret key**, which can call Paystack: it is not a verification-only credential, and Paystack's legacy format offers no narrower one.
+- The **payments worker** calls Paystack with the **secret key**; it verifies no notification, so it **does not need the signing secret**. P9's dependency contract still lists the payments runtime as holding the key **and** the webhook signing secret: **a conflict for P9 to correct** (`apps/api/src/worker.ts` builds the provider from the same config, so the signing secret is accepted but unused).
+
+**Least-privilege target [R]:** the API gets a **verification-only interface** (a verifier built from the signing secret alone) and **does not receive the secret key**; the legacy header is accepted only if Paystack confirms the newer signature is not sent for dedicated-account notifications, in which case the legacy use is documented as **the one reason the API holds the secret key**. This is a **P9-area code change** (a split of the provider interface and the config), not made by this plan; until it is made, the table above states what the API actually holds. Whether the newer signature is always present is **unverified** (a question for Paystack, with P9's condition 7).
 
 ## 6. Provisioning per environment
 

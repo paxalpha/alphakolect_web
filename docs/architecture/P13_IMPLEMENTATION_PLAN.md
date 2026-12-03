@@ -1038,6 +1038,12 @@ Dates are the dates of the decision. "On a suggested option" is read from the fo
 
 **The owner's note.** At the foot of the form the owner wrote "I go with all suggestions and reccomendations" (spelling as written). Every question that has a suggestion carries its own mark on the suggested option, so the note agrees with them and changes none. **It is not read as an answer to Q6**, which has no suggestion and is blank: if Q6 matters the owner is asked again. No mark sits on a non-suggested option, and no question with options is unmarked.
 
+**Q6 stays open (4 December 2026).** The exact sentence to ask the owner, for the parent or the lead to put to them, unchanged:
+
+> "You left question 6 of the screens form (P13) blank: is there anything the old website or dashboards did that you must keep, or anything on them that was always a problem? Please describe it, or reply 'Nothing'."
+
+No answer, including silence, is read as "Nothing". It does not block the first slice: an answer that adds or keeps a behaviour is recorded here, dated, in the owner's words, and the plan is revised before the screen it touches is built or, if the screen is already built, before its module is reported complete. The owner preview (M9) is a second chance to raise the same thing, not a substitute for asking.
+
 (The earlier P8 form was signed "Mayowa Edward Fadahunsi"; this one is signed "Mayow Edward Fadahunsi". The words are left exactly as written; the spelling is recorded only so that a reader who compares forms is not surprised.)
 
 ### 21.2 Decisions taken by this lane under the standing instruction (recommended option; the reviewer may overrule)

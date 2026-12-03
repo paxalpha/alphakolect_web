@@ -1013,7 +1013,7 @@ Checked on 2026-12-04, after `git fetch`:
 
 | Check | Result |
 |---|---|
-| Tree of `packages/contracts` at `7a80448` (before Option B), at `ff472ea` (Option B) and at the P9 head `598c93b` | The same object, `11aa296c234b46aeed5bf0ce72236d5f77b3ed12`, at all three |
+| Tree of `packages/contracts` at `7a80448` (before Option B), at `ff472ea` (Option B) and at the P9 head `598c93b` | The same object, `11aa296c234b46aeed5bf0ce72236d5f77b3ed12`, at all three, and still at the P9 head `7e10da9` |
 | `git diff --stat 7a80448 ff472ea -- packages/contracts` | Empty |
 | `git log 7a80448..origin/feat/p9-paystack -- packages/contracts apps/api/src/modules/payments/routes.ts` | Empty |
 | Last change of `openapi/v1.json` on the P9 branch | `5c53edb6b3216621b601ec08d09fd71c74f5c55e`, older than Option B |

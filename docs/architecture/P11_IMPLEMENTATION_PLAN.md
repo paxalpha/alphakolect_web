@@ -1868,3 +1868,45 @@ P15's PR-14: an operator read that returns merchant, customer and loan ids with 
 
 This **opens, for findings only, the platform read of loans that G-8 recorded as absent**; no other platform read of loans is created. Requests (not facts): **P15** — row I4's findings read has the new shape; the new function and permission appear among the API role's grants and the permission catalogue; **P5/owner** — approval of the permission's wording.
 
+
+## 30. Revision 16: the reviewer's fifth verdict (register §19 at `274db89`)
+
+Source: `CROSS_PHASE_DECISIONS.md` §19 on `feat/p9-paystack` at `274db8959f9d820aaf04b6ea4861220ed2d7d614` (read 2026-12-03). Docs only. Revision dates 11 to 15 are
+corrected to 30 November (the chronology note under §16).
+
+### 30.1 The three read functions of the balance check: one table for P15
+
+These restate §29.1 and §29.9 in one place; where they differ, this table governs. **No function here changes anything**, and **none takes a row or table lock**
+(each is a single read statement; no category is acquired, so there is no footprint to order). `loans.verify_balances` (the mutating check) is not one of them (§29.1).
+
+| | `loans.read_balance_checks` | `loans.read_balance_findings` | `loans.read_balance_finding_detail` |
+|---|---|---|---|
+| Signature | `(p_limit integer DEFAULT 30, p_after date DEFAULT NULL)` | `(p_check_id uuid, p_limit integer DEFAULT 100, p_after uuid DEFAULT NULL)` | `(p_session_id uuid, p_finding_ref uuid)` |
+| Return columns and types | `TABLE(check_id uuid, check_date date, ran_at timestamptz, invariant text, differences integer)` | `TABLE(finding_ref uuid, invariant text)` — **an opaque reference and an invariant code only** | `TABLE(outcome text, invariant text, merchant_id uuid, customer_id uuid, loan_id uuid, expected_minor text, actual_minor text, found_at timestamptz)`; `outcome` is `ok`, `forbidden` or `not_found`, and every other column is NULL unless `ok` |
+| Carries | counts and codes; no id of a merchant, customer or loan; no amount | no id of a merchant, customer or loan; no amount; `p_after` is a `finding_ref` (keyset paging) | ids and amounts (as kobo strings); **never a name** |
+| Owner | the migrator role | the migrator role | the migrator role |
+| Security context | `SECURITY DEFINER`, `search_path` pinned, `PUBLIC` revoked, read-only | same | same; checks the session, the platform audience and the permission inside the database |
+| Caller | the operator, with their own login (register §17.2) | the operator | the API, for an authorized **platform-staff** session (`GET /v1/platform/loan-balance-findings/{findingRef}`) |
+| Runtime | the operator's own database session; no application runtime | same | the API process |
+| Grant path | `EXECUTE` to the **operator role** only | `EXECUTE` to the **operator role** only | `EXECUTE` to the **API application role** (`alphakolect_app`) only; the operator, worker, scheduler and read-only roles hold none |
+| Authorization | the role grant | the role grant | permission **`platform.loans.audit`**, a **dedicated** new platform permission, grantable only by the Super Admin; P5's `assert_authority` for the platform audience |
+| Audit | none (counts only) | none (references and codes only) | **a sensitive read**: `loans.balance_finding_read`, recorded atomically with the actor and the `finding_ref`, for `ok`; a refusal is recorded as `denied` |
+| Lock footprint | none (no category) | none (no category) | none held by the read; the session check takes P5's session prefix as any platform read does (`2:S`, `A3:NKU` at most), and the audit row is the only write |
+| Suspension class | S9 (platform operation) | S9 | S9 |
+| Positive tests | the operator reads checks in pages | the operator reads a check's references and codes | a member holding the permission reads the detail and the read is audited |
+| Negative tests | the API, worker, scheduler and read-only roles are refused (`42501`) | the same, **and the result type has exactly the two columns** (a catalog assertion) | without the permission: `forbidden`; a merchant, agent or customer session: refused; **the operator role cannot call it**; unknown reference: `not_found` |
+
+**The permission's wording is not approved.** `platform.loans.audit` is a **proposed name**; neither its wording nor its existence is assumed. **The owner approves the wording** (in the
+P5/P6/P8 permission form manner) **before** it is created, and until then the detail function is not built and nobody can read a finding's detail through it. A proposal for the owner's form,
+**not an approved text**: *"See the details behind a loan balance check's finding: which business, customer and loan, and the amounts."*
+
+**One correction of §29.9:** it said the detail read has no lock and the audit row is its only write; the table above states that precisely (the session prefix is P5's and is not new).
+
+### 30.2 The loan charge stays gated; Q4 stays resolved; the cash repayment stays strict
+
+- **Q4 stays resolved:** the charge is taken from the customer's Collection wallet (owner, 2026-11-30, Mayowa Edward Fadahunsi; §27.1).
+- **The charge leg stays gated on P6's confirmation** of **account `2100`** (the customer's Collection wallet), **account `4300`** (Loan application charges) and **`charge.loan_application` version 1**
+  (Dr `2100` customer / Cr `4300`), **including the non-negative behaviour**: `2100` is non-negative, so a charge above the wallet's balance must be refused by the ledger (`INSUFFICIENT_BALANCE`) with **nothing written**, and
+  P6 confirms that no template, account or ledger change is needed for that refusal. The exact request is in §29.3; its point (2) includes this. **Not confirmed.** Disbursement of a zero-charge product is not gated.
+- **A cash repayment recorded while a business is suspended stays refused (strict)** until the owner ticks one option (§27.2).
+

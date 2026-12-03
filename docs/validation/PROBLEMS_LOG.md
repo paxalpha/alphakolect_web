@@ -16,6 +16,23 @@ note. "Owner" is the phase that must act; P14 fixes none of them.
 | **P-22** | The worker-role check (`worker-role.sql`) does **not** reject excess function grants: it checks the worker's attributes, memberships, table privileges, create rights and connect, but not `EXECUTE` on functions or any other role | P15 (the role and runtime matrix), P9 (the worker role check), each domain phase (its own grants) | Approval of roles and privileges (D-07, CF-15); any claim that effective grants equal the approved ones; scenarios H-25, H-35, H-04 | Open. P9's dependency contract §6.1 plans a two-sided check; P14 has not seen it implemented. The matrix is incomplete (P-22 detail in the register §7). **Closure plan: `P22_CLOSURE_PLAN.md`** (X-05, X-18) |
 | **P-24** | Tenant isolation is proven on a **direct** database connection; the deployment must be shown to be direct (no pooler) and to use the right role, and any later pooler needs its own proof | P15 (the deployed pooler and role), P4 and P5 (the controls) | Any claim that the tenant boundary holds in the deployment; scenario H-33; production readiness of isolation | Open. No pooler test exists; the provisional decision (§14.3) is **no pooler in the first release**, asserted by a deployment check; any later pooler is gated on the full suite in its mode. **Closure plan: `P24_CLOSURE_PLAN.md`** (X-19) |
 
+## P-34: kept beside P-25 (intermittent test failure, root cause UNCONFIRMED)
+
+| Field | Value |
+|---|---|
+| ID and status | **P-34. INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED.** One occurrence. Reported by the parent; I read the failed log and the test |
+| Run | PR #14 (`feat/p10-billing-paystack`), run `47019141939`, **attempt 1**, head `938b8c5fceb83391d71724174255f8628c8ab729`, started 2026-12-03 02:22:15 UTC. **Not re-run** |
+| Test | `apps/api/test/payments/worker-process.test.ts`, "the worker process (Linux) > runs successive passes, says so, and ends cleanly on SIGTERM with its connections closed", line 118; introduced in `f545b3f` (27 November, P9) |
+| Failure | `AssertionError: expected 6 to be less than 5`: in the captured log lines, "Worker stopped: its database connections are closed" appears at position 5, **before** "Worker stopping" at position 6, where the test requires the reverse. The earlier assertions in the test had passed, including exit code 0 and stopping within 10 seconds |
+| Totals in that run | API tests: **1 failed, 2167 passed, 3 skipped** of 2171 (1 file of 66 failed); `packages/db` 914 of 914 and `packages/contracts` 105 of 105 passed |
+| Change under test | Documents only. `git diff 7a80448 938b8c5 -- apps packages` is empty, and so is the same diff for the earlier head `2ec391e`, whose run `46502363755` **passed**. The two heads differ in two documents. A pass on the same code on another head **closes nothing** |
+| Excerpt | `docs/validation/evidence/p34-worker-process/occurrence-1.txt` |
+| Cause | **Not established, and none is attributed here.** I did not reproduce it, and I did not determine whether the order differs in what the process wrote or in how the test captured it |
+| Owner | **P9** (owner of the test and the worker process) |
+| What it blocks | Citing this test as evidence that the worker shuts down in the stated order (relevant to H-04, H-30 and P9's local-integration claim that SIGTERM ends it cleanly) until explained or the owner accepts the risk in writing |
+| Rules while open | Not re-run to obtain green; the test is **not** weakened, skipped or re-ordered to pass; closure needs a demonstrated cause, a fix and regression evidence |
+| Next steps for the owner, in order | (1) keep the failing log; (2) have the failure print every captured line with its time and stream; (3) reproduce deterministically; (4) classify the cause from that evidence; (5) fix it, add the regression test, and count failures over a stated number of runs before and after |
+
 ## A. Contradictions between documents
 
 | ID | Kind | Problem | Source | Effect on P14 | Treatment | Status |

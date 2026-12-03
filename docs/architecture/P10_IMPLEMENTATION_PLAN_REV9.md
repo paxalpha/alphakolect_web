@@ -240,7 +240,7 @@ One function, `billing.settle_merchant(merchant, trigger)`, executable by the wo
 8. **Settle the books of the invoices:** mark each `paid` with `paid_at`, both entry ids and a cleared hold; if the business was `suspended`, move it to `current` (no non-held invoice remains by construction); record the attempt `paid`; write the activity events (`billing.invoice_paid` per invoice, `billing.restored` if access returned).
 9. **Commit.** Return the outcome and the invoices taken.
 
-A fault (step 7's exception) is recorded by a second, separate transaction, `billing.record_fault`, which the caller invokes after the rollback (§6.6). Recording a fault never needs the projections, so it takes only category 19.
+A fault (step 7's exception) is recorded by a second, separate transaction, `billing.record_fault`, which the caller invokes after the rollback (§6.6). Recording a fault never needs the projections, so it takes only category 19. **[Amended by 23.24: `settle_due` and `pay_now` run the charge in a sub-transaction and record the fault in the same transaction; no runtime role calls `record_fault`.]**
 
 ### 6.3 The postings, the keys, and idempotency per period
 

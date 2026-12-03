@@ -797,3 +797,25 @@ The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pi
 | **The settlement source and the late-reversal policy** | P9 (source, undecided); owner, P6 and reviewer (policy, open) | §14, §14.6, §19 | `check_settled_share`, S, T |
 
 **Pins:** the parent's `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the register; P9 keeps no table of its own (§20).
+
+## 23. Every P9 operation classified for P10's suspension table (register §19)
+
+**Status: P9's classification, from the function bodies and callers, for P10's table (`SUSPENSION_SEMANTICS.md` on `feat/p10-billing-paystack`) and P14's check against the code. Nothing is enforced yet: no restriction exists in P9's code.** Categories are P10's. Rows marked **[open]** are proposals for the reviewer.
+
+| Operation | What the body does | Category | While restricted | Restriction lock |
+|---|---|---|---|---|
+| **Webhook storage** (`POST /v1/webhooks/paystack`, `payments.store_event`) | stores a signed notification; credits nothing | **S6a** provider-side ingestion | continue | none |
+| **`payments.record_event`** (worker) | credits a confirmed deposit, or records it unmatched, ignored, review or invalid; writes the receipt and its finding | **S6a** | **continue, never blocked**: the money has arrived | none |
+| **`payments.create_order`** | writes an order to send money out of a wallet; no caller in P9, payouts off | **S5** once payouts are enabled | refused, and a queued one deferred | `FOR SHARE` on the restriction row (23), after 18 and 22 |
+| **`payments.record_order`** (worker) | records the provider's outcome of an order already permitted and posts it once | **S7** (register §19.2) | continue: the books must follow what the provider did | none |
+| **`payments.classify_receipt`** | a business user posts Dr 2290, Cr an account of its own; no money moves between shares | **S6b** business-side bookkeeping of money already received **[open]** (the register notes it was marked S4 elsewhere; the body is bookkeeping of received money) | refused while restricted unless the owner allows | none |
+| **`payments.resolve_unmatched`** | platform staff resolve unmatched or reviewed money; may post a credit | **S9** platform operations | not affected | none |
+| **Worker findings** (`payments.record_finding`, including the event findings of Option B) and **`payments.reconcile_wallets`** | the platform's own reconciliation record | **S6a** | continue | none |
+| Worker claims (`claim_events`, `claim_wallets`, `claim_orders`) | lease a row of the worker's own queue | with the operation each serves (events S6a; orders S7) | continue | none |
+| **Wallet provisioning** (`request_wallets`, `record_wallet_created`, `record_wallet_failed`) | gives an active business the account it pays into; off today | **S2** subscription cure **[open]**: a restricted business needs wallet details to pay | continue | none |
+| `payments.merchant_wallet` (business read) | wallet details and balance | **S2** | allowed | none |
+| `payments.list_receipts` (business read) | money received | **S3** **[open]**: S2 if the owner counts receipts as wallet details | refused | none |
+| `platform_list_wallets`, `platform_list_unmatched`, `platform_list_findings`, `resolve_finding`, `request_platform_wallet` | platform staff and Super Admin | **S9** | not affected | none |
+| `request_customer_wallets`, `template_accounts` | no runtime caller; internal helper | not operations | n/a | none |
+
+**This closes the gap recorded as F-10 only on paper**: the classification is proposed, nothing enforces it, and F-10 is not part of the authorized code.

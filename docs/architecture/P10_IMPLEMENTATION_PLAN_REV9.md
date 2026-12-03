@@ -532,7 +532,7 @@ The business's 1100 falls by A + F + D, as does Paystack's one balance, so the *
 
 **The consistency check.** `verify_charges` returns nothing on clean data and one finding for each seeded disagreement (a missing entry, a wrong amount, an orphan key, an unreversed pair, a sum that disagrees).
 
-**Isolation and grants.** A business sees only its own subscription and entries; the worker's three entry points (`run_pass`, `sweep_pass`, `warn_pass`) are executable by the billing worker identity the D-07 matrix names (§23.17), and the internal functions by no login role; the application role has no privilege on any billing table; only the switch function writes `billing.release_approvals`. **[Amended by §23.8: executable by the role the D-07 matrix names, once it exists; no grant to `alphakolect_worker` in P10.]**
+**Isolation and grants.** A business sees only its own subscription and entries; the worker's three entry points (`run_pass`, `sweep_pass`, `warn_pass`) are executable by the billing worker identity the D-07 matrix names (§23.17), and the internal functions by no login role; the application role has no privilege on any billing table; only the switch function writes `billing.release_approvals`. **[Amended by §23.8: executable by the role the D-07 matrix names, once it exists; no grant to `alphakolect_worker` in P10.]** **[Entry points as in the function table (23.24); there are no `run_pass`, `sweep_pass` or `warn_pass` functions.]**
 
 **The payout charge's templates (§11.2, if kept in P10).** Each posts balanced entries, the business's 1100 falls by A + F + D, a reversal restores it, and the reconciler's sum is equal before and after.
 

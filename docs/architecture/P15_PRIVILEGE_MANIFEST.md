@@ -63,14 +63,14 @@ roles:
     attributes_required: same as alphakolect_worker
     owns: nothing
     table_privileges: none
-    function_execute: J1-J4 and J8-J11 (M-3, runtime=platform: relay, mail and storage); not J5-J7 (core jobs); no financial scheduled work (register 17.2)
+    function_execute: P12 J-02 to J-09 (relay, mail and storage); never jobs.run_scheduled_task or the scheduler functions; no financial scheduled work (register 17.2, 19)
     used_by: [platform runtime]
   - name: "alphakolect_core_jobs"
     status: does not exist yet; name DECIDED (register 19.3)
     attributes_required: same as alphakolect_worker
     owns: nothing
     table_privileges: none
-    function_execute: P12 J5-J7 and P10 B1, B3, B4, B8, B11 (M-3, runtime=core jobs; the grant of the P10 passes is proposed, matrix 4A.7 conflict 2); nothing else
+    function_execute: P12 J-10 to J-12 and P10 rows 1 to 8 (generated file); nothing else
     credentials_held: its database URL only (no Paystack, mail, storage, token or MFA key)
     application_name: alphakolect-core-jobs
     used_by: [core jobs runtime: billing tasks, the scheduler]
@@ -79,7 +79,7 @@ roles:
     attributes_required: same as alphakolect_worker
     owns: nothing
     table_privileges: none (no general customer-data access)
-    function_execute: exactly jobs.relay_state, jobs.relay_hold, jobs.relay_release, jobs.reconcile_after_restore, loans.read_balance_checks and loans.read_balance_findings; not requeue, not verify_balances, not loans.read_balance_finding_detail, not ledger.verify_projections
+    function_execute: exactly P12 J-07, J-16, J-17, J-18 (relay_state, relay_hold, relay_release, reconcile_after_restore) and loans.read_balance_checks, loans.read_balance_findings; not requeue, not verify_balances, not loans.read_balance_finding_detail, not ledger.verify_projections
     credentials_held: its own database URL only; never the migrator URL (register 17.2)
     connection_limit: proposed 2
     used_by: [named operator, routine relay and verification duties]
@@ -141,7 +141,7 @@ kyc.run_scheduled:release_stale_reviews|kyc.release_stale_reviews(p_batch)|state
 support.close_resolved|support.close_resolved(p_batch)|state_change|false|1000 tickets|resolved for 14 WAT days; never reopens|none|P12|false until support exists
 support.fan_out_announcement|support.fan_out_announcement(p_announcement_id,p_batch)|state_change|false|500 businesses per call|announcement published and unexpired; one event per business|none|P12|false until announcements exist
 jobs.purge_reminder_state|jobs.purge_reminder_state()|read|false|one row set|reads P5 purge request and handover rows; edits nothing|none|P12|true
-investments.list_due_maturities|investments.list_due_maturities(p_limit)|read|false|500|read-only, ids only|S8|P11|false until P15 lists it (now listed)
+investments.list_due_maturities|investments.list_due_maturities(p_limit)|read|false|500|read-only, ids only|S8 (P12; P11 says one business restriction must not suppress the listing, M-5)|P11|false until P15 lists it (now listed)
 investments.mature_investment|investments.mature_investment(p_investment_id)|state_change|false|one id per call, 100 per lease|id returned by list_due under the same lease; schedule lease held|S8 (FOR SHARE on restriction row, category 23)|P11|false until listed and P10's restriction table is published
 loans.verify_balances|loans.verify_balances()|state_change|false|one call per run, one run per WAT day, findings capped at 1000|schedule lease held; no projection locked; counts only in P12's record|S7|P11|false until every dependency is approved
 ```

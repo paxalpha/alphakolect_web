@@ -33,6 +33,17 @@ note. "Owner" is the phase that must act; P14 fixes none of them.
 | Rules while open | Not re-run to obtain green; the test is **not** weakened, skipped or re-ordered to pass; closure needs a demonstrated cause, a fix and regression evidence |
 | Next steps for the owner, in order | (1) keep the failing log; (2) have the failure print every captured line with its time and stream; (3) reproduce deterministically; (4) classify the cause from that evidence; (5) fix it, add the regression test, and count failures over a stated number of runs before and after |
 
+### P-34 update (4 December 2026): the reproducing test does not reproduce the race
+
+Source: `docs/architecture/CROSS_PHASE_HEAD_UPDATE_6.md` on `origin/feat/p9-paystack` (read at `598c93b`); I read both runs' logs.
+
+| PR | Head | Logger change? | Run | The test "F-11: writes its last two lines in order even while the thread pool is busy" |
+|---|---|---|---|---|
+| #20 (proposal) | `8bcff7ca5d14c41497cfd2722f506fa421c8685e` | **with** it | `47023568020`, attempt 1, all jobs green | **passed** (1615 ms) |
+| #21 (test only) | `87a183696649068fbdc264d7890a3caefa4192ca` | **without** it | `47023668986`, attempt 1, all jobs green | **passed** (1639 ms) |
+
+`git diff` between the two heads names one file, `apps/api/src/worker.ts`. **A test that passes with and without the change does not separate fixed from unfixed code: it does not reproduce the race, and the pass on #20 is not evidence for the change.** The mechanism named F-11 has not been shown in CI (the head update reports a local reproduction by the lane, which I have not seen). **P-34 stays open, cause UNCONFIRMED.** Closure still needs a demonstrated cause, a test that fails without the fix and passes with it, and the fix; or a stated reason, accepted by the owner, why such a test is impractical.
+
 ## A. Contradictions between documents
 
 | ID | Kind | Problem | Source | Effect on P14 | Treatment | Status |
@@ -230,3 +241,10 @@ way to settle the mechanism.
 | P-30 (update) | G | P10 re-derived all eleven classifications (§23.21 at P10 `1946109`). P14 read each against the code on `main`: the set of eleven matches, the footprints match `lock-plan.ts`, nine rows' evidence is confirmed, row 6 is wrong (P-32) and row 7 has two open points (P-33) | `S5_CLASSIFICATION_VERIFICATION.md` | S5 is rows 3 to 7; K9 is deferred | The code-derived test (SC-1, SC-2, SC-7 to SC-11) must cover this list and **does not exist** | **open** |
 | P-32 | C | P10 §23.21 row 6 says `ledger.reverse_entry` "reverses any entry, wallet movements included". The function returns `not_reversible` unless the entry type is `manual` | P10 §23.21; `20261023000300_ledger_commands_and_reads` | The stated reason for the S5 class is false; the class may still hold because a manual entry can touch 1100 | P10 to correct the evidence sentence | open (P10) |
 | P-33 | C | Row 7, `payments.create_order`: (a) P10 says a restricted business is "refused", but the function has no session, permission or restriction check and no login role may execute it, so no mechanism for that refusal exists yet; (b) P10 places `23:S` **before** the `+18` insert, while decisions §15.2 puts the share lock **after** the domain locks, payments 18 included | P10 §23.20 to §23.21; `20261028000200_payments_functions`; decisions §15.2 | The lock order for the payout path is stated two ways | P10 to state the order and the admission point; P4 and P5 and the reviewer confirm; K9 deferred | open (P10) |
+
+## K. Re-verification and counts (4 December 2026)
+
+**P-30 (update):** P10's table re-read at P10 `a750de6` against the code on `main` and on P9 `ff472ea` (`S5_CLASSIFICATION_VERIFICATION.md` §5). Nine rows agree; **P-32 and P-33 are unchanged in P10's text**. **P-30 stays OPEN**: documents and reading do not close it; the catalogue-driven test does not exist.
+
+**P-25 (count):** **no new occurrence found.** I searched the failed logs of the CI runs that failed or were re-run since 30 November 01:30 UTC (`47022893643`, `47020929131`, `47020839987`, `47020065532`, `47019929781`, `47019141939`) for `lock-analysis.ts`: none mention it. **The count stays at 3.** (CI runs since 28 November are now 154; the three occurrences are unchanged, and a logged failure that has expired or a run I did not list would be missed.) P-25 stays open.
+

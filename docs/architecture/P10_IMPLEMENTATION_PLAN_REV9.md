@@ -1252,7 +1252,7 @@ Superseding §5's field names and the sequence rule. **One contract, P12's eight
 
 **Late reversal.** **Reverse and reopen stays P10's recommendation, not a decision.** **P6's non-negative rule on 1100 stays visible and unchanged** (alternative 1 needs P6's approval); **P9's planning default is alternative 3** and P10's is the same. Nothing is built on alternative 2.
 
-**The first implementation slice: what P10 may build once the plan is approved, independent of every upstream contract.** Nothing in it posts to or relies on 1100, calls an outbox, touches P4 or P5, or grants a role.
+**The first implementation slice: what P10 may build once the plan is approved, independent of every upstream contract.** Nothing in it posts to or relies on 1100, calls an outbox, touches P4 or P5, or grants a role. **[Corrected by §23.25: the billing row on activation needs K6, and API routes need the role matrix.]**
 
 | # | Slice | Contents | Proven by (CI) |
 |---|---|---|---|

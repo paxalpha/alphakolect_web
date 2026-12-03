@@ -479,7 +479,7 @@ Paystack has one balance and **no per-business figure**, so **S cannot be read f
    This is the **conservative rule**: spending consumes settled money first, so pending and held money is never treated as spendable. If L is smaller than P + D (spent more than settled; possible only after a reversal, or under alternative 1 of §2.5) S is 0 and the shortfall is a **finding**.
 3. **The pool check:** the sum of every S (businesses and platform) plus **U** (unmatched money at Paystack, not yet in the books) equals **A**. **Extended by the reporting-lag item T in §19: `ΣS + U + T = A`.** A difference is a finding (§2.3), changing nothing.
 4. **Lag.** S lags real settlement by the polling interval plus Paystack's reporting delay; the lag **only makes S smaller**, which fails safe. A source that is unavailable leaves S unchanged and the pass reports "unknown", never a guess.
-5. **Who may read it:** one P9 definer function returns `(L, S, P, D)` for a business, taking the business from the caller's session or order and never from an argument (the P9-9 rule); it is the only way another phase reads them.
+5. **Who may read it:** one P9 definer function, `payments.check_settled_share(p_merchant_id uuid, p_amount_minor bigint)` (§18.2): no login role may execute it, and only P10's definer function calls it, passing the merchant of the billing row it has locked (§18.1). It is the only way another phase reads these figures. (An earlier sentence here said the business comes from the caller's session or order and never from an argument; it is **superseded** by §18.1 and §18.2 and removed.)
 
 ### 14.4 What the interface returns to P10
 

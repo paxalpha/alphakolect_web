@@ -202,3 +202,14 @@ It does not change any other payment behaviour, switch anything on, define the s
 **Differences from the plan above, stated.** (1) A finding is keyed by the provider's reference, not the stored row, because the same notification delivered twice is two rows and must be one finding. (2) `record_finding` kept its name and gained two defaulted arguments, so the audit event keeps one writer; no `record_event_finding` exists. (3) The database accepts a fee of zero as a value; the **rejection of zero is the adapter's** (and the fake's). (4) `platform_list_findings` was **not** changed, so the platform list does not yet show the event or the reason (a contract change, not authorized here). (5) The old shared event marker is no longer written by the worker; rows that exist are left as they are. (6) F-9 and F-10 are not addressed.
 
 **Not tested:** a database failure forced inside `record_event` to exercise the worker's catch (the refusals above it make it hard to reach); nothing against Paystack.
+
+### 9.1 Correction after the first CI run (run 47020065532 on `d79c0ff`, failed)
+
+The database suite failed with 12 tests (925 passed); the API suite did not run. Two causes, both mine:
+
+| Cause | Correction |
+|---|---|
+| The audit catalog is closed: `payments.finding_recorded` may not carry a `reason` in its summary | The summary is as it was; the event and the reason are kept on the finding row. The catalog is not changed |
+| The lock-order guard: `record_event` inserted a finding (a contested insert) and then still had a lock to wait for (L3) | `record_event` writes nothing for unusable figures and answers `invalid:<rule>`; a new operation **`payments.refuse_event(uuid, uuid, text)`** (granted to `alphakolect_worker` only) locks the event, backs it off and records the finding, the contested insert last. The guard is unchanged; `lock-plan.ts` carries `refuse_event` and `record_event`'s earlier footprint |
+
+**What this changes in the description above.** The refusal is no longer one transaction with `record_event` when the books themselves refuse: the worker refuses under the same claim in a second transaction (a crash between the two leaves the event claimed, and it is looked at again; nothing is credited). An answer the adapter refuses goes straight to `refuse_event`. The worker has one new transaction, named in `transaction-classes.test.ts`, and each of its transactions remains one operation. There are now **eleven** functions granted to `alphakolect_worker` and 24 payments functions.

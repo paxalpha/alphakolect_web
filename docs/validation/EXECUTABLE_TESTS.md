@@ -346,6 +346,8 @@ stays active and is listed again after the lift.
 
 ### 8.6 Every S5 operation takes the restriction lock (a validation row)
 
+> **Updated by `S5_CLASSIFICATION_VERIFICATION.md`:** P10 has since re-derived its classification (§23.21) and P14 has read it against the code. SC-2's list is now rows 3 to 7 of that file, and SC-7 to SC-11 are added there. P-30 stays open.
+
 **§15.2 and the integration plan §1:** "P10's classification table lists every existing S5 operation, and P14 verifies the list against the code; a
 missed one is a hole in the restriction." **The list does not exist yet** (P10's revision 9 says "P10's own S5 operations: none" and gives category
 examples only: payouts, transfers, wallet-funded payments, disbursements). **P14 therefore derives the candidate set from the code on `main` `031e4db`

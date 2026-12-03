@@ -149,10 +149,10 @@ internet ── proxy (TLS, 443) ──┬── web      (Next.js; P13)      no
                                ├── api      (dist/server.js)   → DB as alphakolect_app
                                └── (nothing else is reachable)
 worker  (dist/worker.js)  ──→ DB as alphakolect_worker      → Paystack (outbound only), no inbound port  [payments runtime]
-core-jobs (dist/worker.js, other duties) ──→ DB as <core-jobs-role>: P10 billing, P11 maturity and loan verification, retention purges, KYC scheduling (all through P12's jobs.run_scheduled_task); DB only, no provider, mail or storage credential  [register 17.2, recommended]
-platform (dist/worker.js, relay duties) ──→ DB as <platform-role> → the mail provider and the object store (relay, mail and storage; executes no financial scheduled work)
+core-jobs (dist/worker.js, other duties) ──→ DB as alphakolect_core_jobs: P10 billing, P11 maturity and loan verification, retention purges, KYC scheduling (all through P12's jobs.run_scheduled_task); DB only, no provider, mail or storage credential  [register 17.2, recommended]
+platform (dist/worker.js, relay duties) ──→ DB as alphakolect_platform → the mail provider and the object store (relay, mail and storage; executes no financial scheduled work)
 migrate (one-off release step) ──→ DB as alphakolect_migrator   exists only during a release
-operator (a named person's machine or tool) ──→ DB as the dedicated narrow <operator-role> for routine duties (relay hold and release, restore reconciliation; no table privilege, no customer data); the migrator only for migrations and named administrative procedures (audit purge, §9.3), never from a server container
+operator (a named person's machine or tool) ──→ DB as the dedicated narrow alphakolect_operator for routine duties (relay hold and release, restore reconciliation; no table privilege, no customer data); the migrator only for migrations and named administrative procedures (audit purge, §9.3), never from a server container
 ```
 
 - The worker has **no listening port**. Its only inbound path would be a health probe, which is a process check, not a socket. [R]
@@ -226,8 +226,8 @@ An alternative is reading each secret from a file path (`*_FILE`, as many images
 | `SMTP_URL` | api (and the worker once P12 adds the relay) | may contain credentials |
 | `PAYSTACK_SECRET_KEY` | api and worker | live key in production only (P9-19); shared by design |
 | `PAYSTACK_WEBHOOK_SIGNING_SECRET` | api only | |
-| `<core-jobs-role>` database credential | the core jobs runtime | **nothing else**: no Paystack, mail, storage or API secret (matrix §5) |
-| `<operator-role>` database credential, `<monitor-role>` database credential | the operator's tool; the monitoring tool | each its own; neither can read customer data; both unapproved names (matrix §9.1) |
+| `alphakolect_core_jobs` database credential | the core jobs runtime | **nothing else**: no Paystack, mail, storage or API secret (matrix §5) |
+| `alphakolect_operator` database credential, `alphakolect_monitor` database credential | the operator's tool; the monitoring tool | each its own; neither can read customer data; both unapproved names (matrix §9.1) |
 | Registry credentials, deploy credentials, backup-storage credentials, monitoring and alerting tokens, Sentry DSN | the CI, the host adapter, the backup job, the monitor | each separate; the backup writer cannot read data, the monitor cannot change it |
 
 The environment files of the **legacy** system and `apps/api/.env.prod` are outside this table and handled by §14.
@@ -769,7 +769,7 @@ What the plans say today [V from the three plans]: every lane adds its duties to
 |---|---|---|
 | Who owns the worker's **code** | P9 for the loop and the payments tasks; P10, P11, P12 for the duties they add | unchanged; P15 owns none of it |
 | Who owns the **runtime** (image, instances, restart policy, secrets, network, deployment) | nobody has been named | **P15**, entirely |
-| Single runtime or several | One, by accumulation | **One image, three worker runtimes, each its own credentials (register §17.2, recommended; the project lead confirms):** *payments* (Paystack only, `alphakolect_worker`), *platform* (relay, mail and storage; `<platform-role>`), and *core jobs* (database only: billing, maturity, loan verification, retention purges, KYC scheduling; `<core-jobs-role>`). **No role name beyond the four existing is approved** (matrix §9.1) |
+| Single runtime or several | One, by accumulation | **One image, three worker runtimes, each its own credentials (register §17.2, recommended; the project lead confirms):** *payments* (Paystack only, `alphakolect_worker`), *platform* (relay, mail and storage; `alphakolect_platform`), and *core jobs* (database only: billing, maturity, loan verification, retention purges, KYC scheduling; `alphakolect_core_jobs`). **No role name beyond the four existing is approved** (matrix §9.1) |
 | Credentials per role | one database credential for everything | `alphakolect_worker`: payments runtime only. The platform role (not yet named): platform runtime only. Neither is in the API's container, the API's `DATABASE_URL` is in neither. Each has its own rotation (§7.4) |
 | Instances | P9: any number; P10: exactly one at a time | **Temporary, per workload (D-01):** the *billing* workload is deployed as one instance, and its releases stop the old before starting the new, as a precaution only. There is no universal "exactly one worker" rule. **This ends when P10 demonstrates overlap safety in CI** (different workers on different jobs; two on one job; duplicate delivery; retry after an interrupted run; termination mid-process; two attempts on one subscription and period), and P15 then removes the limit by a reviewed change. P9's own tasks are lease-claimed and are not limited. The platform runtime may have two |
 | Clock | P10 compares our clock with Paystack's and allows K = 5 minutes | hosts run a time-sync service, and an alert fires on skew (new alert **M15**, below) |

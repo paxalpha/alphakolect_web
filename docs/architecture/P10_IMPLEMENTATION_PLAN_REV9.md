@@ -1423,7 +1423,7 @@ The reviewer read the P8 SQL and did not accept all eleven. **Every classificati
 
 ### 23.22 P9 at `ff472ea` (Option B): pins and statements about P9's payments functions
 
-P9 reports PR #13 green at `ff472ea` with Option B implemented. **P9's code has moved for the first time since `7a80448`**, so every earlier statement in this plan that "P9's code is unchanged since `7a80448`" held only up to `ff472ea`. Read at `ff472ea` with `git show` and `git diff 7a80448..ff472ea`. **P10's branch does not contain it** (`git rev-list --count HEAD..ff472ea` gave 179 commits when read); the branch structure is not changed and nothing is rebased. **CI on PR #14 therefore tests P10's tree, whose payments code is `7a80448`'s: a green run here says nothing about Option B.**
+P9 reports PR #13 green at `ff472ea` with Option B implemented. **P9's code has moved for the first time since `7a80448`**, so every earlier statement in this plan that "P9's code is unchanged since `7a80448`" held only up to `ff472ea`. Read at `ff472ea` with `git show` and `git diff 7a80448..ff472ea`. **P10's branch does not contain it** (`git rev-list --count HEAD..ff472ea` gave 179 commits when read); the branch structure is not changed and nothing is rebased. **[Corrected by §23.23: a CI run on PR #14 tests the merge of the head into P9's branch head, so run `47024126680` did run with Option B; only P10's branch itself is without it.]**
 
 **What changed in P9's payments functions** (migration `20261130000100_payments_gross_and_fee`):
 

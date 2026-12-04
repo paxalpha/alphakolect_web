@@ -68,3 +68,21 @@
 | Where it runs | **One machine** |
 
 This section replaces the "proposed" status above for the sprint. It is the written authorization to implement the web app's slice on this branch; it authorizes no merge, deployment, shared or live database migration, provider operation or real money.
+
+## 6. Pilot gates: what must be true before a real record is entered
+
+A pilot with **real business records on one machine** carries duties that a synthetic demonstration does not. Development and every test use **synthetic data**. No real customer or staff record is entered until each line below is met and the project lead says so.
+
+| # | Gate | Why |
+|---|---|---|
+| G1 | A backup of the database is taken on a schedule, kept off that machine, and **a restore has been rehearsed** | one disk holds everything |
+| G2 | The machine's disk is encrypted, the screen locks, and only named people have an account on it | real personal data |
+| G3 | The application is reachable only on that machine or a private network the lead approves; nothing is exposed to the internet | no reviewed production setup exists |
+| G4 | Staff sign in with their own accounts; administrators use the second factor | accountability |
+| G5 | The owner approves in writing what personal data is recorded, who sees it and how long it is kept; the legal position for holding it is confirmed | not given today |
+| G6 | "Money operations restricted" is stated: the pilot **records** cash collected by staff; it moves no money, creates no wallet and calls no payment provider; the paper or existing record stays the master until the lead says otherwise | a recording error must not lose money |
+| G7 | The journey's end-to-end, permission and tenant-isolation tests pass in CI on the exact commit that runs | evidence |
+| G8 | A person independent of the author has reviewed the code that runs | no self-approval |
+| G9 | A way to stop: how to take the application down, correct a wrong entry and export the records | recovery |
+
+If a gate is not met by 11 December, the delivery is the same working application on **synthetic data**, and the pilot starts when the gate is met. Saying so is better than entering real records early.

@@ -12,6 +12,7 @@ Companion to `MVP_SPRINT.md`. Security rules: those of the P13 plan (`docs/archi
 | Generated client | `@alphakolect/contracts/client`; `src/api/operations.ts` lists every operation used; a test fails on an unlisted call, an operation missing from the contract, or a path of another audience, a webhook, the platform or a wallet |
 | Session renewal | One renewal at a time, also across tabs (the refresh token rotates). Only reads, sign-out and changes with an idempotency key are repeated |
 | Headers | Nonce content security policy, no framing, no referrer, no caching of pages |
+| The caller's address | `apps/web/server` tells the API the address of the browser's connection, replacing whatever the browser claims (`RUNBOOK_WEB.md`) |
 | No money logic | None in this increment; later screens show the API's strings only |
 
 ## 2. The agent step (record a collection): a scripted call, not a screen

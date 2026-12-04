@@ -266,6 +266,7 @@ export const AUDIT_CATALOG = [
   bestEffort('auth.password_change', 'failure', { reason }),
   bestEffort('auth.password_reset', 'failure', { reason }),
   bestEffort('auth.account_setup', 'failure', { reason }),
+  bestEffort('auth.mfa_enrollment_started', 'failure', { reason }),
   bestEffort('auth.mfa_enrollment_confirmed', 'failure', { reason }),
   bestEffort('auth.mfa_verify', 'failure', { method: { type: 'string', max: 32 }, reason }),
   bestEffort('auth.invitation_accepted', 'failure', { reason }),

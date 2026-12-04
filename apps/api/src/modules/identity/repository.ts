@@ -317,11 +317,29 @@ export class IdentityRepository {
     ]);
   }
 
-  async takeMfaChallengeAttempt(tokenHash: string) {
-    const [row] = await this.db.query<{ identity_id: string; platform_membership_id: string }>(
-      `SELECT * FROM identity.take_mfa_challenge_attempt($1)`,
-      [tokenHash],
+  /**
+   * The merchant sign-in's next step, decided and written by the database in one call: 'challenge' (stored under
+   * `tokenHash`), 'enrol' (an enrolment-only session) or 'none' (a full session).
+   */
+  async beginMerchantSecondFactor(
+    identityId: string,
+    membershipId: string,
+    tokenHash: string,
+  ): Promise<'challenge' | 'enrol' | 'none'> {
+    const [row] = await this.db.query<{ step: 'challenge' | 'enrol' | 'none' }>(
+      `SELECT identity.begin_merchant_second_factor($1, $2, $3) AS step`,
+      [identityId, membershipId, tokenHash],
     );
+    return row!.step;
+  }
+
+  /** Counts an attempt on a challenge of either web audience; nothing once it is unusable. */
+  async takeSecondFactorChallenge(tokenHash: string) {
+    const [row] = await this.db.query<{
+      identity_id: string;
+      audience: 'platform' | 'merchant';
+      membership_id: string;
+    }>(`SELECT * FROM identity.take_second_factor_challenge($1)`, [tokenHash]);
     return row ?? null;
   }
 

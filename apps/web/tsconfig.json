@@ -17,6 +17,7 @@
     "next-env.d.ts",
     "next.config.ts",
     "src",
+    "server",
     "test",
     "e2e",
     "vitest.config.ts",

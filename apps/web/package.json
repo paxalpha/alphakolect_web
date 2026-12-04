@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "pnpm --filter @alphakolect/contracts client:generate && next build",
-    "start": "next start --hostname 127.0.0.1 --port 3000",
+    "start": "node server/main.mjs",
     "typecheck": "pnpm --filter @alphakolect/contracts client:generate && tsc --noEmit",
     "test": "pnpm --filter @alphakolect/contracts client:generate && vitest run",
     "e2e": "playwright test"

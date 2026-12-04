@@ -114,6 +114,14 @@ describe('who must have a second factor', () => {
     const enrolment = await sessionOf(b, 'mfa_enrollment');
     const { rows } = await app.query(`SELECT * FROM identity.session_authority($1)`, [enrolment]);
     expect(rows[0]).toMatchObject({ scope: 'mfa_enrollment', permissions: [] });
+    // 15 minutes at most, as the platform's (D8)
+    await expectSqlState(
+      app.query(
+        `SELECT * FROM identity.create_session($1, 'merchant', $2, 'mfa_enrollment', $3, 901, 901, NULL, NULL)`,
+        [b.identityId, b.membershipId, hash()],
+      ),
+      SQLSTATE.checkViolation,
+    );
     await giveSecondFactor(b.identityId);
     expect(await valid(await sessionOf(b))).toHaveLength(1);
   });
@@ -198,9 +206,10 @@ describe('the merchant challenge', () => {
     expect((await app.query(`SELECT * FROM identity.take_mfa_challenge_attempt($1)`, [token])).rows).toEqual(
       [],
     );
-    await owner.query(`UPDATE tenancy.merchant_memberships SET status = 'deactivated' WHERE id = $1`, [
-      clerk.membershipId,
-    ]);
+    await owner.query(
+      `UPDATE tenancy.merchant_memberships SET status = 'deactivated', deactivated_at = now() WHERE id = $1`,
+      [clerk.membershipId],
+    );
     expect(await take(token)).toEqual([]);
   });
 

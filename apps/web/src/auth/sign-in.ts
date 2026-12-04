@@ -12,11 +12,14 @@ const MESSAGES: Record<string, string> = {
   VALIDATION_ERROR: 'Enter a valid email address and your password.',
   CSRF_FAILED: 'The request could not be verified. Reload the page and try again.',
   INVALID_OR_EXPIRED_TOKEN: 'That choice is no longer available. Sign in again.',
+  NETWORK: 'The server could not be reached. Check that it is running and try again.',
 };
 
 export function refusalMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Something went wrong. Try again.';
-  return MESSAGES[error.code] ?? error.message;
+  // The server's own words are never shown: a code without a sentence here gets a general one, and screens add
+  // the request id as the reference.
+  return Object.hasOwn(MESSAGES, error.code) ? MESSAGES[error.code]! : 'The request could not be completed.';
 }
 
 export function signInFailure(error: unknown): SignInOutcome {

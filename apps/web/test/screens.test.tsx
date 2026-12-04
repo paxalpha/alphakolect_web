@@ -66,6 +66,16 @@ describe('sign in', () => {
     expect(go).not.toHaveBeenCalled();
   });
 
+  it.each(['INTERNAL_ERROR', 'SOMETHING_NEW', 'constructor'])(
+    "shows nothing of the server's words for the code %s",
+    async (code) => {
+      server.answer = () => refusal(500, code);
+      show(<SignInForm go={vi.fn()} />);
+      submit();
+      expect((await screen.findByRole('alert')).textContent).toBe('The request could not be completed.');
+    },
+  );
+
   it.each([
     [{ status: 200, body: { status: 'authenticated', session: {} } }, '/'],
     [refusal(409, 'MEMBERSHIP_SELECTION_REQUIRED'), '/login/select'],

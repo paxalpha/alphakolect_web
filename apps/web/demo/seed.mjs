@@ -24,8 +24,9 @@ const savingsPackage = await session.post('/v1/merchant/packages', {
   feeRateBp: 100,
 });
 await session.post('/v1/merchant/invitations', { email: agent.email, kind: 'agent' });
-await call('POST', '/v1/auth/invitations/accept', {
-  body: { ...agent, token: await mailedToken(agent.email, 'accept-invitation') },
+// A new person: the invitation is the link with which they choose their password, and doing so joins them.
+await call('POST', '/v1/auth/password/setup', {
+  body: { token: await mailedToken(agent.email, 'set-password'), password: agent.password },
   expect: 204,
 });
 await session.end();

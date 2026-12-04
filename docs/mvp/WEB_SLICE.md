@@ -13,13 +13,13 @@ Companion to `MVP_SPRINT.md`. Security rules: those of the P13 plan (`docs/archi
 | Session renewal | One renewal at a time, also across tabs (the refresh token rotates). Only reads, sign-out and changes with an idempotency key are repeated |
 | Headers | Nonce content security policy, no framing, no referrer, no caching of pages |
 | The caller's address | `apps/web/server` tells the API the address of the browser's connection, replacing whatever the browser claims (`RUNBOOK_WEB.md`) |
-| No money logic | None in this increment; later screens show the API's strings only |
+| No money logic | The API's kobo strings are shown, and typed amounts read, by cutting and joining text (`src/money.ts`); no arithmetic, and a lint rule against turning text into numbers. The cash of a hand-in is typed by the person; the server compares it |
 
 ## 2. The agent step (record a collection): a scripted call, not a screen
 
 **Read from the contract on `main`:** the only operation that records a collection is `POST /v1/agent/collections`, for the agent audience with a bearer token. Staff have no operation to record one: the merchant side can list and cancel collections and create the remittance.
 
-**Decision: the demonstration records collections with a script on the pilot machine, outside the web app** (built on day 3). Reasons:
+**Decision: the demonstration records collections with a script on the pilot machine, outside the web app** (`apps/web/demo`). Reasons:
 
 1. A screen would put a bearer access token, and its refresh token or a repeated password entry, into a web page. The web audiences are cookie-only by design; a script holds the token in one short process and signs out.
 2. The web bundle can keep its rule that it never calls an agent operation, which a test enforces.

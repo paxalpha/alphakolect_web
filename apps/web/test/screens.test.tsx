@@ -77,6 +77,19 @@ describe('sign in', () => {
   );
 
   it.each([
+    ['mfa_required', false],
+    ['mfa_enrollment_required', true],
+  ])('lets nothing through when the answer is %s', async (status, ended) => {
+    server.answer = (path) => (path.endsWith('logout') ? { status: 204 } : { status: 200, body: { status } });
+    const go = vi.fn();
+    show(<SignInForm go={go} />);
+    submit();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/second sign-in step/);
+    expect(go).not.toHaveBeenCalled();
+    expect(server.seen.includes('POST /v1/auth/logout')).toBe(ended);
+  });
+
+  it.each([
     [{ status: 200, body: { status: 'authenticated', session: {} } }, '/'],
     [refusal(409, 'MEMBERSHIP_SELECTION_REQUIRED'), '/login/select'],
   ])('goes on to the right place', async (answer, path) => {

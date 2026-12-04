@@ -36,13 +36,27 @@ The author's own account. Nothing here is a sign-off. All data is synthetic; all
 - **CI:** `7b373e9`: **both workflows passed** (CI run 47424220561, Web end to end run 47424220432). `1c45808`: Web end to end passed (run 47425661145), including the client-address proof; in CI run 47425661267 format, lint and typecheck had passed when the next push replaced it. `dfffc7b`: Web end to end failed (run 47426075202): 4 passed, and the journey stopped in `demo/seed.mjs`, which waited for the wrong invitation email for a new agent. Fixed in `4bbe037`, where **Web end to end passed** (run 47426625393): the whole journey, the address proof and the sign-in tests. CI run 47426625382 on that head: format, lint and typecheck passed; read its test and build result on the run.
 - **Not built:** branches, packages, staff and agent set-up screens (the demonstration script does it); withdrawals and target savings (not in the journey); reassigning a customer's agent; editing a customer. Names of members are their email addresses, the first 100 only; staff without permission to see members see short ids. The hand-in screen offers the first 100 collections awaiting approval. A cancellation asks for a reason but no second confirmation.
 
+## Increment 4: the second factor's screens
+
+Built against the contract of `MERCHANT_MFA.md` §5 (PR #23). The forced paths need no contract change, so nothing of that branch is copied here; **it merges first**.
+
+| Built | Tests |
+|---|---|
+| Code at sign-in, with a recovery code as the alternative (`/login/code`) | `second-factor.test.tsx`, `session-fetch.test.ts` |
+| Forced set-up (`/login/enrol`): QR code drawn in the browser, key for typing, confirmation, the recovery codes once, leaving only after "I have saved these codes" | `second-factor.test.tsx` |
+| Routing there from sign-in, from the business choice (`403 MFA_REQUIRED`, or the session's scope) and from any session that may only enrol | `screens.test.tsx`, `second-factor.test.tsx` |
+
+- **New dependency:** `qrcode-generator` 2.0.4 (MIT, no dependencies of its own); the lockfile entry was written by hand and CI's frozen install checks it.
+- **Not built:** optional set-up from a full session (needs the `password` body of the new contract).
+- **Not proven against a real API:** `main` never asks a business user for a second factor, so no end-to-end test reaches these screens. **When PR #23 merges**, owners must have a factor: `e2e/sign-in.spec.ts`, `e2e/journey.spec.ts` and `apps/web/demo` must enrol the owner (a TOTP computed in the test) before they pass again.
+
 ## Known intermittent failure on `main`, not from this branch
 
 **P-25:** `apps/api/test/locks/transaction-classes.test.ts`, `TypeError: Cannot read properties of null (reading 'indexOf')` (`packages/db/test/support/lock-analysis.ts:452`), 2085 passed, 19 skipped, in run **47417774581** on `61a2e8c`. This branch changes neither file. Not re-run, test not changed.
 
 ## Known gaps
 
-- No second factor for business users (`MFA_DECISION.md`); the pilot gate G4 is unmet.
+- Second factor: screens built, API not merged (`MFA_DECISION.md`); the pilot gate G4 is unmet.
 - No agent app: collections cannot be recorded through any screen (`WEB_SLICE.md` §2).
 - Chromium only; no automated accessibility check; not the legacy look; the runbook is not rehearsed.
 - The sign-up, email confirmation, password and invitation pages are not built.

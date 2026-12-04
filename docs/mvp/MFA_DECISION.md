@@ -1,6 +1,8 @@
 # Second factor for business users: pilot gate G4 cannot be met on `main`
 
-**Status: open, for the project lead.** Recorded 4 December 2026.
+**Status: decided the same day: build it before the pilot** (the project lead, as recorded in `docs/mvp/MERCHANT_MFA.md` on `feat/mvp-merchant-mfa`, draft PR #23). G4 stays unmet until that branch is reviewed and merged and the web screens are proven against it. Recorded 4 December 2026.
+
+What follows is the finding as it was put.
 
 ## What the code does
 

@@ -77,16 +77,15 @@ describe('sign in', () => {
   );
 
   it.each([
-    ['mfa_required', false],
-    ['mfa_enrollment_required', true],
-  ])('lets nothing through when the answer is %s', async (status, ended) => {
-    server.answer = (path) => (path.endsWith('logout') ? { status: 204 } : { status: 200, body: { status } });
+    ['mfa_required', '/login/code'],
+    ['mfa_enrollment_required', '/login/enrol'],
+  ])('goes to the second factor, not in, when the answer is %s', async (status, path) => {
+    server.answer = () => ({ status: 200, body: { status } });
     const go = vi.fn();
     show(<SignInForm go={go} />);
     submit();
-    expect((await screen.findByRole('alert')).textContent).toMatch(/second sign-in step/);
-    expect(go).not.toHaveBeenCalled();
-    expect(server.seen.includes('POST /v1/auth/logout')).toBe(ended);
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith(path));
+    expect(go).not.toHaveBeenCalledWith('/');
   });
 
   it.each([

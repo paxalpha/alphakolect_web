@@ -27,11 +27,8 @@ export function SignInForm({ go }: { go: (path: `/${string}`) => void }) {
         }),
       );
       if (answer.status === 'authenticated') return go('/');
-      // The API asks business users for no second factor today (it does so for platform administrators only), and
-      // has no enrolment they may call. Should that change, nothing is let through without it: an enrolment-only
-      // session is ended at once.
-      if (answer.status === 'mfa_enrollment_required') await unwrap(api().POST('/v1/auth/logout'));
-      setMessage('This account needs a second sign-in step that this app does not offer yet.');
+      // No full session yet either way: the server asks for a code, or for the second factor to be set up first.
+      return go(answer.status === 'mfa_required' ? '/login/code' : '/login/enrol');
     } catch (error) {
       const outcome = signInFailure(error);
       if (outcome.kind === 'choose-business') return go('/login/select');

@@ -34,11 +34,15 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   const [stillIn, setStillIn] = useState(false);
   const signedOut = membership.error instanceof ApiError && membership.error.status === 401;
 
+  // A session that may only set up the second factor: that is where it belongs.
+  const mustEnrol =
+    membership.error instanceof ApiError && membership.error.code === 'MFA_ENROLLMENT_REQUIRED';
+
   useEffect(() => {
-    if (!signedOut) return;
+    if (!signedOut && !mustEnrol) return;
     cache.clear();
-    go('/login');
-  }, [signedOut, cache, go]);
+    go(mustEnrol ? '/login/enrol' : '/login');
+  }, [signedOut, mustEnrol, cache, go]);
 
   async function signOut() {
     setLeaving(true);
@@ -58,7 +62,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
     go('/login');
   }
 
-  if (membership.isPending || signedOut) return <Loading what="your business" />;
+  if (membership.isPending || signedOut || mustEnrol) return <Loading what="your business" />;
   if (membership.isError) return <Failure error={membership.error} retry={() => void membership.refetch()} />;
 
   return (

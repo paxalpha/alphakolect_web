@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { Empty, Failure, Loading } from '../ui/states';
 import { refusalMessage } from '../api/messages';
 
@@ -22,9 +22,11 @@ export function BusinessChoice({ go }: { go: (path: `/${string}`) => void }) {
     setBusy(true);
     setMessage(undefined);
     try {
-      await unwrap(api().POST('/v1/auth/login/select', { body: { selectionId } }));
-      go('/');
+      const { session } = await unwrap(api().POST('/v1/auth/login/select', { body: { selectionId } }));
+      // The scope, not the status, says whether this session can do anything but set up a second factor.
+      go(session.scope === 'mfa_enrollment' ? '/login/enrol' : '/');
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'MFA_REQUIRED') return go('/login/code');
       setMessage(refusalMessage(error));
       setBusy(false);
     }

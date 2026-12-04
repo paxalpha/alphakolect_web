@@ -27,7 +27,7 @@ The author's own account. Nothing here is a sign-off. All data is synthetic; all
 |---|---|
 | Customers: list with search, create (branch, optional agent), detail | `journey-screens.test.tsx`, `e2e/journey.spec.ts` |
 | Enrolment on a savings package; savings summary with cash awaiting approval shown apart; withdrawals and moves; the customer's collections | the same |
-| Collections list by status; cancellation of a mistaken entry with a reason | `e2e/journey.spec.ts` (list). **Cancellation has no test yet** |
+| Collections list by status; cancellation of a mistaken entry with a reason | `journey-screens.test.tsx` (cancellation), `e2e/journey.spec.ts` (list) |
 | Cash hand-in: choose the agent and collections, type the cash, confirm, approve; past remittances | `journey-screens.test.tsx` (confirmation, one request, mismatch), `e2e/journey.spec.ts` |
 | Money as text (`src/money.ts`) | `money.test.ts`, `lint-rules.test.ts` |
 | `apps/web/demo`: synthetic business; the agent's scripted collection | run by `e2e/journey.spec.ts` |

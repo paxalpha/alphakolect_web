@@ -3,6 +3,7 @@ import { createApiClient } from '@alphakolect/contracts/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CollectionList } from '../src/collections/collection-list';
 import { Remittances } from '../src/collections/remittance';
 import { CustomerCreate } from '../src/customers/customer-create';
 import { CustomerList } from '../src/customers/customer-list';
@@ -177,6 +178,40 @@ describe('savings', () => {
     press('Enrol');
     expect(await screen.findByText(/applies from the next cycle/)).toBeTruthy();
     expect(calls('PUT /v1/merchant/customers/c-1/enrolment')[0]!.body).toEqual({ packageId: 'p-1' });
+  });
+});
+
+describe('cancelling a mistaken collection', () => {
+  const routes = {
+    'GET /v1/merchant/collections': page([
+      {
+        collectionId: 'k-1',
+        customerId: 'c-1',
+        agentMembershipId: 'agent-000001',
+        amount: naira('50000'),
+        collectedOn: '2026-12-05',
+        status: 'recorded',
+        fee: null,
+        cancelReason: null,
+      },
+    ]),
+    'GET /v1/merchant/customers/c-1': ok(customer),
+    'POST /v1/merchant/collections/k-1/cancellation': ok({ collectionId: 'k-1', status: 'cancelled' }),
+  };
+
+  it('needs a reason, and sends it', async () => {
+    show(<CollectionList />, routes);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel entry' }));
+    press('Confirm cancellation');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Give the reason/);
+    expect(calls('POST /v1/merchant/collections/k-1/cancellation')).toHaveLength(0);
+    type('Reason', ' Entered twice ');
+    press('Confirm cancellation');
+    await vi.waitFor(() =>
+      expect(calls('POST /v1/merchant/collections/k-1/cancellation').map((sent) => sent.body)).toEqual([
+        { reason: 'Entered twice' },
+      ]),
+    );
   });
 });
 

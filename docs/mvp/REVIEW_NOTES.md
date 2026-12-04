@@ -21,6 +21,21 @@ The author's own account. Nothing here is a sign-off. All data is synthetic; all
 
 - **CI at `61a2e8c`:** run 47417774581: format, lint and typecheck passed; `apps/web` tests 7 files, 54 passed; `packages/db` 909 and `packages/contracts` 105 passed; **`apps/api` failed in one file** (below), so the build step did not run.
 
+## Increment 3: the journey's screens, the demonstration scripts
+
+| Built | Tests |
+|---|---|
+| Customers: list with search, create (branch, optional agent), detail | `journey-screens.test.tsx`, `e2e/journey.spec.ts` |
+| Enrolment on a savings package; savings summary with cash awaiting approval shown apart; withdrawals and moves; the customer's collections | the same |
+| Collections list by status; cancellation of a mistaken entry with a reason | `e2e/journey.spec.ts` (list). **Cancellation has no test yet** |
+| Cash hand-in: choose the agent and collections, type the cash, confirm, approve; past remittances | `journey-screens.test.tsx` (confirmation, one request, mismatch), `e2e/journey.spec.ts` |
+| Money as text (`src/money.ts`) | `money.test.ts`, `lint-rules.test.ts` |
+| `apps/web/demo`: synthetic business; the agent's scripted collection | run by `e2e/journey.spec.ts` |
+| Another business sees nothing of a customer | `e2e/journey.spec.ts` |
+
+- **CI:** `7b373e9`: **both workflows passed** (CI run 47424220561, Web end to end run 47424220432). `1c45808`: Web end to end passed (run 47425661145), including the client-address proof; in CI run 47425661267 format, lint and typecheck had passed when the next push replaced it.
+- **Not built:** branches, packages, staff and agent set-up screens (the demonstration script does it); withdrawals and target savings (not in the journey); reassigning a customer's agent; editing a customer. Names of members are their email addresses, the first 100 only; staff without permission to see members see short ids. The hand-in screen offers the first 100 collections awaiting approval. A cancellation asks for a reason but no second confirmation.
+
 ## Known intermittent failure on `main`, not from this branch
 
 **P-25:** `apps/api/test/locks/transaction-classes.test.ts`, `TypeError: Cannot read properties of null (reading 'indexOf')` (`packages/db/test/support/lock-analysis.ts:452`), 2085 passed, 19 skipped, in run **47417774581** on `61a2e8c`. This branch changes neither file. Not re-run, test not changed.
@@ -30,4 +45,5 @@ The author's own account. Nothing here is a sign-off. All data is synthetic; all
 - No second factor for business users (`MFA_DECISION.md`); the pilot gate G4 is unmet.
 - No agent app: collections cannot be recorded through any screen (`WEB_SLICE.md` §2).
 - Chromium only; no automated accessibility check; not the legacy look; the runbook is not rehearsed.
+- The sign-up, email confirmation, password and invitation pages are not built.
 - `apps/web/server` has no test of upgraded connections; it closes them.

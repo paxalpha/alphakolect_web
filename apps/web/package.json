@@ -12,7 +12,8 @@
     "build": "pnpm --filter @alphakolect/contracts client:generate && next build",
     "start": "next start --hostname 127.0.0.1 --port 3000",
     "typecheck": "pnpm --filter @alphakolect/contracts client:generate && tsc --noEmit",
-    "test": "pnpm --filter @alphakolect/contracts client:generate && vitest run"
+    "test": "pnpm --filter @alphakolect/contracts client:generate && vitest run",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@alphakolect/contracts": "workspace:*",

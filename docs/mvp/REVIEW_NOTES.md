@@ -13,7 +13,7 @@ The author's own account. Nothing here is a sign-off. All data is synthetic; all
 
 | Finding | Handling | Test |
 |---|---|---|
-| R-A second factor | **Not buildable on `main` for business users**: `MFA_DECISION.md`. The form lets nothing through on either status and ends an enrolment-only session | `screens.test.tsx` |
+| R-A second factor | **Not buildable on `main` for business users**: `MFA_DECISION.md`. At that point the form let nothing through on either status; **replaced by increment 4**, which sends each to its screen | `screens.test.tsx` |
 | R-B failed sign-out | The page stays and says so; a 401 (no session left) goes to sign-in. A failed renewal is no longer reported as an ended session | `screens.test.tsx`, `session-fetch.test.ts` |
 | R-C caller's address | **Confirmed by reading Next 16.5.0:** it keeps a browser's own `X-Forwarded-For`, and the API trusts the web server's address, so a browser could choose the address in limits and audit. `apps/web/server` replaces every forwarding header with the connection's address | `client-address.test.ts`, `e2e/client-address.spec.ts` |
 | R-D secure cookies on one machine | `RUNBOOK_WEB.md`; CI sets `WEB_ORIGINS=http://localhost:3000` | the end-to-end journey runs on that origin |

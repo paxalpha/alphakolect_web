@@ -21,3 +21,9 @@ Look at: `SessionService.login` and `selectMembership` (the database decides cha
 Secret scan failed on two fingerprints from the P9 branch (the scan reads every branch): the same two reviewed entries other lanes carry were cherry-picked (`37547a5`), nothing wider. Format, lint and type checks passed; the database suites failed (251 tests in 22 files) because their fixtures sign owners and administrators in without a second factor, which the database now refuses; and the lock guard refused `num_nonnulls` in the new check constraint, which was rewritten without it (the guard's allowlist is unchanged).
 
 **Reviewer, please look at `packages/db/test/support/second-factor.ts`.** The suites that test something else now give the identity a confirmed factor before creating a full merchant session. No assertion was changed or removed. The rule itself has its own suite, `merchant-second-factor.test.ts`.
+
+## 5. Run 47427782400 (`d983592`)
+
+All 47 existing database files passed. The two failures were in the new suite, and the first was a real gap: a table constraint (`sessions_enrollment_scope_is_platform`, P3) allowed an enrolment-only session for the platform only. The migration replaces it with `sessions_enrollment_scope_is_web` (platform and merchant).
+
+**Reviewer, please look:** one existing assertion in `identity-schema.test.ts` stated that rule. It now asserts that an **agent** enrolment-only session is refused. This is the only existing assertion changed on this branch, and it changes because the rule itself was changed by decision.

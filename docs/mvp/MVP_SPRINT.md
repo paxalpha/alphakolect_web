@@ -57,3 +57,14 @@
 | Old plans require reviewer approval before the frontend's first slice | blocked day 1 | the project lead authorizes this sprint explicitly, and the reviewer is told |
 
 **To confirm:** (1) release: staging or local MVP on synthetic data (recommended), a controlled pilot with real records, or production; (2) users on delivery day: MFI staff and administrators (recommended), or also customers; (3) authorization to start `apps/web` code now on its own branch and draft pull request; (4) whether a staging host exists or the demonstration runs on one machine.
+
+## 5. The project lead's decisions (4 December 2026)
+
+| Question | Decision |
+|---|---|
+| Release | **Controlled pilot**: real business records, money operations restricted |
+| Users | MFI staff and administrators |
+| Start the web app now | **Yes**, on `feat/mvp-sprint` (draft PR #22); plan lanes P9 to P15 paused for the week |
+| Where it runs | **One machine** |
+
+This section replaces the "proposed" status above for the sprint. It is the written authorization to implement the web app's slice on this branch; it authorizes no merge, deployment, shared or live database migration, provider operation or real money.

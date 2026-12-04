@@ -26,6 +26,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
     queryFn: () => unwrap(api().GET('/v1/merchant/membership')),
   });
   const [leaving, setLeaving] = useState(false);
+  const [stillIn, setStillIn] = useState(false);
   const signedOut = membership.error instanceof ApiError && membership.error.status === 401;
 
   useEffect(() => {
@@ -36,10 +37,17 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
 
   async function signOut() {
     setLeaving(true);
+    setStillIn(false);
     try {
       await unwrap(api().POST('/v1/auth/logout'));
-    } catch {
-      // Leaving anyway: nothing of the session is kept by this page.
+    } catch (error) {
+      // 401: there is no session left to end. Anything else: the cookies may still open this business, perhaps on
+      // a shared machine, so the person must not be shown the sign-in page as if they had left.
+      if (!(error instanceof ApiError && error.status === 401)) {
+        setLeaving(false);
+        setStillIn(true);
+        return;
+      }
     }
     cache.clear();
     go('/login');
@@ -57,6 +65,12 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
           Sign out
         </button>
       </header>
+      {stillIn ? (
+        <p className="state state-error" role="alert">
+          Sign-out did not complete: you may still be signed in on this machine. Press Sign out again, and do
+          not leave the machine until the sign-in page appears.
+        </p>
+      ) : null}
       <main>{children}</main>
     </MembershipContext.Provider>
   );

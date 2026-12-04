@@ -136,6 +136,41 @@ describe('behind sign-in', () => {
     expect(screen.getByText('private')).toBeTruthy();
   });
 
+  const signedIn: Answer = {
+    status: 200,
+    body: { kind: 'owner', merchant: { name: 'Synthetic A' }, permissions: [] },
+  };
+
+  async function pressSignOut(logout: Answer) {
+    server.answer = (path) => (path.endsWith('logout') ? logout : signedIn);
+    const go = vi.fn();
+    show(
+      <SignedIn go={go}>
+        <p>private</p>
+      </SignedIn>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    return go;
+  }
+
+  it.each([{ status: 204 }, refusal(401, 'UNAUTHENTICATED')])(
+    'goes to sign in once the session has ended',
+    async (answer) => {
+      const go = await pressSignOut(answer);
+      await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/login'));
+    },
+  );
+
+  it.each([refusal(500, 'INTERNAL_ERROR'), refusal(429, 'RATE_LIMITED'), refusal(403, 'CSRF_FAILED')])(
+    'says that sign-out failed and stays, so it can be tried again',
+    async (answer) => {
+      const go = await pressSignOut(answer);
+      expect((await screen.findByRole('alert')).textContent).toMatch(/may still be signed in/);
+      expect(go).not.toHaveBeenCalled();
+      expect((screen.getByRole('button', { name: 'Sign out' }) as HTMLButtonElement).disabled).toBe(false);
+    },
+  );
+
   it('shows a failure with its reference and offers to try again', async () => {
     server.answer = () => refusal(500, 'INTERNAL_ERROR');
     show(

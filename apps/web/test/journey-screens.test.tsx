@@ -136,6 +136,7 @@ describe('customers', () => {
 
   it.each([
     [refuse(409, 'PHONE_TAKEN'), /already has this phone number/],
+    [refuse(401, 'UNAUTHENTICATED'), /Nothing was saved: your session had run out/],
     [() => 'unreachable' as const, /may or may not have been saved/],
   ])('says why it was not saved', async (answer, words) => {
     show(<CustomerCreate go={vi.fn()} />, { ...branches, 'POST /v1/merchant/customers': answer });

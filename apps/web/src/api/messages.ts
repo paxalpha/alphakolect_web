@@ -37,6 +37,10 @@ export function refusalMessage(error: unknown): string {
  * For a change that carries no idempotency key: without an answer, or after a server fault, it may have been made.
  */
 export function changeFailure(error: unknown): string {
+  // A change without a key is not repeated after the session is renewed (session-fetch.ts); the 401 was refused
+  // before anything happened.
+  if (error instanceof ApiError && error.status === 401)
+    return 'Nothing was saved: your session had run out. Try again, and sign in again if it still fails.';
   const unknown = error instanceof ApiError && (error.status === 0 || error.status >= 500);
   const reference = error instanceof ApiError && error.requestId ? ` Reference: ${error.requestId}` : '';
   return `${refusalMessage(error)}${unknown ? ' It may or may not have been saved: check before trying again.' : ''}${reference}`;

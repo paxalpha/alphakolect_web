@@ -46,3 +46,14 @@
 **Postponed (not abandoned):** loans and investments; payments, wallets and payouts; billing; notifications, documents, KYC, support; the permission validator and the runtime split; advanced reports; customer-facing screens.
 
 **Plan lanes P9 to P15:** paused during the sprint unless a finding blocks the journey. Their pull requests stay open and draft.
+
+## 4. Risks and decisions
+
+| Risk | Effect | Handling |
+|---|---|---|
+| A new web app in seven days | scope pressure | the one journey only; no feature enters unless the journey needs it |
+| Usage limits and network errors have stopped sessions several times | lost hours | small commits pushed as they are made |
+| No staging host chosen; creating accounts and entering credentials is the owner's act | day 6 may be local only | decide the host by day 3, or demonstrate on one machine |
+| Old plans require reviewer approval before the frontend's first slice | blocked day 1 | the project lead authorizes this sprint explicitly, and the reviewer is told |
+
+**To confirm:** (1) release: staging or local MVP on synthetic data (recommended), a controlled pilot with real records, or production; (2) users on delivery day: MFI staff and administrators (recommended), or also customers; (3) authorization to start `apps/web` code now on its own branch and draft pull request; (4) whether a staging host exists or the demonstration runs on one machine.

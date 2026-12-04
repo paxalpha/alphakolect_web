@@ -15,3 +15,9 @@ Guard lists updated with the new functions: lock plan classes, the merchant-scop
 ## 3. API
 
 Look at: `SessionService.login` and `selectMembership` (the database decides challenge, enrolment-only or full); `MfaService` (password confirmation for a full session; **every session of the identity ends at confirmation**, because none proved the new factor); the challenge cookie on `403 MFA_REQUIRED`.
+
+## 4. First CI run, and the database suites (run 47426800888 on `38909b9`)
+
+Secret scan failed on two fingerprints from the P9 branch (the scan reads every branch): the same two reviewed entries other lanes carry were cherry-picked (`37547a5`), nothing wider. Format, lint and type checks passed; the database suites failed (251 tests in 22 files) because their fixtures sign owners and administrators in without a second factor, which the database now refuses; and the lock guard refused `num_nonnulls` in the new check constraint, which was rewritten without it (the guard's allowlist is unchanged).
+
+**Reviewer, please look at `packages/db/test/support/second-factor.ts`.** The suites that test something else now give the identity a confirmed factor before creating a full merchant session. No assertion was changed or removed. The rule itself has its own suite, `merchant-second-factor.test.ts`.

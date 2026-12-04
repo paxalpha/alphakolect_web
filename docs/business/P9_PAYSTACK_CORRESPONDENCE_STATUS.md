@@ -27,3 +27,9 @@ The 4 December restatement is shorter and words several topics differently from 
 These matter to the build: fee passing and incidence decide what the books record (the fee-correction plan does not freeze an equality for that reason), and the BVN question decides whether any identity is collected at all.
 
 **Not yet asked at all:** whether two dedicated accounts under one integration can transfer between each other (draft, unsent: `P9_PAYSTACK_FOLLOWUP_VA_TRANSFER.md`).
+
+## Draft follow-up (NOT SENT; the owner decides whether and when)
+
+> Thank you. So that our design matches your requirements, could you also confirm in writing: (a) for a registered business or cooperative as the account customer, whose BVN is required, whether submitted names must match it, whether a business-entity validation route exists, and the exact API fields; (b) whether the B2B2C account-naming feature can be enabled for us, with its format and length limits for both providers; (c) whether the transaction fee can be borne by the person transferring, with a worked example showing gross amount, fee, VAT and the amount settled; (d) whether holding many independent savings groups' money behind one merchant balance, recorded in our ledger, is permitted for our category; (e) the limit on the number of dedicated accounts and how it is raised.
+
+**Suggestion:** wait for their reply to the 4 December message first, then send only the points it leaves open.

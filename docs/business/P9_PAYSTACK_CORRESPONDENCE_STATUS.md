@@ -10,3 +10,20 @@
 | Since | No further reply seen at the time of reading |
 
 **Condition 3 stays unmet**, and with it custody, identity collection, wallet creation and live deposits.
+
+## When the answer arrives, check it against the ORIGINAL questions
+
+The 4 December restatement is shorter and words several topics differently from the 28 November request. An answer to the restatement alone may leave these original points open:
+
+| Original topic (28 November) | In the 4 December restatement |
+|---|---|
+| Whose BVN is required for a business or cooperative (director, owner, signatory); must names match the BVN; is there a business-entity validation route; required API fields | asks whether BVN and individual details are mandatory and whether business names can be used; **whose BVN, name matching, the business-entity route and the API fields are not asked** |
+| The B2B2C naming feature: can it be enabled; format, length, truncation; Wema and Paystack-Titan | asks about naming and format in general; **the B2B2C feature is not named** |
+| Can the fee be passed to the person transferring; illustrative settlement breakdown | asks how fees are calculated and deducted; **passing the fee to the payer and the worked breakdown are not asked** |
+| Is the one-ledger, many-groups structure permitted | asks about segregation or pooling and custody; **whether the structure is permitted is not asked in those words** |
+| Inbound Transfer Approval (Paystack-Titan only): can it be enabled; API accept and reject; rejected funds | asks about approval and rejection in general |
+| The 1,000 dedicated-account assignment limit and how to raise it | **replaced by a question on transaction amount limits** |
+
+These matter to the build: fee passing and incidence decide what the books record (the fee-correction plan does not freeze an equality for that reason), and the BVN question decides whether any identity is collected at all.
+
+**Not yet asked at all:** whether two dedicated accounts under one integration can transfer between each other (draft, unsent: `P9_PAYSTACK_FOLLOWUP_VA_TRANSFER.md`).

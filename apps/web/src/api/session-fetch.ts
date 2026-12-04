@@ -11,6 +11,7 @@ const NO_REFRESH = new Set([
   '/v1/auth/login',
   '/v1/auth/login/memberships',
   '/v1/auth/login/select',
+  '/v1/auth/mfa/verify',
   REFRESH_PATH,
 ]);
 

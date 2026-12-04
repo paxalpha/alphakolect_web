@@ -86,6 +86,12 @@ describe('session transport', () => {
     expect(answers.map((a) => a.status)).toEqual([503, 503]);
   });
 
+  it('does not try to renew after a wrong code at sign-in', async () => {
+    const h = harness(() => 401);
+    await h.send(new Request(`${ORIGIN}/v1/auth/mfa/verify`, { method: 'POST', body: '{}' }));
+    expect(h.paths()).toEqual(['POST /v1/auth/mfa/verify']);
+  });
+
   it('does not try to renew after a wrong password', async () => {
     const h = harness(() => 401);
     await h.send(new Request(`${ORIGIN}/v1/auth/login`, { method: 'POST', body: '{}' }));

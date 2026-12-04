@@ -35,6 +35,11 @@ $fn$;
 REVOKE ALL ON FUNCTION "identity"."second_factor_required"(text, uuid), "identity"."second_factor_confirmed"(uuid)
   FROM PUBLIC;
 
+-- ── an enrolment-only session may be a merchant's too (it was the platform's alone, P3) ────────
+ALTER TABLE "identity"."sessions"
+  DROP CONSTRAINT "sessions_enrollment_scope_is_platform",
+  ADD CONSTRAINT "sessions_enrollment_scope_is_web" CHECK ("scope" = 'full' OR "audience" IN ('platform', 'merchant'));
+
 -- ── the challenge may name a merchant membership ──────────────────────────────────────────────
 ALTER TABLE "identity"."mfa_challenges"
   ADD COLUMN "merchant_membership_id" UUID,

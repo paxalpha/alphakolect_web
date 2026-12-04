@@ -1,0 +1,22 @@
+// Every API operation the web may call (P13 plan §5.4). test/operations.test.ts fails if an entry is not in the
+// contract, if the source calls a path that is not listed, or if a path below a denied prefix appears anywhere.
+
+export const OPERATIONS = [
+  ['post', '/v1/auth/login', 'login'],
+  ['get', '/v1/auth/login/memberships', 'listLoginMemberships'],
+  ['post', '/v1/auth/login/select', 'selectLoginMembership'],
+  ['post', '/v1/auth/refresh', 'refreshSession'],
+  ['post', '/v1/auth/logout', 'logout'],
+  ['get', '/v1/merchant/membership', 'getCurrentMembership'],
+] as const;
+
+/** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */
+export const DENIED_PREFIXES = [
+  '/v1/agent/',
+  '/v1/auth/agent/',
+  '/v1/customer/',
+  '/v1/auth/customer/',
+  '/v1/webhooks/',
+  '/v1/platform/',
+  '/v1/merchant/wallet',
+] as const;

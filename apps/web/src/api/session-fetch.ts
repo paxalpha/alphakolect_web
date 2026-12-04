@@ -1,0 +1,76 @@
+import { CSRF_COOKIE, CSRF_HEADER } from './auth-names';
+
+// The one place requests leave the browser (P13 plan §5.2, §5.3). Authentication is the API's cookies only:
+// the tokens are HttpOnly, nothing is stored by this code, and no Authorization header is ever sent.
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const REFRESH_PATH = '/v1/auth/refresh';
+const LOGOUT_PATH = '/v1/auth/logout';
+/** A 401 from these means "wrong credentials or challenge", not "the access token expired". */
+const NO_REFRESH = new Set([
+  '/v1/auth/login',
+  '/v1/auth/login/memberships',
+  '/v1/auth/login/select',
+  REFRESH_PATH,
+]);
+
+export type Transport = (request: Request) => Promise<Response>;
+export type Lock = <T>(work: () => Promise<T>) => Promise<T>;
+
+export function readCookie(cookies: string, name: string): string | undefined {
+  for (const part of cookies.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
+  }
+  return undefined;
+}
+
+/** Across tabs: the refresh token rotates and a second use of the old one ends the whole session. */
+const browserLock: Lock = (work) =>
+  typeof navigator !== 'undefined' && navigator.locks
+    ? (navigator.locks.request('alphakolect-refresh', work) as ReturnType<typeof work>)
+    : work();
+
+export function createSessionFetch(options: {
+  transport: Transport;
+  cookies: () => string;
+  lock?: Lock;
+}): Transport {
+  const { transport, cookies, lock = browserLock } = options;
+  let refreshing: Promise<boolean> | undefined;
+
+  const withCsrf = (request: Request): Request => {
+    if (SAFE_METHODS.has(request.method)) return request;
+    const token = readCookie(cookies(), CSRF_COOKIE);
+    if (token) request.headers.set(CSRF_HEADER, token);
+    return request;
+  };
+
+  const refresh = (origin: string, seen: string | undefined): Promise<boolean> => {
+    refreshing ??= lock(async () => {
+      // Another tab renewed the session while this one waited: its cookies are already ours.
+      const current = readCookie(cookies(), CSRF_COOKIE);
+      if (seen !== undefined && current !== undefined && current !== seen) return true;
+      const response = await transport(
+        withCsrf(new Request(`${origin}${REFRESH_PATH}`, { method: 'POST', credentials: 'same-origin' })),
+      );
+      return response.ok;
+    }).finally(() => {
+      refreshing = undefined;
+    });
+    return refreshing;
+  };
+
+  return async (request) => {
+    const url = new URL(request.url);
+    const seen = readCookie(cookies(), CSRF_COOKIE);
+    const again = request.clone();
+    const response = await transport(withCsrf(request));
+    if (response.status !== 401 || NO_REFRESH.has(url.pathname)) return response;
+    if (!(await refresh(url.origin, seen))) return response;
+    // Only what the server cannot apply twice is repeated. Anything else is shown to the person to submit again.
+    const repeatable =
+      SAFE_METHODS.has(again.method) || url.pathname === LOGOUT_PATH || again.headers.has('Idempotency-Key');
+    return repeatable ? transport(withCsrf(again)) : response;
+  };
+}

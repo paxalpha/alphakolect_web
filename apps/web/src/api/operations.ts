@@ -8,6 +8,19 @@ export const OPERATIONS = [
   ['post', '/v1/auth/refresh', 'refreshSession'],
   ['post', '/v1/auth/logout', 'logout'],
   ['get', '/v1/merchant/membership', 'getCurrentMembership'],
+  ['get', '/v1/merchant/branches', 'listBranches'],
+  ['get', '/v1/merchant/members', 'listMembers'],
+  ['get', '/v1/merchant/customers', 'listCustomers'],
+  ['post', '/v1/merchant/customers', 'createCustomer'],
+  ['get', '/v1/merchant/customers/{customerId}', 'getCustomer'],
+  ['put', '/v1/merchant/customers/{customerId}/enrolment', 'enrolCustomer'],
+  ['get', '/v1/merchant/customers/{customerId}/savings', 'getCustomerSavings'],
+  ['get', '/v1/merchant/customers/{customerId}/savings/movements', 'listSavingsMovements'],
+  ['get', '/v1/merchant/packages', 'listSavingsPackages'],
+  ['get', '/v1/merchant/collections', 'listCollections'],
+  ['post', '/v1/merchant/collections/{collectionId}/cancellation', 'cancelCollection'],
+  ['get', '/v1/merchant/remittances', 'listRemittances'],
+  ['post', '/v1/merchant/remittances', 'createRemittance'],
 ] as const;
 
 /** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */

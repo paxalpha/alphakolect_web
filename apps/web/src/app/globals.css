@@ -76,6 +76,40 @@ button:disabled {
   margin-bottom: 0.5rem;
   text-align: left;
 }
+.bar nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.table {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+dd {
+  margin: 0;
+}
+section {
+  margin-bottom: 1.5rem;
+}
+input[type='checkbox'] {
+  display: inline;
+  width: auto;
+  margin-right: 0.5rem;
+}
 .state {
   color: var(--muted);
 }

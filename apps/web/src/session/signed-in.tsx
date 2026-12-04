@@ -19,6 +19,11 @@ export function useMembership(): Membership {
   return membership;
 }
 
+/** What to offer. The API authorizes every call again; this only avoids offering what would be refused. */
+export function useCan(permission: string): boolean {
+  return useMembership().permissions.includes(permission);
+}
+
 export function SignedIn({ children, go }: { children: React.ReactNode; go: (path: `/${string}`) => void }) {
   const cache = useQueryClient();
   const membership = useQuery({
@@ -61,6 +66,11 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
       <header className="bar">
         <strong>{membership.data.merchant.name}</strong>
         <span>{membership.data.kind}</span>
+        <nav aria-label="Sections">
+          <a href="/customers">Customers</a>
+          <a href="/collections">Collections</a>
+          <a href="/remittances">Remittances</a>
+        </nav>
         <button type="button" onClick={signOut} disabled={leaving}>
           Sign out
         </button>

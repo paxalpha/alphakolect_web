@@ -82,6 +82,10 @@ const web = [
           message: 'No raw HTML: text is rendered as text.',
         },
         {
+          selector: 'CallExpression[callee.name=/^(Number|parseFloat|parseInt)$/]',
+          message: 'Money is text here: format and read it with src/money.ts, never as a number.',
+        },
+        {
           selector: "CallExpression[callee.name='fetch']",
           message: 'Call the API through the generated API client (src/api/client.ts).',
         },

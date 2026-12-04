@@ -15,6 +15,8 @@ describe('the web rules of the lint configuration fire (F3)', () => {
     ["export const a = () => localStorage.getItem('x');", /browser storage/],
     ['export const a = () => window.sessionStorage.length;', /browser storage/],
     ["export const a = () => fetch('/x');", /generated API client/],
+    ["export const a = () => Number('150000');", /never as a number/],
+    ["export const a = () => parseFloat('1.5');", /never as a number/],
     ['export const a = () => <div dangerouslySetInnerHTML={{ __html: "" }} />;', /raw HTML/],
     ['export const a = () => navigator.clipboard.writeText("x");', /copy or print/],
     ['export const a = () => window.print();', /copy or print/],

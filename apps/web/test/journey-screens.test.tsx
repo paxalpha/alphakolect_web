@@ -1,0 +1,243 @@
+// @vitest-environment jsdom
+import { createApiClient } from '@alphakolect/contracts/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Remittances } from '../src/collections/remittance';
+import { CustomerCreate } from '../src/customers/customer-create';
+import { CustomerList } from '../src/customers/customer-list';
+import { Enrolment } from '../src/savings/enrolment';
+import { SavingsSummary } from '../src/savings/savings-view';
+import { SignedIn } from '../src/session/signed-in';
+
+type Answer = { status: number; body?: unknown } | 'unreachable';
+const server = vi.hoisted(() => ({
+  routes: {} as Record<string, () => Answer>,
+  sent: [] as Array<{ call: string; body: unknown }>,
+}));
+
+vi.mock('../src/api/client', () => ({
+  api: () =>
+    createApiClient({
+      baseUrl: 'http://web.test',
+      fetch: async (request: Request) => {
+        const call = `${request.method} ${new URL(request.url).pathname}`;
+        const text = await request.text();
+        server.sent.push({ call, body: text ? JSON.parse(text) : undefined });
+        const answer = server.routes[call]?.() ?? { status: 403, body: { error: { code: 'FORBIDDEN' } } };
+        if (answer === 'unreachable') throw new TypeError('network');
+        return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
+          status: answer.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    }),
+}));
+
+const ok =
+  (body: unknown, status = 200) =>
+  () => ({ status, body });
+const refuse = (status: number, code: string) =>
+  ok({ error: { code, message: 'server words', requestId: 'req-9' } }, status);
+const page = (items: unknown[]) => ok({ items, nextCursor: null });
+const naira = (amountMinor: string) => ({ amountMinor, currency: 'NGN' });
+
+const customer = {
+  customerId: 'c-1',
+  fullName: 'Synthetic Ada',
+  phone: '+2348000000001',
+  status: 'active',
+};
+
+function show(under: React.ReactNode, routes: Record<string, () => Answer>) {
+  server.routes = {
+    'GET /v1/merchant/membership': ok({
+      kind: 'owner',
+      branchId: null,
+      merchant: { name: 'Synthetic A' },
+      permissions: [
+        'merchant.customers.manage',
+        'merchant.remittances.approve',
+        'merchant.packages.manage',
+        'merchant.savings.read',
+      ],
+    }),
+    ...routes,
+  };
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SignedIn go={vi.fn()}>{under}</SignedIn>
+    </QueryClientProvider>,
+  );
+}
+
+const calls = (call: string) => server.sent.filter((sent) => sent.call === call);
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+afterEach(() => {
+  cleanup();
+  server.sent.length = 0;
+});
+
+describe('customers', () => {
+  it('lists them', async () => {
+    show(<CustomerList />, { 'GET /v1/merchant/customers': page([customer]) });
+    expect(await screen.findByRole('link', { name: 'Synthetic Ada' })).toBeTruthy();
+  });
+
+  it('says when there are none', async () => {
+    show(<CustomerList />, { 'GET /v1/merchant/customers': page([]) });
+    expect(await screen.findByText('No customers yet.')).toBeTruthy();
+  });
+
+  it('shows a failure with its reference and offers to try again', async () => {
+    show(<CustomerList />, { 'GET /v1/merchant/customers': refuse(500, 'INTERNAL_ERROR') });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/req-9/);
+    expect(screen.queryByText('server words')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  const branches = {
+    'GET /v1/merchant/branches': page([{ branchId: 'b-1', name: 'Main', status: 'active' }]),
+  };
+
+  async function fill() {
+    await screen.findByLabelText('Full name');
+    type('Full name', ' Synthetic Ada ');
+    type('Phone', '+2348000000001');
+  }
+
+  it('creates one with what was typed and opens it', async () => {
+    const go = vi.fn();
+    show(<CustomerCreate go={go} />, {
+      ...branches,
+      'POST /v1/merchant/customers': ok(customer, 201),
+    });
+    await fill();
+    press('Save customer');
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/customers/c-1'));
+    expect(calls('POST /v1/merchant/customers')[0]!.body).toEqual({
+      branchId: 'b-1',
+      fullName: 'Synthetic Ada',
+      phone: '+2348000000001',
+    });
+  });
+
+  it('sends nothing while a required field is empty', async () => {
+    show(<CustomerCreate go={vi.fn()} />, branches);
+    await screen.findByLabelText('Full name');
+    press('Save customer');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Enter the name/);
+    expect(calls('POST /v1/merchant/customers')).toHaveLength(0);
+  });
+
+  it.each([
+    [refuse(409, 'PHONE_TAKEN'), /already has this phone number/],
+    [() => 'unreachable' as const, /may or may not have been saved/],
+  ])('says why it was not saved', async (answer, words) => {
+    show(<CustomerCreate go={vi.fn()} />, { ...branches, 'POST /v1/merchant/customers': answer });
+    await fill();
+    press('Save customer');
+    expect((await screen.findByRole('alert')).textContent).toMatch(words);
+  });
+
+  it('says that a branch is needed first', async () => {
+    show(<CustomerCreate go={vi.fn()} />, { 'GET /v1/merchant/branches': page([]) });
+    expect(await screen.findByText(/No branch exists yet/)).toBeTruthy();
+  });
+});
+
+describe('savings', () => {
+  it('shows the server’s figures apart from each other', async () => {
+    show(<SavingsSummary customerId="c-1" />, {
+      'GET /v1/merchant/customers/c-1/savings': ok({
+        packageId: null,
+        nextPackageId: null,
+        cycle: null,
+        savings: naira('150000'),
+        targetSavings: naira('0'),
+        awaitingConfirmation: naira('50000'),
+      }),
+    });
+    expect(await screen.findByText('NGN 1,500.00')).toBeTruthy();
+    expect(screen.getByText('NGN 500.00')).toBeTruthy();
+    expect(screen.getByText('Not enrolled')).toBeTruthy();
+  });
+
+  it('enrols on the chosen package and says when it applies', async () => {
+    show(<Enrolment customerId="c-1" />, {
+      'GET /v1/merchant/packages': ok({
+        items: [{ packageId: 'p-1', name: 'Daily', kind: 'fixed', amount: naira('50000'), status: 'active' }],
+      }),
+      'PUT /v1/merchant/customers/c-1/enrolment': ok({ effective: 'next_cycle' }),
+    });
+    await screen.findByLabelText('Savings package');
+    press('Enrol');
+    expect(await screen.findByText(/applies from the next cycle/)).toBeTruthy();
+    expect(calls('PUT /v1/merchant/customers/c-1/enrolment')[0]!.body).toEqual({ packageId: 'p-1' });
+  });
+});
+
+describe('remittance', () => {
+  const routes = (create: () => Answer) => ({
+    'GET /v1/merchant/collections': page([
+      {
+        collectionId: 'k-1',
+        customerId: 'c-1',
+        agentMembershipId: 'agent-000001',
+        amount: naira('150050'),
+        collectedOn: '2026-12-05',
+        status: 'recorded',
+      },
+    ]),
+    'GET /v1/merchant/remittances': page([]),
+    'GET /v1/merchant/customers/c-1': ok(customer),
+    'POST /v1/merchant/remittances': create,
+  });
+
+  async function review(cash: string) {
+    fireEvent.click(await screen.findByRole('checkbox'));
+    type(/Cash counted/, cash);
+    press('Review approval');
+  }
+
+  it('approves only after a confirmation, once, with the cash that was typed', async () => {
+    show(
+      <Remittances />,
+      routes(ok({ cash: naira('150050'), collectionCount: 1, feeTotal: naira('0') }, 201)),
+    );
+    await review('1,500.50');
+    expect(await screen.findByRole('group', { name: 'Confirm approval' })).toBeTruthy();
+    expect(calls('POST /v1/merchant/remittances')).toHaveLength(0);
+    const confirm = screen.getByRole('button', { name: 'Confirm and approve' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(await screen.findByText(/Approved: 1 collection/)).toBeTruthy();
+    expect(calls('POST /v1/merchant/remittances').map((sent) => sent.body)).toEqual([
+      { agentMembershipId: 'agent-000001', collectionIds: ['k-1'], cashMinor: '150050' },
+    ]);
+  });
+
+  it('withdraws the confirmation when the cash is changed', async () => {
+    show(<Remittances />, routes(refuse(500, 'INTERNAL_ERROR')));
+    await review('1500');
+    type(/Cash counted/, '1501');
+    expect(screen.queryByRole('button', { name: 'Confirm and approve' })).toBeNull();
+  });
+
+  it('refuses cash it cannot read exactly', async () => {
+    show(<Remittances />, routes(refuse(500, 'INTERNAL_ERROR')));
+    await review('1.500,50');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Enter the cash counted/);
+    expect(screen.queryByRole('button', { name: 'Confirm and approve' })).toBeNull();
+  });
+
+  it('says that nothing was approved when the cash does not match', async () => {
+    show(<Remittances />, routes(refuse(409, 'CASH_MISMATCH')));
+    await review('1');
+    press('Confirm and approve');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Nothing was approved/);
+  });
+});

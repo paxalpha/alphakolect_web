@@ -1,0 +1,33 @@
+// A synthetic business ready for the demonstration: its owner, one branch, one savings package and one agent.
+// Prints the sign-in details of the people it made up. Run: node apps/web/demo/seed.mjs
+import { businessSession, call, mailedToken, print, synthetic, syntheticPassword } from './api.mjs';
+
+const id = synthetic();
+const business = `Synthetic MFI ${id}`;
+const owner = { email: `owner-${id}@example.test`, password: syntheticPassword() };
+const agent = { email: `agent-${id}@example.test`, password: syntheticPassword() };
+
+await call('POST', '/v1/auth/signup', { body: { ...owner, businessName: business }, expect: 202 });
+await call('POST', '/v1/auth/email/verify', {
+  body: { token: await mailedToken(owner.email, 'verify-email') },
+  expect: 204,
+});
+
+const session = await businessSession(owner.email, owner.password);
+await session.post('/v1/merchant/branches', { name: 'Synthetic branch' });
+// Any amount of at least NGN 500.00, with a fee of 1% of each collection.
+const savingsPackage = await session.post('/v1/merchant/packages', {
+  name: 'Synthetic daily savings',
+  kind: 'flexible',
+  amountMinor: '50000',
+  feeRule: 'percentage',
+  feeRateBp: 100,
+});
+await session.post('/v1/merchant/invitations', { email: agent.email, kind: 'agent' });
+await call('POST', '/v1/auth/invitations/accept', {
+  body: { ...agent, token: await mailedToken(agent.email, 'accept-invitation') },
+  expect: 204,
+});
+await session.end();
+
+print({ business, owner, agent, packageName: savingsPackage.name });

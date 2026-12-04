@@ -63,11 +63,11 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
       <form method="post" onSubmit={submit} noValidate>
         <label>
           Full name
-          <input name="fullName" maxLength={200} autoComplete="off" />
+          <input name="fullName" maxLength={120} autoComplete="off" />
         </label>
         <label>
           Phone
-          <input name="phone" type="tel" maxLength={30} autoComplete="off" />
+          <input name="phone" type="tel" maxLength={24} autoComplete="off" />
         </label>
         <label>
           Address (optional)

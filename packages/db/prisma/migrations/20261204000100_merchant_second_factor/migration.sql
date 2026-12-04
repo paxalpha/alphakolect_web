@@ -40,7 +40,7 @@ ALTER TABLE "identity"."mfa_challenges"
   ADD COLUMN "merchant_membership_id" UUID,
   ALTER COLUMN "platform_membership_id" DROP NOT NULL,
   ADD CONSTRAINT "mfa_challenges_one_membership"
-    CHECK (num_nonnulls("platform_membership_id", "merchant_membership_id") = 1),
+    CHECK (("platform_membership_id" IS NULL) <> ("merchant_membership_id" IS NULL)),
   ADD CONSTRAINT "mfa_challenges_merchant_membership_id_fkey"
     FOREIGN KEY ("merchant_membership_id") REFERENCES "tenancy"."merchant_memberships" ("id")
     ON DELETE RESTRICT ON UPDATE RESTRICT;

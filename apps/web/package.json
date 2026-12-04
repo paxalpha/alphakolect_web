@@ -1,0 +1,37 @@
+{
+  "name": "@alphakolect/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AlphaKolect web app for MFI staff and administrators (P13, one-week pilot slice). It decides nothing about money.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "pnpm --filter @alphakolect/contracts client:generate && next build",
+    "start": "next start --hostname 127.0.0.1 --port 3000",
+    "typecheck": "pnpm --filter @alphakolect/contracts client:generate && tsc --noEmit",
+    "test": "pnpm --filter @alphakolect/contracts client:generate && vitest run"
+  },
+  "dependencies": {
+    "@alphakolect/contracts": "workspace:*",
+    "@tanstack/react-query": "5.108.4",
+    "next": "16.5.0",
+    "openapi-fetch": "0.17.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@alphakolect/config": "workspace:*",
+    "@playwright/test": "1.65.2",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "^24.13.6",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "jsdom": "31.0.1",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

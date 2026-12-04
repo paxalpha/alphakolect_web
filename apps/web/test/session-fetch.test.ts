@@ -77,6 +77,15 @@ describe('session transport', () => {
     expect(h.paths()).toEqual(['GET /v1/merchant/membership', 'POST /v1/auth/refresh']);
   });
 
+  it('does not report the session as ended when the renewal itself fails', async () => {
+    const h = harness((request) => (request.url.endsWith('/refresh') ? 503 : 401));
+    const answers = await Promise.all([
+      h.send(new Request(`${ORIGIN}/v1/auth/logout`, { method: 'POST' })),
+      h.send(new Request(`${ORIGIN}/v1/merchant/membership`)),
+    ]);
+    expect(answers.map((a) => a.status)).toEqual([503, 503]);
+  });
+
   it('does not try to renew after a wrong password', async () => {
     const h = harness(() => 401);
     await h.send(new Request(`${ORIGIN}/v1/auth/login`, { method: 'POST', body: '{}' }));

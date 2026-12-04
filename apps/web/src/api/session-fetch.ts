@@ -37,7 +37,8 @@ export function createSessionFetch(options: {
   lock?: Lock;
 }): Transport {
   const { transport, cookies, lock = browserLock } = options;
-  let refreshing: Promise<boolean> | undefined;
+  /** Resolves to nothing when the session was renewed, otherwise to the answer that refused it. */
+  let refreshing: Promise<Response | undefined> | undefined;
 
   const withCsrf = (request: Request): Request => {
     if (SAFE_METHODS.has(request.method)) return request;
@@ -46,15 +47,15 @@ export function createSessionFetch(options: {
     return request;
   };
 
-  const refresh = (origin: string, seen: string | undefined): Promise<boolean> => {
+  const refresh = (origin: string, seen: string | undefined): Promise<Response | undefined> => {
     refreshing ??= lock(async () => {
       // Another tab renewed the session while this one waited: its cookies are already ours.
       const current = readCookie(cookies(), CSRF_COOKIE);
-      if (seen !== undefined && current !== undefined && current !== seen) return true;
+      if (seen !== undefined && current !== undefined && current !== seen) return undefined;
       const response = await transport(
         withCsrf(new Request(`${origin}${REFRESH_PATH}`, { method: 'POST', credentials: 'same-origin' })),
       );
-      return response.ok;
+      return response.ok ? undefined : response;
     }).finally(() => {
       refreshing = undefined;
     });
@@ -67,7 +68,10 @@ export function createSessionFetch(options: {
     const again = request.clone();
     const response = await transport(withCsrf(request));
     if (response.status !== 401 || NO_REFRESH.has(url.pathname)) return response;
-    if (!(await refresh(url.origin, seen))) return response;
+    const refused = await refresh(url.origin, seen);
+    // 401 and 403 mean there is no session to renew, so the first answer stands. Anything else (a limit, a
+    // server fault) says nothing about the session: the caller must not conclude that it has ended.
+    if (refused) return refused.status === 401 || refused.status === 403 ? response : refused.clone();
     // Only what the server cannot apply twice is repeated. Anything else is shown to the person to submit again.
     const repeatable =
       SAFE_METHODS.has(again.method) || url.pathname === LOGOUT_PATH || again.headers.has('Idempotency-Key');

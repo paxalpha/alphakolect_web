@@ -67,6 +67,8 @@
 | Start the web app now | **Yes**, on `feat/mvp-sprint` (draft PR #22); plan lanes P9 to P15 paused for the week |
 | Where it runs | **One machine** |
 
+**Testing rule (project lead, 4 December):** all testing runs in GitHub Actions on PR #22; no containers, database, test suites, builds, dev servers or browser runs on the lead's machine (editing, git and a quick format or type check of changed files only). This replaces "API runs locally" in section 3.
+
 This section replaces the "proposed" status above for the sprint. It is the written authorization to implement the web app's slice on this branch; it authorizes no merge, deployment, shared or live database migration, provider operation or real money.
 
 ## 6. Pilot gates: what must be true before a real record is entered

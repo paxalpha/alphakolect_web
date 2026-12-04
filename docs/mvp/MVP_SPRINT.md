@@ -28,3 +28,21 @@
 **Screens (the smallest set):** sign-in and business choice; customer list, create, detail; enrolment; collections list; remittance create and approve; customer savings and history. **One open technical point:** step 3 uses the agent audience, which the plans design for a mobile app with bearer tokens; for the demonstration it needs either a minimal agent screen in the web app (token kept in memory, synthetic data only) or a scripted agent call. This is checked on day 1.
 
 **No dependency on P9 to P15.** This journey needs no Paystack, no worker and none of the open payment findings (including the logger race). It can be built on `main`.
+
+## 3. Days
+
+| Day | Date | Done when |
+|---|---|---|
+| 1 | Fri 4 Dec | API runs locally from a fresh database; synthetic seed script; `apps/web` skeleton builds in CI; sign-in works against the real API |
+| 2 | Sat 5 Dec | customers: list, create, detail; roles and tenant separation checked |
+| 3 | Sun 6 Dec | enrolment, collection, remittance and approval; balances agree with the ledger |
+| 4 | Mon 7 Dec | history, error, empty and loading states; the whole journey clickable |
+| 5 | Tue 8 Dec | end-to-end test of the journey in CI; permission and tenant tests; critical defects fixed |
+| 6 | Wed 9 Dec | staging rehearsal (needs a host, section 4) |
+| 7 | Thu to Fri 10 to 11 Dec | acceptance checklist, demonstration on synthetic data, known limitations and outstanding work |
+
+**Acceptance:** each increment has a test run in GitHub Actions; no test or security check is weakened to meet the date; nothing is merged without review.
+
+**Postponed (not abandoned):** loans and investments; payments, wallets and payouts; billing; notifications, documents, KYC, support; the permission validator and the runtime split; advanced reports; customer-facing screens.
+
+**Plan lanes P9 to P15:** paused during the sprint unless a finding blocks the journey. Their pull requests stay open and draft.

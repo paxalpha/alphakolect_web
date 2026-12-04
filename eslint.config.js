@@ -56,7 +56,7 @@ const boundaries = MODULES.map((module) => ({
  * through the generated client, nothing is injected as HTML, and the first release has no copy or print of data
  * (owner decision OD-5).
  */
-const STORAGE = 'The web app keeps nothing in browser storage: the session is the API's HttpOnly cookies.';
+const STORAGE = 'The web app keeps nothing in browser storage: the session is HttpOnly cookies of the API.';
 const COPY = 'No copy or print of data in the first release (owner decision OD-5).';
 const web = [
   {
@@ -86,7 +86,8 @@ const web = [
           message: 'Call the API through the generated API client (src/api/client.ts).',
         },
         {
-          selector: "MemberExpression[object.object.name='process'][object.property.name='env'][property.name!='NODE_ENV']",
+          selector:
+            "MemberExpression[object.object.name='process'][object.property.name='env'][property.name!='NODE_ENV']",
           message: 'Configuration is read in src/env.ts only.',
         },
       ],

@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+import { createApiClient } from '@alphakolect/contracts/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BusinessChoice } from '../src/auth/business-choice';
+import { SignInForm } from '../src/auth/sign-in-form';
+import { SignedIn } from '../src/session/signed-in';
+
+type Answer = { status: number; body?: unknown };
+const server = vi.hoisted(() => ({
+  answer: (_path: string): Answer => ({ status: 500 }),
+  seen: [] as string[],
+}));
+
+vi.mock('../src/api/client', () => ({
+  api: () =>
+    createApiClient({
+      baseUrl: 'http://web.test',
+      fetch: async (request: Request) => {
+        const path = new URL(request.url).pathname;
+        server.seen.push(`${request.method} ${path}`);
+        const { status, body } = server.answer(path);
+        return new Response(body === undefined ? null : JSON.stringify(body), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    }),
+}));
+
+const refusal = (status: number, code: string): Answer => ({
+  status,
+  body: { error: { code, message: 'server words', requestId: 'req-1' } },
+});
+
+const show = (screenUnderTest: React.ReactNode) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      {screenUnderTest}
+    </QueryClientProvider>,
+  );
+
+afterEach(() => {
+  cleanup();
+  server.seen.length = 0;
+});
+
+describe('sign in', () => {
+  const submit = () => {
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'synthetic words' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  };
+
+  it.each([
+    [refusal(401, 'INVALID_CREDENTIALS'), /email or password is not right/],
+    [refusal(403, 'EMAIL_VERIFICATION_REQUIRED'), /Confirm your email/],
+    [refusal(429, 'RATE_LIMITED'), /Too many attempts/],
+  ])('shows why it was refused', async (answer, words) => {
+    server.answer = () => answer;
+    const go = vi.fn();
+    show(<SignInForm go={go} />);
+    submit();
+    expect((await screen.findByRole('alert')).textContent).toMatch(words);
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ status: 200, body: { status: 'authenticated', session: {} } }, '/'],
+    [refusal(409, 'MEMBERSHIP_SELECTION_REQUIRED'), '/login/select'],
+  ])('goes on to the right place', async (answer, path) => {
+    server.answer = () => answer;
+    const go = vi.fn();
+    show(<SignInForm go={go} />);
+    submit();
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith(path));
+  });
+});
+
+describe('choosing a business', () => {
+  it('lists the businesses and opens the chosen one', async () => {
+    server.answer = (path) =>
+      path.endsWith('memberships')
+        ? {
+            status: 200,
+            body: { memberships: [{ selectionId: 's-1', merchantName: 'Synthetic A', kind: 'owner' }] },
+          }
+        : { status: 200, body: { status: 'authenticated', session: {} } };
+    const go = vi.fn();
+    show(<BusinessChoice go={go} />);
+    expect(screen.getByRole('status').textContent).toMatch(/Loading/);
+    fireEvent.click(await screen.findByRole('button', { name: /Synthetic A/ }));
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/'));
+    expect(server.seen).toContain('POST /v1/auth/login/select');
+  });
+
+  it('sends a person whose challenge has expired back to sign in', async () => {
+    server.answer = () => refusal(401, 'INVALID_OR_EXPIRED_TOKEN');
+    show(<BusinessChoice go={vi.fn()} />);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Sign in again/);
+    expect(screen.getByRole('link', { name: 'Back to sign in' })).toBeTruthy();
+  });
+
+  it('says so when there is nothing to choose', async () => {
+    server.answer = () => ({ status: 200, body: { memberships: [] } });
+    show(<BusinessChoice go={vi.fn()} />);
+    expect(await screen.findByText(/No business is available/)).toBeTruthy();
+  });
+});
+
+describe('behind sign-in', () => {
+  it('shows nothing of a business without a session, and goes to sign in', async () => {
+    server.answer = () => refusal(401, 'UNAUTHENTICATED');
+    const go = vi.fn();
+    show(
+      <SignedIn go={go}>
+        <p>private</p>
+      </SignedIn>,
+    );
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/login'));
+    expect(screen.queryByText('private')).toBeNull();
+  });
+
+  it('names the business the server answered with', async () => {
+    server.answer = () => ({
+      status: 200,
+      body: { kind: 'owner', merchant: { name: 'Synthetic A' }, permissions: [] },
+    });
+    show(
+      <SignedIn go={vi.fn()}>
+        <p>private</p>
+      </SignedIn>,
+    );
+    expect(await screen.findByText('Synthetic A')).toBeTruthy();
+    expect(screen.getByText('private')).toBeTruthy();
+  });
+
+  it('shows a failure with its reference and offers to try again', async () => {
+    server.answer = () => refusal(500, 'INTERNAL_ERROR');
+    show(
+      <SignedIn go={vi.fn()}>
+        <p>private</p>
+      </SignedIn>,
+    );
+    expect((await screen.findByRole('alert')).textContent).toMatch(/req-1/);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+});

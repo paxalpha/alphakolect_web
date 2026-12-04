@@ -1,5 +1,5 @@
 import { ApiError } from '../api/errors';
-import { refusalMessage } from '../auth/sign-in';
+import { refusalMessage } from '../api/messages';
 
 // The three states every screen shows besides its data.
 
@@ -21,6 +21,7 @@ export function Failure({ error, retry }: { error: unknown; retry?: () => void }
     <div className="state state-error" role="alert">
       <p>{refusalMessage(error)}</p>
       {requestId ? <p className="reference">Reference: {requestId}</p> : null}
+      {error instanceof ApiError && error.status === 401 ? <a href="/login">Sign in</a> : null}
       {retry ? (
         <button type="button" onClick={retry}>
           Try again

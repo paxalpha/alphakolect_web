@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { api } from '../api/client';
 import { unwrap } from '../api/errors';
 import { Empty, Failure, Loading } from '../ui/states';
-import { refusalMessage } from './sign-in';
+import { refusalMessage } from '../api/messages';
 
 // The step between the password and the session (ADR-15 T4): no business session exists until one is chosen. The
 // challenge is an HttpOnly cookie, so this screen holds no secret.

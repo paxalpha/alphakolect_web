@@ -16,3 +16,15 @@
 **Not verified today:** that the API starts on this machine with a fresh database (CI builds, tests and boot-checks it; the parent did not run it for this document).
 
 **The consequence.** The backend for savings collection largely exists. **The missing product is the web interface.** The week is a frontend week plus integration, not a backend week.
+
+## 2. The one journey
+
+1. An administrator signs in and sees only their business.
+2. Staff create a customer and enrol them in a savings package.
+3. An agent records a collection for that customer.
+4. Staff record the agent's cash hand-in (remittance); it is approved.
+5. The customer's balance and transaction history show the result; a failure shows a clear message.
+
+**Screens (the smallest set):** sign-in and business choice; customer list, create, detail; enrolment; collections list; remittance create and approve; customer savings and history. **One open technical point:** step 3 uses the agent audience, which the plans design for a mobile app with bearer tokens; for the demonstration it needs either a minimal agent screen in the web app (token kept in memory, synthetic data only) or a scripted agent call. This is checked on day 1.
+
+**No dependency on P9 to P15.** This journey needs no Paystack, no worker and none of the open payment findings (including the logger race). It can be built on `main`.

@@ -119,3 +119,28 @@ test('after approval the balances, fees and totals on screen are the server’s'
   await expect(rows.filter({ hasText: 'NGN 1,000.00' })).toContainText('NGN 10.00');
   await expect(rows.filter({ hasText: 'NGN 600.00' })).toContainText('NGN 6.00');
 });
+
+test('a collection handed in twice is recorded once', async () => {
+  const before = (await collectionsOf(saver.customerId)).length;
+  const key = randomUUID();
+
+  // Both at once: one records it; the other is given the same answer or told to wait.
+  const together = await Promise.all([
+    agent.collect(saver.customerId, '70000', key),
+    agent.collect(saver.customerId, '70000', key),
+  ]);
+  const accepted = together.filter((answer) => answer.status === 201);
+  expect(accepted.length).toBeGreaterThan(0);
+  for (const answer of together)
+    if (answer.status !== 201) expect(answer.code).toBe('IDEMPOTENCY_IN_PROGRESS');
+
+  const retried = await agent.collect(saver.customerId, '70000', key);
+  expect(retried.status).toBe(201);
+  expect(new Set([...accepted, retried].map((answer) => answer.collectionId)).size).toBe(1);
+
+  const changed = await agent.collect(saver.customerId, '80000', key);
+  expect([changed.status, changed.code]).toEqual([409, 'IDEMPOTENCY_KEY_REUSED']);
+
+  expect(await collectionsOf(saver.customerId)).toHaveLength(before + 1);
+  expect(await savingsOf(saver.customerId)).toEqual({ savings: '158400', awaiting: '70000' });
+});

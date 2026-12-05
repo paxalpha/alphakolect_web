@@ -31,6 +31,37 @@ const problemsOf = (env: Record<string, string | undefined>) => {
 };
 
 describe('loadConfig', () => {
+  const production = () => ({
+    ...valid,
+    NODE_ENV: 'production',
+    SMTP_URL: 'smtp://127.0.0.1:1025',
+    MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
+    WEB_APP_URL: 'https://app.example.test',
+  });
+
+  it('payments can be switched off in production, with no provider keys; the fake stays refused', () => {
+    const off = loadConfig({ ...production(), PAYMENT_PROVIDER: 'disabled' });
+    expect(off.payments).toEqual({ provider: 'disabled' });
+    expect(problemsOf({ ...production(), PAYMENT_PROVIDER: 'fake' }).problems).toEqual([
+      'PAYMENT_PROVIDER must be paystack or disabled in production',
+    ]);
+    // Nothing is assumed: leaving the setting out is still the fake, and still refused.
+    expect(problemsOf(production()).problems).toEqual([
+      'PAYMENT_PROVIDER must be paystack or disabled in production',
+    ]);
+  });
+
+  it('listens on every interface unless HOST names an address; a name that is no address is refused', () => {
+    expect(loadConfig(valid).host).toBeUndefined();
+    for (const host of ['127.0.0.1', '::1', '0.0.0.0', 'localhost'])
+      expect(loadConfig({ ...valid, HOST: host }).host).toBe(host);
+    for (const host of ['', 'example.test', '127.0.0.1:4000', 'http://127.0.0.1']) {
+      const { problems, message } = problemsOf({ ...valid, HOST: host });
+      expect(problems).toEqual(['HOST must be an IP address or "localhost"']);
+      if (host) expect(message).not.toContain(host);
+    }
+  });
+
   it('applies safe defaults for non-secret settings', () => {
     const config = loadConfig(valid);
     expect(config).toMatchObject({ nodeEnv: 'development', port: 4000, logLevel: 'info' });

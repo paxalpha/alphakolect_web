@@ -75,12 +75,12 @@ Conventions: **MUST** = invariant the implementation and tests enforce. **ADR-n*
  │  Worker (same codebase): jobs, outbox relay, reconciliation         │
  └───────┬─────────────────┬──────────────────┬─────────────┬─────────┘
          │                 │                  │             │
-    PostgreSQL        Object storage      TransactPay    Email provider
+    PostgreSQL        Object storage      Paystack       Email provider
    (schemas/module,   (private, signed    (VAs, transfers, (transactional,
     RLS, PITR backup)  URLs)               events/API)      SPF/DKIM/DMARC)
 ```
 
-Out of scope for AlphaKolect itself: holding cash (businesses do), bank-level custody (TransactPay does). **See OPEN-12 on custody/regulation.**
+Out of scope for AlphaKolect itself: holding cash (businesses do), bank-level custody (who holds money received through Paystack is not yet confirmed in writing). **See OPEN-12 on custody/regulation.**
 
 ---
 
@@ -699,7 +699,7 @@ Rules: a module exposes a **service interface** and **domain events**; other mod
 Three layers, one direction of truth:
 
 ```
- Provider reality (TransactPay)        ← external truth for REAL money
+ Provider reality (Paystack)           ← external truth for REAL money
         │  events / API (verified, idempotent)
         ▼
  payments module: payment_orders & provider_events (state machines)
@@ -800,9 +800,9 @@ Application → review/approve (permission) → **disbursement** (method OPEN-9:
 
 - **Billing is paused until this module ships** (BR-1.3): implemented as a platform setting `billing.enabled=false` plus a per-merchant override.
 
-## 12. TransactPay integration boundary
+## 12. Payments provider integration boundary
 
-> **Revision, 19 November 2026 (P9 revision 8).** The provider is **Paystack**; TransactPay is removed. This section describes the port and its rules, which hold for any provider, and was written with TransactPay in mind: read "TransactPay" as "the provider". What Paystack does and does not offer, and what was built, is in `docs/architecture/P9_IMPLEMENTATION_PLAN.md` §16. In short: wallets are dedicated virtual accounts of a customer; events are signed; the balance is one, and nothing moves between accounts.
+> **Revision, 19 November 2026 (P9 revision 8).** The provider is **Paystack**; TransactPay is removed. This section describes the port and its rules, which hold for any provider. What Paystack does and does not offer, and what was built, is in `docs/architecture/P9_IMPLEMENTATION_PLAN.md` §16. In short: wallets are dedicated virtual accounts of a customer; events are signed; the balance is one, and nothing moves between accounts.
 
 ```ts
 interface PaymentProvider {
@@ -819,7 +819,7 @@ interface PaymentProvider {
 
 - **Inbound events** (T2: "via their API"): webhook endpoint (if offered) **stores the raw event**, returns 200, and a job **verifies by fetching the transaction from the provider API** (`getTransaction`) before acting; plus a **polling reconciler** (`listTransactions`) so missed/never-sent webhooks don't lose money. Signature verification added if TransactPay provides one.
 - **Idempotency** on `(provider, provider_tx_id)`.
-- **Adapters:** `TransactPayProvider` (prod/sandbox), `FakeProvider` (local/tests; deterministic).
+- **Adapters:** `PaystackProvider` (Paystack test and live), `FakeProvider` (local/tests; deterministic).
 - **Config:** base URL, keys from env (no hardcoded URL as today); keys rotatable without deploy.
 - **Unknowns (drive OPEN-12..14):** pooled vs per-account balances; VA-to-VA transfer semantics/fees (T1 answered "yes, VA↔VA and to bank accounts"); webhook/signature availability; VA cost & closure (T3 unanswered); sandbox availability.
 
@@ -900,7 +900,7 @@ alphakolect/
 │   │   └── src/
 │   │       ├── modules/<module>/{routes,service,repository,schemas,events,policies}.ts
 │   │       ├── platform/    # http, auth middleware, tenant context, errors, logging, config
-│   │       ├── integrations/{transactpay,email,storage}/
+│   │       ├── integrations/{payments,email,storage}/
 │   │       └── jobs/
 │   └── web/                 # Next.js (ported screens)
 ├── packages/
@@ -924,7 +924,7 @@ alphakolect/
 - All config via environment, **validated with zod at startup; missing secrets = refuse to boot** (no `'your-secret-key'` fallbacks).
 - Secrets live only in the deployment secret store / server env files outside the repo; `.env.example` documents names only.
 - Distinct secrets per environment (local, staging, prod); provider **sandbox** keys outside prod.
-- Rotation runbook for: JWT/session signing keys (key IDs, overlapping validity), DB passwords, TransactPay keys, email provider keys, storage keys.
+- Rotation runbook for: JWT/session signing keys (key IDs, overlapping validity), DB passwords, Paystack keys and webhook signing secret, email provider keys, storage keys.
 - Secret scanning (gitleaks) in CI and pre-commit.
 
 ## 23. Deployment architecture
@@ -944,7 +944,7 @@ alphakolect/
 | Integration | services against real Postgres (RLS on) | Testcontainers |
 | **Tenant isolation matrix** | auto-generated from the route registry: every tenant endpoint called with another tenant's session/resource ⇒ 404 | Vitest + Supertest |
 | **Authorization matrix** | every endpoint × audience × role ⇒ expected allow/deny (agents only record collections) | same |
-| Provider | contract tests vs FakeProvider; sandbox smoke tests vs TransactPay | |
+| Provider | contract tests vs FakeProvider; sandbox smoke tests vs Paystack test mode (on demand) | |
 | API contract | OpenAPI diff check in CI (breaking-change guard for mobile) | |
 | E2E web | login per audience, collection→remittance→approval, withdrawal, suspension redirect | Playwright |
 | **BR traceability** | each BR-x.y has ≥1 named test; CI report lists uncovered rules | |
@@ -995,7 +995,7 @@ Structured JSON logs (pino) with redaction (`password, token, otp, authorization
 
 | Dependency | Needed for | Status |
 |---|---|---|
-| TransactPay | VAs, transfers, events, balances | T1 answered (transfers VA↔VA and to bank: yes); T2 partly (via API); **T3 open**; pooled vs segregated **open**; sandbox **unknown** |
+| TransactPay (historic: removed in P9 revision 8) | VAs, transfers, events, balances | T1 answered (transfers VA↔VA and to bank: yes); T2 partly (via API); **T3 open**; pooled vs segregated **open**; sandbox **unknown** |
 | Email provider | verification, resets, notices | to choose |
 | Object storage | KYC & loan documents | to choose |
 | Hosting (API/web/DB) | production + staging | to choose (dedicated) |
@@ -1017,8 +1017,8 @@ Structured JSON logs (pino) with redaction (`password, token, otp, authorization
 | OPEN-9 | Loan disbursement method; interest recognition (upfront vs over term); package loan charges | Disburse by cash or VA transfer; flat interest recognised over term |
 | OPEN-10 | Trial starts at sign-up or at email verification? | At email verification (unverified businesses aren't "real", BR-2.2) |
 | OPEN-11 | What counts as agent "activity" for billing (BR-10.6a)? | A successful login **or** a recorded collection |
-| OPEN-12 ⛔ | **RELEASE BLOCKER for customer Live wallets (§8).** Establish in writing: who legally holds the funds; whether TransactPay holds them on customers' behalf; whether balances are pooled or per-account; whose name each VA is in; who may initiate transfers; what happens on insolvency or account closure; which Nigerian licensing/regulatory requirements apply (CBN; AlphaKolect as software provider vs. custodian). | Build against sandbox; **customer real-money features stay disabled in production until resolved** |
-| OPEN-13 | Customer KYC required for customer VAs (BVN/NIN)? | Collected in onboarding if TransactPay requires it |
+| OPEN-12 ⛔ | **RELEASE BLOCKER for customer Live wallets (§8).** Establish in writing: who legally holds the funds; whether Paystack holds them on customers' behalf; whether balances are pooled or per-account; whose name each VA is in; who may initiate transfers; what happens on insolvency or account closure; which Nigerian licensing/regulatory requirements apply (CBN; AlphaKolect as software provider vs. custodian). | Build against sandbox; **customer real-money features stay disabled in production until resolved** |
+| OPEN-13 | Customer KYC required for customer VAs (BVN/NIN)? | Collected in onboarding if the provider (Paystack) requires it |
 | OPEN-14 | Reuse or close the 4 verified test merchants' VAs? | Close; recreate in the new system |
 | OPEN-15 | ~~Currency/timezone~~ **Decided 2026-09-26: NGN only, WAT** (ADR-11). | — |
 | OPEN-16 | ~~Mobile apps~~ **Decided 2026-09-26:** the mobile frontends are built independently and are **waiting for this API — they use no old API**. API documentation (from the OpenAPI contract) is handed to the mobile developer. *Recommendation:* hand over each module's contract as it stabilises (auth → agent collections → customer views) rather than only at the end, so mobile work can proceed in parallel. | Contracts published from the new repo; no mobile code in it |

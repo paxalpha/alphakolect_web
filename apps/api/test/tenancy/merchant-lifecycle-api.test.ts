@@ -12,6 +12,7 @@ import { MerchantLifecycleService } from '../../src/modules/tenancy/merchant-lif
 import type { AuthContext } from '../../src/platform/http/authenticate.js';
 import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
 import { failAuditInsert, markerRequestId } from '../support/audit.js';
+import { enrolSecondFactor } from '../support/second-factor.js';
 
 // P4.1 merchant lifecycle through the real app and database (ADR-15 T5, T6, T9; P4 exit criteria 5, 10): the
 // platform endpoints, their effect on a member's very next request, refresh and login, reactivation, every refusal,
@@ -61,6 +62,7 @@ async function tokenFor(
       : audience === 'platform'
         ? { idleSeconds: 3600, absoluteSeconds: 43200 }
         : { idleSeconds: 86400, absoluteSeconds: 1209600 };
+  if (audience === 'merchant' && scope === 'full') await enrolSecondFactor(repo, identityId);
   const s = await repo.createSession({
     identityId,
     audience,

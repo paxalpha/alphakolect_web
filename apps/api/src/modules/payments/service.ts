@@ -74,7 +74,7 @@ type UnmatchedRow = Positioned & {
 };
 type FindingRow = Positioned & {
   outcome: string;
-  scope: 'wallet' | 'pooled';
+  scope: 'wallet' | 'pooled' | 'event';
   wallet_id: string | null;
   merchant_id: string | null;
   provider_minor: string;

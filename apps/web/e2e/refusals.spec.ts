@@ -144,3 +144,45 @@ test('a collection handed in twice is recorded once', async () => {
   expect(await collectionsOf(saver.customerId)).toHaveLength(before + 1);
   expect(await savingsOf(saver.customerId)).toEqual({ savings: '158400', awaiting: '70000' });
 });
+
+test('an approval pressed twice, from two tabs or sent twice at once happens once', async () => {
+  const count = (await remittances()).length;
+
+  // The same button twice: one request leaves the browser.
+  let sent = 0;
+  const counting = (request: { method(): string; url(): string }) => {
+    if (request.method() === 'POST' && request.url().endsWith('/v1/merchant/remittances')) sent += 1;
+  };
+  owner.on('request', counting);
+  await review(owner, '700');
+  await confirm(owner).dblclick();
+  await expect(approved(owner)).toContainText('1 collection(s), cash NGN 700.00');
+  await expect(owner.getByText('No collections are awaiting approval.')).toBeVisible();
+  owner.off('request', counting);
+  expect(sent).toBe(1);
+
+  // A second tab still showing the confirmation, after the first has approved.
+  await record(saver.customerId, '80000');
+  const other = await context.newPage();
+  await review(owner, '800');
+  await review(other, '800');
+  await confirm(owner).click();
+  await expect(approved(owner)).toContainText('1 collection(s), cash NGN 800.00');
+  await confirm(other).click();
+  await expect(other.getByRole('alert').filter({ hasText: 'changed in the meantime' })).toBeVisible();
+  await expect(approved(other)).toHaveCount(0);
+  await other.close();
+
+  // The same approval twice at once, as no screen would send it.
+  const raced = await record(saver.customerId, '90000');
+  const body = { agentMembershipId: ids.agentMembershipId, collectionIds: [raced], cashMinor: '90000' };
+  const answers = await Promise.all([
+    call(owner, 'POST', '/v1/merchant/remittances', body),
+    call(owner, 'POST', '/v1/merchant/remittances', body),
+  ]);
+  expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409]);
+
+  expect(await remittances()).toHaveLength(count + 3);
+  // 1584.00 and then 693.00, 792.00 and 891.00 after the 1% fee.
+  expect(await savingsOf(saver.customerId)).toEqual({ savings: '396000', awaiting: '0' });
+});

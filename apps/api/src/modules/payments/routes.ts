@@ -7,6 +7,7 @@ import type {
   WalletReceiptQuery,
 } from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
+import { AppError } from '../../platform/errors.js';
 import type { RequestContext } from '../../platform/request-context.js';
 import { tenantContextOf } from '../../platform/tenant.js';
 import type { PaymentsService } from './service.js';
@@ -20,6 +21,29 @@ const contextOf = (req: Request): RequestContext => ({
   userAgent: req.get('user-agent') ?? null,
   requestId: String(req.id),
 });
+
+/**
+ * Payments switched off (PAYMENT_PROVIDER=disabled): every payment route and the webhook answer the same refusal. Nothing
+ * is read, stored, credited or sent, and a provider that retries a notification is told to come back later. Authentication,
+ * permission and validation have already run, so a caller who may not call a route still learns nothing more.
+ */
+export function unavailablePaymentHandlers(): ReturnType<typeof paymentHandlers> {
+  const unavailable: RequestHandler = () => {
+    throw new AppError(503, 'PAYMENTS_UNAVAILABLE', 'Payments are not available on this installation');
+  };
+  return {
+    getMerchantWallet: unavailable,
+    listWalletReceipts: unavailable,
+    classifyWalletReceipt: unavailable,
+    listPlatformWallets: unavailable,
+    listPlatformUnmatched: unavailable,
+    listPlatformFindings: unavailable,
+    resolveUnmatchedTransaction: unavailable,
+    resolveReconciliationFinding: unavailable,
+    createPlatformWallet: unavailable,
+    receiveTransactPayEvent: unavailable,
+  };
+}
 
 export function paymentHandlers({ payments: service }: { payments: PaymentsService }) {
   const tenant = (req: Request) => tenantContextOf(req.auth);

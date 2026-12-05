@@ -109,6 +109,11 @@ const trustedProxies = z
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  // The address the API listens on, e.g. 127.0.0.1 for this machine alone. Unset: every interface, as before.
+  HOST: z
+    .string()
+    .refine((v) => v === 'localhost' || isIP(v) !== 0, 'must be an IP address or "localhost"')
+    .optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   // Required now so every environment is wired to its own database before P1 lands.
   DATABASE_URL: postgresUrl,
@@ -141,8 +146,9 @@ const EnvSchema = z.object({
     })
     .optional(),
   // Payments (P9). The provider the worker and the webhook use; its keys are required when it is TransactPay. The fake
-  // is refused in production.
-  PAYMENT_PROVIDER: z.enum(['fake', 'transactpay']).default('fake'),
+  // is refused in production. 'disabled' is payments switched off: no provider exists, every payment route answers
+  // unavailable, and the worker does not start.
+  PAYMENT_PROVIDER: z.enum(['fake', 'transactpay', 'disabled']).default('fake'),
   TRANSACTPAY_BASE_URL: z.url({ protocol: /^https$/, error: 'must be an https:// URL' }).optional(),
   TRANSACTPAY_PUBLIC_KEY: z.string().min(1).optional(),
   TRANSACTPAY_SECRET_KEY: z.string().min(1).optional(),
@@ -177,7 +183,7 @@ const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
     ctx.addIssue({
       code: 'custom',
       path: ['PAYMENT_PROVIDER'],
-      message: 'must be transactpay in production',
+      message: 'must be transactpay or disabled in production',
     });
   for (const name of Object.keys(LOCAL_DEFAULTS) as Array<keyof typeof LOCAL_DEFAULTS>) {
     if (e[name] === undefined)
@@ -188,6 +194,8 @@ const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
 export type Config = Readonly<{
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
+  /** The address to listen on; undefined listens on every interface. */
+  host: string | undefined;
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
   databaseUrl: string;
   workerDatabaseUrl: string | undefined;
@@ -198,7 +206,7 @@ export type Config = Readonly<{
   /** Origin of the web app, for links in emails. */
   webAppUrl: string;
   payments: Readonly<{
-    provider: 'fake' | 'transactpay';
+    provider: 'fake' | 'transactpay' | 'disabled';
     transactPay?: Readonly<{ baseUrl: string; publicKey: string; secretKey: string; encryptionKey: string }>;
   }>;
   auth: Readonly<{
@@ -248,6 +256,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
+    host: e.HOST,
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.DATABASE_URL,
     workerDatabaseUrl: e.WORKER_DATABASE_URL,

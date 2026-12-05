@@ -27,8 +27,16 @@ if (!config.workerDatabaseUrl) {
   process.stderr.write('WORKER_DATABASE_URL is required.\nRefusing to start. See apps/api/.env.example.\n');
   process.exit(1);
 }
+const provider = createPaymentProvider(config);
+if (!provider) {
+  // Fail closed, and say so: a worker with payments disabled has nothing it may do, so it does not run at all.
+  process.stderr.write(
+    'PAYMENT_PROVIDER is disabled: the payments worker has nothing to do.\nRefusing to start.\n',
+  );
+  process.exit(1);
+}
 const db = createDb(config.workerDatabaseUrl);
-const worker = new PaymentsWorker({ db, provider: createPaymentProvider(config), logger });
+const worker = new PaymentsWorker({ db, provider, logger });
 
 const stopping = new AbortController();
 const stop = (signal: NodeJS.Signals) => {

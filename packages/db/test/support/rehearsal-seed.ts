@@ -14,8 +14,8 @@ try {
   await loadFixtures(db);
   for (const [label, f] of Object.entries(FIXTURE)) {
     await db.query(
-      `INSERT INTO customers.customers (merchant_id, branch_id, full_name) VALUES ($1, $2, $3)`,
-      [f.merchantId, f.branchId, `Synthetic Customer ${label}`],
+      `INSERT INTO customers.customers (merchant_id, branch_id, full_name, phone) VALUES ($1, $2, $3, $4)`,
+      [f.merchantId, f.branchId, `Synthetic Customer ${label}`, '+2340000000001'],
     );
   }
   process.stdout.write('synthetic rehearsal data loaded\n');

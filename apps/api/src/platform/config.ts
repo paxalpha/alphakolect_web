@@ -169,7 +169,9 @@ const EnvSchema = z.object({
   // How often the worker runs its passes and reconciles, in seconds. The defaults are for running; a test sets them small.
   WORKER_PASS_SECONDS: z.coerce.number().int().min(1).max(3600).default(30),
   WORKER_RECONCILE_SECONDS: z.coerce.number().int().min(1).max(86_400).default(900),
-  PAYMENT_PROVIDER: z.enum(['fake', 'paystack']).default('fake'),
+  // 'disabled' is payments switched off: no provider exists, every payment route answers unavailable, and the worker does
+  // not start.
+  PAYMENT_PROVIDER: z.enum(['fake', 'paystack', 'disabled']).default('fake'),
   PAYSTACK_SECRET_KEY: z
     .string()
     .regex(/^sk_(test|live)_[A-Za-z0-9]{8,}$/, 'must be a Paystack secret key (sk_test_… or sk_live_…)')
@@ -239,7 +241,7 @@ const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
     ctx.addIssue({
       code: 'custom',
       path: ['PAYMENT_PROVIDER'],
-      message: 'must be paystack in production',
+      message: 'must be paystack or disabled in production',
     });
   for (const name of Object.keys(LOCAL_DEFAULTS) as Array<keyof typeof LOCAL_DEFAULTS>) {
     if (e[name] === undefined)
@@ -262,7 +264,7 @@ export type Config = Readonly<{
   /** Origin of the web app, for links in emails. */
   webAppUrl: string;
   payments: Readonly<{
-    provider: 'fake' | 'paystack';
+    provider: 'fake' | 'paystack' | 'disabled';
     paystack?: Readonly<{
       secretKey: string;
       webhookSigningSecret?: string;

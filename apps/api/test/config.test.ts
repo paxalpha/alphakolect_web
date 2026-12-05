@@ -113,7 +113,9 @@ describe('loadConfig', () => {
       MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
       WEB_APP_URL: 'https://app.example.test',
     };
-    expect(problemsOf(live).problems).toEqual(['PAYMENT_PROVIDER must be paystack in production']);
+    expect(problemsOf(live).problems).toEqual([
+      'PAYMENT_PROVIDER must be paystack or disabled in production',
+    ]);
     const config = loadConfig({
       ...live,
       PAYMENT_PROVIDER: 'paystack',
@@ -311,7 +313,7 @@ describe('loadConfig', () => {
 
   it('requires the email settings and the web app URL in production', () => {
     expect(problemsOf({ ...valid, NODE_ENV: 'production' }).problems).toEqual([
-      'PAYMENT_PROVIDER must be paystack in production',
+      'PAYMENT_PROVIDER must be paystack or disabled in production',
       'SMTP_URL is required in production',
       'MAIL_FROM is required in production',
       'WEB_APP_URL is required in production',

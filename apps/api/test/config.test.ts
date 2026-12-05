@@ -109,7 +109,9 @@ describe('loadConfig', () => {
       MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
       WEB_APP_URL: 'https://app.example.test',
     };
-    expect(problemsOf(live).problems).toEqual(['PAYMENT_PROVIDER must be transactpay in production']);
+    expect(problemsOf(live).problems).toEqual([
+      'PAYMENT_PROVIDER must be transactpay or disabled in production',
+    ]);
     expect(
       loadConfig({
         ...live,

@@ -141,8 +141,9 @@ const EnvSchema = z.object({
     })
     .optional(),
   // Payments (P9). The provider the worker and the webhook use; its keys are required when it is TransactPay. The fake
-  // is refused in production.
-  PAYMENT_PROVIDER: z.enum(['fake', 'transactpay']).default('fake'),
+  // is refused in production. 'disabled' is payments switched off: no provider exists, every payment route answers
+  // unavailable, and the worker does not start.
+  PAYMENT_PROVIDER: z.enum(['fake', 'transactpay', 'disabled']).default('fake'),
   TRANSACTPAY_BASE_URL: z.url({ protocol: /^https$/, error: 'must be an https:// URL' }).optional(),
   TRANSACTPAY_PUBLIC_KEY: z.string().min(1).optional(),
   TRANSACTPAY_SECRET_KEY: z.string().min(1).optional(),
@@ -177,7 +178,7 @@ const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
     ctx.addIssue({
       code: 'custom',
       path: ['PAYMENT_PROVIDER'],
-      message: 'must be transactpay in production',
+      message: 'must be transactpay or disabled in production',
     });
   for (const name of Object.keys(LOCAL_DEFAULTS) as Array<keyof typeof LOCAL_DEFAULTS>) {
     if (e[name] === undefined)
@@ -198,7 +199,7 @@ export type Config = Readonly<{
   /** Origin of the web app, for links in emails. */
   webAppUrl: string;
   payments: Readonly<{
-    provider: 'fake' | 'transactpay';
+    provider: 'fake' | 'transactpay' | 'disabled';
     transactPay?: Readonly<{ baseUrl: string; publicKey: string; secretKey: string; encryptionKey: string }>;
   }>;
   auth: Readonly<{

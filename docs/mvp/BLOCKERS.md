@@ -28,3 +28,14 @@
 
 **Merge order proposed for the review (nothing merged):** P-25 fix; payments-off and API host; merchant second factor; then the web app rebased on them; then operations and deployment.
 **Rule:** a row closes only with a head commit, a green run on that head, and the reviewer's verdict. Until the reviewer's verdict and the pilot gates, everything uses synthetic data.
+
+## The project lead's answers about the server (5 December)
+
+| Question | Answer |
+|---|---|
+| Pilot on the server? | **Prepare the server now, decide later.** No deployment is authorized |
+| What runs there today? | **The old AlphaKolect application, live.** It must not be disturbed: separate directory, users, ports, database and proxy site |
+| Domain | The project lead controls DNS; a new sub-domain for the pilot |
+| Email | A sending account exists; the lead or owner enters its settings on the server. No credential goes into the repository or a chat |
+
+**A security item this raises.** The old application is live, and TransactPay's live keys were seen outside their safe place on 19 November (`P9_TRANSACTPAY_CLOSURE_CHECKLIST.md` on the payments branch). Revoking them is still not recorded as done. It should be done before anything new is placed on that server, with care that the old application may stop taking payments when they are revoked: the owner decides the timing.

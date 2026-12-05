@@ -80,6 +80,27 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => owner.end());
 
+describe('the catalogue the classes are decided on (P-25)', () => {
+  it('is not one that other test files change: a function made in the shared run database is not in it', async () => {
+    const shared = new pg.Client({ connectionString: inject('ownerDatabaseUrl') });
+    await shared.connect();
+    const name = `p25_other_file_${randomBytes(4).toString('hex')}`;
+    try {
+      await shared.query(
+        `CREATE FUNCTION audit.${name}() RETURNS void LANGUAGE plpgsql AS $function$ BEGIN END $function$`,
+      );
+      // The connection the catalogue above was read on: whatever it reads must be out of the other files' reach.
+      const read = await loadCatalog(owner, SCHEMAS);
+      expect(read.functions.map((f) => f.name)).not.toContain(name);
+      // Control: it is the analysed code all the same.
+      expect(read.functions.map((f) => `${f.schema}.${f.name}`)).toContain('tenancy.update_membership');
+    } finally {
+      await shared.query(`DROP FUNCTION IF EXISTS audit.${name}()`);
+      await shared.end();
+    }
+  });
+});
+
 describe('enforcing mode (R34, R17): every repository transaction matches exactly one class', () => {
   let transactions: RepoTransaction[];
   beforeAll(() => {

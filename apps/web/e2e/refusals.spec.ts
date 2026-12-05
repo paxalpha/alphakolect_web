@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { call, heading, section, signIn } from './support/browser';
+import { call, enterSignIn, heading, section, signIn } from './support/browser';
 import { enrolledCustomer, listed, setUp } from './support/business';
 import { agentSession, seed, type Seeded } from './support/demo';
 import { API, mailedToken, person } from './support/synthetic';
@@ -338,4 +338,49 @@ test('another business reaches none of this one’s records, whatever ids it use
   expect(await statusOf(waiting.collectionId)).toBe('recorded');
   const kept = await call(owner, 'GET', customer);
   expect((kept.body as { fullName: string }).fullName).toBe(saver.name);
+});
+
+test('after a session has ended nothing is shown and nothing is done', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const [waiting] = (await collectionsOf(saver.customerId)).filter((item) => item.status === 'recorded');
+  const theirs = await browser.newContext();
+  const page = await theirs.newPage();
+  await signIn(page, seeded.owner, seeded.business);
+  const count = (await remittances()).length;
+
+  // Only the access token has run out while the confirmation was open: nothing is repeated behind the person's back.
+  await review(page, '500');
+  await theirs.clearCookies({ name: '__Secure-ak_at' });
+  await confirm(page).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Nothing was saved' })).toBeVisible();
+  expect(await remittances()).toHaveLength(count);
+
+  // The whole session is gone while the confirmation is open.
+  await page.getByRole('button', { name: 'Review approval' }).click();
+  await expect(confirm(page)).toBeEnabled();
+  await theirs.clearCookies();
+  await confirm(page).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await remittances()).toHaveLength(count);
+  expect(await statusOf(waiting!.collectionId)).toBe('recorded');
+
+  // And no screen of the journey opens, by its address.
+  const screens = [
+    '/',
+    '/customers',
+    '/customers/new',
+    `/customers/${saver.customerId}`,
+    '/collections',
+    '/remittances',
+  ];
+  for (const path of screens) {
+    await page.goto(path);
+    await expect(page, path).toHaveURL(/\/login$/);
+    await expect(page.getByText(saver.name)).toHaveCount(0);
+  }
+
+  // Signing in again takes up where the server is.
+  await enterSignIn(page, seeded.owner);
+  await expect(heading(page, seeded.business)).toBeVisible();
+  await theirs.close();
 });

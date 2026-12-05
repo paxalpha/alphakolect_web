@@ -23,3 +23,8 @@
 | Disk encryption, named accounts, off-server backup location | gates G1, G2 |
 | An independent reviewer booked for the bulk review before real records | gate G8 |
 | Authorization for any deployment to the server, as a separate act | none has been given |
+
+## Order and rule
+
+**Merge order proposed for the review (nothing merged):** P-25 fix; payments-off and API host; merchant second factor; then the web app rebased on them; then operations and deployment.
+**Rule:** a row closes only with a head commit, a green run on that head, and the reviewer's verdict. Until the reviewer's verdict and the pilot gates, everything uses synthetic data.

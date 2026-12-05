@@ -59,7 +59,7 @@ jobs:
           export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:5436/alphakolect"
           pnpm --filter @alphakolect/db generate
           pnpm --filter @alphakolect/db migrate:deploy
-          pnpm --filter @alphakolect/api exec tsx ../db/test/support/rehearsal-seed.ts
+          pnpm --filter @alphakolect/api exec tsx ../../packages/db/test/support/rehearsal-seed.ts
 
       - name: Back up (G1)
         run: |

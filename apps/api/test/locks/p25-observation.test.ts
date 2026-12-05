@@ -29,7 +29,8 @@ it(
       reads += 1;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    console.log(`P-25 observation: ${reads} reads, ${unreadable.length} unreadable`);
+    process.stdout.write(`P-25 observation: ${reads} reads, ${unreadable.length} unreadable
+`);
     expect(unreadable).toEqual([]);
   },
 );

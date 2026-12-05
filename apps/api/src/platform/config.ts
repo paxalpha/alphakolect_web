@@ -132,6 +132,11 @@ function hasRealTopLevelDomain(domain: string): boolean {
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  // The address the API listens on, e.g. 127.0.0.1 for this machine alone. Unset: every interface, as before.
+  HOST: z
+    .string()
+    .refine((v) => v === 'localhost' || isIP(v) !== 0, 'must be an IP address or "localhost"')
+    .optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   // Required now so every environment is wired to its own database before P1 lands.
   DATABASE_URL: postgresUrl,
@@ -252,6 +257,8 @@ const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
 export type Config = Readonly<{
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
+  /** The address to listen on; undefined listens on every interface. */
+  host: string | undefined;
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
   databaseUrl: string;
   workerDatabaseUrl: string | undefined;
@@ -321,6 +328,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
+    host: e.HOST,
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.DATABASE_URL,
     workerDatabaseUrl: e.WORKER_DATABASE_URL,

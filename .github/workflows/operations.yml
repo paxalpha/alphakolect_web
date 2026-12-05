@@ -133,9 +133,11 @@ jobs:
           node -e 'require("node:net").createServer().listen(4100, "0.0.0.0")' &
           OPEN=$!
           sleep 1
-          if node infrastructure/ops/check-loopback.mjs --no-compose --ports 4100 --require 4100; then
+          if REPORT=$(node infrastructure/ops/check-loopback.mjs --no-compose --ports 4100 --require 4100 2>&1); then
             echo "::error::a port open to the network passed"; exit 1
           fi
+          echo "$REPORT"
+          echo "$REPORT" | grep -q "not only on loopback"
           kill $OPEN
 
       - name: Remove the containers and data
@@ -156,12 +158,15 @@ jobs:
       - name: The loopback check reads Windows' sockets, passes and fails as it should
         shell: pwsh
         run: |
-          $closed = Start-Process node -ArgumentList '-e', 'require(''node:net'').createServer().listen(4000, ''127.0.0.1'')' -PassThru
-          $open = Start-Process node -ArgumentList '-e', 'require(''node:net'').createServer().listen(4100, ''0.0.0.0'')' -PassThru
+          $closed = Start-Process node -ArgumentList '-e', 'require(''node:net'').createServer().listen(4000,''127.0.0.1'')' -PassThru
+          $open = Start-Process node -ArgumentList '-e', 'require(''node:net'').createServer().listen(4100,''0.0.0.0'')' -PassThru
           Start-Sleep -Seconds 3
           node infrastructure/ops/check-loopback.mjs --no-compose --ports 4000 --require 4000
           if ($LASTEXITCODE -ne 0) { throw 'a loopback port failed the check' }
-          node infrastructure/ops/check-loopback.mjs --no-compose --ports 4100 --require 4100
-          if ($LASTEXITCODE -eq 0) { throw 'a port open to the network passed the check' }
+          $report = node infrastructure/ops/check-loopback.mjs --no-compose --ports 4100 --require 4100 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $report
+          if ($code -eq 0) { throw 'a port open to the network passed the check' }
+          if ($report -notmatch 'not only on loopback') { throw 'the check failed for another reason' }
           Stop-Process -Id $closed.Id, $open.Id
           exit 0

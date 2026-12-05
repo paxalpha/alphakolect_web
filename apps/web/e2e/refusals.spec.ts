@@ -273,3 +273,69 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await theirs.close();
   expect(await statusOf(waiting)).toBe('recorded');
 });
+
+test('another business reaches none of this one’s records, whatever ids it uses', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const waiting = (await collectionsOf(saver.customerId)).find((item) => item.status === 'recorded')!;
+  const before = await savingsOf(saver.customerId);
+
+  const stranger = seed();
+  const theirs = await browser.newContext();
+  const page = await theirs.newPage();
+  await signIn(page, stranger.owner, stranger.business);
+  const own = await setUp(page, stranger.agent.email);
+
+  // Every screen of the journey: this business's customer is nowhere, by address or in a list.
+  await page.goto(`/customers/${saver.customerId}`);
+  await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await expect(page.getByText(saver.name)).toHaveCount(0);
+  await expect(section(page, 'Savings')).toHaveCount(0);
+  await page.goto('/customers');
+  await expect(page.getByText('No customers yet.')).toBeVisible();
+  await page.getByLabel('Search').fill(saver.name);
+  await page.getByRole('button', { name: 'Find' }).click();
+  await expect(page.getByText('No customer matches this search.')).toBeVisible();
+  await page.goto('/collections');
+  await expect(page.getByText('No collections to show.')).toBeVisible();
+  await page.goto('/remittances');
+  await expect(page.getByText('No collections are awaiting approval.')).toBeVisible();
+  await expect(page.getByText('No remittances yet.')).toBeVisible();
+
+  // The same ids sent to the server.
+  const customer = `/v1/merchant/customers/${saver.customerId}`;
+  for (const path of [customer, `${customer}/savings`, `${customer}/savings/movements`])
+    expect([path, (await call(page, 'GET', path)).status]).toEqual([path, 404]);
+  for (const path of [
+    `/v1/merchant/collections?customerId=${saver.customerId}`,
+    `/v1/merchant/collections?agentMembershipId=${ids.agentMembershipId}`,
+    `/v1/merchant/remittances?agentMembershipId=${ids.agentMembershipId}`,
+  ])
+    expect(await listed(page, path)).toEqual([]);
+
+  const handIn = { collectionIds: [waiting.collectionId], cashMinor: '50000' };
+  const planted = { fullName: 'Synthetic Planted', phone: '+2348200000002' };
+  const attempts = [
+    ['PATCH', customer, { fullName: 'Synthetic Taken' }],
+    ['PUT', `${customer}/enrolment`, { packageId: own.packageId }],
+    ['POST', `/v1/merchant/collections/${waiting.collectionId}/cancellation`, { reason: 'Synthetic' }],
+    ['POST', '/v1/merchant/remittances', { ...handIn, agentMembershipId: ids.agentMembershipId }],
+    ['POST', '/v1/merchant/remittances', { ...handIn, agentMembershipId: own.agentMembershipId }],
+    ['POST', '/v1/merchant/customers', { ...planted, branchId: ids.branchId }],
+    [
+      'POST',
+      '/v1/merchant/customers',
+      { ...planted, branchId: own.branchId, agentMembershipId: ids.agentMembershipId },
+    ],
+  ] as const;
+  for (const [method, path, body] of attempts) {
+    const answer = await call(page, method, path, body);
+    expect([404, 422], `${method} ${path} answered ${answer.status}`).toContain(answer.status);
+  }
+  expect(await listed(page, '/v1/merchant/customers')).toEqual([]);
+  await theirs.close();
+
+  expect(await savingsOf(saver.customerId)).toEqual(before);
+  expect(await statusOf(waiting.collectionId)).toBe('recorded');
+  const kept = await call(owner, 'GET', customer);
+  expect((kept.body as { fullName: string }).fullName).toBe(saver.name);
+});

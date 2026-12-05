@@ -927,11 +927,11 @@
     "/v1/auth/mfa/totp/enrollment": {
       "post": {
         "operationId": "beginTotpEnrollment",
-        "summary": "Start TOTP enrolment: a new secret for an authenticator app",
+        "summary": "Start TOTP enrolment from the enrolment-only session: a new secret for an authenticator app (platform and merchant)",
         "tags": [
-          "platform"
+          "authenticated"
         ],
-        "x-audience": "platform",
+        "x-audience": "authenticated",
         "x-authorization": {
           "class": "self"
         },
@@ -964,8 +964,130 @@
               }
             }
           },
+          "403": {
+            "description": "PASSWORD_CONFIRMATION_REQUIRED: a full session uses /v1/auth/mfa/totp/enrollment/password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "MFA_ALREADY_ENROLLED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/mfa/totp/enrollment/password": {
+      "post": {
+        "operationId": "beginTotpEnrollmentWithPassword",
+        "summary": "Start TOTP enrolment from a full merchant session, confirming the password",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "self"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmPasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A new, unconfirmed secret (replaces any earlier unconfirmed one)",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "description": "The body holds a secret shown once",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store",
+                  "description": "The body holds a secret shown once"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpEnrollment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "INVALID_CREDENTIALS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "MFA_ALREADY_ENROLLED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait before retrying"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -990,11 +1112,11 @@
     "/v1/auth/mfa/totp/confirm": {
       "post": {
         "operationId": "confirmTotpEnrollment",
-        "summary": "Confirm TOTP enrolment with a code; the enrolment session becomes a full session",
+        "summary": "Confirm TOTP enrolment with a code; the current session is replaced by a full session (platform and merchant)",
         "tags": [
-          "platform"
+          "authenticated"
         ],
-        "x-audience": "platform",
+        "x-audience": "authenticated",
         "x-authorization": {
           "class": "self"
         },
@@ -1111,7 +1233,7 @@
     "/v1/auth/mfa/verify": {
       "post": {
         "operationId": "verifyMfa",
-        "summary": "Second login step for platform accounts (uses the MFA challenge cookie set by login)",
+        "summary": "Second login step (uses the MFA challenge cookie set by sign-in; platform and merchant)",
         "tags": [
           "public"
         ],
@@ -1336,6 +1458,16 @@
           },
           "401": {
             "description": "INVALID_OR_EXPIRED_TOKEN — no valid challenge, or the choice is not (or no longer) available: the challenge is used up either way; sign in again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "MFA_REQUIRED: this account has a second factor; an MFA challenge cookie is set, continue at /v1/auth/mfa/verify",
             "content": {
               "application/json": {
                 "schema": {
@@ -9635,6 +9767,19 @@
         "required": [
           "currentPassword",
           "newPassword"
+        ]
+      },
+      "ConfirmPasswordRequest": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "password"
         ]
       },
       "ConfirmTotpRequest": {

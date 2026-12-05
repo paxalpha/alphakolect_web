@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // P5.2 (TARGET_ARCHITECTURE ADR-16 §3.5; P5 plan §4 invariants 2–6, §7.1, §7.2, D12): the per-request resolver
 // identity.session_authority, called as authenticate() calls it (alphakolect_app), and the write-time re-check
@@ -69,6 +70,7 @@ async function session(
   membershipId: string,
   scope: 'full' | 'mfa_enrollment' = 'full',
 ) {
+  if (audience === 'merchant' && scope === 'full') await giveSecondFactor(identityId);
   const short = scope === 'mfa_enrollment';
   const {
     rows: [s],

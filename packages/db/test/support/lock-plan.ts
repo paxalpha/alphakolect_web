@@ -654,6 +654,11 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     categories: [5, 6],
     writes: ['identity.mfa_challenges'],
   },
+  'identity.take_second_factor_challenge': {
+    class: 'flow',
+    categories: [5, 6],
+    writes: ['identity.mfa_challenges'],
+  },
   'identity.consume_recovery_code': {
     class: 'flow',
     categories: [5, 6],
@@ -677,6 +682,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'identity.issue_one_time_token': { class: 'identity', writes: ['identity.one_time_tokens'] },
   'identity.create_session': { class: 'identity', writes: ['identity.sessions', 'identity.refresh_tokens'] },
   'identity.create_mfa_challenge': { class: 'identity', writes: ['identity.mfa_challenges'] },
+  'identity.begin_merchant_second_factor': { class: 'identity', writes: ['identity.mfa_challenges'] },
   'identity.signup_merchant_owner': {
     class: 'identity',
     writes: [
@@ -786,6 +792,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'identity.login_identity': { class: 'reader' },
   'identity.mfa_credential': { class: 'reader' },
   'identity.permissions_of': { class: 'reader' },
+  'identity.second_factor_confirmed': { class: 'reader' },
+  'identity.second_factor_required': { class: 'reader' },
   'identity.selection_choices': { class: 'reader' },
   'identity.session_authority': { class: 'reader' },
   'identity.session_limits': { class: 'reader' },
@@ -962,6 +970,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
   'identity.eligible_memberships': 'the login flow’s list of the memberships an identity may choose from',
   'identity.permissions_of':
     'the permissions of a membership session_authority or assert_authority has already resolved from the session',
+  'identity.second_factor_required':
+    'whether a membership must sign in with a second factor; called by the session and sign-in definer functions with a membership they already hold',
   'ledger.verify_projections':
     'the operator’s nightly check of every projection against its lines (§3.4, P12): all businesses by design',
   'customers.customer_result':

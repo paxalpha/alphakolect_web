@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The platform team (P5.7; P5 plan §7.4, §7.5, §10 P5.7; §8.1 #30, #31, #32, #37; owner decisions D4, O8(a), O8(b)).
 // identity.create_platform_staff, identity.set_platform_staff_status and identity.set_platform_grants are the super
@@ -98,6 +99,7 @@ async function merchantOwner() {
   const membershipId = (
     await one(`SELECT id FROM tenancy.merchant_memberships WHERE identity_id = $1`, [s.identity_id])
   ).id as string;
+  await giveSecondFactor(s.identity_id);
   const {
     rows: [m],
   } = await app.query(

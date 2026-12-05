@@ -4,6 +4,7 @@ import { IdentityRepository } from '../../src/modules/identity/repository.js';
 import { hashPassword } from '../../src/modules/identity/passwords.js';
 import { newOpaqueToken } from '../../src/modules/identity/tokens.js';
 import { createDb } from '../../src/platform/db.js';
+import { enrolSecondFactor } from '../support/second-factor.js';
 
 // The repository against a real, fully migrated database, connected as the least-privilege app role.
 
@@ -61,6 +62,7 @@ describe('IdentityRepository (as alphakolect_app)', () => {
     );
     const first = newOpaqueToken();
 
+    await enrolSecondFactor(repo, signup.identity_id!);
     const session = await repo.createSession({
       identityId: signup.identity_id!,
       audience: 'merchant',

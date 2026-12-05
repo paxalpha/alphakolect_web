@@ -53,7 +53,7 @@ const INVENTORY: Record<
   'auth.mfa_enrollment_started/success': {
     class: 'atomic',
     pattern: 'B',
-    writer: 'MfaService.beginEnrollment',
+    writer: 'MfaService.newSecret',
   },
   'auth.mfa_enrollment_confirmed/success': {
     class: 'atomic',
@@ -278,6 +278,7 @@ const INVENTORY: Record<
       ...[
         'auth.password_reset',
         'auth.account_setup',
+        'auth.mfa_enrollment_started',
         'auth.mfa_enrollment_confirmed',
         'auth.mfa_verify',
         'auth.invitation_accepted',

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, inTenantTx, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // P4.6 (ADR-15 T10, T11, T16; D12): invitations, called as the API calls them (alphakolect_app). Issuing and
 // revoking need the owner's session; acceptance — with the password (existing account) or by completing account
@@ -24,6 +25,7 @@ const email = (tag: string) => `${tag}-${process.pid}-${randomBytes(4).toString(
 const DAY = 86400;
 
 async function session(identityId: string, audience: string, membershipId: string) {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
   const {
     rows: [s],
   } = await app.query(

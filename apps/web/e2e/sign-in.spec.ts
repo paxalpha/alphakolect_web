@@ -1,31 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
-import { API, mailedToken, newBusiness, type Person } from './support/synthetic';
-
-async function signIn(page: Page, person: Person) {
-  await page.goto('/login');
-  await page.getByLabel('Email').fill(person.email);
-  await page.getByLabel('Password').fill(person.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-}
-
-const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
-
-/** A change made by script in the signed-in page, with or without the CSRF header. */
-async function post(page: Page, path: string, body: unknown, csrf = true) {
-  return page.evaluate(
-    async ([path, body, csrf]) => {
-      const token = /__Secure-ak_csrf=([^;]+)/.exec(document.cookie)?.[1] ?? '';
-      const response = await fetch(path as string, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': token } : {}) },
-        body: JSON.stringify(body),
-      });
-      const text = await response.text();
-      return { status: response.status, body: text ? JSON.parse(text) : null };
-    },
-    [path, body, csrf] as const,
-  );
-}
+import { expect, test } from '@playwright/test';
+import { call, enterSignIn, heading } from './support/browser';
+import { API, mailedToken, newBusiness } from './support/synthetic';
 
 test('an owner signs in, sees only their business, keeps no token, renews and signs out', async ({
   page,
@@ -36,10 +11,10 @@ test('an owner signs in, sees only their business, keeps no token, renews and si
   await page.goto('/');
   await expect(page).toHaveURL(/\/login$/);
 
-  await signIn(page, { ...owner, password: 'not the password at all' });
+  await enterSignIn(page, { ...owner, password: 'not the password at all' });
   await expect(page.getByRole('alert').filter({ hasText: 'not right' })).toBeVisible();
 
-  await signIn(page, owner);
+  await enterSignIn(page, owner);
   await expect(heading(page, owner.business)).toBeVisible();
 
   const kept = await page.evaluate(() => ({
@@ -53,7 +28,7 @@ test('an owner signs in, sees only their business, keeps no token, renews and si
   expect(kept.cookies).not.toContain('__Secure-ak_rt');
 
   // The server refuses a change without the CSRF header, whatever the page does.
-  const forged = await post(page, '/v1/merchant/roles', { name: 'forged' }, false);
+  const forged = await call(page, 'POST', '/v1/merchant/roles', { name: 'forged' }, { csrf: false });
   expect(forged.status).toBe(403);
   expect(forged.body.error.code).toBe('CSRF_FAILED');
 
@@ -79,11 +54,11 @@ test('a person with two businesses chooses one before any session exists', async
   // The second owner invites the first as staff, in a browser of their own.
   const other = await browser.newContext();
   const inviter = await other.newPage();
-  await signIn(inviter, second);
+  await enterSignIn(inviter, second);
   await expect(heading(inviter, second.business)).toBeVisible();
-  const role = await post(inviter, '/v1/merchant/roles', { name: 'Teller' });
+  const role = await call(inviter, 'POST', '/v1/merchant/roles', { name: 'Teller' });
   expect(role.status).toBe(201);
-  const invited = await post(inviter, '/v1/merchant/invitations', {
+  const invited = await call(inviter, 'POST', '/v1/merchant/invitations', {
     email: first.email,
     kind: 'staff',
     roleId: role.body.roleId,
@@ -96,7 +71,7 @@ test('a person with two businesses chooses one before any session exists', async
   });
   expect(accepted.status()).toBe(204);
 
-  await signIn(page, first);
+  await enterSignIn(page, first);
   await expect(page).toHaveURL(/\/login\/select$/);
   // No session yet: a business page sends back to sign-in.
   const early = await page.request.get('/v1/merchant/membership');

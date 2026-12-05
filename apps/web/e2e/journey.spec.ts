@@ -1,42 +1,15 @@
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { section, signIn } from './support/browser';
+import { script, seed } from './support/demo';
 import { newBusiness, type Person } from './support/synthetic';
 
 // The sprint's one journey, on the built web app and API with synthetic data: staff create and enrol a customer, an
 // agent records a collection (by the demonstration script), staff approve the cash hand-in, and the customer's
 // balance and history show it. Another business sees none of it.
 
-type Seeded = {
-  business: string;
-  owner: { email: string; password: string };
-  agent: { email: string; password: string };
-  packageName: string;
-};
-
-function script(name: string, args: string[] = [], env: Record<string, string> = {}) {
-  const path = fileURLToPath(new URL(`../demo/${name}`, import.meta.url));
-  const output = execFileSync(process.execPath, [path, ...args], {
-    env: { ...process.env, ...env },
-    encoding: 'utf8',
-    timeout: 60_000,
-  });
-  return JSON.parse(output) as unknown;
-}
-
-async function signIn(page: Page, who: { email: string; password: string }, business: string) {
-  await page.goto('/login');
-  await page.getByLabel('Email').fill(who.email);
-  await page.getByLabel('Password').fill(who.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: business })).toBeVisible();
-}
-
-const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
-
 test('from a new customer to an approved collection on their balance', async ({ page, browser, request }) => {
   test.setTimeout(120_000);
-  const seeded = script('seed.mjs') as Seeded;
+  const seeded = seed();
   const name = `Synthetic Customer ${seeded.business.split(' ').at(-1)}`;
 
   await signIn(page, seeded.owner, seeded.business);

@@ -1,0 +1,386 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { call, enterSignIn, heading, section, signIn } from './support/browser';
+import { enrolledCustomer, listed, setUp } from './support/business';
+import { agentSession, seed, type Seeded } from './support/demo';
+import { API, mailedToken, person } from './support/synthetic';
+
+// What must not happen, on the built web app and API with synthetic data: a balance on screen that differs from the
+// server's, money counted twice, a staff member doing what they may not, one business reaching another's records, and
+// anything shown or done after a session has ended. One business is set up once and the tests share it, in order.
+
+test.describe.configure({ mode: 'serial' });
+
+type Savings = {
+  savings: { amountMinor: string };
+  awaitingConfirmation: { amountMinor: string };
+};
+type Collection = { collectionId: string; status: string; fee: { amountMinor: string } | null };
+type Remittance = {
+  cash: { amountMinor: string };
+  feeTotal: { amountMinor: string };
+  collectionCount: number;
+};
+
+let seeded: Seeded;
+let context: BrowserContext;
+/** The owner, signed in throughout. */
+let owner: Page;
+let agent: Awaited<ReturnType<typeof agentSession>>;
+let ids: Awaited<ReturnType<typeof setUp>>;
+let saver: { customerId: string; name: string };
+
+test.beforeAll(async ({ browser, playwright }) => {
+  test.setTimeout(120_000);
+  seeded = seed();
+  context = await browser.newContext();
+  owner = await context.newPage();
+  await signIn(owner, seeded.owner, seeded.business);
+  ids = await setUp(owner, seeded.agent.email);
+  saver = await enrolledCustomer(owner, ids);
+  agent = await agentSession(await playwright.request.newContext(), seeded.agent);
+});
+
+test.afterAll(async () => {
+  await context?.close();
+});
+
+async function record(customerId: string, amountMinor: string) {
+  const recorded = await agent.collect(customerId, amountMinor, randomUUID());
+  expect(recorded.status).toBe(201);
+  return recorded.collectionId!;
+}
+
+async function savingsOf(customerId: string) {
+  const answer = await call(owner, 'GET', `/v1/merchant/customers/${customerId}/savings`);
+  expect(answer.status).toBe(200);
+  const { savings, awaitingConfirmation } = answer.body as Savings;
+  return { savings: savings.amountMinor, awaiting: awaitingConfirmation.amountMinor };
+}
+
+const collectionsOf = (customerId: string) =>
+  listed<Collection>(owner, `/v1/merchant/collections?customerId=${customerId}`);
+const remittances = () => listed<Remittance>(owner, '/v1/merchant/remittances');
+const statusOf = async (collectionId: string) =>
+  (await collectionsOf(saver.customerId)).find((item) => item.collectionId === collectionId)?.status;
+
+/** The remittance screen with every waiting collection chosen and the cash typed, one press from approval. */
+async function review(page: Page, cash: string) {
+  await page.goto('/remittances');
+  await expect(page.getByRole('checkbox').first()).toBeVisible();
+  for (const box of await page.getByRole('checkbox').all()) await box.check();
+  await page.getByLabel(/Cash counted/).fill(cash);
+  await page.getByRole('button', { name: 'Review approval' }).click();
+  await expect(page.getByRole('button', { name: 'Confirm and approve' })).toBeEnabled();
+}
+
+const confirm = (page: Page) => page.getByRole('button', { name: 'Confirm and approve' });
+const approved = (page: Page) => page.getByRole('status').filter({ hasText: 'Approved:' });
+
+test('after approval the balances, fees and totals on screen are the server’s', async () => {
+  const first = await record(saver.customerId, '100000');
+  const second = await record(saver.customerId, '60000');
+  const mistake = await record(saver.customerId, '55000');
+  expect(await savingsOf(saver.customerId)).toEqual({ savings: '0', awaiting: '215000' });
+
+  await owner.goto(`/customers/${saver.customerId}`);
+  const entry = section(owner, 'Collections').getByRole('row').filter({ hasText: 'NGN 550.00' });
+  await entry.getByRole('button', { name: 'Cancel entry' }).click();
+  await entry.getByLabel('Reason').fill('Synthetic: entered twice');
+  await entry.getByRole('button', { name: 'Confirm cancellation' }).click();
+  await expect(entry).toContainText('Cancelled: Synthetic: entered twice');
+  await expect(section(owner, 'Savings')).toContainText('Recorded, awaiting approvalNGN 1,600.00');
+  expect(await savingsOf(saver.customerId)).toEqual({ savings: '0', awaiting: '160000' });
+  expect(await statusOf(mistake)).toBe('cancelled');
+
+  await review(owner, '1,600');
+  await confirm(owner).click();
+  await expect(approved(owner)).toContainText('2 collection(s), cash NGN 1,600.00, fees NGN 16.00');
+
+  // The server: 1% of each collection taken as its fee, the rest credited, nothing left waiting.
+  expect(await savingsOf(saver.customerId)).toEqual({ savings: '158400', awaiting: '0' });
+  const held = await collectionsOf(saver.customerId);
+  const feeOf = (collectionId: string) =>
+    held.find((item) => item.collectionId === collectionId)?.fee?.amountMinor;
+  expect([feeOf(first), feeOf(second)]).toEqual(['1000', '600']);
+  const [handIn] = await remittances();
+  expect([handIn!.cash.amountMinor, handIn!.feeTotal.amountMinor, handIn!.collectionCount]).toEqual([
+    '160000',
+    '1600',
+    2,
+  ]);
+
+  // The screens say the same.
+  const past = section(owner, 'Past remittances').getByRole('row').filter({ hasText: 'NGN 1,600.00' });
+  await expect(past).toContainText('NGN 16.00');
+  await owner.goto(`/customers/${saver.customerId}`);
+  await expect(section(owner, 'Savings')).toContainText('Savings balanceNGN 1,584.00');
+  await expect(section(owner, 'Savings')).toContainText('Recorded, awaiting approvalNGN 0.00');
+  const rows = section(owner, 'Collections').getByRole('row');
+  await expect(rows.filter({ hasText: 'NGN 1,000.00' })).toContainText('NGN 10.00');
+  await expect(rows.filter({ hasText: 'NGN 600.00' })).toContainText('NGN 6.00');
+});
+
+test('a collection handed in twice is recorded once', async () => {
+  const before = (await collectionsOf(saver.customerId)).length;
+  const key = randomUUID();
+
+  // Both at once: one records it; the other is given the same answer or told to wait.
+  const together = await Promise.all([
+    agent.collect(saver.customerId, '70000', key),
+    agent.collect(saver.customerId, '70000', key),
+  ]);
+  const accepted = together.filter((answer) => answer.status === 201);
+  expect(accepted.length).toBeGreaterThan(0);
+  for (const answer of together)
+    if (answer.status !== 201) expect(answer.code).toBe('IDEMPOTENCY_IN_PROGRESS');
+
+  const retried = await agent.collect(saver.customerId, '70000', key);
+  expect(retried.status).toBe(201);
+  expect(new Set([...accepted, retried].map((answer) => answer.collectionId)).size).toBe(1);
+
+  const changed = await agent.collect(saver.customerId, '80000', key);
+  expect([changed.status, changed.code]).toEqual([409, 'IDEMPOTENCY_KEY_REUSED']);
+
+  expect(await collectionsOf(saver.customerId)).toHaveLength(before + 1);
+  expect(await savingsOf(saver.customerId)).toEqual({ savings: '158400', awaiting: '70000' });
+});
+
+test('an approval pressed twice, from two tabs or sent twice at once happens once', async () => {
+  const count = (await remittances()).length;
+
+  // The same button twice: one request leaves the browser.
+  let sent = 0;
+  const counting = (request: { method(): string; url(): string }) => {
+    if (request.method() === 'POST' && request.url().endsWith('/v1/merchant/remittances')) sent += 1;
+  };
+  owner.on('request', counting);
+  await review(owner, '700');
+  await confirm(owner).dblclick();
+  await expect(approved(owner)).toContainText('1 collection(s), cash NGN 700.00');
+  await expect(owner.getByText('No collections are awaiting approval.')).toBeVisible();
+  owner.off('request', counting);
+  expect(sent).toBe(1);
+
+  // A second tab still showing the confirmation, after the first has approved.
+  await record(saver.customerId, '80000');
+  const other = await context.newPage();
+  await review(owner, '800');
+  await review(other, '800');
+  await confirm(owner).click();
+  await expect(approved(owner)).toContainText('1 collection(s), cash NGN 800.00');
+  await confirm(other).click();
+  await expect(other.getByRole('alert').filter({ hasText: 'changed in the meantime' })).toBeVisible();
+  await expect(approved(other)).toHaveCount(0);
+  await other.close();
+
+  // The same approval twice at once, as no screen would send it.
+  const raced = await record(saver.customerId, '90000');
+  const body = { agentMembershipId: ids.agentMembershipId, collectionIds: [raced], cashMinor: '90000' };
+  const answers = await Promise.all([
+    call(owner, 'POST', '/v1/merchant/remittances', body),
+    call(owner, 'POST', '/v1/merchant/remittances', body),
+  ]);
+  expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409]);
+
+  expect(await remittances()).toHaveLength(count + 3);
+  // 1584.00 and then 693.00, 792.00 and 891.00 after the 1% fee.
+  expect(await savingsOf(saver.customerId)).toEqual({ savings: '396000', awaiting: '0' });
+});
+
+test('a staff member is offered, shown and allowed only what their role permits', async ({
+  browser,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const waiting = await record(saver.customerId, '50000');
+
+  const clerk = person('clerk');
+  const role = await call(owner, 'POST', '/v1/merchant/roles', { name: 'Clerk' });
+  expect(role.status).toBe(201);
+  const permissions = `/v1/merchant/roles/${(role.body as { roleId: string }).roleId}/permissions`;
+  const allow = async (...granted: string[]) =>
+    expect((await call(owner, 'PUT', permissions, { permissions: granted })).status).toBe(200);
+  await allow('merchant.customers.read');
+  const invited = await call(owner, 'POST', '/v1/merchant/invitations', {
+    email: clerk.email,
+    kind: 'staff',
+    roleId: (role.body as { roleId: string }).roleId,
+  });
+  expect(invited.status).toBe(201);
+  const joined = await request.post(`${API}/v1/auth/password/setup`, {
+    data: { token: await mailedToken(request, clerk.email, 'set-password'), password: clerk.password },
+  });
+  expect(joined.status()).toBe(204);
+
+  const theirs = await browser.newContext();
+  const page = await theirs.newPage();
+  await signIn(page, clerk, seeded.business);
+  const refused = page.getByRole('alert').filter({ hasText: 'not allowed' });
+
+  // Customers may be looked at, and nothing else.
+  await page.goto('/customers');
+  await expect(page.getByRole('link', { name: saver.name })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add a customer' })).toHaveCount(0);
+  await page.goto('/customers/new');
+  await expect(refused.first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save customer' })).toHaveCount(0);
+  await page.goto(`/customers/${saver.customerId}`);
+  await expect(heading(page, saver.name)).toBeVisible();
+  for (const name of ['Savings', 'Enrolment', 'Collections', 'Withdrawals and moves'])
+    await expect(section(page, name)).toHaveCount(0);
+  await page.goto('/collections');
+  await expect(refused.first()).toBeVisible();
+  await expect(page.getByRole('row')).toHaveCount(0);
+  await page.goto('/remittances');
+  await expect(refused.first()).toBeVisible();
+  await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
+  await expect(page.getByRole('row')).toHaveCount(0);
+
+  // May also read savings: sees them, and still can change nothing.
+  await allow('merchant.customers.read', 'merchant.savings.read');
+  await page.goto(`/customers/${saver.customerId}`);
+  await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 3,960.00');
+  await expect(section(page, 'Enrolment')).toHaveCount(0);
+  await expect(section(page, 'Collections').getByRole('row').filter({ hasText: 'NGN 500.00' })).toContainText(
+    'Awaiting approval',
+  );
+  await expect(page.getByRole('button', { name: 'Cancel entry' })).toHaveCount(0);
+  await page.goto('/remittances');
+  await expect(section(page, 'Past remittances').getByRole('row').first()).toBeVisible();
+  await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
+
+  // Whatever the screens offer, the server refuses.
+  const attempts = [
+    [
+      'POST',
+      '/v1/merchant/customers',
+      { branchId: ids.branchId, fullName: 'Synthetic Refused', phone: '+2348200000001' },
+    ],
+    ['PUT', `/v1/merchant/customers/${saver.customerId}/enrolment`, { packageId: ids.packageId }],
+    ['POST', `/v1/merchant/collections/${waiting}/cancellation`, { reason: 'Synthetic: refused' }],
+    [
+      'POST',
+      '/v1/merchant/remittances',
+      { agentMembershipId: ids.agentMembershipId, collectionIds: [waiting], cashMinor: '50000' },
+    ],
+    ['POST', '/v1/merchant/roles', { name: 'Synthetic refused' }],
+  ] as const;
+  for (const [method, path, body] of attempts) {
+    const answer = await call(page, method, path, body);
+    expect([path, answer.status]).toEqual([path, 403]);
+  }
+  await theirs.close();
+  expect(await statusOf(waiting)).toBe('recorded');
+});
+
+test('another business reaches none of this one’s records, whatever ids it uses', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const waiting = (await collectionsOf(saver.customerId)).find((item) => item.status === 'recorded')!;
+  const before = await savingsOf(saver.customerId);
+
+  const stranger = seed();
+  const theirs = await browser.newContext();
+  const page = await theirs.newPage();
+  await signIn(page, stranger.owner, stranger.business);
+  const own = await setUp(page, stranger.agent.email);
+
+  // Every screen of the journey: this business's customer is nowhere, by address or in a list.
+  await page.goto(`/customers/${saver.customerId}`);
+  await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await expect(page.getByText(saver.name)).toHaveCount(0);
+  await expect(section(page, 'Savings')).toHaveCount(0);
+  await page.goto('/customers');
+  await expect(page.getByText('No customers yet.')).toBeVisible();
+  await page.getByLabel('Search').fill(saver.name);
+  await page.getByRole('button', { name: 'Find' }).click();
+  await expect(page.getByText('No customer matches this search.')).toBeVisible();
+  await page.goto('/collections');
+  await expect(page.getByText('No collections to show.')).toBeVisible();
+  await page.goto('/remittances');
+  await expect(page.getByText('No collections are awaiting approval.')).toBeVisible();
+  await expect(page.getByText('No remittances yet.')).toBeVisible();
+
+  // The same ids sent to the server.
+  const customer = `/v1/merchant/customers/${saver.customerId}`;
+  for (const path of [customer, `${customer}/savings`, `${customer}/savings/movements`])
+    expect([path, (await call(page, 'GET', path)).status]).toEqual([path, 404]);
+  for (const path of [
+    `/v1/merchant/collections?customerId=${saver.customerId}`,
+    `/v1/merchant/collections?agentMembershipId=${ids.agentMembershipId}`,
+    `/v1/merchant/remittances?agentMembershipId=${ids.agentMembershipId}`,
+  ])
+    expect(await listed(page, path)).toEqual([]);
+
+  const handIn = { collectionIds: [waiting.collectionId], cashMinor: '50000' };
+  const planted = { fullName: 'Synthetic Planted', phone: '+2348200000002' };
+  const attempts = [
+    ['PATCH', customer, { fullName: 'Synthetic Taken' }],
+    ['PUT', `${customer}/enrolment`, { packageId: own.packageId }],
+    ['POST', `/v1/merchant/collections/${waiting.collectionId}/cancellation`, { reason: 'Synthetic' }],
+    ['POST', '/v1/merchant/remittances', { ...handIn, agentMembershipId: ids.agentMembershipId }],
+    ['POST', '/v1/merchant/remittances', { ...handIn, agentMembershipId: own.agentMembershipId }],
+    ['POST', '/v1/merchant/customers', { ...planted, branchId: ids.branchId }],
+    [
+      'POST',
+      '/v1/merchant/customers',
+      { ...planted, branchId: own.branchId, agentMembershipId: ids.agentMembershipId },
+    ],
+  ] as const;
+  for (const [method, path, body] of attempts) {
+    const answer = await call(page, method, path, body);
+    expect([404, 422], `${method} ${path} answered ${answer.status}`).toContain(answer.status);
+  }
+  expect(await listed(page, '/v1/merchant/customers')).toEqual([]);
+  await theirs.close();
+
+  expect(await savingsOf(saver.customerId)).toEqual(before);
+  expect(await statusOf(waiting.collectionId)).toBe('recorded');
+  const kept = await call(owner, 'GET', customer);
+  expect((kept.body as { fullName: string }).fullName).toBe(saver.name);
+});
+
+test('after a session has ended nothing is shown and nothing is done', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const [waiting] = (await collectionsOf(saver.customerId)).filter((item) => item.status === 'recorded');
+  const theirs = await browser.newContext();
+  const page = await theirs.newPage();
+  await signIn(page, seeded.owner, seeded.business);
+  const count = (await remittances()).length;
+
+  // Only the access token has run out while the confirmation was open: nothing is repeated behind the person's back.
+  await review(page, '500');
+  await theirs.clearCookies({ name: '__Secure-ak_at' });
+  await confirm(page).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Nothing was saved' })).toBeVisible();
+  expect(await remittances()).toHaveLength(count);
+
+  // The whole session is gone while the confirmation is open.
+  await page.getByRole('button', { name: 'Review approval' }).click();
+  await expect(confirm(page)).toBeEnabled();
+  await theirs.clearCookies();
+  await confirm(page).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await remittances()).toHaveLength(count);
+  expect(await statusOf(waiting!.collectionId)).toBe('recorded');
+
+  // And no screen of the journey opens, by its address.
+  const screens = [
+    '/',
+    '/customers',
+    '/customers/new',
+    `/customers/${saver.customerId}`,
+    '/collections',
+    '/remittances',
+  ];
+  for (const path of screens) {
+    await page.goto(path);
+    await expect(page, path).toHaveURL(/\/login$/);
+    await expect(page.getByText(saver.name)).toHaveCount(0);
+  }
+
+  // Signing in again takes up where the server is.
+  await enterSignIn(page, seeded.owner);
+  await expect(heading(page, seeded.business)).toBeVisible();
+  await theirs.close();
+});

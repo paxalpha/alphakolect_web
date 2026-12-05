@@ -1,0 +1,139 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { api } from '../api/client';
+import { unwrap } from '../api/errors';
+import { refusalMessage } from '../api/messages';
+import { QrCode } from '../ui/qr-code';
+import { useHydrated } from '../ui/use-hydrated';
+
+// Setting up the second factor, for an account that must have one: the session at this point can do nothing else.
+// The secret and the recovery codes live in this component's memory only: never stored, logged or put in an address.
+
+type Enrolment = { otpauthUri: string; secret: string };
+
+/** The recovery codes, shown once. Leaving needs the person to say they kept them. */
+function RecoveryCodes({ codes, onKept }: { codes: string[]; onKept: () => void }) {
+  const [kept, setKept] = useState(false);
+
+  useEffect(() => {
+    if (kept) return;
+    // They cannot be shown again: a reload or a closed tab asks first.
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [kept]);
+
+  return (
+    <>
+      <h2>Your recovery codes</h2>
+      <p>
+        Write these down and keep them somewhere safe. Each works once, if you lose your authenticator app.
+        They are shown only now.
+      </p>
+      <ul aria-label="Recovery codes">
+        {codes.map((code) => (
+          <li key={code}>
+            <code>{code}</code>
+          </li>
+        ))}
+      </ul>
+      <label>
+        <input type="checkbox" checked={kept} onChange={(event) => setKept(event.target.checked)} />I have
+        saved these codes
+      </label>
+      <button type="button" disabled={!kept} onClick={onKept}>
+        Continue
+      </button>
+    </>
+  );
+}
+
+export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
+  const ready = useHydrated();
+  const [enrolment, setEnrolment] = useState<Enrolment>();
+  const [codes, setCodes] = useState<string[]>();
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string>();
+
+  // Started by the person, once: each start replaces the secret of an unfinished one.
+  async function start() {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      setEnrolment(await unwrap(api().POST('/v1/auth/mfa/totp/enrollment')));
+    } catch (error) {
+      setMessage(refusalMessage(error));
+    }
+    setBusy(false);
+  }
+
+  async function confirm(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const code = typed.replace(/\s/g, '');
+    if (!/^\d{6}$/.test(code)) return setMessage('Enter the six digits.');
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      const confirmed = await unwrap(api().POST('/v1/auth/mfa/totp/confirm', { body: { code } }));
+      setEnrolment(undefined);
+      setCodes(confirmed.recoveryCodes);
+    } catch (error) {
+      setTyped('');
+      setMessage(refusalMessage(error));
+    }
+    setBusy(false);
+  }
+
+  const refused = message ? (
+    <p className="state-error" role="alert">
+      {message}
+    </p>
+  ) : null;
+
+  if (codes) return <RecoveryCodes codes={codes} onKept={() => go('/')} />;
+
+  if (!enrolment)
+    return (
+      <>
+        <p>
+          Your account must use a second factor. You need an authenticator app on your phone. Have something
+          to write recovery codes on.
+        </p>
+        {refused}
+        <button type="button" disabled={!ready || busy} onClick={() => void start()}>
+          {busy ? 'Preparing…' : 'Set up the second factor'}
+        </button>
+        <p>
+          <a href="/login">Back to sign in</a>
+        </p>
+      </>
+    );
+
+  return (
+    <form method="post" onSubmit={confirm} noValidate>
+      <p>Scan this with your authenticator app, or type the key into it.</p>
+      <QrCode text={enrolment.otpauthUri} label="QR code for your authenticator app" />
+      <p>
+        Key: <code>{enrolment.secret}</code>
+      </p>
+      <label>
+        Code the app shows
+        <input
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+        />
+      </label>
+      {refused}
+      <button type="submit" disabled={busy}>
+        {busy ? 'Checking…' : 'Confirm'}
+      </button>
+      <p>
+        <a href="/login">Back to sign in</a>
+      </p>
+    </form>
+  );
+}

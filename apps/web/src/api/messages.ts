@@ -1,0 +1,49 @@
+import { ApiError } from './errors';
+
+// What a refusal says to a person. Decided on the API's code only: its own words are never shown, so nothing internal
+// reaches a screen; screens add the request id as the reference.
+
+const MESSAGES: Record<string, string> = {
+  INVALID_CREDENTIALS: 'The email or password is not right.',
+  EMAIL_VERIFICATION_REQUIRED: 'Confirm your email address first: use the link that was sent to you.',
+  RATE_LIMITED: 'Too many attempts. Wait a few minutes and try again.',
+  VALIDATION_ERROR: 'Check what you entered and try again.',
+  CSRF_FAILED: 'The request could not be verified. Reload the page and try again.',
+  INVALID_OR_EXPIRED_TOKEN: 'This step is no longer available. Sign in again.',
+  INVALID_MFA_CODE: 'That code is not right. Wait for a new one and try again.',
+  MFA_ALREADY_ENROLLED: 'A second factor is already set up for this account. Sign in again.',
+  NETWORK: 'The server could not be reached. Check that it is running and try again.',
+  UNAUTHENTICATED: 'Your session has ended. Sign in again.',
+  FORBIDDEN: 'Your account is not allowed to do this.',
+  NOT_FOUND: 'This record was not found.',
+  PHONE_TAKEN: 'Another customer already has this phone number.',
+  EMAIL_IN_USE: 'This email address is already used.',
+  INVALID_BRANCH: 'That branch cannot be used. Choose another.',
+  INVALID_AGENT: 'That agent cannot be used. Choose another.',
+  INVALID_PACKAGE: 'That savings package cannot be used. Choose another.',
+  PACKAGE_CHANGED: 'The package changed in the meantime. Reload the page and look again.',
+  NOT_ENROLLED: 'The customer is not on a savings package.',
+  INACTIVE_CUSTOMER: 'The customer is deactivated.',
+  INVALID_AMOUNT: 'The amount is not acceptable.',
+  CASH_MISMATCH:
+    'The cash entered does not match the chosen collections. Nothing was approved. Count the cash again and check the selection.',
+  INVALID_LIFECYCLE_TRANSITION: 'The record changed in the meantime. Reload the page and look again.',
+};
+
+export function refusalMessage(error: unknown): string {
+  if (!(error instanceof ApiError)) return 'Something went wrong. Try again.';
+  return Object.hasOwn(MESSAGES, error.code) ? MESSAGES[error.code]! : 'The request could not be completed.';
+}
+
+/**
+ * For a change that carries no idempotency key: without an answer, or after a server fault, it may have been made.
+ */
+export function changeFailure(error: unknown): string {
+  // A change without a key is not repeated after the session is renewed (session-fetch.ts); the 401 was refused
+  // before anything happened.
+  if (error instanceof ApiError && error.status === 401)
+    return 'Nothing was saved: your session had run out. Try again, and sign in again if it still fails.';
+  const unknown = error instanceof ApiError && (error.status === 0 || error.status >= 500);
+  const reference = error instanceof ApiError && error.requestId ? ` Reference: ${error.requestId}` : '';
+  return `${refusalMessage(error)}${unknown ? ' It may or may not have been saved: check before trying again.' : ''}${reference}`;
+}

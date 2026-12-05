@@ -1,0 +1,13 @@
+'use client';
+
+import { SignInForm } from '../../auth/sign-in-form';
+import { visit } from '../../ui/visit';
+
+export default function LoginPage() {
+  return (
+    <main className="card">
+      <h1>Sign in</h1>
+      <SignInForm go={visit} />
+    </main>
+  );
+}

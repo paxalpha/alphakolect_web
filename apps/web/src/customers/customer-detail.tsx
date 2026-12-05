@@ -1,0 +1,64 @@
+'use client';
+
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../api/client';
+import { unwrap } from '../api/errors';
+import { CollectionList } from '../collections/collection-list';
+import { useAgents } from '../people/agents';
+import { Enrolment } from '../savings/enrolment';
+import { Movements, SavingsSummary } from '../savings/savings-view';
+import { useCan } from '../session/signed-in';
+import { Failure, Loading } from '../ui/states';
+
+export function CustomerDetail({ customerId }: { customerId: string }) {
+  const customer = useQuery({
+    queryKey: ['customer', customerId],
+    queryFn: () =>
+      unwrap(api().GET('/v1/merchant/customers/{customerId}', { params: { path: { customerId } } })),
+  });
+  const mayReadSavings = useCan('merchant.savings.read');
+  const mayEnrol = useCan('merchant.packages.manage');
+  const { nameOf } = useAgents();
+
+  if (customer.isPending) return <Loading what="the customer" />;
+  if (customer.isError) return <Failure error={customer.error} retry={() => void customer.refetch()} />;
+  const { data } = customer;
+
+  return (
+    <>
+      <h1>{data.fullName}</h1>
+      <dl>
+        <dt>Phone</dt>
+        <dd>{data.phone ?? '—'}</dd>
+        <dt>Address</dt>
+        <dd>{data.address ?? '—'}</dd>
+        <dt>Status</dt>
+        <dd>{data.status}</dd>
+        <dt>Agent</dt>
+        <dd>{data.agentMembershipId ? nameOf(data.agentMembershipId) : 'No agent'}</dd>
+      </dl>
+      {mayReadSavings ? (
+        <>
+          <section aria-label="Savings">
+            <h2>Savings</h2>
+            <SavingsSummary customerId={customerId} />
+          </section>
+          {mayEnrol && data.status === 'active' ? (
+            <section aria-label="Enrolment">
+              <h2>Enrolment</h2>
+              <Enrolment customerId={customerId} />
+            </section>
+          ) : null}
+          <section aria-label="Collections">
+            <h2>Collections</h2>
+            <CollectionList customerId={customerId} />
+          </section>
+          <section aria-label="Withdrawals and moves">
+            <h2>Withdrawals and moves</h2>
+            <Movements customerId={customerId} />
+          </section>
+        </>
+      ) : null}
+    </>
+  );
+}

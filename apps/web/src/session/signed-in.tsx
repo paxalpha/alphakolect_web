@@ -1,0 +1,91 @@
+'use client';
+
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { api, type Schemas } from '../api/client';
+import { ApiError, unwrap } from '../api/errors';
+import { Failure, Loading } from '../ui/states';
+
+// Everything behind sign-in. The server is the authority: it says who this is, for which business and with which
+// permissions, on this request. The copy here only decides what to offer; every call is authorized again by the API.
+
+type Membership = Schemas['CurrentMembership'];
+
+const MembershipContext = createContext<Membership | undefined>(undefined);
+
+export function useMembership(): Membership {
+  const membership = useContext(MembershipContext);
+  if (!membership) throw new Error('useMembership needs <SignedIn>');
+  return membership;
+}
+
+/** What to offer. The API authorizes every call again; this only avoids offering what would be refused. */
+export function useCan(permission: string): boolean {
+  return useMembership().permissions.includes(permission);
+}
+
+export function SignedIn({ children, go }: { children: React.ReactNode; go: (path: `/${string}`) => void }) {
+  const cache = useQueryClient();
+  const membership = useQuery({
+    queryKey: ['membership'],
+    queryFn: () => unwrap(api().GET('/v1/merchant/membership')),
+  });
+  const [leaving, setLeaving] = useState(false);
+  const [stillIn, setStillIn] = useState(false);
+  const signedOut = membership.error instanceof ApiError && membership.error.status === 401;
+
+  // A session that may only set up the second factor: that is where it belongs.
+  const mustEnrol =
+    membership.error instanceof ApiError && membership.error.code === 'MFA_ENROLLMENT_REQUIRED';
+
+  useEffect(() => {
+    if (!signedOut && !mustEnrol) return;
+    cache.clear();
+    go(mustEnrol ? '/login/enrol' : '/login');
+  }, [signedOut, mustEnrol, cache, go]);
+
+  async function signOut() {
+    setLeaving(true);
+    setStillIn(false);
+    try {
+      await unwrap(api().POST('/v1/auth/logout'));
+    } catch (error) {
+      // 401: there is no session left to end. Anything else: the cookies may still open this business, perhaps on
+      // a shared machine, so the person must not be shown the sign-in page as if they had left.
+      if (!(error instanceof ApiError && error.status === 401)) {
+        setLeaving(false);
+        setStillIn(true);
+        return;
+      }
+    }
+    cache.clear();
+    go('/login');
+  }
+
+  if (membership.isPending || signedOut || mustEnrol) return <Loading what="your business" />;
+  if (membership.isError) return <Failure error={membership.error} retry={() => void membership.refetch()} />;
+
+  return (
+    <MembershipContext.Provider value={membership.data}>
+      <header className="bar">
+        <strong>{membership.data.merchant.name}</strong>
+        <span>{membership.data.kind}</span>
+        <nav aria-label="Sections">
+          <a href="/customers">Customers</a>
+          <a href="/collections">Collections</a>
+          <a href="/remittances">Remittances</a>
+        </nav>
+        <button type="button" onClick={signOut} disabled={leaving}>
+          Sign out
+        </button>
+      </header>
+      {stillIn ? (
+        <p className="state state-error" role="alert">
+          Sign-out did not complete: you may still be signed in on this machine. Press Sign out again, and do
+          not leave the machine until the sign-in page appears.
+        </p>
+      ) : null}
+      <main>{children}</main>
+    </MembershipContext.Provider>
+  );
+}

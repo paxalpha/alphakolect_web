@@ -1,0 +1,80 @@
+# The web app against the real API, a fresh PostgreSQL 16 and a local mail catcher, in a real browser. It uses the
+# repository's own local services (infrastructure/compose.yaml), the shape the one pilot machine runs.
+name: Web end to end
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Web end to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # CI-only values for containers that exist for this one job. All data is synthetic.
+      POSTGRES_PASSWORD: ci-only-superuser-password
+      DB_MIGRATOR_PASSWORD: ci-only-migrator-password
+      DB_APP_PASSWORD: ci-only-app-role-password
+      DB_WORKER_PASSWORD: ci-only-worker-role-password
+      DB_READONLY_PASSWORD: ci-only-readonly-password
+      API_ORIGIN: http://127.0.0.1:4000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Database and mail catcher
+        run: |
+          for name in POSTGRES_PASSWORD DB_MIGRATOR_PASSWORD DB_APP_PASSWORD DB_WORKER_PASSWORD DB_READONLY_PASSWORD; do
+            echo "$name=${!name}"
+          done > infrastructure/.env
+          docker compose -f infrastructure/compose.yaml up -d --wait
+
+      - name: Migrate the fresh database
+        run: |
+          DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:5436/alphakolect" \
+            pnpm --filter @alphakolect/db migrate:deploy
+
+      - run: pnpm build
+
+      - name: Start the API and the web app
+        run: |
+          pnpm --filter @alphakolect/api secrets:local
+          echo "WEB_ORIGINS=http://localhost:3000" >> apps/api/.env
+          mkdir -p logs
+          nohup pnpm --filter @alphakolect/api start > logs/api.log 2>&1 &
+          nohup pnpm --filter @alphakolect/web start > logs/web.log 2>&1 &
+          for url in http://127.0.0.1:4000/v1/health http://127.0.0.1:3000/login http://127.0.0.1:3000/v1/health; do
+            curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-all-errors --output /dev/null "$url"
+          done
+
+      - run: pnpm --filter @alphakolect/web exec playwright install --with-deps chromium
+
+      - run: pnpm --filter @alphakolect/web e2e
+
+      - name: Report and logs of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-e2e-${{ github.sha }}
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+            logs/
+          if-no-files-found: ignore

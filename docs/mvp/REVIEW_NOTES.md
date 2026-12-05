@@ -50,6 +50,23 @@ Built against the contract of `MERCHANT_MFA.md` §5 (PR #23). The forced paths n
 - **Not built:** optional set-up from a full session (needs the `password` body of the new contract).
 - **Not proven against a real API:** `main` never asks a business user for a second factor, so no end-to-end test reaches these screens. **When PR #23 merges**, owners must have a factor: `e2e/sign-in.spec.ts`, `e2e/journey.spec.ts` and `apps/web/demo` must enrol the owner (a TOTP computed in the test) before they pass again.
 
+## Increment 5: what must not happen, and the demonstration runbook
+
+| Checked, on the built app and API (`e2e/refusals.spec.ts`) | What it asserts |
+|---|---|
+| Balances after approval | after a cancellation and a hand-in of two collections, savings, waiting cash, each fee and the remittance totals on screen equal the API's, with expected figures written into the test |
+| Collection handed in twice | the same key, at once and again later, records one; the key with another amount is refused. The agent's side is the API: there is no agent screen |
+| Approval twice | a double press sends one request; a second tab and two simultaneous requests approve once |
+| Staff permissions | a role with only `merchant.customers.read`, then with `merchant.savings.read` added: what each screen offers, and `403` for changes sent past the screens |
+| Another business | its owner, on every journey screen and with this business's ids in addresses, queries and bodies, reads and changes nothing |
+| Ended session | an expired access token under an open confirmation saves nothing and repeats nothing; with every cookie gone, confirming and every journey address lead to sign-in |
+
+- **Found by writing these:** a refused approval vanished from the screen when the reload left nothing waiting (the second-tab case). Fixed in `remittance.tsx`; unit test in `journey-screens.test.tsx`.
+- **Not covered:** a branch-restricted staff member; the second-factor screens against a real API; browsers other than Chromium.
+- **Runbook:** `DEMO_RUNBOOK.md`, one machine, synthetic data. Written from the CI workflow; **not rehearsed by hand**.
+- **CI at `a31e145`:** **Web end to end passed** on its first run (run 47493665571), 11 tests. In CI run 47493665486 format, lint, the contract check, typecheck, the breaking-change check and the secret scan had passed; its tests were still running when the documents were pushed after it, which cancels it. The head after it carries the full run.
+- **Rate limits:** the end-to-end run now uses 8 of the 10 sign-ups an hour from one address. A further test that creates a business must reuse one.
+
 ## Known intermittent failure on `main`, not from this branch
 
 **P-25:** `apps/api/test/locks/transaction-classes.test.ts`, `TypeError: Cannot read properties of null (reading 'indexOf')` (`packages/db/test/support/lock-analysis.ts:452`), 2085 passed, 19 skipped, in run **47417774581** on `61a2e8c`. This branch changes neither file. Not re-run, test not changed.

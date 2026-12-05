@@ -270,6 +270,23 @@ describe('remittance', () => {
     expect(screen.queryByRole('button', { name: 'Confirm and approve' })).toBeNull();
   });
 
+  it('keeps the refusal in view when the reload shows nothing left to approve', async () => {
+    let approvedElsewhere = false;
+    const before = routes(() => {
+      approvedElsewhere = true;
+      return refuse(409, 'INVALID_LIFECYCLE_TRANSITION')();
+    });
+    show(<Remittances />, {
+      ...before,
+      'GET /v1/merchant/collections': () =>
+        approvedElsewhere ? page([])() : before['GET /v1/merchant/collections'](),
+    });
+    await review('1,500.50');
+    press('Confirm and approve');
+    expect(await screen.findByText('No collections are awaiting approval.')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toMatch(/changed in the meantime/);
+  });
+
   it('says that nothing was approved when the cash does not match', async () => {
     show(<Remittances />, routes(refuse(409, 'CASH_MISMATCH')));
     await review('1');

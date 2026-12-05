@@ -39,7 +39,19 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
   if (waiting.isPending) return <Loading what="collections awaiting approval" />;
   if (waiting.isError) return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
   const agents = [...new Set(waiting.data.items.map((item) => item.agentMembershipId))];
-  if (agents.length === 0) return <Empty>No collections are awaiting approval.</Empty>;
+  const refused = message ? (
+    <p className="state-error" role="alert">
+      {message}
+    </p>
+  ) : null;
+  // A refusal stays in view even when the reload shows nothing left: someone else may have approved these.
+  if (agents.length === 0)
+    return (
+      <>
+        {refused}
+        <Empty>No collections are awaiting approval.</Empty>
+      </>
+    );
   const selected = agents.includes(agent) ? agent : agents[0]!;
   const theirs = waiting.data.items.filter((item) => item.agentMembershipId === selected);
   const ids = theirs.map((item) => item.collectionId).filter((id) => chosen.has(id));
@@ -133,11 +145,7 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
           }}
         />
       </label>
-      {message ? (
-        <p className="state-error" role="alert">
-          {message}
-        </p>
-      ) : null}
+      {refused}
       {intent ? (
         <div role="group" aria-label="Confirm approval">
           <p>

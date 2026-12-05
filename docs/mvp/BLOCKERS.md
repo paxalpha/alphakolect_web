@@ -12,3 +12,14 @@
 | B6 | **No way to run it on a server**: no deployment files; session cookies need HTTPS; the API listens on every interface; the web's caller-address handling assumes no proxy | repository; `docs/mvp/RUNBOOK_WEB.md` | P15 (`feat/mvp-operations`), P13 (web), P9 (API host setting) | assigned |
 | B7 | **MFI users have no second factor** on `main`; the backend for it is not yet passing | PR #23, head `667e962` red | P12, `feat/mvp-merchant-mfa` | in progress |
 | B8 | An old intermittent test failure (P-25) turns unrelated runs red | PR #22 run 47417774581 | P14, `fix/p25-lock-analysis` | assigned |
+
+## Only the owner or project lead can clear these
+
+| Item | Needed |
+|---|---|
+| Server facts (never credentials): operating system, what already runs on it (**is the old app live there?**), free ports, a domain or sub-domain and who controls its DNS | before any deployment is designed in detail |
+| An SMTP account for sending email, entered on the server by the owner | B5 |
+| Written approval of the personal data recorded, who sees it, how long; the legal position | pilot gate G5 |
+| Disk encryption, named accounts, off-server backup location | gates G1, G2 |
+| An independent reviewer booked for the bulk review before real records | gate G8 |
+| Authorization for any deployment to the server, as a separate act | none has been given |

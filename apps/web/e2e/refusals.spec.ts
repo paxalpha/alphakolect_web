@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { call, section, signIn } from './support/browser';
+import { call, heading, section, signIn } from './support/browser';
 import { enrolledCustomer, listed, setUp } from './support/business';
 import { agentSession, seed, type Seeded } from './support/demo';
+import { API, mailedToken, person } from './support/synthetic';
 
 // What must not happen, on the built web app and API with synthetic data: a balance on screen that differs from the
 // server's, money counted twice, a staff member doing what they may not, one business reaching another's records, and
@@ -185,4 +186,90 @@ test('an approval pressed twice, from two tabs or sent twice at once happens onc
   expect(await remittances()).toHaveLength(count + 3);
   // 1584.00 and then 693.00, 792.00 and 891.00 after the 1% fee.
   expect(await savingsOf(saver.customerId)).toEqual({ savings: '396000', awaiting: '0' });
+});
+
+test('a staff member is offered, shown and allowed only what their role permits', async ({
+  browser,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const waiting = await record(saver.customerId, '50000');
+
+  const clerk = person('clerk');
+  const role = await call(owner, 'POST', '/v1/merchant/roles', { name: 'Clerk' });
+  expect(role.status).toBe(201);
+  const permissions = `/v1/merchant/roles/${(role.body as { roleId: string }).roleId}/permissions`;
+  const allow = async (...granted: string[]) =>
+    expect((await call(owner, 'PUT', permissions, { permissions: granted })).status).toBe(200);
+  await allow('merchant.customers.read');
+  const invited = await call(owner, 'POST', '/v1/merchant/invitations', {
+    email: clerk.email,
+    kind: 'staff',
+    roleId: (role.body as { roleId: string }).roleId,
+  });
+  expect(invited.status).toBe(201);
+  const joined = await request.post(`${API}/v1/auth/password/setup`, {
+    data: { token: await mailedToken(request, clerk.email, 'set-password'), password: clerk.password },
+  });
+  expect(joined.status()).toBe(204);
+
+  const theirs = await browser.newContext();
+  const page = await theirs.newPage();
+  await signIn(page, clerk, seeded.business);
+  const refused = page.getByRole('alert').filter({ hasText: 'not allowed' });
+
+  // Customers may be looked at, and nothing else.
+  await page.goto('/customers');
+  await expect(page.getByRole('link', { name: saver.name })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add a customer' })).toHaveCount(0);
+  await page.goto('/customers/new');
+  await expect(refused.first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save customer' })).toHaveCount(0);
+  await page.goto(`/customers/${saver.customerId}`);
+  await expect(heading(page, saver.name)).toBeVisible();
+  for (const name of ['Savings', 'Enrolment', 'Collections', 'Withdrawals and moves'])
+    await expect(section(page, name)).toHaveCount(0);
+  await page.goto('/collections');
+  await expect(refused.first()).toBeVisible();
+  await expect(page.getByRole('row')).toHaveCount(0);
+  await page.goto('/remittances');
+  await expect(refused.first()).toBeVisible();
+  await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
+  await expect(page.getByRole('row')).toHaveCount(0);
+
+  // May also read savings: sees them, and still can change nothing.
+  await allow('merchant.customers.read', 'merchant.savings.read');
+  await page.goto(`/customers/${saver.customerId}`);
+  await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 3,960.00');
+  await expect(section(page, 'Enrolment')).toHaveCount(0);
+  await expect(section(page, 'Collections').getByRole('row').filter({ hasText: 'NGN 500.00' })).toContainText(
+    'Awaiting approval',
+  );
+  await expect(page.getByRole('button', { name: 'Cancel entry' })).toHaveCount(0);
+  await page.goto('/remittances');
+  await expect(section(page, 'Past remittances').getByRole('row').first()).toBeVisible();
+  await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
+
+  // Whatever the screens offer, the server refuses.
+  const attempts = [
+    [
+      'POST',
+      '/v1/merchant/customers',
+      { branchId: ids.branchId, fullName: 'Synthetic Refused', phone: '+2348200000001' },
+    ],
+    ['PUT', `/v1/merchant/customers/${saver.customerId}/enrolment`, { packageId: ids.packageId }],
+    ['POST', `/v1/merchant/collections/${waiting}/cancellation`, { reason: 'Synthetic: refused' }],
+    [
+      'POST',
+      '/v1/merchant/remittances',
+      { agentMembershipId: ids.agentMembershipId, collectionIds: [waiting], cashMinor: '50000' },
+    ],
+    ['POST', '/v1/merchant/roles', { name: 'Synthetic refused' }],
+  ] as const;
+  for (const [method, path, body] of attempts) {
+    const answer = await call(page, method, path, body);
+    expect([path, answer.status]).toEqual([path, 403]);
+  }
+  await theirs.close();
+  expect(await statusOf(waiting)).toBe('recorded');
 });

@@ -118,7 +118,7 @@ The existing UI is the most valuable carried-over asset. Screens are ported **as
 | `backend/utils/doubleEntry.js` default accounts, `utils/transactionMapping.js` | Starting point for COA + posting rules (OPEN-8) | `docs/architecture/ledger-posting-rules.md` |
 | `backend/services/billingService.js` `PLAN_TIERS`, `local_edit/billingService*.js` | Pricing history & alternative designs | `docs/business/billing-notes.md` |
 | `collectionController.isFirstSaving`, cycle/counter logic | Fee/cycle semantics to test against BR-5/6 | tests in `savings` |
-| `backend/utils/transactPay.js` (payload encryption, endpoints) | TransactPay API knowledge | `apps/api/src/integrations/transactpay` (rewritten) + `docs/architecture/transactpay.md` |
+| `backend/utils/transactPay.js` (payload encryption, endpoints) | TransactPay API knowledge | `apps/api/src/integrations/payments` (built for TransactPay in P9, replaced by the Paystack adapter in P9 revision 8) |
 | `backend/swagger.js` + controller JSDoc | Endpoint catalogue for parity checking | parity checklist (§7, Phase 12) |
 | `interface/type.tsx` | Field names/labels used by UI | superseded by `packages/contracts` |
 | `nginx*.conf` variants, `ecosystem.config.js` | Record of old runtime | `docs/operations/legacy-runtime.md` |

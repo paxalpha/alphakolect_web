@@ -1,0 +1,14 @@
+# Pilot blockers register
+
+**For the project lead and the independent reviewer (bulk review).** Found by the parent session by reading `main` and the sprint branch on 5 December; each is a thing that would stop a real business using the product on 11 December. Nothing here is fixed until its row says so with a head and a green run.
+
+| ID | Blocker | Evidence | Owner lane and branch | State |
+|---|---|---|---|---|
+| B1 | **The API cannot start in production mode** without TransactPay keys: `NODE_ENV=production` requires `PAYMENT_PROVIDER=transactpay` | `apps/api/src/platform/config.ts` on `main` | P9, `feat/mvp-payments-off` | assigned |
+| B2 | **No business or staff member can be onboarded through the web**: the API's emails link to `/verify-email`, `/reset-password`, `/set-password`, `/accept-invitation`, and there is no sign-up or forgot-password page | `apps/api/src/modules/identity/emails.ts`; the web app's routes | P13, `feat/mvp-sprint` | assigned |
+| B3 | **Agents cannot record a collection**: it exists only as a script | `apps/web/demo/record-collection.mjs` | P13 | assigned |
+| B4 | **A business cannot set itself up**: packages, branches and invitations exist only in the seed script | `apps/web/demo/seed.mjs` | P13 | assigned |
+| B5 | **Email must really be delivered**: production requires an SMTP account and sender; verification and invitations depend on it | `config.ts` | **project lead / owner** (credentials are entered by them); P15 documents | open |
+| B6 | **No way to run it on a server**: no deployment files; session cookies need HTTPS; the API listens on every interface; the web's caller-address handling assumes no proxy | repository; `docs/mvp/RUNBOOK_WEB.md` | P15 (`feat/mvp-operations`), P13 (web), P9 (API host setting) | assigned |
+| B7 | **MFI users have no second factor** on `main`; the backend for it is not yet passing | PR #23, head `667e962` red | P12, `feat/mvp-merchant-mfa` | in progress |
+| B8 | An old intermittent test failure (P-25) turns unrelated runs red | PR #22 run 47417774581 | P14, `fix/p25-lock-analysis` | assigned |

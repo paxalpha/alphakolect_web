@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyse, loadCatalog, type Catalog, type FnClass, type FnRow } from '@alphakolect/db/lock-analysis';
 import { CLASSES, NESTED_WRITERS, SENSITIVE_READS } from '@alphakolect/db/lock-plan';
+import { connectionUrl, createTestDatabase, dropTestDatabase, migrateDeploy } from '@alphakolect/db/testing';
 import pg from 'pg';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -28,7 +29,14 @@ import {
 
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SCHEMAS = ['identity', 'tenancy', 'audit', 'util', 'ledger', 'customers'];
-const owner = new pg.Client({ connectionString: inject('ownerDatabaseUrl') });
+// P-25: the catalogue the classes are decided on is read from a database of its own. The shared run database is
+// written by the other test files while this one starts: they create and drop functions in the `audit` schema (the
+// failure injectors), and a function dropped while the catalogue is being read is listed without a definition. This
+// database is migrated exactly as the shared one is and no other file connects to it, so what is read is the
+// migrations' functions and nothing a test makes or removes. Parallelism is untouched, and every function the
+// migrations define is still analysed.
+let analysisDatabase: string | undefined;
+let owner: pg.Client;
 let catalog: Catalog;
 let rules: ClassRules;
 
@@ -74,11 +82,17 @@ function program(extra: Record<string, string> = {}) {
 }
 
 beforeAll(async () => {
+  analysisDatabase = await createTestDatabase();
+  migrateDeploy(analysisDatabase);
+  owner = new pg.Client({ connectionString: connectionUrl('migrator', analysisDatabase) });
   await owner.connect();
   catalog = await loadCatalog(owner, SCHEMAS);
   rules = rulesFor(catalog, CLASSES, SCHEMAS);
-}, 120_000);
-afterAll(() => owner.end());
+}, 240_000);
+afterAll(async () => {
+  await owner?.end();
+  if (analysisDatabase) await dropTestDatabase(analysisDatabase);
+});
 
 describe('the catalogue the classes are decided on (P-25)', () => {
   it('is not one that other test files change: a function made in the shared run database is not in it', async () => {

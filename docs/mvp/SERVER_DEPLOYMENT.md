@@ -148,7 +148,7 @@ The first administrator is created with the API's own script (`pnpm --filter @al
 sudo -u akpilot env PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH node infrastructure/ops/check-loopback.mjs --no-compose --ports 3000,14000,15436 --require 3000,14000,15436
 ```
 
-The compose file itself publishes only on `127.0.0.1`; run `ALPHAKOLECT_COMPOSE_FILE=infrastructure/server/compose.yaml node infrastructure/ops/check-loopback.mjs --ports 3000,14000,15436 --require 3000,14000,15436` to check that too. It must end "only this machine can reach the ports checked".
+The compose file itself publishes only on `127.0.0.1`; run `ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env ALPHAKOLECT_COMPOSE_FILE=infrastructure/server/compose.yaml node infrastructure/ops/check-loopback.mjs --ports 3000,14000,15436 --require 3000,14000,15436` to check that too. It must end "only this machine can reach the ports checked".
 
 ## 5. The proxy: add a site, change nothing else
 
@@ -203,7 +203,7 @@ From a browser at `https://PILOT_HOST/`: the sign-in page loads; signing in as t
 scp -p <you>@<server>:/var/backups/alphakolect-pilot/*.enc* /path/on/your/own/storage/
 ```
 
-Check each copy against its `.sha256`. The decryption key (`backup.key`) is kept in the lead's password manager, never beside the copies. Restore and its rehearsal are in `OPERATIONS_RUNBOOK.md` section 1; on this server run the scripts with `ALPHAKOLECT_COMPOSE_FILE=/opt/alphakolect-pilot/current/infrastructure/server/compose.yaml` and `ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key`. **Rehearse a restore before the first real record.** Nothing alerts anyone when the timer fails: look at `systemctl list-timers alphakolect-pilot-backup.timer` and the newest file every working day.
+Check each copy against its `.sha256`. The decryption key (`backup.key`) is kept in the lead's password manager, never beside the copies. Restore and its rehearsal are in `OPERATIONS_RUNBOOK.md` section 1; on this server run the scripts with `ALPHAKOLECT_COMPOSE_FILE=/opt/alphakolect-pilot/current/infrastructure/server/compose.yaml` `ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env` and `ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key`. **Rehearse a restore before the first real record.** Nothing alerts anyone when the timer fails: look at `systemctl list-timers alphakolect-pilot-backup.timer` and the newest file every working day.
 
 ## 9. Taking the pilot away: only our pieces
 

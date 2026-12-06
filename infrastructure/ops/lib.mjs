@@ -54,8 +54,13 @@ export function required(found, name) {
   return found[name];
 }
 
+/** The server's compose file takes its passwords from a file kept outside the repository. */
+const ENV_FILE = process.env.ALPHAKOLECT_COMPOSE_ENV_FILE
+  ? ['--env-file', resolve(process.env.ALPHAKOLECT_COMPOSE_ENV_FILE)]
+  : [];
+
 export function compose(args) {
-  const result = spawnSync('docker', ['compose', '-f', COMPOSE_FILE, ...args], {
+  const result = spawnSync('docker', ['compose', ...ENV_FILE, '-f', COMPOSE_FILE, ...args], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });

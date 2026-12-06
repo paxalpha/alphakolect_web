@@ -234,3 +234,20 @@ describe('the other email pages', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/cannot be accepted/);
   });
 });
+
+describe('a newer link in the same tab', () => {
+  it('replaces the older one, because only the fragment changed and the page was not loaded again', async () => {
+    server.routes['POST /v1/auth/email/verify'] = done(204);
+    opened('/verify-email#token=first');
+    render(<ConfirmEmail />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm my email address' }));
+    await screen.findByText('Your email address is confirmed.');
+
+    opened('/verify-email#token=second');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm my email address' }));
+    await vi.waitFor(() => expect(bodies('POST /v1/auth/email/verify')).toHaveLength(2));
+    expect(bodies('POST /v1/auth/email/verify')).toEqual([{ token: 'first' }, { token: 'second' }]);
+    expect(window.location.hash).toBe('');
+  });
+});

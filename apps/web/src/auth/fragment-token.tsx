@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Loading } from '../ui/states';
 
 // The single-use token in the link of an email. It arrives in the address's fragment, which the browser never sends
@@ -17,14 +17,20 @@ type Reading = { state: 'reading' } | { state: 'missing' } | { state: 'found'; t
 export function useFragmentToken(): Reading {
   const [reading, setReading] = useState<Reading>({ state: 'reading' });
   useEffect(() => {
-    const token = tokenIn(window.location.hash);
-    if (token) {
-      setReading({ state: 'found', token });
-      window.history.replaceState(null, '', window.location.pathname);
-    } else {
-      // A second run of this effect (development re-mounting) finds the address already cleaned: keep the token.
-      setReading((before) => (before.state === 'found' ? before : { state: 'missing' }));
-    }
+    const take = () => {
+      const token = tokenIn(window.location.hash);
+      if (token) {
+        setReading({ state: 'found', token });
+        window.history.replaceState(null, '', window.location.pathname);
+      } else {
+        // A second run of this effect (development re-mounting) finds the address already cleaned: keep the token.
+        setReading((before) => (before.state === 'found' ? before : { state: 'missing' }));
+      }
+    };
+    take();
+    // A newer link opened in the same tab changes only the fragment, and the page is not loaded again.
+    window.addEventListener('hashchange', take);
+    return () => window.removeEventListener('hashchange', take);
   }, []);
   return reading;
 }
@@ -40,5 +46,6 @@ export function TokenGate({ children }: { children: (token: string) => React.Rea
         <a href="/login">Back to sign in</a>
       </p>
     );
-  return <>{children(reading.token)}</>;
+  // A new token is a new page: nothing a form of the old one held carries over.
+  return <Fragment key={reading.token}>{children(reading.token)}</Fragment>;
 }

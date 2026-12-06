@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { call, enterSignIn, heading } from './support/browser';
-import { API, mailedToken, newBusiness } from './support/synthetic';
+import { mailedToken, newBusiness } from './support/synthetic';
 
 test('an owner signs in, sees only their business, keeps no token, renews and signs out', async ({
   page,
@@ -66,10 +66,11 @@ test('a person with two businesses chooses one before any session exists', async
   expect(invited.status).toBe(201);
   await other.close();
   const token = await mailedToken(request, first.email, 'accept-invitation');
-  const accepted = await request.post(`${API}/v1/auth/invitations/accept`, {
-    data: { token, email: first.email, password: first.password },
-  });
-  expect(accepted.status()).toBe(204);
+  await page.goto(`/accept-invitation#token=${token}`);
+  await page.getByLabel('Your email address').fill(first.email);
+  await page.getByLabel('Your password').fill(first.password);
+  await page.getByRole('button', { name: 'Join the business' }).click();
+  await expect(page.getByRole('status')).toContainText('You have joined the business');
 
   await enterSignIn(page, first);
   await expect(page).toHaveURL(/\/login\/select$/);

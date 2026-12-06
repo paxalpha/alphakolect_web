@@ -285,3 +285,11 @@ way to settle the mechanism.
 
 **P-25 (count):** **no new occurrence found.** I searched the failed logs of the CI runs that failed or were re-run since 30 November 01:30 UTC (`47022893643`, `47020929131`, `47020839987`, `47020065532`, `47019929781`, `47019141939`) for `lock-analysis.ts`: none mention it. **The count stays at 3.** (CI runs since 28 November are now 154; the three occurrences are unchanged, and a logged failure that has expired or a run I did not list would be missed.) P-25 stays open.
 
+
+### P-25 occurrence 4 and the fix attempt (5 December 2026)
+
+**Occurrence 4:** PR #22 (`feat/mvp-sprint`), run `47417774581`, attempt 1, head `61a2e8ca67011a0f156b49c7fe35ea3fa38dd389`: the same `TypeError` at `lock-analysis.ts:452` (`occurrence-4.txt`). **The count is now 4 occurrences on three PRs** (#16 twice, #15, #22). I did not re-count the runs.
+
+**The fix attempt** is draft PR #24 (`fix/p25-lock-analysis`, from `main`), at the parent's order: diagnostics naming the function; a deterministic reproduction; classification from evidence; the fix at the cause; a regression test that fails before and passes after. The runs and what each shows are in `docs/validation/evidence/p25-fix/RESULTS.md`. In short: a function dropped between the catalogue's listing and the definition lookup is listed without a definition (reproduced without timing); a read that overlaps a drop failed in 226 of 400 reads on a warm connection and 188 of 400 on a new one, so my cold-connection hypothesis is **rejected**; the analysis now reads a database of its own; the regression test failed before (runs `47493864957`, `47697956485`) and passed after (run `47698538402`, all jobs green).
+
+**Status: the cause is classified (fixture: other test files change the shared database the analysis read) from the mechanism, the experiment and the schedule overlap; no failing run has named the function, and no clean period has been measured. P-25 stays OPEN** until the independent reviewer reads PR #24 and a counted clean period follows its merge. A passing run closes nothing.

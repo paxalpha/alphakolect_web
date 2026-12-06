@@ -27,3 +27,16 @@ Secret scan failed on two fingerprints from the P9 branch (the scan reads every 
 All 47 existing database files passed. The two failures were in the new suite, and the first was a real gap: a table constraint (`sessions_enrollment_scope_is_platform`, P3) allowed an enrolment-only session for the platform only. The migration replaces it with `sessions_enrollment_scope_is_web` (platform and merchant).
 
 **Reviewer, please look:** one existing assertion in `identity-schema.test.ts` stated that rule. It now asserts that an **agent** enrolment-only session is refused. This is the only existing assertion changed on this branch, and it changes because the rule itself was changed by decision.
+
+## 6. API suites adapted to the rule (runs 47493291597 and 47698531750)
+
+Existing API suites failed because fixtures sign owners and administrators in, which now takes a second factor. Nothing was switched off. The fixtures enrol through the product's own repository path (`support/second-factor.ts`, `enrolSecondFactor`), and a new helper `completeSecondStep` answers the challenge over HTTP with a recovery code of that factor.
+
+**Reviewer, please look at each place an existing assertion or expectation list changed:**
+
+- `identity/sessions-api.test.ts`: the "merchant owner signs in" test now asserts the two steps: the password step answers `mfa_required` with only the challenge cookie and the audit stage `mfa_required`; the second step carries every former assertion (cookies, max-age, body, no secrets, the `auth.mfa_verify` event, the session read). A new test covers the owner with no factor (enrolment-only session). The refresh and logout tests used full sessions and still do (they would otherwise have passed silently with an enrolment session).
+- `identity/passwords-api.test.ts`: reset and change tests keep their full sessions through both steps.
+- `identity/agent-auth-api.test.ts` and `tenancy/invitations-api.test.ts`: the web refresh token and the owner session come from the second step.
+- `tenancy/isolation-matrix.test.ts`: the new self endpoint has a sample body; **the list of non-permission merchant endpoints gained `beginTotpEnrollmentWithPassword`** (self class: touches only the caller's identity); because every fixture caller is already enrolled, the matrix expects exactly `409 MFA_ALREADY_ENROLLED` from it, plus an unchanged tenant snapshot. The endpoint is not moved out of the matrix.
+- `audit/coverage.test.ts`: the `auth.login/success` merchant case now uses a member with no factor who needs none (a full session at the password step); a new case covers the owner's challenge; owner fixtures for refresh and logout sign in through both steps.
+- `identity/no-secrets-sweep.test.ts` (**D9 and secrets sweeps, none weakened**): the owner journey now includes enrolment (its secret and recovery codes are collected and allowed in exactly those two answers, like the platform's), the second step on every later sign-in, and business selection with the challenge. One expectation widened: the "unexpected failure" filter also tolerates the label "second step required" (the 403 that selection answers for an enrolled account). The D9 journey signs in in two steps, and its injected database failure moved to the second step, where the session insert now happens; the leak checks are unchanged.

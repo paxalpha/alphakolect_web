@@ -9,6 +9,7 @@ import { totpCode, totpStep } from '../../src/modules/identity/totp.js';
 import { createDb } from '../../src/platform/db.js';
 import { createLogger } from '../../src/platform/logger.js';
 import { createTestApp, TEST_WEB_APP_URL, TEST_WEB_ORIGIN } from '../support/app.js';
+import { enrolSecondFactor } from '../support/second-factor.js';
 
 // P3 exit criteria 3 and 11, end to end: every identity journey runs through the real app (real logger with
 // its redaction, at trace level) and database while every secret it creates is collected. Then:
@@ -94,6 +95,48 @@ describe('no secret leaves through a response, a log line or the audit log (exit
     const [p1, p2, p3] = ['first long passphrase', 'second long passphrase', 'third long passphrase'];
     keep(p1, p2, p3, 'wrong long passphrase');
 
+    // Owners and administrators of a business need a second factor (docs/mvp/MERCHANT_MFA.md): the first sign-in is an
+    // enrolment-only session, enrolment is shown once (its secret and recovery codes may appear in those two answers
+    // only), and every later sign-in is two steps. Each secret that appears is collected like any other.
+    type Factor = { secret: Buffer; recoveryCodes: string[]; used: number };
+    async function enrolMerchantFactor(
+      label: string,
+      address: string,
+      password: string,
+      jar: Jar,
+    ): Promise<Factor> {
+      await send(`${label} login (enrolment)`, 'post', '/v1/auth/login', {
+        body: { email: address, password, audience: 'merchant' },
+        jar,
+      });
+      const begin = await send(`${label} begin TOTP enrolment`, 'post', '/v1/auth/mfa/totp/enrollment', {
+        jar,
+      });
+      const totpSecret = begin.body.secret as string;
+      keep(totpSecret, begin.body.otpauthUri);
+      exchanges.at(-1)!.mayShow = [totpSecret, begin.body.otpauthUri];
+      const secret = base32Decode(totpSecret);
+      const enrolCode = totpCode(secret, totpStep());
+      keep(enrolCode);
+      const confirm = await send(`${label} confirm TOTP enrolment`, 'post', '/v1/auth/mfa/totp/confirm', {
+        body: { code: enrolCode },
+        jar,
+      });
+      const recoveryCodes = confirm.body.recoveryCodes as string[];
+      keep(...recoveryCodes);
+      exchanges.at(-1)!.mayShow = recoveryCodes;
+      return { secret, recoveryCodes, used: 0 };
+    }
+    /** The second sign-in step with one of the account's recovery codes; the jar receives the full session. */
+    async function secondStep(label: string, factor: Factor, challenge: Jar, jar: Jar) {
+      jar[MFA_CHALLENGE_COOKIE] = challenge[MFA_CHALLENGE_COOKIE];
+      const res = await send(`MFA verify ${label}`, 'post', '/v1/auth/mfa/verify', {
+        body: { recoveryCode: factor.recoveryCodes[factor.used++] },
+        jar,
+      });
+      return res;
+    }
+
     // merchant owner: signup → verify → login → refresh → change → forgot → reset → login → logout
     const owner = `sweep-${randomBytes(5).toString('hex')}@example.test`;
     const jar: Jar = {};
@@ -107,10 +150,7 @@ describe('no secret leaves through a response, a log line or the audit log (exit
     await send('login, wrong password', 'post', '/v1/auth/login', {
       body: { email: owner, password: 'wrong long passphrase', audience: 'merchant' },
     });
-    await send('login', 'post', '/v1/auth/login', {
-      body: { email: owner, password: p1, audience: 'merchant' },
-      jar,
-    });
+    const ownerFactor = await enrolMerchantFactor('owner', owner, p1, jar);
     await send('session', 'get', '/v1/auth/session', { jar });
     await send('refresh', 'post', '/v1/auth/refresh', { jar });
     await send('refresh, invalid', 'post', '/v1/auth/refresh', {
@@ -127,11 +167,13 @@ describe('no secret leaves through a response, a log line or the audit log (exit
     await send('reset', 'post', '/v1/auth/password/reset', {
       body: { token: await linkToken(owner, 'password_reset'), password: p3 },
     });
-    const again: Jar = {};
+    const challenge: Jar = {};
     await send('login again', 'post', '/v1/auth/login', {
       body: { email: owner, password: p3, audience: 'merchant' },
-      jar: again,
+      jar: challenge,
     });
+    const again: Jar = {};
+    await secondStep('(login again)', ownerFactor, challenge, again);
     await send('logout', 'post', '/v1/auth/logout', { jar: again });
 
     // super admin: bootstrap → setup → login (enrolment) → enrol → login → MFA verify (TOTP, then recovery code)
@@ -223,17 +265,35 @@ describe('no secret leaves through a response, a log line or the audit log (exit
     const listed = await send('list login memberships', 'get', '/v1/auth/login/memberships', {
       jar: { [SELECTION_CHALLENGE_COOKIE]: selecting[SELECTION_CHALLENGE_COOKIE] },
     });
+    type Choice = { selectionId: string; merchantName: string };
+    const choices = listed.body.memberships as Choice[];
+    // The staff membership needs no second factor: a full session.
     await send('select login membership', 'post', '/v1/auth/login/select', {
-      body: { selectionId: listed.body.memberships[0].selectionId },
+      body: { selectionId: choices.find((m) => m.merchantName === 'Sweep Two Ltd')!.selectionId },
       jar: { [SELECTION_CHALLENGE_COOKIE]: selecting[SELECTION_CHALLENGE_COOKIE] },
     });
+    // The owner's own business does: the choice answers 403 with a challenge cookie, and the code opens the session.
+    const reselecting: Jar = {};
+    await send('login (membership selection required, again)', 'post', '/v1/auth/login', {
+      body: { email: owner, password: p3, audience: 'merchant' },
+      jar: reselecting,
+    });
+    const relisted = await send('list login memberships (again)', 'get', '/v1/auth/login/memberships', {
+      jar: { [SELECTION_CHALLENGE_COOKIE]: reselecting[SELECTION_CHALLENGE_COOKIE] },
+    });
+    const wanted: Jar = { [SELECTION_CHALLENGE_COOKIE]: reselecting[SELECTION_CHALLENGE_COOKIE] };
+    await send('select login membership, second step required', 'post', '/v1/auth/login/select', {
+      body: {
+        selectionId: (relisted.body.memberships as Choice[]).find((m) => m.merchantName !== 'Sweep Two Ltd')!
+          .selectionId,
+      },
+      jar: wanted,
+    });
+    await secondStep('(select)', ownerFactor, wanted, {});
 
     // P4.6 — invitations: a new person (setup link) and an existing account (invitation link + password)
     const ownerJar: Jar = {};
-    await send('login (second business owner)', 'post', '/v1/auth/login', {
-      body: { email: secondOwner, password: p1, audience: 'merchant' },
-      jar: ownerJar,
-    });
+    await enrolMerchantFactor('second business owner', secondOwner, p1, ownerJar);
     const newcomer = `sweep-new-${randomBytes(5).toString('hex')}@example.test`;
     await send('invite a new person', 'post', '/v1/merchant/invitations', {
       body: { email: newcomer, kind: 'agent' },
@@ -279,7 +339,8 @@ describe('no secret leaves through a response, a log line or the audit log (exit
 
     // the journeys themselves worked (so the sweep below saw real secrets)
     const failedUnexpectedly = exchanges.filter(
-      (e) => e.res.status >= 400 && !/wrong|invalid|selection required|reused/.test(e.label),
+      (e) =>
+        e.res.status >= 400 && !/wrong|invalid|selection required|second step required|reused/.test(e.label),
     );
     expect(
       failedUnexpectedly.map((e) => `${e.label}: ${e.res.status} ${JSON.stringify(e.res.body)}`),
@@ -410,8 +471,25 @@ describe('no IP address or user agent reaches a log line, a response or a stored
       served.email.to(who).find((m) => m.template === 'email_verification')!.text,
     )![1]!;
     await keepRes(headed(request(served.app).post('/v1/auth/email/verify')).send({ token }));
-    const login = await keepRes(
+    // An owner signs in in two steps (docs/mvp/MERCHANT_MFA.md): the password, then a code of the factor the
+    // fixture gave the account through the product's own path.
+    const [whoRow] = await migrator.query<{ id: string }>(
+      `SELECT id FROM identity.identities WHERE email = $1`,
+      [who],
+    );
+    const factor = await enrolSecondFactor(served.auth.identity, whoRow!.id);
+    const challengeOf = (res: request.Response) =>
+      ((res.headers['set-cookie'] as unknown as string[]) ?? [])
+        .map((c) => c.split(';')[0]!)
+        .find((c) => c.startsWith(`${MFA_CHALLENGE_COOKIE}=`))!;
+    const first = await keepRes(
       headed(request(served.app).post('/v1/auth/login')).send({ email: who, password, audience: 'merchant' }),
+    );
+    expect(first.body).toEqual({ status: 'mfa_required' });
+    const login = await keepRes(
+      headed(request(served.app).post('/v1/auth/mfa/verify'))
+        .set('Cookie', challengeOf(first))
+        .send({ recoveryCode: factor.recoveryCodes[0] }),
     );
     expect(login.status, JSON.stringify(login.body)).toBe(200);
     const access = ((login.headers['set-cookie'] as unknown as string[]) ?? [])
@@ -447,12 +525,19 @@ describe('no IP address or user agent reaches a log line, a response or a stored
       await migrator.query(
         `CREATE TRIGGER d9_fail BEFORE INSERT ON identity.sessions FOR EACH ROW EXECUTE FUNCTION ${failSchema}.fail()`,
       );
-      const failed = await keepRes(
+      // The session insert is what fails; an account with a second factor makes it at the second step.
+      const failingFirst = await keepRes(
         headed(request(served.app).post('/v1/auth/login'), v.failingIp, v.failingAgent).send({
           email: who,
           password,
           audience: 'merchant',
         }),
+      );
+      expect(failingFirst.body).toEqual({ status: 'mfa_required' });
+      const failed = await keepRes(
+        headed(request(served.app).post('/v1/auth/mfa/verify'), v.failingIp, v.failingAgent)
+          .set('Cookie', challengeOf(failingFirst))
+          .send({ recoveryCode: factor.recoveryCodes[1] }),
       );
       expect(failed.status).toBe(500);
     } finally {

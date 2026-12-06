@@ -845,3 +845,24 @@ The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pi
 
 **Required before any deposit, including D2c [R]:** (1) ask Paystack which mode applies to this account and how manual payout is requested (the one new question the parent noted); (2) the **owner and reviewer choose the mode** (`docs/business/P9_OWNER_SETTLEMENT_MODE.md`, unanswered; custody counsel is part of it); (3) the choice is written into the configuration and the plan. **P9 builds only for mode M.** Mode S needs a settlement setting (for example `PAYSTACK_SETTLEMENT_MODE`), a reconciliation that does not read the balance, and a bank-side source: a redesign, not a switch. **Until the mode is chosen, a live deposit would produce reconciliation findings the team could not trust.**
 
+### 24.2 A phone number, validation and API-only creation
+
+**What Paystack said.** To create an account the customer's **full name, phone number and email address** are required; for our category the customer **must be validated**; accounts are created **through the API only**. Whose identity validates a business or cooperative, and the API fields, are **not answered**.
+
+**What the adapter does [V].** `createVirtualAccount` looks the customer up by an alias email on our own domain, creates it with `email`, `first_name` (the business or owner name, cut to 60) and `last_name` (a fixed word), **no phone**, then creates the account with the customer's code and `preferred_bank`: two synchronous steps, no validation fields.
+
+**What it and the customer record would need (behind the owner's unanswered form `docs/business/P9_OWNER_DVA_CUSTOMER_DETAILS.md`):**
+
+| Need | Today |
+|---|---|
+| The owner's decision to collect a phone, and what else, and why | **unanswered**; nothing is collected, and no mailbox of a person is used |
+| A **person's** full name, phone and a real email for each account (the person validated: the business owner per the form's suggestion, or another) | none held for this purpose; the adapter uses a placeholder surname and our own domain's alias |
+| Validation fields if Paystack requires them (a BVN, an account number and bank code), only after its written answer | none; **no identity form is designed** (P9-30) |
+| A different flow: validation then assignment, **asynchronous** (the research §2: the result arrives by notification) | the adapter is synchronous and parses only the deposit notification; events for validation and assignment are not read |
+| States for a wallet that is waiting for validation, or whose validation failed, and what the business is shown | a wallet is `provisioning`, `active`, `failed` or `closed`; no validation state |
+| Where the details live: separate from wallets, encrypted at rest, with retention and consent | not designed; the privacy decision is the owner's |
+| The worker's sweep requests an account only for a business with the details complete and validated | it asks for every active business when creation is on |
+| Tests: the creation request with the phone, the asynchronous result, a failed validation, no value in a log | none |
+
+**Wallet creation stays off** (P9-23); nothing above is built until Paystack answers and the owner answers.
+

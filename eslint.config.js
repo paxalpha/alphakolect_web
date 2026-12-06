@@ -98,8 +98,8 @@ const web = [
     },
   },
   {
-    // The one place that hands requests to the network.
-    files: ['apps/web/src/api/client.ts'],
+    // The two places that hand requests to the network: the cookie client, and the agent screens' bearer client.
+    files: ['apps/web/src/api/client.ts', 'apps/web/src/agent/agent-client.ts'],
     rules: { 'no-restricted-syntax': 'off' },
   },
 ];

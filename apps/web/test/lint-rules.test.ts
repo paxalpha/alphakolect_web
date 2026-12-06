@@ -29,6 +29,12 @@ describe('the web rules of the lint configuration fire (F3)', () => {
     30_000,
   );
 
+  it('lets the agent client, and no other agent file, call fetch', async () => {
+    const call = "export const a = () => fetch('/x');";
+    expect(await messages(call, 'apps/web/src/agent/agent-client.ts')).toBe('');
+    expect(await messages(call, 'apps/web/src/agent/desk.tsx')).toMatch(/generated API client/);
+  }, 30_000);
+
   it('leaves ordinary code alone', async () => {
     expect(await messages('export const a = 1;')).toBe('');
   }, 30_000);

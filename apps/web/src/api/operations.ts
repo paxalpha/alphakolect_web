@@ -33,6 +33,18 @@ export const OPERATIONS = [
   ['post', '/v1/merchant/remittances', 'createRemittance'],
 ] as const;
 
+/**
+ * The agent's screens (src/agent, B3 of the blockers register), which hold a bearer token in memory. They call these and
+ * nothing else of the agent audience; test/operations.test.ts keeps them in that folder.
+ */
+export const AGENT_OPERATIONS = [
+  ['post', '/v1/auth/agent/login', 'agentLogin'],
+  ['get', '/v1/agent/membership', 'getAgentMembership'],
+  ['get', '/v1/agent/customers', 'listAgentCustomers'],
+  ['get', '/v1/agent/collections', 'listAgentCollections'],
+  ['post', '/v1/agent/collections', 'recordCollection'],
+] as const;
+
 /** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */
 export const DENIED_PREFIXES = [
   '/v1/agent/',

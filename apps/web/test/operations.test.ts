@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { DENIED_PREFIXES, OPERATIONS } from '../src/api/operations';
+import { AGENT_OPERATIONS, DENIED_PREFIXES, OPERATIONS } from '../src/api/operations';
 
 const spec = JSON.parse(
   readFileSync(new URL('../../../packages/contracts/openapi/v1.json', import.meta.url), 'utf8'),
@@ -18,12 +18,15 @@ const sources = files(SOURCE)
   .map((file) => [file, readFileSync(file, 'utf8')] as const);
 
 describe('the operations the web may call', () => {
-  it.each(OPERATIONS)('%s %s exists in the contract as %s', (method, path, operationId) => {
-    expect(spec.paths[path]?.[method]?.operationId).toBe(operationId);
-  });
+  it.each([...OPERATIONS, ...AGENT_OPERATIONS])(
+    '%s %s exists in the contract as %s',
+    (method, path, operationId) => {
+      expect(spec.paths[path]?.[method]?.operationId).toBe(operationId);
+    },
+  );
 
   it('lists every path the source calls', () => {
-    const listed = new Set(OPERATIONS.map(([method, path]) => `${method} ${path}`));
+    const listed = new Set([...OPERATIONS, ...AGENT_OPERATIONS].map(([method, path]) => `${method} ${path}`));
     const called = sources.flatMap(([, text]) =>
       [...text.matchAll(/\.(GET|POST|PUT|PATCH|DELETE)\(\s*'([^']+)'/g)].map(
         (match) => `${match[1]!.toLowerCase()} ${match[2]}`,
@@ -34,12 +37,67 @@ describe('the operations the web may call', () => {
   });
 
   it('never mentions another audience, a webhook or a switched-off capability', () => {
+    // The agent's own screens are the one place the agent audience is named (below).
+    const allowed = (file: string, prefix: string) => inAgentFolder(file) && AGENT_PREFIXES.includes(prefix);
     const found = sources.flatMap(([file, text]) =>
-      DENIED_PREFIXES.filter((prefix) => text.includes(prefix)).map((prefix) => `${file}: ${prefix}`),
+      DENIED_PREFIXES.filter((prefix) => text.includes(prefix) && !allowed(file, prefix)).map(
+        (prefix) => `${file}: ${prefix}`,
+      ),
     );
     expect(found).toEqual([]);
     expect(
       OPERATIONS.filter(([, path]) => DENIED_PREFIXES.some((prefix) => path.startsWith(prefix))),
     ).toEqual([]);
+  });
+});
+
+// The agent screens hold a bearer token in the page's memory, which no other screen may do.
+const AGENT_PREFIXES: readonly string[] = ['/v1/agent/', '/v1/auth/agent/'];
+const inAgentFolder = (file: string) => file.startsWith(join(SOURCE, 'agent'));
+
+describe('the agent screens, which are the only ones that send a bearer token', () => {
+  it('are the only source that names an agent operation', () => {
+    const naming = sources
+      .filter(([, text]) => AGENT_PREFIXES.some((prefix) => text.includes(prefix)))
+      .map(([file]) => file);
+    expect(naming.length).toBeGreaterThan(0);
+    expect(naming.filter((file) => !inAgentFolder(file))).toEqual([]);
+  });
+
+  it('call only the agent operations that are listed', () => {
+    const called = sources
+      .filter(([file]) => inAgentFolder(file))
+      .flatMap(([, text]) => [...text.matchAll(/'(\/v1\/[^']+)'/g)].map((match) => match[1]!));
+    const allowed = new Set([...AGENT_OPERATIONS.map(([, path]) => path), '/v1/auth/logout']);
+    expect(called.filter((path) => !allowed.has(path))).toEqual([]);
+  });
+
+  it('send the Authorization header from one file only', () => {
+    const naming = sources
+      .filter(([, text]) => /['"`]Authorization['"`]/.test(text))
+      .map(([file]) =>
+        file
+          .slice(SOURCE.length + 1)
+          .split(sep)
+          .join('/'),
+      );
+    expect(naming).toEqual(['agent/agent-client.ts']);
+  });
+
+  it('never use the cookie client, and the rest of the app never imports them', () => {
+    const imports = (text: string) => [...text.matchAll(/from '([^']+)'/g)].map((match) => match[1]!);
+    for (const [file, text] of sources) {
+      const from = imports(text);
+      if (inAgentFolder(file))
+        expect(
+          from.filter((path) => /\/api\/client$/.test(path)),
+          file,
+        ).toEqual([]);
+      else if (!file.includes(join(SOURCE, 'app', 'agent')))
+        expect(
+          from.filter((path) => /\/agent\//.test(path)),
+          file,
+        ).toEqual([]);
+    }
   });
 });

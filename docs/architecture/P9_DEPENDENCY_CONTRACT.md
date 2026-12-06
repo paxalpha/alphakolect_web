@@ -820,3 +820,28 @@ The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pi
 | `request_customer_wallets`, `template_accounts` | no runtime caller; internal helper | not operations | n/a | none |
 
 **This closes the gap recorded as F-10 only on paper**: the classification is proposed, nothing enforces it, and F-10 is not part of the authorized code.
+
+
+## 24. What Paystack's 6 December reply changes in this contract
+
+**Source:** `docs/business/P9_PAYSTACK_CORRESPONDENCE_STATUS.md` (the reply is **support's answer, not a compliance approval**; custody, the multi-business model, the identity of a business or cooperative, fee incidence and VAT are **unanswered**). **Condition 3 stays unmet. Nothing here is built, authorized or decided; wallets, deposits, payouts and any collection of identity details stay off.** Tags: **[V]** read in the code at this head; **[A]** an assumption.
+
+### 24.1 Settlement mode: decided and known before any deposit
+
+**What Paystack said.** Settlement is automatic, T+1. **By default all funds, fees included, are swept to the payout bank account**; only a requested **manual-payout** setting keeps funds in the **Paystack Balance** (withdrawable at will, still T+1 from collection).
+
+**Why it matters.** Everything P9 designed assumes **one pooled Paystack Balance** that deposits enter and payouts leave: the reconciler (`worker-tasks.ts` reads `provider.getBalance()` and compares it with the sum of every wallet's 1100 [V]), the settled-share design (§14, A and ΣS + U + T = A), the payout path (a transfer is made from the balance, P9-22) and the custody questions. **By default that balance does not exist for deposits.**
+
+| | **Mode M: manual payout (funds stay in the Paystack Balance)** | **Mode S: default (funds swept to AlphaKolect's bank account)** |
+|---|---|---|
+| Where deposited money sits | the Paystack Balance, one pool, after T+1 | AlphaKolect's own bank account, after T+1; **never in a Paystack Balance** |
+| **A**, the provider's available balance (§14.1) | the pool: as designed. Whether it includes a deposit at once or at settlement is still unproven (condition 4) | **not the deposit pool**: the balance would not rise with deposits. **A is the wrong source** |
+| What the reconciler does today [V] | compares A with Σ1100: as designed | **would record a difference for every deposit, for ever**, because A never rises: noise that hides a real shortfall |
+| The reconciliation source | Paystack's balance (+ pending, §19) | **settlement and payout records from Paystack, and the credits on the payout bank account**: a bank-side source this design does not read and has no adapter for |
+| Settled share S (§14.3) | marked by a settlement report line or the pool (sources 2, 3) | marked by the sweep (the report line or the bank credit); source 3 (the balance) cannot be used |
+| Payouts through Paystack (P9-22) | a transfer from the balance: possible once fees and stamp duty are posted (P10) | **the balance holds nothing to transfer**: payouts through Paystack are not possible from deposits; any payout is a bank payment outside this system |
+| Who holds the money in between | Paystack (a custody question for Paystack and a lawyer, condition 11) | AlphaKolect, in its own bank account (a different custody and regulatory position, **not assessed**) |
+| What P9 supports **today** | the design above, unbuilt where marked | **nothing**: no setting, no reconciliation source, no bank statement reader |
+
+**Required before any deposit, including D2c [R]:** (1) ask Paystack which mode applies to this account and how manual payout is requested (the one new question the parent noted); (2) the **owner and reviewer choose the mode** (`docs/business/P9_OWNER_SETTLEMENT_MODE.md`, unanswered; custody counsel is part of it); (3) the choice is written into the configuration and the plan. **P9 builds only for mode M.** Mode S needs a settlement setting (for example `PAYSTACK_SETTLEMENT_MODE`), a reconciliation that does not read the balance, and a bank-side source: a redesign, not a switch. **Until the mode is chosen, a live deposit would produce reconciliation findings the team could not trust.**
+

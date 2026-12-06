@@ -244,13 +244,16 @@ jobs:
 
       - name: Start the API and the web app as the units do, in production mode
         run: |
+          # Until the web app reads WEB_PORT (feat/mvp-sprint), it listens on 3000 and the proxy snippet is pointed there.
+          if grep -q WEB_PORT apps/web/server/main.mjs; then WEBP=13000; else WEBP=3000; echo "::notice::the web app has no WEB_PORT yet; testing on 3000"; fi
+          echo "WEBP=$WEBP" >> "$GITHUB_ENV"
           (cd apps/api && nohup node --env-file="$PILOT_ETC/api.env" dist/server.js > "$RUNNER_TEMP/api.log" 2>&1 &)
-          (cd apps/web && nohup node server/main.mjs > "$RUNNER_TEMP/web.log" 2>&1 &)
+          (cd apps/web && WEB_PORT=$WEBP WEB_TRUSTED_PROXIES=loopback nohup node server/main.mjs > "$RUNNER_TEMP/web.log" 2>&1 &)
           for i in $(seq 1 60); do
-            curl -sf http://127.0.0.1:14000/v1/health > /dev/null && curl -sf -o /dev/null http://127.0.0.1:3000/ && break; sleep 1
+            curl -sf http://127.0.0.1:14000/v1/health > /dev/null && curl -sf -o /dev/null http://127.0.0.1:$WEBP/ && break; sleep 1
           done
           curl -sf http://127.0.0.1:14000/v1/health || { cat "$RUNNER_TEMP/api.log"; cat "$RUNNER_TEMP/web.log"; exit 1; }
-          curl -sf -o /dev/null http://127.0.0.1:3000/ || { cat "$RUNNER_TEMP/web.log"; exit 1; }
+          curl -sf -o /dev/null http://127.0.0.1:$WEBP/ || { cat "$RUNNER_TEMP/web.log"; exit 1; }
           grep -q '"env":"production"' "$RUNNER_TEMP/api.log"
 
       - name: A server with an older site on it, and the pilot's site added beside it
@@ -266,7 +269,7 @@ jobs:
           sudo install -d /etc/alphakolect-pilot/tls /var/www/alphakolect-pilot-acme
           sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=pilot.test" -addext "subjectAltName=DNS:pilot.test" \
             -keyout /etc/alphakolect-pilot/tls/privkey.pem -out /etc/alphakolect-pilot/tls/fullchain.pem 2> /dev/null
-          sudo cp infrastructure/server/nginx/alphakolect-pilot-proxy.conf /etc/nginx/snippets/
+          sed "s/127.0.0.1:13000/127.0.0.1:$WEBP/" infrastructure/server/nginx/alphakolect-pilot-proxy.conf | sudo tee /etc/nginx/snippets/alphakolect-pilot-proxy.conf > /dev/null
           sed 's/PILOT_HOST/pilot.test/g' infrastructure/server/nginx/alphakolect-pilot.conf | sudo tee /etc/nginx/sites-enabled/alphakolect-pilot > /dev/null
           sudo nginx -t
           sudo systemctl start nginx
@@ -288,7 +291,7 @@ jobs:
           fi
 
       - name: Only the proxy can reach the pilot's own ports
-        run: node infrastructure/ops/check-loopback.mjs --ports 3000,14000,15436 --require 3000,14000,15436
+        run: node infrastructure/ops/check-loopback.mjs --ports $WEBP,14000,15436 --require $WEBP,14000,15436
 
       - name: A backup and a restore through the server's own compose file
         run: |

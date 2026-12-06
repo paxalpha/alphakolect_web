@@ -33,7 +33,7 @@ The list lives in **one database function** (`identity.second_factor_required`),
 
 - **Sign-in (merchant):** after the password and the membership resolution: enrolled → `mfa_required` and the challenge cookie; required and not enrolled → `mfa_enrollment_required` and an enrolment-only session; otherwise as today.
 - **Business selection:** after the choice is validated: enrolled → **`403 MFA_REQUIRED`** with the challenge cookie, continue at `/v1/auth/mfa/verify`; required and not enrolled → `200` whose `session.scope` is `mfa_enrollment`; otherwise as today.
-- **Enrolment** (`/v1/auth/mfa/totp/enrollment`, `/confirm`): open to platform and merchant cookie sessions. From a full session `enrollment` needs `{ "password": … }`. Confirming ends the current session and starts a full one in the same audience and membership, and returns the 10 recovery codes once.
+- **Enrolment** (`/v1/auth/mfa/totp/enrollment`, `/confirm`): open to platform and merchant cookie sessions. From the enrolment-only session `enrollment` answers directly. From a **full** merchant session it answers `403 PASSWORD_CONFIRMATION_REQUIRED` (or `409 MFA_ALREADY_ENROLLED`); the optional enrolment goes through the separate `/v1/auth/mfa/totp/enrollment/password` with `{ "password": … }`. Confirming ends the current session and starts a full one in the same audience and membership, and returns the 10 recovery codes once.
 - **Verify** (`/v1/auth/mfa/verify`): completes a platform or a merchant challenge. Same body, same answer.
 - **Recovery codes:** as today (single use). Regeneration is not in this slice.
 - **Rate limits:** the existing `mfa` limiter (15 minutes: 30 per address, 10 per identity) on password-confirmed enrolment, confirm and verify; 5 attempts per challenge.
@@ -49,12 +49,13 @@ The list lives in **one database function** (`identity.second_factor_required`),
 | `POST /v1/auth/login` (`audience: "merchant"`) | no schema change: may now answer `200 {status:"mfa_required"}` or `200 {status:"mfa_enrollment_required", session}` (both already in `LoginResponse`) |
 | `POST /v1/auth/login/select` | **new** error `403 MFA_REQUIRED` (challenge cookie set; go to verify). `200` may carry `session.scope: "mfa_enrollment"`: **the web must read the scope**, not only the status |
 | `GET /v1/auth/session` | unchanged; `scope` tells an enrolment-only session |
-| `POST /v1/auth/mfa/totp/enrollment` | now also merchant cookie sessions. **Optional** body `{password?}`; required from a full session. New errors `401 INVALID_CREDENTIALS` (missing or wrong password), `429` |
+| `POST /v1/auth/mfa/totp/enrollment` | now also merchant cookie sessions, **no body** (unchanged). From the enrolment-only session: `200 TotpEnrollment`. From a full merchant session: new `403 PASSWORD_CONFIRMATION_REQUIRED` (use the next row) or `409 MFA_ALREADY_ENROLLED` |
+| `POST /v1/auth/mfa/totp/enrollment/password` | **new**, merchant cookie session, body `{password}`: `200 TotpEnrollment` (no-store); `401 INVALID_CREDENTIALS`, `409 MFA_ALREADY_ENROLLED`, `429`. A separate path because the OpenAPI generator marks every declared body as required, so an optional body would have broken the published contract |
 | `POST /v1/auth/mfa/totp/confirm` | now also merchant cookie sessions; body and answer unchanged |
 | `POST /v1/auth/mfa/verify` | unchanged; also completes merchant challenges |
 | Any other endpoint with an enrolment-only session | `403 MFA_ENROLLMENT_REQUIRED` (existing behaviour) |
 
-**Web flow:** `mfa_enrollment_required` → enrolment screen: call enrollment, show the QR code from `otpauthUri` (and `secret` for manual entry), confirm with a code, **show the 10 recovery codes once and require the user to say they saved them**, then continue with the returned session. `mfa_required` or `403 MFA_REQUIRED` → code screen (code or recovery code). `401 INVALID_OR_EXPIRED_TOKEN` → sign in again.
+**Web flow:** `mfa_enrollment_required` → enrolment screen: call enrollment (no body), show the QR code from `otpauthUri` (and `secret` for manual entry), confirm with a code, **show the 10 recovery codes once and require the user to say they saved them**, then continue with the returned session. `mfa_required` or `403 MFA_REQUIRED` → code screen (code or recovery code). `401 INVALID_OR_EXPIRED_TOKEN` → sign in again.
 
 ## 6. A locked-out owner
 

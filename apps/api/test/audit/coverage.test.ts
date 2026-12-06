@@ -14,6 +14,7 @@ import { ledgerBodies, ledgerResources } from '../support/ledger.js';
 import { customerOf, uniquePhone } from '../support/customers.js';
 import { savingsResources } from '../support/savings.js';
 import { paymentResources } from '../support/payments.js';
+import { completeSecondStep } from '../support/second-factor.js';
 import { TEST_PASSWORD, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
 
 // The coverage guard's per-pair tests (P5.3a; P5 plan §8.1): for every atomic pair the API writes, one real request
@@ -121,15 +122,18 @@ function base32Decode(text: string): Buffer {
   for (const c of text) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
   return Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
 }
-/** A web sign-in of a business owner. */
+/** A web sign-in of a business owner: the password step, then the second factor (MERCHANT_MFA). */
 async function ownerSignedIn() {
   const b = await fx.business();
-  const res = await post('/v1/auth/login').send({
+  const first = await post('/v1/auth/login').send({
     email: b.owner.email,
     password: TEST_PASSWORD,
     audience: 'merchant',
   });
-  expect(res.status).toBe(200);
+  expect(first.status).toBe(200);
+  expect(first.body).toEqual({ status: 'mfa_required' });
+  const res = await completeSecondStep(app, b.owner.identityId, first);
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
   return { b, jar: jarOf(res) };
 }
 /** An agent's bearer sign-in. */
@@ -230,12 +234,43 @@ const CASES: Case[] = [
     },
   },
   {
+    // Staff without an administrative permission need no second factor: the password step opens a full session.
     pair: 'auth.login/success',
     audience: 'merchant',
     status: 200,
     run: async (rid) => {
       const b = await fx.business();
-      const before = await sessionsOf(b.owner.identityId);
+      const staff = await fx.member(b, 'staff');
+      const before = await sessionsOf(staff.identityId);
+      const res = await marked(request(app).post('/v1/auth/login'), rid).send({
+        email: staff.email,
+        password: TEST_PASSWORD,
+        audience: 'merchant',
+      });
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: staff.identityId,
+          actor_audience: 'merchant',
+          actor_membership_id: staff.membershipId,
+        },
+        changed: async () => (await sessionsOf(staff.identityId)) > before,
+      };
+    },
+  },
+  {
+    // An owner has a second factor (the fixtures enrol it): the password step opens a challenge and no session.
+    pair: 'auth.login/success',
+    audience: 'merchant (MFA challenge)',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const challenges = () =>
+        count(`SELECT count(*)::int AS n FROM identity.mfa_challenges WHERE identity_id = $1`, [
+          b.owner.identityId,
+        ]);
+      const before = await challenges();
       const res = await marked(request(app).post('/v1/auth/login'), rid).send({
         email: b.owner.email,
         password: TEST_PASSWORD,
@@ -243,8 +278,13 @@ const CASES: Case[] = [
       });
       return {
         res,
-        expected: ownerActor(b),
-        changed: async () => (await sessionsOf(b.owner.identityId)) > before,
+        expected: {
+          merchant_id: null,
+          actor_identity_id: b.owner.identityId,
+          actor_audience: 'merchant',
+          actor_membership_id: b.owner.membershipId,
+        },
+        changed: async () => (await challenges()) > before,
       };
     },
   },

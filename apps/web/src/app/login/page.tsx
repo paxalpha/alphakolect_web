@@ -8,6 +8,12 @@ export default function LoginPage() {
     <main className="card">
       <h1>Sign in</h1>
       <SignInForm go={visit} />
+      <p>
+        <a href="/forgot-password">Forgot your password?</a>
+      </p>
+      <p>
+        <a href="/signup">Create a business account</a>
+      </p>
     </main>
   );
 }

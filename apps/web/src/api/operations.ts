@@ -2,6 +2,13 @@
 // contract, if the source calls a path that is not listed, or if a path below a denied prefix appears anywhere.
 
 export const OPERATIONS = [
+  ['post', '/v1/auth/signup', 'signup'],
+  ['post', '/v1/auth/email/verify', 'verifyEmail'],
+  ['post', '/v1/auth/email/resend', 'resendVerification'],
+  ['post', '/v1/auth/password/forgot', 'forgotPassword'],
+  ['post', '/v1/auth/password/reset', 'resetPassword'],
+  ['post', '/v1/auth/password/setup', 'completeAccountSetup'],
+  ['post', '/v1/auth/invitations/accept', 'acceptInvitation'],
   ['post', '/v1/auth/login', 'login'],
   ['get', '/v1/auth/login/memberships', 'listLoginMemberships'],
   ['post', '/v1/auth/login/select', 'selectLoginMembership'],

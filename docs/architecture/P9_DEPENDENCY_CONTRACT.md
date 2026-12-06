@@ -866,3 +866,9 @@ The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pi
 
 **Wallet creation stays off** (P9-23); nothing above is built until Paystack answers and the owner answers.
 
+### 24.3 B2B naming
+
+**What Paystack said.** A B2B naming feature exists; it must be **enabled on the account**; the account name then reads `AlphaKolect / Customer Name`; creation passes a **`product_name`** and the business name in the customer's name fields. It does not relax validation. Length, characters, truncation and bank availability are unanswered.
+
+**The adapter's gap [V]:** it passes **no `product_name`**, and it puts the owner's name in the first name and a fixed word in the last, which is the opposite of "the business name in the customer name fields". It is unproven for a validating account that overwrites names with a BVN's (P9-30, P9-21). **Plan only, until the feature is enabled:** pass `product_name` and the business name as Paystack states; the adapter's customer-creation test is updated with it; condition 6 of the plan stays open. The owner's form asks whether to ask Paystack to enable it (Q4).
+

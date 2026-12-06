@@ -33,3 +33,20 @@ These matter to the build: fee passing and incidence decide what the books recor
 > Thank you. So that our design matches your requirements, could you also confirm in writing: (a) for a registered business or cooperative as the account customer, whose BVN is required, whether submitted names must match it, whether a business-entity validation route exists, and the exact API fields; (b) whether the B2B2C account-naming feature can be enabled for us, with its format and length limits for both providers; (c) whether the transaction fee can be borne by the person transferring, with a worked example showing gross amount, fee, VAT and the amount settled; (d) whether holding many independent savings groups' money behind one merchant balance, recorded in our ledger, is permitted for our category; (e) the limit on the number of dedicated accounts and how it is raised.
 
 **Suggestion:** wait for their reply to the 4 December message first, then send only the points it leaves open.
+
+## Update, 6 December 2026: Paystack's first substantive reply
+
+Read from the thread by the parent (the reply of 6 December, 07:30 UTC, from Paystack support). **It is support's answer, not a compliance approval.** The same day the project lead sent a longer follow-up (below).
+
+| Topic | What Paystack said | Still open |
+|---|---|---|
+| Category | A business that offers financial services belongs in **Financial Services**; that category **must validate customers and may create dedicated accounts only through the API** (no Dashboard creation) | whether this exact operating model is permitted |
+| What creating an account needs | the customer's **full name, phone number and email address**; customer validation applies | **whose** identity (BVN) for a business or cooperative; whether an entity can be validated; the API fields |
+| Naming | a **B2B naming feature** exists: it must be **enabled on the account**; the account name can then read `AlphaKolect / Customer Name`; a `product_name` parameter is passed with the business name in the customer name fields at creation. It does not relax validation | length, characters, truncation, Wema and Titan availability |
+| Notifications | the guide describes a dashboard record, an email and webhooks; **support does not know** whether the participating customer gets the email or whether failed or reversed transfers notify them; it will ask the relevant team | the answer |
+| Fee | documented **1% per incoming transaction, capped at ₦300** | whether it is deducted from the transfer or the settlement, whether it can be passed to the sender, VAT, other charges: **unanswered** |
+| Settlement | automatic, **T+1** in Nigeria; **by default all funds, fees included, are swept to the payout account** on that schedule; a **manual payout** setting can be requested, which keeps funds in the **Paystack Balance** (withdrawn at will), still T+1 from collection | whether many groups' money may be held this way; segregation; safeguarding |
+| Transfer approval | **Inbound Transfer Approval is supported on Paystack-Titan accounts only**: the backend answers a callback to approve or reject a credit (examples: over a funding cap, sender-name mismatch, blocked customer) | the callback contract, timeouts, refund of a rejected transfer |
+| Limits | 1,000 dedicated accounts per business (more on request); no documented per-transfer or daily amount limits; these come from the customer's bank | none |
+
+**Not answered at all:** custody (who holds the money, segregation), permission for the multi-business model, validation of businesses and cooperatives, fee incidence and VAT. **Condition 3 stays unmet.** Wallets, deposits, payouts and any collection of identity details stay off.

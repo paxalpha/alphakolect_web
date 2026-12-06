@@ -27,7 +27,12 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
     return <Failure error={branches.error} retry={() => void branches.refetch()} />;
   const open = branches.data?.items.filter((branch) => branch.status === 'active') ?? [];
   if (own === null && open.length === 0)
-    return <Empty>No branch exists yet. One must be set up before customers can be added.</Empty>;
+    return (
+      <Empty>
+        No branch exists yet. One must be set up before customers can be added:{' '}
+        <a href="/setup">set up the business</a>.
+      </Empty>
+    );
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

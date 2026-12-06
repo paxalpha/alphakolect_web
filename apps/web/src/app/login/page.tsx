@@ -14,6 +14,9 @@ export default function LoginPage() {
       <p>
         <a href="/signup">Create a business account</a>
       </p>
+      <p>
+        <a href="/agent">Agents: record collections</a>
+      </p>
     </main>
   );
 }

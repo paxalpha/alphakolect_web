@@ -6,7 +6,7 @@ PILOT_HOST {
 	request_body {
 		max_size 1MB
 	}
-	reverse_proxy 127.0.0.1:3000 {
+	reverse_proxy 127.0.0.1:13000 {
 		header_up X-Forwarded-For {remote_host}
 		header_up X-Real-IP {remote_host}
 	}

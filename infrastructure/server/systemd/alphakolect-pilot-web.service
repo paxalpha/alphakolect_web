@@ -1,4 +1,4 @@
-# The pilot web app. Installed as /etc/systemd/system/alphakolect-pilot-web.service (docs/mvp/SERVER_DEPLOYMENT.md).
+# The pilot web app. It listens on 127.0.0.1 at WEB_PORT (web.env); the proxy is the way in. Installed as /etc/systemd/system/alphakolect-pilot-web.service.
 # Its own user, directory and limits; it touches nothing that belongs to the older application.
 [Unit]
 Description=AlphaKolect pilot web app

@@ -8,7 +8,7 @@
 #
 # The lead may read the output before sharing it. It lists names and numbers of things on the server, nothing more.
 set -u
-PILOT_PORTS="${PILOT_PORTS:-3000 14000 15436}"
+PILOT_PORTS="${PILOT_PORTS:-13000 14000 15436}"
 
 section() { printf '\n== %s ==\n' "$1"; }
 have() { command -v "$1" >/dev/null 2>&1; }

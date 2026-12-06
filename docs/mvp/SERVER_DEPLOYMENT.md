@@ -12,9 +12,9 @@ All commands are for a root shell on the server (`sudo -i`) unless they say othe
 |---|---|---|
 | `PAYMENT_PROVIDER=disabled` and a `HOST` setting for the API | A production API refuses to start on `main` without payment keys, and listens on every interface | PR 27, branch `feat/mvp-payments-off` |
 | The web app | It is the only thing the proxy talks to | `feat/mvp-sprint` (PR 22) |
-| A configurable web port, and trusting the proxy's address | The web app listens on fixed `127.0.0.1:3000`, and **replaces the caller's address with its own connection's** (`apps/web/server/client-address.mjs`), so behind a proxy every caller looks like `127.0.0.1` to the API's rate limits and audit | P13 lane (asked through the parent session) |
+| `WEB_PORT` and `WEB_TRUSTED_PROXIES` for the web app | The port, and believing the proxy's forwarded address (the pilot sets `13000` and `loopback`) | P13 lane, on `feat/mvp-sprint` (PR 22) |
 
-Until the last row is done: if port 3000 is taken on the server, the web app cannot be started, and the API's rate limits and audit trail see one address for everybody. The proxy in this pack already sends the real address (`X-Forwarded-For`); the web app throws it away.
+Until the web app has those two settings it listens on fixed port 3000, and replaces the caller's address with the proxy's, so the API's rate limits and audit see one address for everybody.
 
 ## 1. Pre-flight: before touching the server
 
@@ -29,7 +29,7 @@ Until the last row is done: if port 3000 is taken on the server, the web app can
 | Check | What the output must show |
 |---|---|
 | The older application and its proxy | You know what owns ports 80 and 443 (nginx, Apache, something else) and which sites it serves. **Do not change any of it.** |
-| Our ports are free | `3000`, `14000`, `15436` say `free` (or choose others: see 2). Port 80 and 443 are *meant* to be in use. |
+| Our ports are free | `13000`, `14000`, `15436` say `free` (or choose others: see 2). Port 80 and 443 are *meant* to be in use. |
 | Proxy choice | nginx (or any web server) owns 80/443: use **nginx** and add a site (section 5). Nothing owns them: Caddy is allowed. |
 | Domain and DNS | The lead has made an `A` (and `AAAA`) record for `PILOT_HOST` pointing at this server. It must not be a name the older application already answers for. |
 | Disk and memory | At least 5 GB free on the disk holding `/opt`, `/var/lib/docker`, `/var/backups`, and about 1.5 GB of memory to spare (limits below add up to 2.3 GB at most, normally far less). |
@@ -51,7 +51,7 @@ Until the last row is done: if port 3000 is taken on the server, the web app can
 | Backups | `/var/backups/alphakolect-pilot/` |
 | Database | compose project `alphakolect-pilot`, container `alphakolect-pilot-postgres`, volume `alphakolect-pilot_pilot-postgres16-data`, `127.0.0.1:15436` |
 | API | `127.0.0.1:14000`, unit `alphakolect-pilot-api.service` |
-| Web app | `127.0.0.1:3000`, unit `alphakolect-pilot-web.service` |
+| Web app | `127.0.0.1:13000`, unit `alphakolect-pilot-web.service` |
 | Backup job | `alphakolect-pilot-backup.service` and `.timer` |
 | Proxy | one nginx site `alphakolect-pilot` (and a snippet), or the Caddy file |
 | Logs | journald for the three units; `/var/log/nginx/alphakolect-pilot.*.log` |
@@ -137,7 +137,7 @@ systemctl daemon-reload
 systemctl enable --now alphakolect-pilot-api.service alphakolect-pilot-web.service
 journalctl -u alphakolect-pilot-api -n 30 --no-pager
 curl -fsS http://127.0.0.1:14000/v1/health
-curl -fsSI http://127.0.0.1:3000/ | head -n 1
+curl -fsSI http://127.0.0.1:13000/ | head -n 1
 ```
 
 The first administrator is created with the API's own script (`pnpm --filter @alphakolect/api admin:bootstrap`, read the head of `apps/api/scripts/bootstrap-super-admin.ts` for what it asks); do it the same way, from the shell that holds `api.env`.
@@ -145,10 +145,10 @@ The first administrator is created with the API's own script (`pnpm --filter @al
 ## 4. Check that only the proxy can reach us
 
 ```sh
-sudo -u akpilot env PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH node infrastructure/ops/check-loopback.mjs --no-compose --ports 3000,14000,15436 --require 3000,14000,15436
+sudo -u akpilot env PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH node infrastructure/ops/check-loopback.mjs --no-compose --ports 13000,14000,15436 --require 13000,14000,15436
 ```
 
-The compose file itself publishes only on `127.0.0.1`; run `ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env ALPHAKOLECT_COMPOSE_FILE=infrastructure/server/compose.yaml node infrastructure/ops/check-loopback.mjs --ports 3000,14000,15436 --require 3000,14000,15436` to check that too. It must end "only this machine can reach the ports checked".
+The compose file itself publishes only on `127.0.0.1`; run `ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env ALPHAKOLECT_COMPOSE_FILE=infrastructure/server/compose.yaml node infrastructure/ops/check-loopback.mjs --ports 13000,14000,15436 --require 13000,14000,15436` to check that too. It must end "only this machine can reach the ports checked".
 
 ## 5. The proxy: add a site, change nothing else
 

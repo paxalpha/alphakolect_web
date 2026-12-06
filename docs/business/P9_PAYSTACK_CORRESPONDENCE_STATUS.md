@@ -50,3 +50,13 @@ Read from the thread by the parent (the reply of 6 December, 07:30 UTC, from Pay
 | Limits | 1,000 dedicated accounts per business (more on request); no documented per-transfer or daily amount limits; these come from the customer's bank | none |
 
 **Not answered at all:** custody (who holds the money, segregation), permission for the multi-business model, validation of businesses and cooperatives, fee incidence and VAT. **Condition 3 stays unmet.** Wallets, deposits, payouts and any collection of identity details stay off.
+
+## What the 6 December reply changes (parent's reading; each item is a question to the lanes, not a decision)
+
+1. **Phone number is now required to create an account** (full name, phone, email). Our adapter creates customers without a phone, and the owner has not approved collecting phone numbers: see `P9_OWNER_DVA_CUSTOMER_DETAILS.md` (unanswered).
+2. **Settlement mode decides what "Paystack's balance" means.** By default money is swept to the payout bank account and **never sits in a Paystack Balance**; only a requested manual-payout setting keeps it there. The reconciler (P9-35), the settled-share design and every payout assume a pooled balance. **Before any deposit, the account's settlement mode must be known and chosen**, and the reconciliation source follows from it. Added to the P9 contract as an open dependency.
+3. **The fee is still unknown**, which supports the decision not to freeze `gross - fee = net` in the schema.
+4. **Account naming** needs the feature enabled and a `product_name` at creation; the adapter does not pass one yet. Plan, not code, until enabled.
+5. **Inbound Transfer Approval (Titan only)** is a possible control point for limits: P12 decided inflow limits **flag** and do not refuse money (BR); approval lets a platform **refuse** before credit. That is a policy choice for the owner, not made here. It also needs a bank provider choice (Titan).
+6. **Creation is API-only and validated** for our category: nothing may be created from the dashboard, and each created account needs a validated customer first.
+7. **MVP unaffected:** the pilot runs with payments disabled and none of this is used.

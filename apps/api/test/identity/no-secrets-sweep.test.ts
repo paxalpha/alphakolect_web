@@ -267,12 +267,15 @@ describe('no secret leaves through a response, a log line or the audit log (exit
     });
     type Choice = { selectionId: string; merchantName: string };
     const choices = listed.body.memberships as Choice[];
-    // The staff membership needs no second factor: a full session.
-    await send('select login membership', 'post', '/v1/auth/login/select', {
+    // The account has a second factor, so choosing any business answers 403 with a challenge cookie; the code opens
+    // the session of the chosen business.
+    const chosen: Jar = { [SELECTION_CHALLENGE_COOKIE]: selecting[SELECTION_CHALLENGE_COOKIE] };
+    await send('select login membership, second step required', 'post', '/v1/auth/login/select', {
       body: { selectionId: choices.find((m) => m.merchantName === 'Sweep Two Ltd')!.selectionId },
-      jar: { [SELECTION_CHALLENGE_COOKIE]: selecting[SELECTION_CHALLENGE_COOKIE] },
+      jar: chosen,
     });
-    // The owner's own business does: the choice answers 403 with a challenge cookie, and the code opens the session.
+    await secondStep('(select, staff business)', ownerFactor, chosen, {});
+    // And the owner's own business, the same way.
     const reselecting: Jar = {};
     await send('login (membership selection required, again)', 'post', '/v1/auth/login', {
       body: { email: owner, password: p3, audience: 'merchant' },

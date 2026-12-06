@@ -27,7 +27,7 @@ SELECT 'function ' || n.nspname || '.' || p.proname || '(' || pg_get_function_id
 
 SELECT 'relation ' || n.nspname || '.' || c.relname,
        c.relkind::text || ' ' || c.relowner::regrole::text || ' rls=' || c.relrowsecurity::text || ' '
-       || (SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(coalesce(c.relacl, acldefault(CASE c.relkind WHEN 'S' THEN 's' ELSE 'r' END, c.relowner))) AS a)
+       || (SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(coalesce(c.relacl, acldefault((CASE c.relkind WHEN 'S' THEN 's' ELSE 'r' END)::"char", c.relowner))) AS a)
   FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND c.relkind IN ('r', 'p', 'v', 'm', 'S')

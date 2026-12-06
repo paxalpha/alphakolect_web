@@ -384,3 +384,53 @@ test('after a session has ended nothing is shown and nothing is done', async ({ 
   await expect(heading(page, seeded.business)).toBeVisible();
   await theirs.close();
 });
+
+test('an agent records a collection on their page, once, and a reload ends the session', async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const theirs = await browser.newContext();
+  const page = await theirs.newPage();
+  let sent = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/v1/agent/collections')) sent += 1;
+  });
+
+  await page.goto('/agent');
+  await page.getByLabel('Email').fill(seeded.agent.email);
+  await page.getByLabel('Password').fill('not the password at all');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'not right' })).toBeVisible();
+  await page.getByLabel('Password').fill(seeded.agent.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText(seeded.business)).toBeVisible();
+
+  const before = (await collectionsOf(saver.customerId)).length;
+  await page.getByLabel('Find a customer').fill(saver.name);
+  await page.getByRole('button', { name: 'Find' }).click();
+  await page.getByRole('radio', { name: new RegExp(saver.name) }).check();
+  await page.getByLabel(/Cash collected/).fill('250');
+  await page.getByRole('button', { name: 'Review' }).click();
+  await expect(page.getByRole('group', { name: 'Confirm the entry' })).toContainText('NGN 250.00');
+  expect(await collectionsOf(saver.customerId)).toHaveLength(before);
+  await page.getByRole('button', { name: 'Confirm and record' }).dblclick();
+  await expect(page.getByRole('status').filter({ hasText: 'Recorded NGN 250.00' })).toBeVisible();
+  expect(sent).toBe(1);
+  expect(await collectionsOf(saver.customerId)).toHaveLength(before + 1);
+  await expect(
+    section(page, 'Your collections').getByRole('row').filter({ hasText: 'NGN 250.00' }),
+  ).toContainText('Awaiting approval');
+
+  // The token is in the page's memory only.
+  expect(await theirs.cookies()).toEqual([]);
+  expect(await page.evaluate(() => window.localStorage.length + window.sessionStorage.length)).toBe(0);
+
+  // The manager sees it where they approve.
+  await owner.goto('/remittances');
+  await expect(owner.getByText('NGN 250.00')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(section(page, 'Record a collection')).toHaveCount(0);
+  await theirs.close();
+});

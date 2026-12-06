@@ -1,0 +1,230 @@
+# AlphaKolect pilot: server deployment pack (one shared Linux server)
+
+**Status: prepared, not used.** Nothing in this pack has been run on a server. No deployment is authorized; the project lead decides later. The person who runs it needs `sudo` on the server. This pack never asks for, stores or sends a credential.
+
+**The older AlphaKolect application is live on this server and must not be disturbed.** The whole design follows from that: the pilot has its own folder, user, systemd units, compose project, database volume, ports and proxy site, and the way back removes only those. Nothing here edits, restarts or reads anything of the older application.
+
+All commands are for a root shell on the server (`sudo -i`) unless they say otherwise. Replace `PILOT_HOST` with the pilot's new sub-domain.
+
+## 0. What must land first (the pack depends on other branches)
+
+| Needed | Why | Where |
+|---|---|---|
+| `PAYMENT_PROVIDER=disabled` and a `HOST` setting for the API | A production API refuses to start on `main` without payment keys, and listens on every interface | PR 27, branch `feat/mvp-payments-off` |
+| The web app | It is the only thing the proxy talks to | `feat/mvp-sprint` (PR 22) |
+| A configurable web port, and trusting the proxy's address | The web app listens on fixed `127.0.0.1:3000`, and **replaces the caller's address with its own connection's** (`apps/web/server/client-address.mjs`), so behind a proxy every caller looks like `127.0.0.1` to the API's rate limits and audit | P13 lane (asked through the parent session) |
+
+Until the last row is done: if port 3000 is taken on the server, the web app cannot be started, and the API's rate limits and audit trail see one address for everybody. The proxy in this pack already sends the real address (`X-Forwarded-For`); the web app throws it away.
+
+## 1. Pre-flight: before touching the server
+
+1. Copy `infrastructure/server/inspect.sh` to the server and run it. It only reads. It prints names, versions, ports and `listen` / `server_name` lines, and **no** environment value, no file content and no container environment (the Operations workflow proves this with planted secrets).
+
+   ```sh
+   bash inspect.sh > inspection.txt
+   ```
+
+2. Read the output and settle each line below. **If any answer is "no" or unknown, stop and decide before going on.**
+
+| Check | What the output must show |
+|---|---|
+| The older application and its proxy | You know what owns ports 80 and 443 (nginx, Apache, something else) and which sites it serves. **Do not change any of it.** |
+| Our ports are free | `3000`, `14000`, `15436` say `free` (or choose others: see 2). Port 80 and 443 are *meant* to be in use. |
+| Proxy choice | nginx (or any web server) owns 80/443: use **nginx** and add a site (section 5). Nothing owns them: Caddy is allowed. |
+| Domain and DNS | The lead has made an `A` (and `AAAA`) record for `PILOT_HOST` pointing at this server. It must not be a name the older application already answers for. |
+| Disk and memory | At least 5 GB free on the disk holding `/opt`, `/var/lib/docker`, `/var/backups`, and about 1.5 GB of memory to spare (limits below add up to 2.3 GB at most, normally far less). |
+| Docker with Compose v2 | Present. If not, **stop**: installing Docker changes the server and is the lead's decision. |
+| Our names are free | The "what is already here" section says `free` for every line. |
+| Node and pnpm | Not needed on the system: the pack keeps its own copies (section 3). The system's Node, if any, is never touched. |
+| Outgoing email | The sending account exists; whoever holds it will enter its settings in `api.env` themselves. |
+| Where backups go | The lead has named a place **off this server** (section 8). |
+| A certificate | Either `certbot` is already how the older application gets its certificates, or the lead can issue one for `PILOT_HOST`. |
+| A rollback owner | Someone with `sudo` who can run section 9 at any time. |
+
+## 2. What the pack creates (and only this)
+
+| Thing | Name |
+|---|---|
+| System user | `akpilot` (no login shell, no home beyond `/opt/alphakolect-pilot`); member of group `docker` only so the backup job can reach its own database |
+| Code and tools | `/opt/alphakolect-pilot/` (`releases/<id>`, `current` link, `tools/node`, `tools/pnpm`) |
+| Secrets and settings | `/etc/alphakolect-pilot/` (`database.env`, `api.env`, `web.env`, `backup.key`, `tls/`), mode 600, nothing in the repository |
+| Backups | `/var/backups/alphakolect-pilot/` |
+| Database | compose project `alphakolect-pilot`, container `alphakolect-pilot-postgres`, volume `alphakolect-pilot_pilot-postgres16-data`, `127.0.0.1:15436` |
+| API | `127.0.0.1:14000`, unit `alphakolect-pilot-api.service` |
+| Web app | `127.0.0.1:3000`, unit `alphakolect-pilot-web.service` |
+| Backup job | `alphakolect-pilot-backup.service` and `.timer` |
+| Proxy | one nginx site `alphakolect-pilot` (and a snippet), or the Caddy file |
+| Logs | journald for the three units; `/var/log/nginx/alphakolect-pilot.*.log` |
+
+Resource limits: API 512 MB and one CPU; web 768 MB and one CPU; database 1 GB and one CPU (compose limits). If a pre-flight finding shows less room, lower them in the unit files before starting.
+
+To use other ports, change `PORT` in `api.env.example`, `PILOT_DB_PORT` in `database.env.example`, and the proxy files, **before** section 3.
+
+## 3. First install
+
+**Get the code to the server without any credential on the server.** On the lead's own machine, from the commit to deploy:
+
+```sh
+git archive --format=tar.gz --prefix=release/ -o alphakolect-release.tar.gz <commit>
+scp alphakolect-release.tar.gz <you>@<server>:/tmp/
+```
+
+On the server:
+
+```sh
+# the user, the folders
+useradd --system --create-home --home-dir /opt/alphakolect-pilot --shell /usr/sbin/nologin akpilot
+usermod -aG docker akpilot
+install -d -o akpilot -g akpilot /opt/alphakolect-pilot/releases /opt/alphakolect-pilot/tools
+install -d -o root -g akpilot -m 750 /etc/alphakolect-pilot /etc/alphakolect-pilot/tls
+install -d -o akpilot -g akpilot -m 700 /var/backups/alphakolect-pilot
+
+# the release
+REL=$(date +%Y%m%d-%H%M%S)
+install -d -o akpilot -g akpilot /opt/alphakolect-pilot/releases/$REL
+tar -xzf /tmp/alphakolect-release.tar.gz -C /opt/alphakolect-pilot/releases/$REL --strip-components=1
+chown -R akpilot:akpilot /opt/alphakolect-pilot/releases/$REL
+ln -sfn /opt/alphakolect-pilot/releases/$REL /opt/alphakolect-pilot/current
+```
+
+**Node 24 and pnpm 11.20.0, private to the pilot.** Download the Node 24 Linux tarball and its `SHASUMS256.txt` from nodejs.org on your own machine, check the checksum there, copy the tarball over, and unpack it:
+
+```sh
+install -d -o akpilot -g akpilot /opt/alphakolect-pilot/tools/node
+tar -xJf /tmp/node-v24.*-linux-x64.tar.xz -C /opt/alphakolect-pilot/tools/node --strip-components=1
+sudo -u akpilot env PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH npm install --prefix /opt/alphakolect-pilot/tools/pnpm pnpm@11.20.0
+```
+
+**Secrets, made on the server and never shown:**
+
+```sh
+cd /opt/alphakolect-pilot/current
+N=/opt/alphakolect-pilot/tools/node/bin/node
+$N infrastructure/server/make-secrets.mjs database --out /etc/alphakolect-pilot/database.env
+$N infrastructure/server/make-secrets.mjs api --database-env /etc/alphakolect-pilot/database.env --out /etc/alphakolect-pilot/api.env --public-url https://PILOT_HOST
+cp infrastructure/server/web.env.example /etc/alphakolect-pilot/web.env
+head -c 48 /dev/urandom | base64 -w0 > /etc/alphakolect-pilot/backup.key
+chown root:akpilot /etc/alphakolect-pilot/*.env /etc/alphakolect-pilot/backup.key
+chmod 640 /etc/alphakolect-pilot/*.env /etc/alphakolect-pilot/backup.key
+```
+
+The scripts print file names only. **Whoever holds the email account now edits `/etc/alphakolect-pilot/api.env` and fills `SMTP_URL` and `MAIL_FROM`** (an editor on the server; do not paste them anywhere else). The API refuses to start until they are set. **Keep a copy of `api.env` (above all `MFA_ENCRYPTION_KEY`) and `backup.key` off the server**, in the lead's password manager; the database backup does not contain them.
+
+**The database, its roles, and the tables:**
+
+```sh
+docker compose --env-file /etc/alphakolect-pilot/database.env -f infrastructure/server/compose.yaml up -d --wait
+# the roles are made by the first start; now the tables, as the migrator role, from a shell that shows nothing
+sudo -u akpilot bash -c '
+  set -a; . /etc/alphakolect-pilot/database.env; set +a
+  export PATH=/opt/alphakolect-pilot/tools/node/bin:/opt/alphakolect-pilot/tools/pnpm/node_modules/.bin:$PATH
+  export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
+  cd /opt/alphakolect-pilot/current
+  pnpm install --frozen-lockfile
+  pnpm --filter @alphakolect/db generate
+  pnpm --filter @alphakolect/db migrate:deploy
+  API_ORIGIN=http://127.0.0.1:14000 pnpm build
+'
+```
+
+(`pnpm build` builds the API and, once it is on the branch deployed, the web app, with the API's address fixed at build time.) Run it under `nice` if the server is busy, and watch its memory: building the web app is the heaviest step of the whole install.
+
+**Services:**
+
+```sh
+cp infrastructure/server/systemd/alphakolect-pilot-*.service infrastructure/server/systemd/alphakolect-pilot-backup.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now alphakolect-pilot-api.service alphakolect-pilot-web.service
+journalctl -u alphakolect-pilot-api -n 30 --no-pager
+curl -fsS http://127.0.0.1:14000/v1/health
+curl -fsSI http://127.0.0.1:3000/ | head -n 1
+```
+
+The first administrator is created with the API's own script (`pnpm --filter @alphakolect/api admin:bootstrap`, read the head of `apps/api/scripts/bootstrap-super-admin.ts` for what it asks); do it the same way, from the shell that holds `api.env`.
+
+## 4. Check that only the proxy can reach us
+
+```sh
+sudo -u akpilot env PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH node infrastructure/ops/check-loopback.mjs --no-compose --ports 3000,14000,15436 --require 3000,14000,15436
+```
+
+The compose file itself publishes only on `127.0.0.1`; run `ALPHAKOLECT_COMPOSE_FILE=infrastructure/server/compose.yaml node infrastructure/ops/check-loopback.mjs --ports 3000,14000,15436 --require 3000,14000,15436` to check that too. It must end "only this machine can reach the ports checked".
+
+## 5. The proxy: add a site, change nothing else
+
+**If nginx owns ports 80 and 443** (the likely case):
+
+1. Pick up the files (Debian and Ubuntu paths; on other systems use the directories the existing configuration includes, and create `snippets` if it is missing):
+
+   ```sh
+   cp infrastructure/server/nginx/alphakolect-pilot-proxy.conf /etc/nginx/snippets/
+   sed 's/PILOT_HOST/the.pilot.host/g' infrastructure/server/nginx/alphakolect-pilot.conf > /etc/nginx/sites-available/alphakolect-pilot
+   ```
+
+2. A certificate, without touching the other sites: first serve only port 80 (comment out the `listen 443` block, or temporarily use only the first `server` block), then
+   ```sh
+   install -d /var/www/alphakolect-pilot-acme
+   nginx -t && systemctl reload nginx
+   certbot certonly --webroot -w /var/www/alphakolect-pilot-acme -d the.pilot.host
+   ln -sfn /etc/letsencrypt/live/the.pilot.host/fullchain.pem /etc/alphakolect-pilot/tls/fullchain.pem
+   ln -sfn /etc/letsencrypt/live/the.pilot.host/privkey.pem /etc/alphakolect-pilot/tls/privkey.pem
+   ```
+   Use `certonly`, **not** `certbot --nginx`: that command rewrites nginx configuration, including the older application's.
+3. Enable and test **before** loading:
+   ```sh
+   ln -s /etc/nginx/sites-available/alphakolect-pilot /etc/nginx/sites-enabled/
+   nginx -t && systemctl reload nginx
+   ```
+   If `nginx -t` fails, remove the symlink; nothing was loaded and the older application never noticed. Use `reload`, never `restart`.
+4. Check from your own machine: `curl -fsSI https://the.pilot.host/` and `curl -fsS https://the.pilot.host/v1/health`. Then, once the certificate is seen to work in a browser, turn on the `Strict-Transport-Security` line.
+
+**If nothing owns ports 80 and 443:** install Caddy and use `infrastructure/server/caddy/Caddyfile.example`. Never start Caddy on a server where something else owns those ports.
+
+## 6. Smoke test of the pilot
+
+From a browser at `https://PILOT_HOST/`: the sign-in page loads; signing in as the first administrator works; the confirmation email arrives; a customer can be created and listed. Payments are **off**: the product answers "payments unavailable" for anything involving a provider, by design.
+
+## 7. Upgrade and rollback of the application
+
+**Upgrade** (do it outside working hours; the pilot is down for a minute):
+
+1. Take a backup (`systemctl start alphakolect-pilot-backup.service`) and confirm its file exists.
+2. Copy the new tarball, unpack it into a new `releases/<id>`, run the install block's `pnpm install` / `generate` / `migrate:deploy` / `build` there (not in `current`).
+3. `systemctl stop alphakolect-pilot-web alphakolect-pilot-api`, `ln -sfn .../releases/<new> /opt/alphakolect-pilot/current`, `systemctl start alphakolect-pilot-api alphakolect-pilot-web`.
+4. The checks of sections 3 and 4.
+
+**Rollback of the application:** `systemctl stop` both, point `current` at the previous release, `systemctl start` both. This is safe only when the migrations of the new release did not change what the old release reads. Migrations only go forward. **If a migration must be undone, stop: the way back is the backup taken in step 1, restored into a new empty database, and that is the project lead's decision.** Never edit the database by hand.
+
+## 8. Backups: off this server, with no credential here
+
+`alphakolect-pilot-backup.timer` makes one encrypted backup a day at 19:00 into `/var/backups/alphakolect-pilot/` (the newest 35 are kept). **Copy them off the server by pulling them from the lead's side**, so that no key or password for the other place is ever stored on the server:
+
+```sh
+scp -p <you>@<server>:/var/backups/alphakolect-pilot/*.enc* /path/on/your/own/storage/
+```
+
+Check each copy against its `.sha256`. The decryption key (`backup.key`) is kept in the lead's password manager, never beside the copies. Restore and its rehearsal are in `OPERATIONS_RUNBOOK.md` section 1; on this server run the scripts with `ALPHAKOLECT_COMPOSE_FILE=/opt/alphakolect-pilot/current/infrastructure/server/compose.yaml` and `ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key`. **Rehearse a restore before the first real record.** Nothing alerts anyone when the timer fails: look at `systemctl list-timers alphakolect-pilot-backup.timer` and the newest file every working day.
+
+## 9. Taking the pilot away: only our pieces
+
+```sh
+systemctl disable --now alphakolect-pilot-web alphakolect-pilot-api alphakolect-pilot-backup.timer
+rm -f /etc/systemd/system/alphakolect-pilot-*.service /etc/systemd/system/alphakolect-pilot-backup.timer && systemctl daemon-reload
+rm -f /etc/nginx/sites-enabled/alphakolect-pilot && nginx -t && systemctl reload nginx
+```
+
+That is enough to stop the pilot and leave the older application as it was. The data stays (`/opt`, `/etc/alphakolect-pilot`, the Docker volume, the backups); delete them only after the lead decides, and **export or back up first** (`OPERATIONS_RUNBOOK.md` section 4.4). To delete the database as well: `docker compose --env-file /etc/alphakolect-pilot/database.env -f infrastructure/server/compose.yaml down -v` (**`-v` deletes every record**), run from the pilot's folder only; the project name `alphakolect-pilot` keeps it away from anything else.
+
+## 10. Firewall
+
+The pack adds **no** firewall rule and starts **no** firewall: the API, web app and database listen on `127.0.0.1`, and the proxy uses ports 80 and 443 that the server already serves. Do not enable `ufw` or change an existing rule for this pilot; on a server shared with a live application that can cut it off. If the lead wants a rule, it is theirs to add after reading the inspection output.
+
+## 11. Logs
+
+The three units write to journald (`journalctl -u alphakolect-pilot-api`), which the server already rotates. nginx writes `/var/log/nginx/alphakolect-pilot.access.log` and `.error.log`; add `/etc/logrotate.d/alphakolect-pilot` for them (weekly, 8 rotations, compress, `postrotate` reloading nginx the way the server's own `nginx` logrotate file does). Treat the logs as possibly holding personal data (addresses, sign-in names) and share them only as the owner approves under G5.
+
+## 12. What the Operations workflow proves for this pack, and what it cannot
+
+Proved in GitHub Actions on every push (synthetic data, a self-signed certificate, never a real server): the inspection script prints no planted secret and changes nothing; the nginx site and proxy snippet pass `nginx -t` beside an existing site, and answer only for their own host name; the systemd units pass `systemd-analyze verify`; the secret-making script writes mode-600 files with no value on screen and never overwrites; and, once the branches in section 0 are on `main`, a production-mode boot of the API and web app on a fresh migrated database behind the proxy answers over HTTPS and refuses a plain-HTTP reach to the API's own port.
+
+Not provable there: that this server has what the inspection shows; DNS; the real certificate; the firewall; Docker's behaviour on this server; the real email account; and the older application's own configuration. Each is a line of the pre-flight in section 1.

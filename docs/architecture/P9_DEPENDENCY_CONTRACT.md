@@ -872,3 +872,9 @@ The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pi
 
 **The adapter's gap [V]:** it passes **no `product_name`**, and it puts the owner's name in the first name and a fixed word in the last, which is the opposite of "the business name in the customer name fields". It is unproven for a validating account that overwrites names with a BVN's (P9-30, P9-21). **Plan only, until the feature is enabled:** pass `product_name` and the business name as Paystack states; the adapter's customer-creation test is updated with it; condition 6 of the plan stays open. The owner's form asks whether to ask Paystack to enable it (Q4).
 
+### 24.4 Inbound Transfer Approval (Paystack-Titan only)
+
+**What Paystack said.** On Paystack-Titan accounts only, the backend answers a **callback** to approve or reject an incoming credit (for example over a funding cap, a sender-name mismatch, a blocked customer). The callback contract, timeouts and the refund of a rejected transfer are unanswered.
+
+**Recorded as an owner policy question, beside P12's decision.** P12 decided that an inflow limit **flags** money and never **refuses** it. Approval would let a platform **refuse before the credit**. That is a choice between two policies: **flag and let a person resolve it** (the current decision, nothing is refused, P9's unmatched and review paths), or **refuse at the door** (a new synchronous endpoint P9 does not have, with a failure behaviour when the callback times out, and a bank provider choice of Titan, which `PAYSTACK_PREFERRED_BANK` does not assume). **Not decided here.** The owner's form is `docs/business/P9_OWNER_INBOUND_APPROVAL.md` (unanswered). If refusal is chosen, P12's limit hook (§4) is the decision source and the callback is a P9 operation to classify and test.
+

@@ -11,8 +11,8 @@ User=akpilot
 Group=akpilot
 WorkingDirectory=/opt/alphakolect-pilot/current/apps/web
 EnvironmentFile=/etc/alphakolect-pilot/web.env
-# Edit the path if `command -v node` on the server names another (inspect.sh prints it).
-ExecStart=/usr/bin/node server/main.mjs
+# Node 24 is kept under the pilot's own folder, so the server's own Node (if any) is never touched.
+ExecStart=/opt/alphakolect-pilot/tools/node/bin/node server/main.mjs
 Restart=on-failure
 RestartSec=5
 # Limits, so a fault here cannot starve the older application.

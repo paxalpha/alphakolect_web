@@ -9,7 +9,10 @@ import { Buffer } from 'node:buffer';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-export const COMPOSE_FILE = join(ROOT, 'infrastructure', 'compose.yaml');
+/** The pilot machine uses compose.yaml; the server pack names its own file (infrastructure/server/compose.yaml). */
+export const COMPOSE_FILE = process.env.ALPHAKOLECT_COMPOSE_FILE
+  ? resolve(process.env.ALPHAKOLECT_COMPOSE_FILE)
+  : join(ROOT, 'infrastructure', 'compose.yaml');
 export const SERVICE = 'postgres';
 /** The compose superuser. Inside the container it connects over the local socket, so no password is passed. */
 export const ADMIN = 'alphakolect';

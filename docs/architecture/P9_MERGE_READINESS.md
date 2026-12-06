@@ -76,7 +76,7 @@
 
 | Open | Owner and state |
 |---|---|
-| **Paystack's written answer** (classification, business-customer identity, notifications, fees, settlement, custody; condition 3) | sent 28 November, awaited; a follow-up is drafted, not sent; **wallet creation stays off** |
+| **Paystack's written answer** (classification, business-customer identity, notifications, fees, settlement, custody; condition 3) | sent 28 November; **support's first reply came on 6 December and answers some of it (section 6.1); it is not a compliance approval.** Custody, the multi-business model, validation of a business or cooperative, and fee incidence are unanswered; the project lead sent a longer follow-up the same day. **Wallet creation stays off** |
 | **D2a, D2b, D2c** (the door and a real tunnel, one wallet, one deposit) | each needs its own authorization; none exists; no tunnel, wallet, deposit, payout or webhook registration |
 | **The settlement-aware reconciler (P9-35)** and the settled-share function | designed, unbuilt, unresolved; every deposit would read as a difference until settled |
 | **Independent review of the fee fix (Option B)** | `P9_OPTION_B_REVIEW.md`; this author's own checks are not a sign-off |
@@ -85,6 +85,18 @@
 | **TransactPay**: close the old accounts, revoke the keys | the owner's, `P9_TRANSACTPAY_CLOSURE_CHECKLIST.md`; nothing done |
 | **Environment**: role bootstrap and the role check in each real environment; the worker's credentials reaching only its runtime | P15 |
 | The late-reversal policy, the owner's wallet-flow form | decisions of the owner, P6 and the reviewer |
+
+### 6.1 What Paystack's 6 December reply adds (dependency contract §24)
+
+| New fact | What it means for this merge | Decision and owner |
+|---|---|---|
+| **By default Paystack sweeps all deposited money, fees included, to the payout bank account at T+1**; only a requested manual-payout setting keeps it in a Paystack Balance | the reconciler, the settled-share design and payouts assume a pooled balance. **In the default mode the balance never rises with deposits and the reconciler would flag every deposit for ever** | **The mode must be known and chosen before any deposit, D2c included.** The owner's form `P9_OWNER_SETTLEMENT_MODE.md` (unanswered); P9 builds only for the balance mode |
+| A **phone number** (with full name and email) is required to create an account, validation is required for our category, and creation is **API-only** | the adapter sends no phone, no validation fields, and is synchronous; validation is asynchronous | the owner's form `P9_OWNER_DVA_CUSTOMER_DETAILS.md` (unanswered); nothing is collected or built; **wallet creation stays off** |
+| **B2B naming** must be enabled and a `product_name` passed at creation | the adapter passes none | plan only until Paystack enables it |
+| **Inbound Transfer Approval** exists on Paystack-Titan only | a way to refuse a credit before it lands, against P12's decision to flag and never refuse | the owner's form `P9_OWNER_INBOUND_APPROVAL.md` (unanswered) |
+| The **fee** is documented as 1% capped at ₦300 per incoming transaction; who bears it, when it is taken, and VAT are unanswered | none: **gross minus fee is not frozen in the schema**, which is why | unchanged |
+
+**Effect on the order below:** none on the merge itself, which changes no live behaviour (wallet creation and payouts are off, nothing is deployed). It does mean that a **first deposit test cannot be authorized** until the settlement mode is chosen.
 
 ## 7. The order
 

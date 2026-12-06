@@ -1,0 +1,17 @@
+# One encrypted backup of the pilot database (SERVER_DEPLOYMENT.md). Run by alphakolect-pilot-backup.timer.
+[Unit]
+Description=AlphaKolect pilot database backup
+After=docker.service
+
+[Service]
+Type=oneshot
+User=akpilot
+Group=akpilot
+# akpilot must be in the docker group (the only privilege it needs beyond its own files). The key file is the backup key.
+Environment=ALPHAKOLECT_COMPOSE_FILE=/opt/alphakolect-pilot/current/infrastructure/server/compose.yaml
+Environment=ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key
+WorkingDirectory=/opt/alphakolect-pilot/current
+ExecStart=/usr/bin/node infrastructure/ops/backup.mjs --out /var/backups/alphakolect-pilot --keep 35
+NoNewPrivileges=true
+PrivateTmp=false
+SyslogIdentifier=alphakolect-pilot-backup

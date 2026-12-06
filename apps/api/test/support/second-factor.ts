@@ -1,3 +1,7 @@
+import { randomBytes } from 'node:crypto';
+import type { Express } from 'express';
+import request from 'supertest';
+import { MFA_CHALLENGE_COOKIE } from '../../src/modules/identity/cookies.js';
 import type { IdentityRepository } from '../../src/modules/identity/repository.js';
 import { hashRecoveryCode, newRecoveryCodes } from '../../src/modules/identity/recovery-codes.js';
 import { SecretBox } from '../../src/modules/identity/secret-box.js';
@@ -36,4 +40,35 @@ export async function enrolSecondFactor(
   const factor = { secret, recoveryCodes };
   factors.set(identityId, factor);
   return factor;
+}
+
+const spent = new Map<string, number>();
+
+/**
+ * The second sign-in step over HTTP, as the web app makes it: the challenge cookie of the password step answered
+ * with one of the identity's recovery codes (each works once; a TOTP code would collide with the enrolment's step).
+ * Returns the answer of POST /v1/auth/mfa/verify, whose cookies are the full session.
+ */
+export async function completeSecondStep(
+  app: Express,
+  identityId: string,
+  first: request.Response,
+): Promise<request.Response> {
+  const factor = factors.get(identityId);
+  if (!factor) throw new Error('this identity has no fixture factor: enrol it first');
+  if (first.body?.status !== 'mfa_required') {
+    throw new Error(`the password step did not ask for the second factor: ${JSON.stringify(first.body)}`);
+  }
+  const challenge = ((first.headers['set-cookie'] as unknown as string[]) ?? [])
+    .map((c) => c.split(';')[0]!)
+    .find((c) => c.startsWith(`${MFA_CHALLENGE_COOKIE}=`));
+  const n = spent.get(identityId) ?? 0;
+  const recoveryCode = factor.recoveryCodes[n];
+  if (!recoveryCode) throw new Error('the fixture’s recovery codes are used up');
+  spent.set(identityId, n + 1);
+  return request(app)
+    .post('/v1/auth/mfa/verify')
+    .set('X-Forwarded-For', `10.${randomBytes(3).join('.')}`)
+    .set('Cookie', challenge!)
+    .send({ recoveryCode });
 }

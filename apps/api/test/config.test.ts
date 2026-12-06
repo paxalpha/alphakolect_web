@@ -37,13 +37,6 @@ describe('loadConfig', () => {
     expect(Object.isFrozen(config)).toBe(true);
   });
 
-  it('listens on loopback unless an address is given, and refuses anything that is not one', () => {
-    expect(loadConfig(valid).listenHost).toBe('127.0.0.1');
-    expect(loadConfig({ ...valid, LISTEN_HOST: '::1' }).listenHost).toBe('::1');
-    expect(problemsOf({ ...valid, LISTEN_HOST: 'localhost' }).problems).toHaveLength(1);
-    expect(problemsOf({ ...valid, LISTEN_HOST: '' }).problems).toHaveLength(1);
-  });
-
   it('refuses to load without its required secrets', () => {
     expect(problemsOf({}).problems).toEqual([
       'DATABASE_URL is required',

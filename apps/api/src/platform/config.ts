@@ -109,10 +109,6 @@ const trustedProxies = z
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  // The address the API listens on. Loopback unless said otherwise: only this machine can reach it (pilot gate G3).
-  LISTEN_HOST: z
-    .union([z.ipv4(), z.ipv6()], { error: 'must be an IP address, such as 127.0.0.1' })
-    .default('127.0.0.1'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   // Required now so every environment is wired to its own database before P1 lands.
   DATABASE_URL: postgresUrl,
@@ -192,7 +188,6 @@ const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
 export type Config = Readonly<{
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
-  listenHost: string;
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
   databaseUrl: string;
   workerDatabaseUrl: string | undefined;
@@ -253,7 +248,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
-    listenHost: e.LISTEN_HOST,
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.DATABASE_URL,
     workerDatabaseUrl: e.WORKER_DATABASE_URL,

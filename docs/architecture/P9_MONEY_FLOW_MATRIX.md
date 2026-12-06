@@ -248,3 +248,28 @@ Added at the reviewer's request. The scenarios above treat money arriving in a w
 | O5 | A funding whose fee field is missing or inconsistent | Not credited; reviewed, never credited from an assumed fee | Yes (the confirmation) | not assumed | **Verified now (F-1): it IS credited, at the gross, with an assumed zero fee** (`paystack-provider.ts:291`, `:305`; `worker-tasks.ts:183`); the test at `paystack-provider.test.ts:223-225` encodes it. Correction planned in `P9_FEE_CORRECTION_PLAN.md`, not authorized |
 
 **Unproven against Paystack (unchanged):** whether the fee is deducted from, or added to, the gross; whether a direct transfer between dedicated accounts exists or is free; whether the customer can bear the fee in this flow. All three wait for Paystack's written reply and a real test deposit (D2c).
+
+
+## 10. The project lead's stated money model (6 December 2026)
+
+**Stated in chat by the project lead; NOT an owner confirmation.** The owner's form `docs/business/P9_OWNER_WALLET_FLOW_CONFIRMATION.md` is still unanswered, and this section is recorded as **stated intent**, not as a decision of the owner. **The model:** a customer pays Paystack's fee **only** when funding their wallet from an outside bank; the daily contribution from the customer to the merchant is a movement **between accounts inside AlphaKolect's own books** and costs nothing. "Virtual accounts inside the system" are shares in the ledger, **not** Paystack dedicated accounts: no provider-level transfer between dedicated accounts is claimed to exist or to be free (section 9; the question to Paystack stays unsent and unneeded).
+
+| # | Check | State |
+|---|---|---|
+| 1 | **Internal movements are ledger-only entries: no Paystack call, no fee.** Test O4 (an internal ledger movement never invokes the adapter) | **O4 is planned, not written** (`P9_DEPENDENCY_CONTRACT.md` §15.1). No internal movement exists in code yet: customer wallets are not authorized (OPEN-12) and the destination domains are P8b, P10 and P11's. The test is written with the first such operation |
+| 2 | **The funding customer bears the fee: the wallet is credited the net, shown as gross, fee and net** | Built for a **business's** wallet (the business bears it, owner Q2): the adapter reads Paystack's gross and fee, the books credit the net, the table records gross and fee. **Crediting the net is a provisional policy** (how Paystack collects the fee is unanswered). The **customer's** wallet and a statement showing the three figures are **not built**; the owner's form Q5 asks whether the customer bears it |
+| 3 | **Moving money OUT is not free.** A payout to a bank costs Paystack's transfer fee **and** the stamp duty, which the business bears (owner Q9); **withdrawals also depend on the settlement mode** | Payouts are **off** and refused in production. P10 must post the amount, the fee and the stamp duty before they can be switched on (`P9_PAYOUT_DEPENDENCY_RECORD.md`). **Mode matters** (`P9_DEPENDENCY_CONTRACT.md` §24.1): with manual payout the money is in the Paystack Balance and a payout is a Paystack transfer; in the default mode it has already been swept to AlphaKolect's own bank account, and a payment out is a bank payment outside this system. The owner's form `P9_OWNER_SETTLEMENT_MODE.md` is unanswered |
+| 4 | **The fee in naira** | see below |
+
+**What 1% capped at ₦300 does, by size of funding (Paystack support, 6 December; no minimum or flat charge was stated):**
+
+| Funding | Fee at 1% | Credited | Fee as a share |
+|---|---|---|---|
+| ₦200 | ₦2 | ₦198 | 1% |
+| ₦2,000 | ₦20 | ₦1,980 | 1% |
+| ₦10,000 | ₦100 | ₦9,900 | 1% |
+| ₦30,000 | ₦300 | ₦29,700 | 1% |
+| ₦100,000 | ₦300 | ₦99,700 | 0.3% |
+| ₦500,000 | ₦300 | ₦499,700 | 0.06% |
+
+**A note on the premise.** As stated by support the fee is a flat 1% up to ₦300, so ₦20 on ₦2,000 is **1%, the same share as on any funding up to ₦30,000**; a small funding does not cost a higher percentage unless a **minimum, a flat charge or VAT** applies, which support did not state and the written answers (fee, VAT, a worked example on ₦100,000) have not given. **Product consideration for the owner:** a customer who funds in small amounts pays 1% of everything funded up to ₦30,000, while the cap only helps larger fundings; fewer, larger fundings cost less in total. Whether the customer is told the fee before they fund, and whether AlphaKolect or the customer bears it, is the owner's decision (form Q5). **Unproven against Paystack:** all of this until the fee is confirmed in writing and a real test deposit shows it.

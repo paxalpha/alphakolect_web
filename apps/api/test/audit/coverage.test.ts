@@ -240,7 +240,9 @@ const CASES: Case[] = [
     status: 200,
     run: async (rid) => {
       const b = await fx.business();
-      const staff = await fx.member(b, 'staff');
+      // Made here, not by the fixture (which gives every member a second factor): a member who has none and needs none.
+      const staff = await person('staff');
+      const membershipId = await joins(staff.identityId, b.merchantId, 'staff', b.roleId);
       const before = await sessionsOf(staff.identityId);
       const res = await marked(request(app).post('/v1/auth/login'), rid).send({
         email: staff.email,
@@ -253,7 +255,7 @@ const CASES: Case[] = [
           merchant_id: b.merchantId,
           actor_identity_id: staff.identityId,
           actor_audience: 'merchant',
-          actor_membership_id: staff.membershipId,
+          actor_membership_id: membershipId,
         },
         changed: async () => (await sessionsOf(staff.identityId)) > before,
       };

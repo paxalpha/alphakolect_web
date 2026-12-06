@@ -1,6 +1,11 @@
+import { randomInt } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { call, enterSignIn, heading, signIn } from './support/browser';
-import { mailedToken, person } from './support/synthetic';
+import { call, enterSignIn, heading, section, signIn } from './support/browser';
+import { mailedToken, person, type Person } from './support/synthetic';
+
+// The two tests share one business, in order: the first creates it, the second sets it up and works in it.
+test.describe.configure({ mode: 'serial' });
+let founder: Person;
 
 // How a business and its staff come to exist through the pages the emails link to, with the mail catcher standing in
 // for the mail: sign up, confirm the address, sign in; forget the password and choose another; invite a new person,
@@ -12,7 +17,7 @@ test('a business signs up, confirms its address, signs in, resets its password a
   request,
 }) => {
   test.setTimeout(90_000);
-  const owner = person('founder');
+  const owner = (founder = person('founder'));
 
   await page.goto('/login');
   await page.getByRole('link', { name: 'Create a business account' }).click();
@@ -98,6 +103,103 @@ test('a business signs up, confirms its address, signs in, resets its password a
   await expect(page.getByRole('alert').filter({ hasText: 'not right' })).toBeVisible();
   await signIn(page, { ...owner, password: fresh }, owner.business);
   await expect(heading(page, owner.business)).toBeVisible();
+  founder = { ...owner, password: fresh };
+});
+
+test('a new business sets itself up on its own pages, and its agent records a collection', async ({
+  page,
+  browser,
+  request,
+}) => {
+  test.setTimeout(150_000);
+  const owner = founder;
+  const agent = person('agent');
+  const name = `Synthetic Customer ${randomInt(100_000, 999_999)}`;
+
+  await signIn(page, owner, owner.business);
+  await page.getByRole('link', { name: 'Set up' }).click();
+  await expect(heading(page, 'Set up the business')).toBeVisible();
+
+  const branches = section(page, 'Branches');
+  await expect(branches).toContainText('No branch yet');
+  await branches.getByLabel('Name of a new branch').fill('Main branch');
+  await branches.getByRole('button', { name: 'Add the branch' }).click();
+  await expect(branches.getByRole('status')).toContainText('Branch Main branch added.');
+  await expect(branches.getByRole('listitem')).toHaveText(['Main branch']);
+
+  const packages = section(page, 'Savings packages');
+  await packages.getByLabel('Name of a new package').fill('Daily savings');
+  await packages.getByLabel(/Amount, or minimum/).fill('500');
+  await packages.getByLabel('The fee is').selectOption({ label: 'A percentage of each collection' });
+  await packages.getByLabel('Fee rate').selectOption({ label: '1%' });
+  await packages.getByRole('button', { name: 'Add the package' }).click();
+  await expect(packages.getByRole('status')).toContainText('Package Daily savings added.');
+  await expect(packages.getByRole('row').filter({ hasText: 'Daily savings' })).toContainText(
+    '1% of each collection',
+  );
+
+  const roles = section(page, 'Roles');
+  await roles.getByLabel('Name of a new role').fill('Teller');
+  await roles.locator('input[name="permission"][value="merchant.customers.read"]').check();
+  await roles.getByRole('button', { name: 'Add the role' }).click();
+  await expect(roles.getByRole('status')).toContainText('Role Teller added.');
+  await expect(roles.getByRole('listitem').filter({ hasText: 'Teller' })).toContainText('1 permissions');
+
+  const invitations = section(page, 'Invitations');
+  await invitations.getByLabel('Email address of the person to invite').fill(agent.email);
+  await invitations.getByLabel('They join as').selectOption({ label: 'Agent (records collections)' });
+  await invitations.getByRole('button', { name: 'Send the invitation' }).click();
+  await expect(invitations.getByRole('status')).toContainText(`An invitation was emailed to ${agent.email}`);
+  await expect(invitations.getByRole('row').filter({ hasText: agent.email })).toContainText('Waiting');
+
+  // The invited agent chooses a password from the emailed link.
+  const link = await mailedToken(request, agent.email, 'set-password');
+  const theirs = await browser.newContext();
+  const phone = await theirs.newPage();
+  await phone.goto(`/set-password#token=${link}`);
+  await phone.getByLabel('New password').fill(agent.password);
+  await phone.getByLabel('Repeat the password').fill(agent.password);
+  await phone.getByRole('button', { name: 'Save the password' }).click();
+  await expect(phone.getByRole('status')).toContainText('Your password is saved');
+
+  // A customer on the package, put there by the manager.
+  await page.getByRole('link', { name: 'Customers' }).click();
+  await page.getByRole('link', { name: 'Add a customer' }).click();
+  await page.getByLabel('Full name').fill(name);
+  await page.getByLabel('Phone').fill(`+23482${randomInt(10_000_000, 99_999_999)}`);
+  await page.getByLabel('Agent').selectOption({ label: agent.email });
+  await page.getByRole('button', { name: 'Save customer' }).click();
+  await expect(heading(page, name)).toBeVisible();
+  await page.getByRole('button', { name: 'Enrol' }).click();
+  await expect(page.getByText('Saved. The package applies now.')).toBeVisible();
+
+  // The agent records the cash on their own page.
+  await phone.goto('/agent');
+  await phone.getByLabel('Email').fill(agent.email);
+  await phone.getByLabel('Password').fill(agent.password);
+  await phone.getByRole('button', { name: 'Sign in' }).click();
+  await expect(phone.getByText(owner.business)).toBeVisible();
+  await phone.getByLabel('Find a customer').fill(name);
+  await phone.getByRole('button', { name: 'Find' }).click();
+  await phone.getByRole('radio', { name: new RegExp(name) }).check();
+  await phone.getByLabel(/Cash collected/).fill('1000');
+  await phone.getByRole('button', { name: 'Review' }).click();
+  await phone.getByRole('button', { name: 'Confirm and record' }).click();
+  await expect(phone.getByRole('status').filter({ hasText: 'Recorded NGN 1,000.00' })).toBeVisible();
+  await theirs.close();
+
+  // The manager approves it, and the balance is the package's rule applied once.
+  await page.getByRole('link', { name: 'Remittances' }).click();
+  await page.getByRole('checkbox').check();
+  await page.getByLabel(/Cash counted/).fill('1,000');
+  await page.getByRole('button', { name: 'Review approval' }).click();
+  await page.getByRole('button', { name: 'Confirm and approve' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Approved: 1 collection' })).toContainText(
+    'cash NGN 1,000.00, fees NGN 10.00',
+  );
+  await page.getByRole('link', { name: 'Customers' }).click();
+  await page.getByRole('link', { name: name }).click();
+  await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 990.00');
 });
 
 test('a link without its token opens nothing', async ({ page }) => {

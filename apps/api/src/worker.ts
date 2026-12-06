@@ -1,4 +1,4 @@
-import { pino } from 'pino';
+import { destination } from 'pino';
 import { createPaymentProvider } from './integrations/payments/index.js';
 import { runWorkerLoop } from './modules/payments/worker-loop.js';
 import { PaymentsWorker } from './modules/payments/worker-tasks.js';
@@ -25,7 +25,7 @@ function readConfig(): Config {
 const config = readConfig();
 // Synchronous stdout (F-11): the worker calls process.exit right after its last line; an asynchronous destination can write that
 // line before an earlier one still in flight.
-const logger = createLogger(config, pino.destination({ dest: 1, sync: true }));
+const logger = createLogger(config, destination({ dest: 1, sync: true }));
 if (!config.workerDatabaseUrl) {
   process.stderr.write('WORKER_DATABASE_URL is required.\nRefusing to start. See apps/api/.env.example.\n');
   process.exit(1);

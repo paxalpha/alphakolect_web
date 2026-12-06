@@ -130,7 +130,7 @@ docker compose -f infrastructure/compose.yaml exec -T postgres dropdb -U alphako
 ## 3. Reachable only on this machine (G3)
 
 - The compose file publishes the database and the mail catcher on `127.0.0.1` only.
-- The API listens on `127.0.0.1` unless `LISTEN_HOST` says otherwise. **Leave `LISTEN_HOST` unset.** A private network is used only if the project lead approves it in writing, with the address named.
+- The API listens on every interface unless `HOST` names an address (the setting arrives with PR 27, `feat/mvp-payments-off`). **Set `HOST=127.0.0.1` in `apps/api/.env`.** A private network is used only if the project lead approves it in writing, with the address named. The check below fails if the API is open to the network.
 - Start the web app (it arrives with the sprint branch, `feat/mvp-sprint`, and is not on this branch) with its `start` script, which listens on `127.0.0.1` (`apps/web/server/main.mjs`, read at `096c0c0`). **Do not use its `dev` script** for the pilot: a development server is not limited to this machine.
 - No tunnel (ngrok, cloudflared or similar), no port forwarding on the router, no proxy in front.
 - As a second wall, keep Windows Firewall on with inbound connections blocked by default; do not click "Allow access" when Windows asks about Node or Docker.

@@ -1,3 +1,4 @@
+-- A missing access list means the owner's default, which a dump may write out in full: both are read as the default.
 -- Read-only. One line per item: name|value. Used to compare a restored database with its source
 -- (infrastructure/ops/fingerprint.mjs). Row contents appear only as hashes.
 SET timezone = 'UTC';
@@ -18,7 +19,7 @@ SELECT 'sequence ' || schemaname || '.' || sequencename, coalesce(last_value::te
 
 SELECT 'function ' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
        md5(pg_get_functiondef(p.oid)) || ' ' || p.proowner::regrole::text || ' '
-       || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(p.proacl) AS a), 'default')
+       || (SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(coalesce(p.proacl, acldefault('f', p.proowner))) AS a)
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
  WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND p.prokind IN ('f', 'p')
@@ -26,7 +27,7 @@ SELECT 'function ' || n.nspname || '.' || p.proname || '(' || pg_get_function_id
 
 SELECT 'relation ' || n.nspname || '.' || c.relname,
        c.relkind::text || ' ' || c.relowner::regrole::text || ' rls=' || c.relrowsecurity::text || ' '
-       || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(c.relacl) AS a), 'default')
+       || (SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(coalesce(c.relacl, acldefault(CASE c.relkind WHEN 'S' THEN 's' ELSE 'r' END, c.relowner))) AS a)
   FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
@@ -41,7 +42,7 @@ SELECT 'column privileges ' || c.oid::regclass::text || '.' || a.attname,
 
 SELECT 'schema ' || nspname,
        nspowner::regrole::text || ' '
-       || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(nspacl) AS a), 'default')
+       || (SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(coalesce(nspacl, acldefault('n', nspowner))) AS a)
   FROM pg_namespace
  WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg\_%'
  ORDER BY 1;

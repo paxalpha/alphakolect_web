@@ -1,0 +1,19 @@
+# ONLY if nothing else on the server owns ports 80 and 443 (inspect.sh says so). If nginx or another web server owns them,
+# use nginx/alphakolect-pilot.conf instead, and never start Caddy.
+# Replace PILOT_HOST. Caddy fetches and renews the certificate by itself.
+PILOT_HOST {
+	encode gzip
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy 127.0.0.1:3000 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Real-IP {remote_host}
+	}
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		-Server
+	}
+}

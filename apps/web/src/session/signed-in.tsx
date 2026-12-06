@@ -11,6 +11,13 @@ import { Failure, Loading } from '../ui/states';
 
 type Membership = Schemas['CurrentMembership'];
 
+const SETUP_PERMISSIONS = [
+  'merchant.branches.manage',
+  'merchant.packages.manage',
+  'merchant.roles.manage',
+  'merchant.invitations.manage',
+];
+
 const MembershipContext = createContext<Membership | undefined>(undefined);
 
 export function useMembership(): Membership {
@@ -64,6 +71,8 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
 
   if (membership.isPending || signedOut || mustEnrol) return <Loading what="your business" />;
   if (membership.isError) return <Failure error={membership.error} retry={() => void membership.refetch()} />;
+  // Offered to whoever may change any of what it sets up; the API decides each change again.
+  const setUp = membership.data.permissions.some((permission) => SETUP_PERMISSIONS.includes(permission));
 
   return (
     <MembershipContext.Provider value={membership.data}>
@@ -74,6 +83,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
           <a href="/customers">Customers</a>
           <a href="/collections">Collections</a>
           <a href="/remittances">Remittances</a>
+          {setUp ? <a href="/setup">Set up</a> : null}
         </nav>
         <button type="button" onClick={signOut} disabled={leaving}>
           Sign out

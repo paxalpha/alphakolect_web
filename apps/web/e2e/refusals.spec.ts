@@ -409,16 +409,16 @@ test('an agent records a collection on their page, once, and a reload ends the s
   await page.getByLabel('Find a customer').fill(saver.name);
   await page.getByRole('button', { name: 'Find' }).click();
   await page.getByRole('radio', { name: new RegExp(saver.name) }).check();
-  await page.getByLabel(/Cash collected/).fill('250');
+  await page.getByLabel(/Cash collected/).fill('600');
   await page.getByRole('button', { name: 'Review' }).click();
-  await expect(page.getByRole('group', { name: 'Confirm the entry' })).toContainText('NGN 250.00');
+  await expect(page.getByRole('group', { name: 'Confirm the entry' })).toContainText('NGN 600.00');
   expect(await collectionsOf(saver.customerId)).toHaveLength(before);
   await page.getByRole('button', { name: 'Confirm and record' }).dblclick();
-  await expect(page.getByRole('status').filter({ hasText: 'Recorded NGN 250.00' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Recorded NGN 600.00' })).toBeVisible();
   expect(sent).toBe(1);
   expect(await collectionsOf(saver.customerId)).toHaveLength(before + 1);
   await expect(
-    section(page, 'Your collections').getByRole('row').filter({ hasText: 'NGN 250.00' }),
+    section(page, 'Your collections').getByRole('row').filter({ hasText: 'NGN 600.00' }),
   ).toContainText('Awaiting approval');
 
   // The token is in the page's memory only.
@@ -427,7 +427,7 @@ test('an agent records a collection on their page, once, and a reload ends the s
 
   // The manager sees it where they approve.
   await owner.goto('/remittances');
-  await expect(owner.getByText('NGN 250.00')).toBeVisible();
+  await expect(owner.getByText('NGN 600.00')).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();

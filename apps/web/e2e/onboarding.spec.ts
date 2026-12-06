@@ -205,7 +205,7 @@ test('a new business sets itself up on its own pages, and its agent records a co
 test('a link without its token opens nothing', async ({ page }) => {
   for (const path of ['/verify-email', '/reset-password', '/set-password', '/accept-invitation']) {
     await page.goto(path);
-    await expect(page.getByRole('alert')).toContainText('link is incomplete');
+    await expect(page.getByRole('alert').filter({ hasText: 'link is incomplete' })).toBeVisible();
     await expect(page.getByRole('button')).toHaveCount(0);
   }
 });

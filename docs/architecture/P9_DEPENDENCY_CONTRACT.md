@@ -881,3 +881,13 @@ The parent's generated `docs/architecture/CROSS_PHASE_PIN_REGISTER.md` is the pi
 ### 24.5 The fee: still unanswered
 
 Support documents **1% per incoming transaction, capped at ₦300**. It did not say whether the fee is taken from the transfer or at settlement, whether it can be passed to the sender, or whether VAT applies. **The decision stands: gross minus fee is not frozen as a table rule** (`P9_FEE_CORRECTION_PLAN.md` §7.2); the columns record what Paystack states, and the credited amount follows a recorded policy (v1, as built, is provisional). In mode S, "fees included" in the sweep suggests the fee may be settled with the sweep, not at the deposit: **unconfirmed**, and a reason not to assume.
+
+
+## 25. The project lead's stated money model (6 December 2026): a record, not a confirmation
+
+**Stated in chat by the project lead; the owner has not confirmed it** (`docs/business/P9_OWNER_WALLET_FLOW_CONFIRMATION.md` is unanswered). The full table, the fee by size of funding and the product note are in `P9_MONEY_FLOW_MATRIX.md` §10. What it means for this contract:
+
+- **Funding from an outside bank** is operation (a) of §12: the only operation that calls Paystack, the only one with Paystack's fee. The funding customer bears it: the wallet is credited the **net**, recorded as gross, fee and net (the columns of §15; the credit follows a provisional policy, §24.5). Built only for a business's wallet; a customer's wallet is `not-authorized` (§1).
+- **The daily contribution from customer to merchant** is operations (b) and (c) of §12: a ledger movement inside AlphaKolect's own books, with **no Paystack call and no fee**. "Virtual accounts inside the system" means shares in the ledger, not Paystack dedicated accounts. **Test O4 stays the guard** (§15.1) and is **still planned, not written**.
+- **Money out is not free**: a payout costs Paystack's transfer fee and the stamp duty, borne by the business (owner Q9), and depends on the settlement mode (§24.1). Payouts stay `not-authorized` (§1 row 13).
+- **Nothing in this contract changes** because of the statement: it adds no operation, no account and no setting.

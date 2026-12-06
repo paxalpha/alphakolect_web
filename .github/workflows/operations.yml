@@ -78,11 +78,16 @@ jobs:
           node infrastructure/ops/fingerprint.mjs --compare "$RUNNER_TEMP/source.fp" --with "$RUNNER_TEMP/restored.fp"
           grep -c "^table " "$RUNNER_TEMP/source.fp"
 
-      - name: Row-level security survived the restore
+      - name: The roles meet the same walls in the restored database as in the source
         run: |
-          count() { docker compose -f infrastructure/compose.yaml exec -T postgres psql -X -At -v ON_ERROR_STOP=1 -U "$1" -d alphakolect_restore -c "SELECT count(*) FROM customers.customers"; }
-          test "$(count alphakolect)" = "2"
-          test "$(count alphakolect_app)" = "0"
+          # Each role asks the same question of both databases; the answers, refusals included, must be identical.
+          ask() { docker compose -f infrastructure/compose.yaml exec -T postgres psql -X -At -v ON_ERROR_STOP=1 -U "$1" -d "$2" -c "SELECT count(*) FROM customers.customers" 2>&1 || true; }
+          for role in alphakolect alphakolect_app alphakolect_readonly alphakolect_worker; do
+            a=$(ask "$role" alphakolect); b=$(ask "$role" alphakolect_restore)
+            echo "$role: source says '$a', restored says '$b'"
+            test "$a" = "$b"
+          done
+          test "$(ask alphakolect alphakolect_restore)" = "2"
 
       - name: What must be refused is refused
         run: |

@@ -1,7 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { unwrap } from '../api/errors';
 import { refusalMessage } from '../api/messages';
 import { useHydrated } from '../ui/use-hydrated';
@@ -40,7 +40,6 @@ export function AgentApp() {
 
 function SignIn({ notice, onSignedIn }: { notice: string | undefined; onSignedIn: (token: string) => void }) {
   const ready = useHydrated();
-  const client = useMemo(() => agentApi(undefined), []);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
 
@@ -51,7 +50,7 @@ function SignIn({ notice, onSignedIn }: { notice: string | undefined; onSignedIn
     setMessage(undefined);
     try {
       const answer = await unwrap(
-        client.POST('/v1/auth/agent/login', {
+        agentApi(undefined).POST('/v1/auth/agent/login', {
           body: { email: String(form.get('email')).trim(), password: String(form.get('password')) },
         }),
       );

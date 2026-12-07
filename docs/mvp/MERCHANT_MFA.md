@@ -74,6 +74,7 @@ SMS or email codes; remembering a device; recovery-code regeneration; a self-ser
 
 - **Migration `20261204000100_merchant_second_factor`**: `second_factor_required` and `second_factor_confirmed` (inner, no grant); `begin_merchant_second_factor` and `take_second_factor_challenge` (the only two new grants, to the app role); one added condition in `create_session` and one in `validate_session`; `mfa_challenges` names exactly one membership; the sessions constraint allows an enrolment-only session for the merchant audience; one audit catalog row. `validate_session` is what `session_authority` and every authority check read, so the rule reaches reads, writes and refresh.
 - **Lock guard and grants guard**: both new callable functions are classed with the P3 functions they mirror (`take_…` as a flow in categories 5 and 6, `begin_…` as identity, writing only `mfa_challenges`); the two inner functions are readers; the guards' allowlists were not widened.
+- **Migration `20261207000100_second_factor_reset`**: the operator-only reset (section 6) and its audit pair. The script calls a function, not bare statements, because an audit event identifier has one designated writer in the database.
 - **API**: `SessionService.login` and `selectMembership`, `MfaService`, one route, the audit catalog entry.
 - **Contract**: additive (section 5). **Final** for the web lane as of this note.
 
@@ -96,6 +97,8 @@ API = `apps/api/test/identity/merchant-mfa-api.test.ts`; DB = `packages/db/test/
 | Tenant separation | DB "nobody can be challenged for another person's membership"; API "several businesses" |
 | Agents unchanged and shut out of enrolment | API "other audiences"; DB "agents are unchanged" |
 | Platform unchanged | `identity/mfa-api.test.ts`, not edited |
+| Locked-out reset: all or nothing, two named people, business accounts only, not callable by the application | `packages/db/test/second-factor-reset.test.ts`, which runs the script file |
+| Every merchant permission is decided: forces a factor, or is listed as not forcing | DB "every merchant permission is decided" |
 | No secret in a log, response or audit row | `identity/no-secrets-sweep.test.ts`, now including the merchant journeys |
 
 **Existing assertions and expectation lists that changed** (everything else in the fixture changes only gives the identity a factor, or signs in through both steps):

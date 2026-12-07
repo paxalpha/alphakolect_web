@@ -605,6 +605,19 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['audit.purge_reports', 'audit.purge_run_events', 'audit.purge_run_pages', 'audit.audit_events'],
   },
   // operator only (§7.4, rev 14)
+  // the pilot's locked-out reset (docs/operations/SECOND_FACTOR_RESET.md), operator only: open challenges, the identity,
+  // its factor and recovery codes, then its sessions
+  'identity.reset_second_factor': {
+    class: 'operation',
+    planned: ['5:W', '6:NKU', '6:W', '6:W', '10:W'],
+    writes: [
+      'identity.mfa_challenges',
+      'identity.recovery_codes',
+      'identity.totp_credentials',
+      'identity.sessions',
+      'audit.audit_events',
+    ],
+  },
   'identity.bootstrap_super_admin': {
     class: 'operation',
     planned: ['6:NKU', '+6', '+1'],

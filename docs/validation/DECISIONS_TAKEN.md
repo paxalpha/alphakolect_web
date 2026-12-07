@@ -26,3 +26,4 @@ already taken the same way and are not repeated.
 | # | Question | Why it is not decided here |
 |---|---|---|
 | Q5 | Expected volumes: businesses, customers and agents per business, collections per day | A fact only the user has. Performance testing stays unscheduled until it is known (plan §7); no numbers are invented |
+| Q7 | How businesses are told of changes, and where promises to them are written (rules 12.2 and 12.3) | There is no recommended option: these are the owner's own practices. Rows 12.2 and 12.3 stay PROCESS with no evidence |

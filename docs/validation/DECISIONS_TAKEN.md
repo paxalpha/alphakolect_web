@@ -15,3 +15,4 @@ already taken the same way and are not repeated.
 | Q2 | The one business in the old system with activity | Test data; not re-created | Rule 1.1; its records include a ₦2,500 over-credit that a migration would carry in | No |
 | Q3 | Movement between wallets | A move between wallets is an entry in the books, with no provider call | The provider documents no transfer between accounts; the three-operation model is the reviewer's. **`BUSINESS_RULES.md` is not edited by this** | The rule wording change, if made, is a reviewed amendment |
 | Q4 | Who tests and who signs UAT | The owner tests and signs | The acceptance is the owner's; a delegate would sign for behaviour they cannot accept | **Yes: the signature itself** |
+| Q6 | Agent and customer mobile apps | Test with a scripted client now; run again on a real phone when an app exists | No app is in the repository; the contract can be exercised now | No |

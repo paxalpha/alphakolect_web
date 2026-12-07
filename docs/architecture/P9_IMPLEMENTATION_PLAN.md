@@ -593,3 +593,30 @@ anything but software. A clarification request was **sent to Paystack on 28 Nove
 | P9-38 | Three ledgers | Paystack's transaction record (`provider_transactions`), AlphaKolect's customer ledger (the books), and Paystack's settled, available balance: reconciliation connects all three and does not assume they are equal at one moment. |
 
 **Unchanged by any of this:** D2a (the webhook door) stays a separate, bounded authorization with no wallet created; D2b waits for Paystack's reply (P9-31); D2c is separate; custody, the legal review and the TransactPay remediation stay independent live-money gates; payouts stay off.
+
+### 16.15 Decisions taken under the user's standing rule of 7 December 2026
+
+**The rule (the user, relayed by the lead):** for any decision, take the recommended option and record it with its reason; draft no questionnaire; escalate only where there is no recommended option, the answer is a fact only the user has, or a named person's sign-off is needed. **These are decisions under that rule. None is an answer or a signature of the owner**, and the forms' answer lines are left blank. **Wallet creation and payouts stay off whatever is recorded here; nothing is built, sent or switched on by this section.**
+
+| # | Question (form) | Decided: the recommended option | Reason |
+|---|---|---|---|
+| D-1 | How a customer adds money (wallet flow Q1) | By bank transfer to their own account number; the only step that involves Paystack | It is the only inbound path Paystack offers for these accounts |
+| D-2 | An Ajo contribution or a payment to a merchant (Q2) | A change in AlphaKolect's records only: no Paystack call, no Paystack fee | Paystack moves money only from its balance to a bank; matches the lead's stated model (matrix §10) |
+| D-3 | A business's subscription (Q3) | A change in the records only | The same; already the owner's answer of 19 November (Q5 of the Paystack form) |
+| D-4 | Transfers between Paystack accounts (Q4) | Build without any; change only on Paystack's written answer | None is claimed to exist or to be free |
+| D-5 | Who bears the fee when a customer pays money in (Q5) | The customer: credited the amount less Paystack's fee | Consistent with the business bearing its own (19 November, Q2); AlphaKolect takes no cost it cannot yet measure. The credit rule stays provisional until Paystack says how the fee is taken |
+| D-6 | A phone number for an account number (DVA details Q1) | Collected only when a business asks for an account number, with the reason shown | Paystack requires it; collecting at any other time has no purpose. **Nothing is collected now: creation is off, and a privacy sign-off is needed first** |
+| D-7 | BVN and other identity numbers (Q2) | Collect nothing more until Paystack answers in writing; then decide what, why, who sees it and how long | Paystack has not said whose identity or which fields |
+| D-8 | Who an account is made for (Q3) | One account per business, its owner the person validated, **if Paystack confirms that is allowed** | Fewest identities collected; matches the design |
+| D-9 | B2B account naming (Q4) | Ask Paystack to switch it on | A payer sees which business they are paying. **Asking is an outward message: not sent by me** |
+| D-10 | Settlement mode (settlement form Q1) | Ask Paystack for **manual payout**, so money stays in the Paystack Balance | It is what the reconciler, the settled share and payouts are designed on, and keeps money out of AlphaKolect's own bank account. **The custody sign-off (Paystack and a lawyer, in writing) is still required; the request to Paystack is not sent** |
+| D-11 | Until D-10 is done (Q2) | No real deposit, a test one included | A deposit under the default mode would produce findings nobody could trust |
+| D-12 | Refuse or flag a doubtful inbound transfer (inbound approval Q1) | Flag for a person; never refuse | The standing decision (P12); no money is bounced by a rule; refusing needs an endpoint that does not exist |
+| D-13 | What a suspended business may use beyond Q13 (S11, P10's form J1) | Only the notice that says it is suspended and why | The form's suggestion; it follows the owner's Q13 answer exactly. P10 carries it into its plan |
+
+**Already answered, not decided here:** P11's **Q4** (the loan charge): the owner signed "I go with your suggestions" on 30 November: the charge is taken from the customer's Collection wallet when the loan is handed over (register §16).
+
+**Escalated, not decided:**
+1. **A cash repayment while a business is suspended** (P11's form). The owner signed "I go with what you recommend best", but the form marks **no** recommended option, and the lanes differ (P11 proposed allowing the recording of cash already handed over; the plans' default refuses). **My recommendation to the lead, not adopted: allow it**, because refusing leaves a customer who has paid shown as owing and perhaps overdue, and the entry only records money already received. It widens the owner's Q13 list by one action, so it is for the lead to rule.
+2. **Named sign-offs:** privacy approval before any phone or identity detail is collected (D-6, D-7); custody confirmed in writing by Paystack and a lawyer before any real money (D-10).
+3. **Outward actions only the user's side can take:** asking Paystack to enable B2B naming (D-9) and manual payout (D-10), and asking which settlement mode applies today (a fact only Paystack and the account holder have).

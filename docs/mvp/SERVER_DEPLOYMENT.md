@@ -10,7 +10,7 @@ All commands are for a root shell on the server (`sudo -i`) unless they say othe
 
 | Needed | Why | Where |
 |---|---|---|
-| `PAYMENT_PROVIDER=disabled` and a `HOST` setting for the API | A production API refuses to start on `main` without payment keys, and listens on every interface | PR 27, branch `feat/mvp-payments-off` |
+| `PAYMENT_PROVIDER=disabled` and a `HOST` setting for the API | A production API refuses to start on `main` without payment keys, and listens on every interface | PR 27, branch `feat/p9-payments-off` (it comes with the Paystack code) |
 | The web app | It is the only thing the proxy talks to | `feat/mvp-sprint` (PR 22) |
 | `WEB_PORT` and `WEB_TRUSTED_PROXIES` for the web app | The port, and believing the proxy's forwarded address (the pilot sets `13000` and `loopback`) | P13 lane, on `feat/mvp-sprint` (PR 22) |
 
@@ -65,7 +65,7 @@ To use other ports, change `PORT` in `api.env.example`, `PILOT_DB_PORT` in `data
 **Get the code to the server without any credential on the server.** On the lead's own machine, from the commit to deploy:
 
 ```sh
-git archive --format=tar.gz --prefix=release/ -o alphakolect-release.tar.gz <commit>
+git archive --format=tar.gz --prefix=release/ --add-virtual-file=release/RELEASE_COMMIT:$(git rev-parse <commit>) -o alphakolect-release.tar.gz <commit>
 scp alphakolect-release.tar.gz <you>@<server>:/tmp/
 ```
 
@@ -129,7 +129,13 @@ sudo -u akpilot bash -c '
 
 (`pnpm build` builds the API and, once it is on the branch deployed, the web app, with the API's address fixed at build time. The web app also reads `API_ORIGIN` each time it starts, from `web.env`, and stops without it: **keep the two the same**. `WEB_PORT` and `WEB_TRUSTED_PROXIES` are read at start only, so changing them needs a restart, not a build.) Run it under `nice` if the server is busy, and watch its memory: building the web app is the heaviest step of the whole install.
 
-**Services:**
+**Check the release before starting it** (section 7.1; it only reads):
+
+```sh
+/opt/alphakolect-pilot/tools/node/bin/node infrastructure/server/check-release.mjs /opt/alphakolect-pilot/current
+```
+
+**Services** (the API and the web app only; there is **no payments worker** in the pilot, section 3.1):
 
 ```sh
 cp infrastructure/server/systemd/alphakolect-pilot-*.service infrastructure/server/systemd/alphakolect-pilot-backup.timer /etc/systemd/system/
@@ -141,6 +147,10 @@ curl -fsSI http://127.0.0.1:13000/ | head -n 1
 ```
 
 The first administrator is created with the API's own script (`pnpm --filter @alphakolect/api admin:bootstrap`, read the head of `apps/api/scripts/bootstrap-super-admin.ts` for what it asks); do it the same way, from the shell that holds `api.env`.
+
+### 3.1 No payments worker, no webhook
+
+Payments are disabled (`PAYMENT_PROVIDER=disabled`), so **the payments worker is not installed**. Its unit is kept for later in `infrastructure/server/systemd/later/`, outside the files the install step copies; with payments disabled the worker ends with status 78, and the unit tells systemd not to restart it on 78. **No webhook is registered at Paystack** while payments are disabled, and no Paystack key is put on the server.
 
 ## 4. Check that only the proxy can reach us
 
@@ -188,11 +198,21 @@ From a browser at `https://PILOT_HOST/`: the sign-in page loads; signing in as t
 
 ## 7. Upgrade and rollback of the application
 
+### 7.1 One release: the API and the web app together
+
+**The merchant second-factor migration and API (PR 23) and the web screens (PR 22) deploy as one release, never the API alone: owners and administrators would be locked out.** The same holds for every release here: one commit, one folder, both built, both restarted. Before any restart, run on the built release folder:
+
+```sh
+/opt/alphakolect-pilot/tools/node/bin/node infrastructure/server/check-release.mjs /opt/alphakolect-pilot/releases/<id>
+```
+
+It must print the commit and "API and web built" (and, from PR 23 on, "second-factor migration with its web screens"). **If it fails, do not restart.** Once the second-factor migration has been applied to the database, **never roll back to a release from before the web screens**.
+
 **Upgrade** (do it outside working hours; the pilot is down for a minute):
 
 1. Take a backup (`systemctl start alphakolect-pilot-backup.service`) and confirm its file exists.
-2. Copy the new tarball, unpack it into a new `releases/<id>`, run the install block's `pnpm install` / `generate` / `migrate:deploy` / `build` there (not in `current`).
-3. `systemctl stop alphakolect-pilot-web alphakolect-pilot-api`, `ln -sfn .../releases/<new> /opt/alphakolect-pilot/current`, `systemctl start alphakolect-pilot-api alphakolect-pilot-web`.
+2. Copy the new tarball, unpack it into a new `releases/<id>`, run the install block's `pnpm install` / `generate` / `build` there (not in `current`), then the check of 7.1, and only then `migrate:deploy`.
+3. `systemctl stop alphakolect-pilot-web alphakolect-pilot-api`, `ln -sfn .../releases/<new> /opt/alphakolect-pilot/current`, `systemctl start alphakolect-pilot-api alphakolect-pilot-web` (always both).
 4. The checks of sections 3 and 4.
 
 **Rollback of the application:** `systemctl stop` both, point `current` at the previous release, `systemctl start` both. This is safe only when the migrations of the new release did not change what the old release reads. Migrations only go forward. **If a migration must be undone, stop: the way back is the backup taken in step 1, restored into a new empty database, and that is the project lead's decision.** Never edit the database by hand.

@@ -7,7 +7,7 @@ read it as a first mapping, not a verified one: "new operation" means *the close
 proves the behaviour is the matrix's and the integration plan's job. Where the note says "confirm", the mapping is my reading
 and needs the reviewer's ruling. Disposition and state codes are those of the inventory (§1). The column "line" is the line in `server.js`.
 
-Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 33, **DEFERRED** 71, **UNPLACED** 3 (total 190). Rows changed since generation carry the decision in their note.
+Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 35, **DEFERRED** 71, **UNPLACED** 1 (total 190). Rows changed since generation carry the decision in their note.
 
 | # | line | Legacy route | Disposition | State | New operation | Note |
 |---|---|---|---|---|---|---|
@@ -151,8 +151,8 @@ Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 33, **DEFERRED** 
 | 138 | 332 | `PUT /collections` | DROPPED | - |  | a recorded collection is never edited (BR-11.1) |
 | 139 | 333 | `PUT /collections/:id/collect` | DROPPED | - |  | legacy status change; replaced by remittance approval |
 | 140 | 334 | `DELETE /collections/:id` | CHANGED | B | POST /v1/merchant/collections/{id}/cancellation | cancel with a reason before approval; reversal visible (BR-11.1) |
-| 141 | 335 | `GET /collections/status/:status` | UNPLACED | N |  | no filter or overdue view; reviewer decides (plan D-4); legacy "overdue" was unreachable |
-| 142 | 336 | `GET /collections/overdue` | UNPLACED | N |  | no filter or overdue view; reviewer decides (plan D-4); legacy "overdue" was unreachable |
+| 141 | 335 | `GET /collections/status/:status` | DROPPED | - |  | decision D-4: no filter or overdue view; addable later without breaking the contract; legacy overdue was unreachable |
+| 142 | 336 | `GET /collections/overdue` | DROPPED | - |  | decision D-4: no filter or overdue view; addable later without breaking the contract; legacy overdue was unreachable |
 | 143 | 339 | `GET /wallet/balance` | KEPT | B | GET /v1/merchant/wallet | a business sees only its own wallet |
 | 144 | 340 | `POST /wallet/transactions` | DROPPED | - |  | client-created Completed transactions were a defect (F7) |
 | 145 | 341 | `GET /wallet/transactions` | CHANGED | B | GET /v1/merchant/wallet/receipts | receipts of money received |

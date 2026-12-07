@@ -1,6 +1,6 @@
 # A second sign-in factor for MFI users (TOTP)
 
-**Status:** design note, written before the code, 4 December 2026. Decided by the project lead the same day: build it before the pilot (`MVP_SPRINT.md`, gate G4, on `feat/mvp-sprint`). Branch `feat/mvp-merchant-mfa` from `main` (`031e4db`). Security-sensitive: it is reviewed independently before it is relied on, and nothing here is merged or deployed by its author.
+**Status:** built on PR #23 (draft); sections 1 to 8 are the design as corrected to what was built, sections 9 to 12 are for the bulk reviewer. Written before the code on 4 December 2026. Decided by the project lead the same day: build it before the pilot (`MVP_SPRINT.md`, gate G4, on `feat/mvp-sprint`). Branch `feat/mvp-merchant-mfa` from `main` (`031e4db`). Security-sensitive: it is reviewed independently before it is relied on, and nothing here is merged or deployed by its author.
 
 **Builds on** ADR-14 D7 (cookies for platform and merchant) and D8 (TOTP, RFC 6238, secret encrypted with AES-256-GCM, 10 hashed recovery codes, a 5-minute challenge with 5 attempts, replay of a time step refused). **ADR-15 T12 said "no agent MFA in P4 (D8 is platform-only)"**: this note extends D8 to the merchant audience only. Agents and customers (bearer) do not change.
 

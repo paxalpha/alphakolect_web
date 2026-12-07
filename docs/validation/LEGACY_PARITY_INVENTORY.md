@@ -79,9 +79,10 @@ State describes existence, not correctness. Correctness is the matrix's and the 
 | `/admin/billing/run`, `/admin/billing/preview/:merchantId` (2) | Manual billing trigger; **unreachable** (registered after the 404 handler) | billing (P10) | DEFERRED | N | Never worked, so there is no behaviour to preserve |
 | `/health` (1), `/` (1), `/api-docs/swagger.json` (1) | Liveness, root, swagger document | `/v1/health`; the committed OpenAPI spec | KEPT | B | Spec drift and breaking changes are already CI gates |
 
-**Totals by disposition, route by route** (from `LEGACY_ROUTE_APPENDIX.md`, which applies this table's rules to each of the
-190 registrations): **KEPT 35, CHANGED 48, DROPPED 29, DEFERRED 71, UNPLACED 7** (total 190). The 7 UNPLACED are the fiscal-period and transaction-mapping routes (4: owner form Q10 unanswered) and three collection routes with no equivalent (bulk, by status, overdue). **The 7 legacy `/charges` routes moved from UNPLACED to DROPPED on 30 November 2026** because the owner answered the P13 form's Q1 "Leave it out: package fees cover it" (I choose this). A DEFERRED route is not a gap in
-P14's own work: it waits for the phase that builds it, and P14 must re-open it then.
+**Totals by disposition, route by route** (from `LEGACY_ROUTE_APPENDIX.md`): **KEPT 35, CHANGED 48, DROPPED 36, DEFERRED 71, UNPLACED 0** (total 190).
+The 14 routes that had no home are settled: 7 `/charges` by the owner's answer (P13 form Q1), and 7 by decisions recorded in
+`DECISIONS_TAKEN.md` and plan §8 (fiscal periods, transaction mappings, three collection routes). A DEFERRED route waits for the phase
+that builds it, and P14 re-opens it then.
 
 ## 3. Legacy defects the new system must be shown **not** to reproduce
 

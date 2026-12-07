@@ -237,7 +237,7 @@ recorded**, to be overruled in review if the reviewer disagrees), and those that
 2. **Is the first pass honest?** Please test the matrix: pick rows, open the cited tests, and tell me where a title does not
    assert its rule. Rows marked depth B were read to the body; the others are titles.
 3. **Are the dispositions in the parity inventory and appendix right**, especially the DROPPED rows (the "confirm" notes mark
-   my reading) and the 7 UNPLACED (charges were dropped by the owner's answer)?
+   my reading) and the routes dropped by decision (`DECISIONS_TAKEN.md`)?
 4. **Rule on D-1 to D-9** (§8), and on the problems in `PROBLEMS_LOG.md` that need a ruling (P-04, P-05, P-11, P-17, P-18, P-20).
 5. **Authorize, or not, the read-only packages (WP-1 to WP-4)** and, separately, the code-bearing packages (WP-5, WP-6).
 

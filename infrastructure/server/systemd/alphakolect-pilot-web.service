@@ -10,6 +10,7 @@ Type=simple
 User=akpilot
 Group=akpilot
 WorkingDirectory=/opt/alphakolect-pilot/current/apps/web
+# Holds API_ORIGIN (without it the web app stops at start), WEB_PORT and WEB_TRUSTED_PROXIES, all read at start.
 EnvironmentFile=/etc/alphakolect-pilot/web.env
 # Node 24 is kept under the pilot's own folder, so the server's own Node (if any) is never touched.
 ExecStart=/opt/alphakolect-pilot/tools/node/bin/node server/main.mjs

@@ -13,7 +13,16 @@ Written from the code; **not yet rehearsed on a pilot machine**. It adds to the 
 
 **Why `localhost`.** The session cookies are named `__Secure-` and marked `Secure`. Chrome and Edge accept them over plain HTTP only from the machine itself. The API also refuses changes from any origin that is not in `WEB_ORIGINS`: `http://127.0.0.1:3000` is a different origin and every change from it fails.
 
-**A second device cannot use this set-up.** The web app listens on this machine only, and another device would need HTTPS: a certificate, a proxy in front, `WEB_ORIGINS` set to that HTTPS address, and a change to `apps/web/server` and its test, because the proxy would otherwise be recorded as every caller's address. None of that is built or reviewed.
+**A second device cannot use this set-up.** The web app listens on this machine only, and another device needs HTTPS through a reverse proxy on the same machine (next section).
+
+## Behind a reverse proxy on the same machine
+
+| Setting (web, at start) | Value |
+|---|---|
+| `WEB_TRUSTED_PROXIES` | `loopback` for a proxy that connects from this machine. Without it the proxy is recorded as every caller's address |
+| `WEB_PORT` | the port the proxy forwards to; `3000` unless set |
+
+The proxy must set or append `X-Forwarded-For` with the address it saw; the web server takes the last entry that is not itself a trusted proxy, so what a browser claims is not believed. `WEB_ORIGINS` and `WEB_APP_URL` (API) become the HTTPS address; `API_ORIGIN` stays. A bad value of either setting stops the web server at start. Tested in `test/client-address.test.ts`; **not tried behind a real proxy**.
 
 ## Starting
 

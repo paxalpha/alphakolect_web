@@ -7,12 +7,12 @@ Companion to `MVP_SPRINT.md`. Security rules: those of the P13 plan (`docs/archi
 | Rule | How |
 |---|---|
 | The server decides | Every screen asks the API; the page holds no authority. Behind sign-in, `GET /v1/merchant/membership` says who this is and for which business |
-| Cookies and CSRF only | The session is the API's HttpOnly cookies. Changes carry `X-CSRF-Token`. No `Authorization` header, nothing in browser storage (lint rules, with tests that they fire) |
+| Cookies and CSRF only | A business user's session is the API's HttpOnly cookies. Changes carry `X-CSRF-Token`. No `Authorization` header outside the agent's page (section 2), nothing in browser storage (lint rules, with tests that they fire) |
 | One origin | Next forwards `/v1/*` to the API; the browser never calls another origin |
-| Generated client | `@alphakolect/contracts/client`; `src/api/operations.ts` lists every operation used; a test fails on an unlisted call, an operation missing from the contract, or a path of another audience, a webhook, the platform or a wallet |
+| Generated client | `@alphakolect/contracts/client`; `src/api/operations.ts` lists every operation used; a test fails on an unlisted call, an operation missing from the contract, or a path of another audience, a webhook, the platform or a wallet. The agent's operations are listed apart and allowed only in `src/agent` |
 | Session renewal | One renewal at a time, also across tabs (the refresh token rotates). Only reads, sign-out and changes with an idempotency key are repeated |
 | Headers | Nonce content security policy, no framing, no referrer, no caching of pages |
-| The caller's address | `apps/web/server` tells the API the address of the browser's connection, replacing whatever the browser claims (`RUNBOOK_WEB.md`) |
+| The caller's address | `apps/web/server` tells the API the address of the browser's connection, replacing whatever the browser claims. Behind a reverse proxy named in `WEB_TRUSTED_PROXIES` it takes the address that proxy reports, still not one the browser claims (`RUNBOOK_WEB.md`) |
 | No money logic | The API's kobo strings are shown, and typed amounts read, by cutting and joining text (`src/money.ts`); no arithmetic, and a lint rule against turning text into numbers. The cash of a hand-in is typed by the person; the server compares it |
 
 ## 2. The agent step (record a collection): a small page of its own

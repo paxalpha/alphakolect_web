@@ -19,3 +19,4 @@ already taken the same way and are not repeated.
 | Q8 | The rules and the owner's later answers | The rules plus the later answers are the specification; the amendments are to be written into the rules as a dated section | One document should be the specification (problem P-20); the register of amendments is in the matrix §5 | No. The writing itself is not done here |
 | Q9 | A separate "charges" feature | Not built | Already answered by the owner on the P13 form Q1 ("Leave it out: package fees cover it"), 30 November 2026 | No |
 | Q10 | Closing an accounting period | Not built now | Never used (no rows in the old data); it can be added later without breaking the contract | No |
+| Q11 | An outside security test before real money | Plan for one before real money and obtain quotes | An internal review cannot give an outside attacker's view | **Yes: spending the money** |

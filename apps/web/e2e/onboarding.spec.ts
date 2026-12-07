@@ -80,7 +80,8 @@ test('a business signs up, confirms its address, signs in, resets its password a
 
   // A forgotten password: the old one stops working, and the link works once.
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await page.goto('/login');
+  // Signing out goes to the sign-in page by itself; going there at the same moment would cut that off.
+  await expect(page).toHaveURL(/\/login$/);
   await page.getByRole('link', { name: 'Forgot your password?' }).click();
   await page.getByLabel('Your email address').fill(owner.email);
   await page.getByRole('button', { name: 'Send me a link' }).click();

@@ -15,18 +15,20 @@ Companion to `MVP_SPRINT.md`. Security rules: those of the P13 plan (`docs/archi
 | The caller's address | `apps/web/server` tells the API the address of the browser's connection, replacing whatever the browser claims (`RUNBOOK_WEB.md`) |
 | No money logic | The API's kobo strings are shown, and typed amounts read, by cutting and joining text (`src/money.ts`); no arithmetic, and a lint rule against turning text into numbers. The cash of a hand-in is typed by the person; the server compares it |
 
-## 2. The agent step (record a collection): a scripted call, not a screen
+## 2. The agent step (record a collection): a small page of its own
 
-**Read from the contract on `main`:** the only operation that records a collection is `POST /v1/agent/collections`, for the agent audience with a bearer token. Staff have no operation to record one: the merchant side can list and cancel collections and create the remittance.
+**Read from the contract on `main`:** the only operation that records a collection is `POST /v1/agent/collections`, for the agent audience with a bearer token. Staff have no operation to record one.
 
-**Decision: the demonstration records collections with a script on the pilot machine, outside the web app** (`apps/web/demo`). Reasons:
+**Decision (the project lead, 6 December 2026, replacing the sprint's first one of a script only): `/agent`, a page for agents to sign in, record a collection and see their own.** It is an exception to the rule that the web app uses cookies only, kept small:
 
-1. A screen would put a bearer access token, and its refresh token or a repeated password entry, into a web page. The web audiences are cookie-only by design; a script holds the token in one short process and signs out.
-2. The web bundle can keep its rule that it never calls an agent operation, which a test enforces.
-3. The owner answered that agents record on their phones and the website only approves.
+| Limit | How |
+|---|---|
+| The access token is in the page's memory only | never browser storage, a cookie or an address; the refresh token is thrown away |
+| A reload, a closed tab or the token running out signs out | the page says so; there is no silent renewal |
+| The agent code is apart | only `src/agent` calls agent operations or sends `Authorization`; it never uses the cookie client, and nothing else imports it (`test/operations.test.ts`) |
+| One entry, once | a confirmation step; one idempotency key per entry, kept when the outcome is unknown and the person tries again |
 
-**What this means for a pilot with real records (a limitation, not solved here):** this repository has no agent app. Until one exists, or `main` gains a staff operation to record a collection, or the lead approves an agent web screen, pilot staff cannot enter a collection through any screen. A script run by a developer is a demonstration tool, not a way for staff to work.
-
+**What remains (not solved here):** a script running in the page could read the token while the agent is signed in (the nonce content security policy is the defence); no offline use; not an app. The owner earlier answered that agents record on their phones: this page works in a phone's browser but has not been tried on one.
 ## 3. Differences from the P13 plan in this sprint
 
 | Plan | Sprint | Why |
@@ -35,7 +37,7 @@ Companion to `MVP_SPRINT.md`. Security rules: those of the P13 plan (`docs/archi
 | Tailwind and the legacy look (owner: keep today's look) | A small plain stylesheet | One week. The owner has not been shown anything; this is not the accepted look |
 | Chromium, Firefox, WebKit over HTTPS | Chromium on `http://localhost` | One machine without certificates. Use Chrome or Edge for the pilot |
 | Component library, accessibility checks | Plain elements with labels and roles; no automated accessibility check yet | One week |
-| Sign-up, email confirmation, password and invitation pages | Not built | Outside the sprint's screens. Accounts are prepared by script until they exist; the links in emails do not open a page yet |
+| Merchant second factor | Forced set-up and the code at sign-in; no optional set-up from a full session | MERCHANT_MFA.md (PR #23, whose commits this branch carries until it merges) |
 
 ## 4. Found about the one-machine set-up (for pilot gate G3)
 

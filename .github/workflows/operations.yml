@@ -271,7 +271,7 @@ jobs:
           # The older application: its own host name on 80 and 443, NO default_server, and a secret in its configuration.
           sudo install -d /etc/legacy-tls
           sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=legacy.test" -addext "subjectAltName=DNS:legacy.test" -keyout /etc/legacy-tls/privkey.pem -out /etc/legacy-tls/fullchain.pem 2> /dev/null
-          printf '%s\n' 'server { listen 80; listen 443 ssl; server_name legacy.test;' '  ssl_certificate /etc/legacy-tls/fullchain.pem; ssl_certificate_key /etc/legacy-tls/privkey.pem;' '  location / { proxy_set_header Authorization "Bearer SENTINEL-nginx-7c41"; return 200 "legacy-ok\n"; } }' | sudo tee /etc/nginx/sites-enabled/legacy > /dev/null
+          printf '%s\n' 'server {' '  listen 80;' '  listen 443 ssl;' '  server_name legacy.test;' '  ssl_certificate /etc/legacy-tls/fullchain.pem; ssl_certificate_key /etc/legacy-tls/privkey.pem;' '  location / { proxy_set_header Authorization "Bearer SENTINEL-nginx-7c41"; return 200 "legacy-ok\n"; } }' | sudo tee /etc/nginx/sites-enabled/legacy > /dev/null
           sudo install -d /etc/alphakolect-pilot/tls /var/www/alphakolect-pilot-acme
           sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=pilot.test" -addext "subjectAltName=DNS:pilot.test" \
             -keyout /etc/alphakolect-pilot/tls/privkey.pem -out /etc/alphakolect-pilot/tls/fullchain.pem 2> /dev/null

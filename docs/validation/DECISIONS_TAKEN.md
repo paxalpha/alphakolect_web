@@ -1,0 +1,13 @@
+# P14: decisions taken under the standing rule
+
+**The rule (user, 7 December 2026, relayed by the lead):** for any decision, choose the recommended option and record it with its
+reason in the pull request; draft no questionnaires; escalate only when there is no recommendation, when the answer is a fact only
+the user has, or when it needs a named person's sign-off.
+
+**What this file is.** The record for the eleven questions that were on `docs/business/P14_OWNER_UAT.md`. **A decision here was
+taken under the rule; it is not an answer given by the owner**, and no document may call it confirmed by the owner. Any of them
+can be overturned by the user, the lead or the reviewer. The plan's own decisions D-1 to D-9 (`P14_VALIDATION_PLAN.md` §8) were
+already taken the same way and are not repeated.
+
+| # | Question | Taken | Reason | Needs a person later? |
+|---|---|---|---|---|

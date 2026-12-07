@@ -262,3 +262,4 @@ The recommended option, chosen and recorded (standing rule of 7 December 2026). 
 | Enable the nginx site as `zz-alphakolect-pilot`, without HTTP/2 | So it never becomes the older application's default site, and changes nothing on a shared port |
 | The API and web app are one release, checked by `check-release.mjs` before a restart | A second factor without its web screens locks owners and administrators out |
 | No payments worker unit installed while payments are disabled | It has nothing it may do and ends with status 78; not installing it is simpler than a unit that always fails |
+| Build on the server from a `git archive` of one commit | No repository credential is ever on the server, and the commit is recorded in the release |

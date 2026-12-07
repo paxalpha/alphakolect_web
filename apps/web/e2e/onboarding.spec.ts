@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { call, enterSignIn, heading, section, signIn } from './support/browser';
+import { call, enterAppCode, enterSignIn, heading, section, signIn } from './support/browser';
 import { mailedToken, person, type Person } from './support/synthetic';
 
 // The two tests share one business, in order: the first creates it, the second sets it up and works in it.
@@ -17,7 +17,7 @@ test('a business signs up, confirms its address, signs in, resets its password a
   request,
 }) => {
   test.setTimeout(90_000);
-  const owner = (founder = person('founder'));
+  const owner: Person = (founder = { ...person('founder'), owner: true });
 
   await page.goto('/login');
   await page.getByRole('link', { name: 'Create a business account' }).click();
@@ -101,7 +101,9 @@ test('a business signs up, confirms its address, signs in, resets its password a
 
   await enterSignIn(page, owner);
   await expect(page.getByRole('alert').filter({ hasText: 'not right' })).toBeVisible();
-  await signIn(page, { ...owner, password: fresh }, owner.business);
+  // The new password does not remove the second factor.
+  await enterSignIn(page, { ...owner, password: fresh });
+  await enterAppCode(page, owner.factor!);
   await expect(heading(page, owner.business)).toBeVisible();
   founder = { ...owner, password: fresh };
 });

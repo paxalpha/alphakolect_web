@@ -1,13 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, type APIRequestContext } from '@playwright/test';
+import type { SignInAs } from './browser';
 import { API } from './synthetic';
 
 // The demonstration scripts as set-up for the tests, and the agent's side, which has no screen in this sprint.
 
 export type Seeded = {
   business: string;
-  owner: { email: string; password: string };
+  /** With the second factor the demonstration's set-up enrolled. */
+  owner: SignInAs;
   agent: { email: string; password: string };
   packageName: string;
 };

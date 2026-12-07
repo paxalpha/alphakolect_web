@@ -1,0 +1,42 @@
+# Locked-out business user: resetting the second factor
+
+**Status: pilot only.** An operator command replaces this manual procedure before wider rollout.
+
+For an owner or staff member who has lost **both** the authenticator and every recovery code. Anyone who still has a recovery code uses it at the code screen instead; nothing here is needed. Platform accounts are not reset this way (the database refuses).
+
+## Who
+
+The **platform operator**, with a **second person** present. Both are named in the record and must be different people. The application cannot do this: it needs the operator's approved `DATABASE_MIGRATOR_URL`. Do not put credentials in command arguments, notes or the reason.
+
+## Before running it
+
+1. **Check the person's identity outside the system.** Not by replying to the email or message that asked: use a contact already on record (for example call the number held for the business), and for an owner confirm a detail only they would know. If in doubt, stop.
+2. The second person reviews the check and agrees.
+3. Open an incident or support reference. It goes in `reason` (200 characters at most; no personal details).
+
+## Run
+
+From the repository root, with `psql`:
+
+```powershell
+psql $env:DATABASE_MIGRATOR_URL -v email="owner@example.test" -v operator="Operator Name" -v second_person="Second Name" -v reason="SUPPORT-123 identity checked by phone" -f docs/operations/second-factor-reset.sql
+```
+
+It prints one row, `reset_identity_id`. Any error means **nothing changed**: the script is one transaction and stops at the first error.
+
+| Error | Meaning |
+|---|---|
+| name the operator and a second, different person | a name is missing or both are the same |
+| give the reason or incident reference | empty reason |
+| no account with that email | check the address |
+| a platform account is not reset here | not a business account |
+| this account belongs to no business | not a business user |
+| this account has no second factor to reset | nothing to do; the person can already enrol |
+
+## After
+
+1. Tell the person to sign in with their password. An owner or administrator is made to enrol a new authenticator and receives new recovery codes. Other staff sign in with the password and may enrol again.
+2. If the password may be known to someone else, have them reset it first: until they enrol, the password alone is enough to enrol an authenticator.
+3. Confirm they are in. Record the output, the time and both names in the support record.
+
+The event is `platform.second_factor_reset`, with the account as its target. It is a platform-level record: it does not appear in the business's own activity record.

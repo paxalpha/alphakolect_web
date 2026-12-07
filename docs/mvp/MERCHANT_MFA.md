@@ -116,13 +116,13 @@ API = `apps/api/test/identity/merchant-mfa-api.test.ts`; DB = `packages/db/test/
 
 ## 11. Known gaps (none hidden by a test)
 
-1. **No reset for a locked-out owner** (section 6): lost authenticator and lost recovery codes means no supported way in. Decide before the pilot: build the operator command, or accept a manual database procedure.
-2. **Deploy order:** with this API deployed and no web screens, **owners and administrators cannot use the web app**. API, migration and web screens go together.
+1. **Locked-out owner: manual procedure, pilot only** (project lead's decision, 7 December; section 6). Before wider rollout an operator command replaces the script. The reset is a platform-level event: **the business's own activity record does not show it**. The two names are typed by the operator; the database checks only that they differ.
+2. **One release** (project lead's decision, 7 December): API, both migrations and the web screens ship together. With this API deployed and no web screens, **owners and administrators cannot use the web app**.
 3. Before the first enrolment, the password (or the email, through a reset) is enough to enrol an authenticator: trust on first use.
 4. No recovery-code regeneration; 10 codes and then none.
 5. The business's activity record does not show wrong codes or the password step: those events carry no business (as for the platform). Successful verification does.
 6. Anyone with the password can use up the identity's code attempts for 15 minutes.
-7. `merchant.packages.manage`, `merchant.customers.manage` and `merchant.customers.assign` do **not** force a factor. The list is the project lead's to change.
+7. `merchant.packages.manage`, `merchant.customers.manage` and `merchant.customers.assign` change things yet do **not** force a factor; the other permissions that do not are reads. The whole list is in the test "every merchant permission is decided", which fails when a new permission is in neither list. The lists are the project lead's to change.
 8. A refresh refused because of a promotion has already rotated the token; the session is unusable either way.
 9. Outstanding challenges are not consumed on password reset (5 minutes at most).
 10. Not tried by hand against a real authenticator app, and the web screens do not exist yet.

@@ -42,7 +42,7 @@ which form it waits for; nothing is scripted on a guess, and **an unanswered for
 | S-15 (a cash repayment recorded while the business is suspended) | P11 cash-repayment form | **Ambiguous, unresolved**; the stricter rule applies | The script asserts the **refusal** as the behaviour in force and says it is not a confirmed business rule |
 | S-16 (support, KYC, notifications, uploads) | P12 platform-services form | **Answered** 30 November 2026 ("I go with your suggestions" throughout) | May be scripted on the suggestions; the features are not built |
 | Screens (every script on the web) | P13 frontend form | **Answered** 30 November 2026 (Q1 to Q5); **Q6 open** | May be scripted on the answers: agents record on the phone, the website only approves; charges are not a screen |
-| Scope, volumes, who signs | `P14_OWNER_UAT.md` | **Unanswered** | The sign-off arrangement is open |
+| Scope, volumes, who signs | `DECISIONS_TAKEN.md` | The owner tests and signs (decision Q4); scripted client now, a real device later (Q6). **Volumes (Q5) are not known** | Scripts can be drafted; performance testing waits for Q5; the signature is the owner's own act |
 
 ## 3. People
 

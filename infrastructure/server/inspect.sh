@@ -49,7 +49,7 @@ for dir in /etc/nginx /etc/apache2 /etc/httpd /etc/caddy; do
   echo "-- $dir: sites and includes (file names)"
   ls -1 "$dir/sites-enabled" "$dir/conf.d" "$dir/sites.d" 2>/dev/null | sed 's/^/   /'
   echo "-- $dir: listen / server_name / ServerName lines only"
-  grep -rhE '^[[:space:]]*(listen|server_name|ServerName|ServerAlias)[[:space:]]' "$dir" 2>/dev/null \
+  grep -RhE '^[[:space:]]*(listen|server_name|ServerName|ServerAlias)[[:space:]]' "$dir" 2>/dev/null \
     | sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' | sort | uniq -c | sort -rn | head -n 40
 done
 [ -d /etc/letsencrypt/live ] && { echo "-- certificates held (names only)"; ls -1 /etc/letsencrypt/live 2>/dev/null | sed 's/^/   /'; }

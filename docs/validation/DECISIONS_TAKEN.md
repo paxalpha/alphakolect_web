@@ -25,3 +25,4 @@ already taken the same way and are not repeated.
 
 | # | Question | Why it is not decided here |
 |---|---|---|
+| Q5 | Expected volumes: businesses, customers and agents per business, collections per day | A fact only the user has. Performance testing stays unscheduled until it is known (plan §7); no numbers are invented |

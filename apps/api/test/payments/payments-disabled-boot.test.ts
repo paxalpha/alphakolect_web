@@ -116,7 +116,8 @@ describe('production with payments disabled', () => {
       DATABASE_URL: inject('apiDatabaseUrl'),
       WORKER_DATABASE_URL: inject('workerDatabaseUrl'),
     });
-    expect(await worker.exit).toBe(1);
+    // 78, not a failure's 1: what a supervisor is told not to restart.
+    expect(await worker.exit).toBe(78);
     expect(worker.output.err).toContain('PAYMENT_PROVIDER is disabled');
     expect(worker.output.out).not.toContain('Worker running');
   });

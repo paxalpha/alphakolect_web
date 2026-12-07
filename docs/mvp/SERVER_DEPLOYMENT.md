@@ -261,3 +261,4 @@ The recommended option, chosen and recorded (standing rule of 7 December 2026). 
 | Own user, folder, ports (13000, 14000, 15436), compose project and volume | Nothing of the older application can be met by name or port, and removal is by our names alone |
 | Enable the nginx site as `zz-alphakolect-pilot`, without HTTP/2 | So it never becomes the older application's default site, and changes nothing on a shared port |
 | The API and web app are one release, checked by `check-release.mjs` before a restart | A second factor without its web screens locks owners and administrators out |
+| No payments worker unit installed while payments are disabled | It has nothing it may do and ends with status 78; not installing it is simpler than a unit that always fails |

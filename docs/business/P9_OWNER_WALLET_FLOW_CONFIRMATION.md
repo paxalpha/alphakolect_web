@@ -1,5 +1,7 @@
 # AlphaKolect: how money moves between wallets, for you to confirm
 
+> **7 December 2026: decided under the user's standing rule, with the suggested option of each question (D-1 to D-5, `docs/architecture/P9_IMPLEMENTATION_PLAN.md` §16.15). Not answered or signed by the owner; the answer lines below stay blank. No further answer is being asked for.**
+
 **For:** the owner of AlphaKolect
 **Prepared:** 30 November 2026
 **Why:** The engineers and the reviewer have written down how money is supposed to move when a customer pays in, when a customer makes an Ajo contribution, and when a business pays its AlphaKolect subscription. Some of the old wording in the project's documents sounded as if money moves from one Paystack account to another. **It does not, and nobody has found a way for it to.** We need you to confirm that our description is the right one before anything is built on it. Nothing here moves real money: the system runs against Paystack's test mode only.

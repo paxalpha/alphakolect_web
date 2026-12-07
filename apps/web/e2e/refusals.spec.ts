@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { call, enterSignIn, heading, section, signIn } from './support/browser';
+import { call, heading, section, signIn } from './support/browser';
 import { enrolledCustomer, listed, setUp } from './support/business';
 import { agentSession, seed, type Seeded } from './support/demo';
 import { API, mailedToken, person } from './support/synthetic';
@@ -380,8 +380,7 @@ test('after a session has ended nothing is shown and nothing is done', async ({ 
   }
 
   // Signing in again takes up where the server is.
-  await enterSignIn(page, seeded.owner);
-  await expect(heading(page, seeded.business)).toBeVisible();
+  await signIn(page, seeded.owner, seeded.business);
   await theirs.close();
 });
 

@@ -71,6 +71,11 @@ const INVENTORY: Record<
     pattern: 'A',
     writer: 'identity.bootstrap_super_admin',
   },
+  'platform.second_factor_reset/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'identity.reset_second_factor',
+  },
   'platform.authorization_containment_set/success': {
     class: 'atomic',
     pattern: 'A',

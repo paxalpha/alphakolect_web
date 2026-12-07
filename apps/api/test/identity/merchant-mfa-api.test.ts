@@ -13,7 +13,9 @@ import { MFA_CHALLENGE_COOKIE, SELECTION_CHALLENGE_COOKIE } from '../../src/modu
 import { hashPassword } from '../../src/modules/identity/passwords.js';
 import { newOpaqueToken } from '../../src/modules/identity/tokens.js';
 import { totpCode, totpStep } from '../../src/modules/identity/totp.js';
+import { LIMITS } from '../../src/modules/identity/rate-limits.js';
 import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
+import { databaseWindow, inOneWindow } from '../support/rate-limit-window.js';
 import { TEST_PASSWORD, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
 
 // The merchant second factor through the real app and database (docs/mvp/MERCHANT_MFA.md): no full session of an
@@ -275,6 +277,20 @@ describe('staff', () => {
     expect((await getAs(jar, '/v1/auth/session')).status).toBe(401);
     expect((await getAs(other, '/v1/auth/session')).status).toBe(401);
     expect((await login(clerk.email)).body).toEqual({ status: 'mfa_required' });
+  });
+
+  it('password guesses at optional enrolment are rate limited per identity', async () => {
+    const o = await newOwner();
+    const clerk = await newStaff(o.merchantId, ['merchant.customers.read']);
+    const jar = jarOf(await login(clerk.email));
+    const guess = () =>
+      postAs(jar, '/v1/auth/mfa/totp/enrollment/password', { password: 'not it, not at all' });
+    await inOneWindow(databaseWindow(owner), LIMITS.mfa.windowSeconds, async () => {
+      for (let i = 0; i < LIMITS.mfa.perIdentifier; i++) expect((await guess()).status).toBe(401);
+      const limited = await guess();
+      expect(limited.status).toBe(429);
+      expect(limited.body.error.code).toBe('RATE_LIMITED');
+    });
   });
 
   it('given an administrative permission, loses a session without a factor on the next request', async () => {

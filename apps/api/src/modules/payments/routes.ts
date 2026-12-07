@@ -6,6 +6,7 @@ import type {
   ResolveUnmatchedRequest,
   WalletReceiptQuery,
 } from '@alphakolect/contracts';
+import { PAYMENTS_UNAVAILABLE } from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
 import { AppError } from '../../platform/errors.js';
 import type { RequestContext } from '../../platform/request-context.js';
@@ -29,7 +30,7 @@ const contextOf = (req: Request): RequestContext => ({
  */
 export function unavailablePaymentHandlers(): ReturnType<typeof paymentHandlers> {
   const unavailable: RequestHandler = () => {
-    throw new AppError(503, 'PAYMENTS_UNAVAILABLE', 'Payments are not available on this installation');
+    throw new AppError(503, PAYMENTS_UNAVAILABLE, 'Payments are not available on this installation');
   };
   return {
     getMerchantWallet: unavailable,

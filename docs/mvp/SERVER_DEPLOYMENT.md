@@ -265,3 +265,4 @@ The recommended option, chosen and recorded (standing rule of 7 December 2026). 
 | Build on the server from a `git archive` of one commit | No repository credential is ever on the server, and the commit is recorded in the release |
 | Add no firewall rule | Every service listens on loopback; changing a shared server's firewall can cut off the live application |
 | Backups are pulled off the server by the lead's side | No key or password for the other place is ever stored on the server |
+| The API's listen address is PR 27's `HOST`, not a setting of this pack's own | Two settings for one thing would conflict; `HOST=127.0.0.1` is set in the template and checked |

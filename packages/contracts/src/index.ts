@@ -25,6 +25,7 @@ import {
 import {
   acceptInvitation,
   beginTotpEnrollment,
+  beginTotpEnrollmentWithPassword,
   changePassword,
   completeAccountSetup,
   confirmTotpEnrollment,
@@ -150,6 +151,7 @@ export const endpoints = {
   completeAccountSetup,
   changePassword,
   beginTotpEnrollment,
+  beginTotpEnrollmentWithPassword,
   confirmTotpEnrollment,
   verifyMfa,
   listLoginMemberships,

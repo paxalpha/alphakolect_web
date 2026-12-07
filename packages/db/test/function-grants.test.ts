@@ -140,6 +140,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'savings.update_package(uuid, uuid, jsonb, text, text, text)': APP,
   // identity — request paths (P3/P4)
   'identity.accept_totp_step(uuid, bigint)': APP,
+  'identity.begin_merchant_second_factor(uuid, uuid, text)': APP,
   'identity.account_for_email(text)': APP,
   'identity.begin_totp_enrollment(uuid, bytea, text)': APP,
   'identity.change_password(uuid, text)': APP,
@@ -163,13 +164,17 @@ const EXPECTED: Record<string, Grantee[]> = {
   'identity.session_authority(uuid)': APP, // P5.2: the per-request resolver
   'identity.signup_merchant_owner(text, text, text)': APP,
   'identity.take_mfa_challenge_attempt(text)': APP,
+  'identity.take_second_factor_challenge(text)': APP,
   'identity.take_selection(text, uuid)': APP,
   'identity.validate_session(uuid)': APP,
   'identity.verify_email(text)': APP,
   // identity — inner helpers called only by other definer functions, the operator CLI, and trigger functions
   'identity.active_membership(uuid, text, uuid)': OWNER_ONLY,
+  'identity.second_factor_confirmed(uuid)': OWNER_ONLY,
+  'identity.second_factor_required(text, uuid)': OWNER_ONLY,
   'identity.apply_new_password(uuid, text, text)': OWNER_ONLY,
   'identity.bootstrap_super_admin(text, boolean)': OWNER_ONLY,
+  'identity.reset_second_factor(text, text, text, text)': OWNER_ONLY,
   'identity.check_grantable_permission()': OWNER_ONLY,
   'identity.consume_one_time_token(text, text)': OWNER_ONLY,
   'identity.eligible_memberships(uuid, text)': OWNER_ONLY,

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { LIMITS } from '../../src/modules/identity/rate-limits.js';
 import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
 import { databaseWindow, inOneWindow } from '../support/rate-limit-window.js';
+import { completeSecondStep } from '../support/second-factor.js';
 import { expectError, TEST_PASSWORD, tenancyFixtures } from '../support/tenancy.js';
 
 // P4.7 (ADR-14 D5, D7; ADR-15 T4, T5, T12): the agent journey on its dedicated bearer endpoints — sign in (with a
@@ -183,11 +184,14 @@ describe('who is not an agent, and where agent tokens do not work', () => {
   it('refresh tokens never cross endpoints, and the refused attempt changes nothing (T12)', async () => {
     const { tokens } = await signedInAgent();
     const b = await business();
-    const web = await post('/v1/auth/login', {
+    // The owner's web sign-in has two steps since the merchant second factor; the refresh token comes with the second.
+    const first = await post('/v1/auth/login', {
       email: b.owner.email,
       password: TEST_PASSWORD,
       audience: 'merchant',
     });
+    const web = await completeSecondStep(app, b.owner.identityId, first);
+    expect(web.status, JSON.stringify(web.body)).toBe(200);
     const cookies = Object.fromEntries(
       (web.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]!.split('=')),
     );

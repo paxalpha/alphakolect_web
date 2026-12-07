@@ -629,7 +629,8 @@ model MembershipSelectionChallenge {
 model MfaChallenge {
   id                   String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
   identityId           String    @map("identity_id") @db.Uuid
-  platformMembershipId String    @map("platform_membership_id") @db.Uuid
+  platformMembershipId String?   @map("platform_membership_id") @db.Uuid
+  merchantMembershipId String?   @map("merchant_membership_id") @db.Uuid
   tokenHash            String    @unique @map("token_hash") @db.Char(64)
   expiresAt            DateTime  @map("expires_at") @db.Timestamptz(6)
   attempts             Int       @default(0)
@@ -637,7 +638,8 @@ model MfaChallenge {
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   identity           Identity           @relation(fields: [identityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  platformMembership PlatformMembership @relation(fields: [platformMembershipId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  platformMembership PlatformMembership? @relation(fields: [platformMembershipId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  merchantMembership MerchantMembership? @relation(fields: [merchantMembershipId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("mfa_challenges")
   @@schema("identity")
@@ -765,6 +767,7 @@ model MerchantMembership {
   savingsMovementsMade SavingsMovement[]
   targetGoalsSet      TargetGoal[]
   receiptsClassified  PaymentReceipt[]     @relation("ReceiptClassifiedBy")
+  mfaChallenges       MfaChallenge[]
 
   @@unique([merchantId, id])
   @@unique([merchantId, identityId])

@@ -39,6 +39,7 @@ const FROZEN: Record<string, unknown> = {
   getSession: SELF,
   changePassword: SELF,
   beginTotpEnrollment: SELF,
+  beginTotpEnrollmentWithPassword: SELF,
   confirmTotpEnrollment: SELF,
   getCurrentMembership: SELF,
   getAgentMembership: SELF,
@@ -140,11 +141,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 109 operations, one class each', () => {
+  it('declare exactly the frozen route map: 110 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(109);
+    expect(Object.keys(declared)).toHaveLength(110);
     expect(declared).toEqual(FROZEN);
   });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { api } from '../api/client';
 import { unwrap } from '../api/errors';
 import { refusalMessage } from '../api/messages';
@@ -16,7 +16,8 @@ type Enrolment = { otpauthUri: string; secret: string };
 function RecoveryCodes({ codes, onKept }: { codes: string[]; onKept: () => void }) {
   const [kept, setKept] = useState(false);
 
-  useEffect(() => {
+  // A layout effect: the warning is in place in the same step that puts the codes on screen, not some time after.
+  useLayoutEffect(() => {
     if (kept) return;
     // They cannot be shown again: a reload or a closed tab asks first.
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();

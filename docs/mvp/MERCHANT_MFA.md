@@ -38,7 +38,7 @@ The list lives in **one database function** (`identity.second_factor_required`),
 - **Recovery codes:** as today (single use). Regeneration is not in this slice.
 - **Rate limits:** the existing `mfa` limiter (15 minutes: 30 per address, 10 per identity) on password-confirmed enrolment, confirm and verify; 5 attempts per challenge.
 - **Password reset or change:** unchanged: sessions are revoked, **the factor stays**. A reset link alone never removes a second factor.
-- **Audit:** the catalog stays closed. `auth.login` (stage `mfa_required` / `mfa_enrollment_required`), `auth.mfa_enrollment_started`, `auth.mfa_enrollment_confirmed`, `auth.mfa_verify` are reused, with the business recorded for merchant sessions; one new pair for the operator reset (§6).
+- **Audit:** the catalog stays closed. `auth.login` (stage `mfa_required` / `mfa_enrollment_required`), `auth.mfa_enrollment_started`, `auth.mfa_enrollment_confirmed`, `auth.mfa_verify` are reused, with the business recorded for merchant sessions; one new pair, `auth.mfa_enrollment_started` / failure (a wrong password at optional enrolment).
 - **Permissions:** no new permission. Enrolment is a `self` action.
 - **Session lifetimes:** unchanged (merchant full 24 h idle, 14 d; enrolment 15 min).
 
@@ -60,7 +60,7 @@ The list lives in **one database function** (`identity.second_factor_required`),
 ## 6. A locked-out owner
 
 1. Use a **recovery code** at the code screen (each works once).
-2. If the codes are lost too: the platform operator verifies the person **outside the system** (a written procedure, still to be agreed with the project lead) and runs an operator command that removes the factor, revokes every session of the identity and writes the audit event. The next sign-in forces enrolment again. No API endpoint and no role can do this; nobody can read a secret.
+2. If the codes are lost too: **there is no supported way back in yet.** The design is an operator command (no API endpoint, no role): after the person is verified outside the system by a written procedure, it removes the factor, revokes every session of the identity and writes an audit event, so the next sign-in forces enrolment again. **It is not built on this branch** (section 11).
 
 ## 7. Tests (all in GitHub Actions)
 

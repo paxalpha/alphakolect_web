@@ -167,6 +167,22 @@ describe('an owner without a second factor', () => {
     expect((await getAs(enrolment, '/v1/auth/session')).status).toBe(401);
   });
 
+  it('a password reset does not get past enrolment', async () => {
+    const o = await newOwner();
+    const reset = newOpaqueToken();
+    await auth.identity.issueOneTimeToken(o.identityId, 'password_reset', reset.hash, 1800, null);
+    const done = await request(app)
+      .post('/v1/auth/password/reset')
+      .set('X-Forwarded-For', clientIp())
+      .send({ token: reset.raw, password: `${TEST_PASSWORD} again` });
+    expect(done.status).toBe(204);
+    const next = await request(app)
+      .post('/v1/auth/login')
+      .set('X-Forwarded-For', clientIp())
+      .send({ email: o.email, password: `${TEST_PASSWORD} again`, audience: 'merchant' });
+    expect(next.body.status).toBe('mfa_enrollment_required');
+  });
+
   it('refreshing the enrolment session never widens it', async () => {
     const o = await newOwner();
     const first = await login(o.email);

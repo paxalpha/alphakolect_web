@@ -293,3 +293,22 @@ way to settle the mechanism.
 **The fix attempt** is draft PR #24 (`fix/p25-lock-analysis`, from `main`), at the parent's order: diagnostics naming the function; a deterministic reproduction; classification from evidence; the fix at the cause; a regression test that fails before and passes after. The runs and what each shows are in `docs/validation/evidence/p25-fix/RESULTS.md`. In short: a function dropped between the catalogue's listing and the definition lookup is listed without a definition (reproduced without timing); a read that overlaps a drop failed in 226 of 400 reads on a warm connection and 188 of 400 on a new one, so my cold-connection hypothesis is **rejected**; the analysis now reads a database of its own; the regression test failed before (runs `47493864957`, `47697956485`) and passed after (run `47698538402`, all jobs green).
 
 **Status: the cause is classified (fixture: other test files change the shared database the analysis read) from the mechanism, the experiment and the schedule overlap; no failing run has named the function, and no clean period has been measured. P-25 stays OPEN** until the independent reviewer reads PR #24 and a counted clean period follows its merge. A passing run closes nothing.
+
+### P-25: lead review of PR #24, the catalogue readers, and how the clean runs will be counted (7 December 2026)
+
+**Review.** The lead (the parent session) read the diff at `a1a0864` and **approved the approach with two conditions** (a comment on PR #24). This is the lead's review; **a verdict of the independent reviewer is not recorded here**.
+
+**Condition: other readers of the shared run database's catalogue.** Two others, both reading stored columns only (so no definition can turn null), and nothing other files do changes what they match: `tenancy/tenant-scope-guard.test.ts` (names of tables with row security; no API test does table DDL) and `audit/guards.test.ts` `sqlSites` (`pg_proc.prosrc` of functions inserting into the activity record; no function another file makes does). `packages/db` has its own database and runs its files one at a time. Stated on PR #24. No code changed. **Limit:** nothing enforces this for tests written later.
+
+**Condition: closure on evidence. How the count is made** (fixed now, before any result):
+
+| Item | Rule |
+|---|---|
+| Starts | When PR #24 is merged into `main`. **Not merged at the time of writing, so the count is 0** |
+| A qualifying run | A completed "Format, lint, typecheck, test, build" job that **reached the API tests**, on a tree that **contains the fix**. Count every attempt once. Cancelled jobs, and jobs that failed before the tests, are excluded |
+| Which branches have the fix | Pull requests based on `main` (their CI tests the merge with `main`) and `main` itself, from the merge on; a branch based elsewhere (for example on `feat/p9-paystack`) only once its tree contains the fix. A run without the fix counts neither way |
+| A failure | Any job failing at `lock-analysis` (the old `TypeError`, or the new "no definition for … listed function(s)"). Added here at once with its run, head and excerpt; the count restarts, and the named function tests the classification |
+| Compared with | The earlier rate: **3 failures in about 50 runs** (the lead's figure). My own count of the same period was 3 in 57 runs of the branches cut from `main`; a fourth occurrence followed on PR #22 |
+| Enough | **At least 50 qualifying runs with no failure.** If the rate were unchanged at 6 in 100, 50 clean runs in a row would happen about 1 time in 22; 75 clean runs about 1 time in 100. Fewer than 50 is reported as a count, not as closure |
+| Record | The date, the number of qualifying runs, the branches they came from, and the failures, in this log; P-25 is then put to the independent reviewer |
+

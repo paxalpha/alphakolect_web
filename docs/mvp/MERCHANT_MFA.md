@@ -64,7 +64,7 @@ The list lives in **one database function** (`identity.second_factor_required`),
 
 ## 7. Tests (all in GitHub Actions)
 
-An owner cannot get a full session without a code, by login, by business selection, by refresh or by an old session; wrong, replayed and expired codes; challenge attempts and rate limits; recovery code once; enrolment-only session refused everywhere else; password needed to enrol from a full session; promotion to an administrator role takes effect on the next request; another business and another audience unchanged (agent, customer, platform); the operator reset. Existing suites keep testing what they test: where a fixture signs in an owner, **the fixture gives the owner a second factor** instead of the rule being switched off. No test or guard is weakened.
+An owner cannot get a full session without a code, by login, by business selection, by refresh or by an old session; wrong, replayed and expired codes; challenge attempts and rate limits; recovery code once; enrolment-only session refused everywhere else; password needed to enrol from a full session; promotion to an administrator role takes effect on the next request; another business and another audience unchanged (agents by their own tests, platform and customers by the existing suites, which were not edited for them). Existing suites keep testing what they test: where a fixture signs in an owner, **the fixture gives the owner a second factor** instead of the rule being switched off. Every changed expectation is listed in section 10.
 
 ## 8. Not in this slice
 

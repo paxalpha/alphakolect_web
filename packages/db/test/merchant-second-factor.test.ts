@@ -213,6 +213,19 @@ describe('the merchant challenge', () => {
     expect(await take(token)).toEqual([]);
   });
 
+  it('an expired challenge is worth nothing', async () => {
+    const b = await business();
+    await giveSecondFactor(b.identityId);
+    const token = hash();
+    await begin(b, token);
+    await owner.query(
+      `UPDATE identity.mfa_challenges SET created_at = now() - interval '10 minutes',
+              expires_at = now() - interval '1 second' WHERE token_hash = $1`,
+      [token],
+    );
+    expect(await take(token)).toEqual([]);
+  });
+
   it('the app cannot ask the inner questions itself', async () => {
     const b = await business();
     await expectSqlState(

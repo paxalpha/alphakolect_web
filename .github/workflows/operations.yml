@@ -235,6 +235,31 @@ jobs:
           pnpm --filter @alphakolect/db migrate:deploy
           API_ORIGIN=http://127.0.0.1:14000 pnpm build
 
+      - name: The release check passes this release, and refuses a second factor without its web screens
+        run: |
+          git rev-parse HEAD > RELEASE_COMMIT
+          node infrastructure/server/check-release.mjs "$PWD" | tee "$RUNNER_TEMP/release.txt"
+          grep -q 'second-factor migration with its web screens' "$RUNNER_TEMP/release.txt"
+          API_ONLY="$RUNNER_TEMP/api-only"
+          mkdir -p "$API_ONLY/apps/api/dist" "$API_ONLY/apps/web/.next" "$API_ONLY/packages/db/prisma"
+          cp RELEASE_COMMIT "$API_ONLY/"; cp -r packages/db/prisma/migrations "$API_ONLY/packages/db/prisma/"
+          touch "$API_ONLY/apps/api/dist/server.js" "$API_ONLY/apps/web/.next/BUILD_ID"
+          if REPORT=$(node infrastructure/server/check-release.mjs "$API_ONLY" 2>&1); then
+            echo "::error::a second factor without web screens passed"; exit 1
+          fi
+          echo "$REPORT" | grep -q 'Owners would be locked out'
+
+      - name: With payments disabled the worker ends with 78, so it is not restarted
+        run: |
+          cd apps/api
+          set -a; . "$PILOT_ETC/database.env"; set +a
+          WORKER_URL="postgresql://alphakolect_worker:${DB_WORKER_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
+          code=0
+          timeout 30 env WORKER_DATABASE_URL="$WORKER_URL" node --env-file="$PILOT_ETC/api.env" dist/worker.js || code=$?
+          echo "worker exit: $code"; test "$code" = 78
+          ! ls ../../infrastructure/server/systemd/alphakolect-pilot-*.service | grep -q worker
+          grep -q '^RestartPreventExitStatus=78$' ../../infrastructure/server/systemd/later/alphakolect-pilot-worker.service
+
       - name: A production API refuses to start with the fake payment provider
         run: |
           cd apps/api
@@ -333,7 +358,7 @@ jobs:
           sudo touch /etc/alphakolect-pilot/api.env /etc/alphakolect-pilot/web.env
           sudo systemd-analyze verify infrastructure/server/systemd/alphakolect-pilot-api.service \
             infrastructure/server/systemd/alphakolect-pilot-web.service infrastructure/server/systemd/alphakolect-pilot-backup.service \
-            infrastructure/server/systemd/alphakolect-pilot-backup.timer
+            infrastructure/server/systemd/alphakolect-pilot-backup.timer infrastructure/server/systemd/later/alphakolect-pilot-worker.service
 
       - name: Remove everything this job made
         if: always()

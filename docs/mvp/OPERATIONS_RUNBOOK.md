@@ -206,3 +206,9 @@ The export holds personal data: who may see it, and for how long it is kept, is 
 ## 5. Before the first real record
 
 Every line of `MVP_SPRINT.md` section 6 must be met and the project lead must say so. For this runbook's part: the key made and copied away; the task scheduled and seen to run; an off-machine copy checked; **a restore rehearsed on this machine and written down**; section 2 ticked; the check of section 3 passing with the application running; section 4.3 read and accepted by the project lead.
+
+## 6. Decisions taken, with their reasons
+
+| Decision | Reason |
+|---|---|
+| One encrypted backup a day, with a person checking it exists | The smallest thing that works on one machine; the paper record covers the hours between backups |

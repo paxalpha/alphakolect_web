@@ -169,4 +169,54 @@ describe("the operator's second-factor reset", () => {
       await owner.query(`DROP FUNCTION audit.test_fail_reset() CASCADE`);
     }
   });
+
+  it('refuses one person acting alone, a missing name or reason, and changes nothing', async () => {
+    const who = await lockedOutOwner();
+    for (const over of [
+      { second_person: ' op one ' },
+      { second_person: '' },
+      { operator: '  ' },
+      { reason: ' ' },
+    ]) {
+      await expectSqlState(runScript(values(who.address, over)), SQLSTATE.checkViolation);
+    }
+    expect(await stateOf(who.identityId)).toEqual(UNTOUCHED);
+  });
+
+  it('refuses an unknown address, a platform account, a non-business account and an account with no factor', async () => {
+    await expectSqlState(runScript(values(email('nobody'))), SQLSTATE.checkViolation);
+
+    const platform = email('platform');
+    const {
+      rows: [admin],
+    } = await owner.query(`SELECT identity.bootstrap_super_admin($1, true) AS id`, [platform]);
+    await giveSecondFactor(admin.id);
+    await expectSqlState(runScript(values(platform)), SQLSTATE.checkViolation);
+    expect((await stateOf(admin.id)).factors).toBe(1);
+
+    const outsider = email('outsider');
+    const {
+      rows: [identity],
+    } = await owner.query(
+      `INSERT INTO identity.identities (email, email_verified_at, password_hash) VALUES ($1, now(), $2) RETURNING id`,
+      [outsider, ARGON],
+    );
+    await giveSecondFactor(identity.id);
+    await expectSqlState(runScript(values(outsider)), SQLSTATE.checkViolation);
+    expect((await stateOf(identity.id)).factors).toBe(1);
+
+    const who = await lockedOutOwner();
+    await runScript(values(who.address));
+    await expectSqlState(runScript(values(who.address)), SQLSTATE.checkViolation);
+    expect((await stateOf(who.identityId)).events).toBe(1);
+  });
+
+  it('the application cannot execute it', async () => {
+    const who = await lockedOutOwner();
+    await expectSqlState(
+      app.query(`SELECT identity.reset_second_factor($1, 'Op One', 'Op Two', 'no')`, [who.address]),
+      SQLSTATE.insufficientPrivilege,
+    );
+    expect(await stateOf(who.identityId)).toEqual(UNTOUCHED);
+  });
 });

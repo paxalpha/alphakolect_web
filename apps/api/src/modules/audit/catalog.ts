@@ -90,6 +90,11 @@ export const AUDIT_CATALOG = [
     kind,
   }),
   atomicA('platform.super_admin_bootstrapped', { additional: flag }),
+  atomicA('platform.second_factor_reset', {
+    reason: { type: 'string', max: 200 },
+    operator: name,
+    secondPerson: name,
+  }),
   atomicA('platform.authorization_containment_set', {
     merchantGrantsSuspended: flag,
     platformGrantsSuspended: flag,

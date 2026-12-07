@@ -268,15 +268,15 @@ jobs:
           sudo apt-get install -y nginx > /dev/null
           sudo systemctl stop nginx
           sudo rm -f /etc/nginx/sites-enabled/default
-          # The older application: its own host name, a default server, and a secret in its configuration.
-          printf '%s\n' 'server { listen 80 default_server; server_name legacy.test;' \
-            '  location / { proxy_set_header Authorization "Bearer SENTINEL-nginx-7c41"; return 200 "legacy-ok\n"; } }' \
-            | sudo tee /etc/nginx/sites-enabled/legacy > /dev/null
+          # The older application: its own host name on 80 and 443, NO default_server, and a secret in its configuration.
+          sudo install -d /etc/legacy-tls
+          sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=legacy.test" -addext "subjectAltName=DNS:legacy.test" -keyout /etc/legacy-tls/privkey.pem -out /etc/legacy-tls/fullchain.pem 2> /dev/null
+          printf '%s\n' 'server { listen 80; listen 443 ssl; server_name legacy.test;' '  ssl_certificate /etc/legacy-tls/fullchain.pem; ssl_certificate_key /etc/legacy-tls/privkey.pem;' '  location / { proxy_set_header Authorization "Bearer SENTINEL-nginx-7c41"; return 200 "legacy-ok\n"; } }' | sudo tee /etc/nginx/sites-enabled/legacy > /dev/null
           sudo install -d /etc/alphakolect-pilot/tls /var/www/alphakolect-pilot-acme
           sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=pilot.test" -addext "subjectAltName=DNS:pilot.test" \
             -keyout /etc/alphakolect-pilot/tls/privkey.pem -out /etc/alphakolect-pilot/tls/fullchain.pem 2> /dev/null
           sed "s/127.0.0.1:13000/127.0.0.1:$WEBP/" infrastructure/server/nginx/alphakolect-pilot-proxy.conf | sudo tee /etc/nginx/snippets/alphakolect-pilot-proxy.conf > /dev/null
-          sed 's/PILOT_HOST/pilot.test/g' infrastructure/server/nginx/alphakolect-pilot.conf | sudo tee /etc/nginx/sites-enabled/alphakolect-pilot > /dev/null
+          sed 's/PILOT_HOST/pilot.test/g' infrastructure/server/nginx/alphakolect-pilot.conf | sudo tee /etc/nginx/sites-enabled/zz-alphakolect-pilot > /dev/null
           sudo nginx -t
           sudo systemctl start nginx
 
@@ -291,10 +291,10 @@ jobs:
           pilot -fsS https://pilot.test/v1/health
           echo
           pilot -fsS -o /dev/null -D - https://pilot.test/ | grep -qi '^x-content-type-options: nosniff'
-          # the pilot's certificate must not be served for the older site's name
-          if curl -sS --cacert "$CERT" --resolve legacy.test:443:127.0.0.1 https://legacy.test/ > /dev/null 2>&1; then
-            echo "::error::the pilot's site answered for the older site's name"; exit 1
-          fi
+          # On 443 the older site keeps its own name, and still gets names nobody declared (it is read first).
+          test "$(curl -sS --cacert /etc/legacy-tls/fullchain.pem --resolve legacy.test:443:127.0.0.1 https://legacy.test/)" = "legacy-ok"
+          test "$(curl -sSk --resolve other.test:443:127.0.0.1 https://other.test/)" = "legacy-ok"
+          test "$(curl -sSk https://127.0.0.1/)" = "legacy-ok"
 
       - name: Only the proxy can reach the pilot's own ports
         run: node infrastructure/ops/check-loopback.mjs --ports $WEBP,14000,15436 --require $WEBP,14000,15436

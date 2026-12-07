@@ -139,5 +139,5 @@ re-created; and that no legacy file upload (16 ID and loan files in git, SEC-10)
    operation. It still needs a column naming the matrix row or journey that proves each KEPT or CHANGED route; that column is
    filled as the matrix and the integration plan settle (WP-1).
 2. **A re-check when PR #13 (Paystack) and each lane merge**, since a DEFERRED row becomes KEPT, CHANGED or DROPPED only then.
-3. **The reviewer's ruling** on the UNPLACED groups (charges; fiscal periods and transaction mappings) and on the three
-   collection routes with no equivalent (bulk, by status, overdue): plan §8, D-3 and D-4.
+3. **Nothing waits on a ruling for dispositions now**: the 14 routes without a home are settled (`DECISIONS_TAKEN.md`, plan D-3 and D-4); the
+   reviewer may overturn any of them.

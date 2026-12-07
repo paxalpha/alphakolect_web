@@ -1,5 +1,7 @@
 # What AlphaKolect collects to create a bank account number for a customer
 
+> **7 December 2026: decided under the user's standing rule, with the suggested option of each question (D-6 to D-9, `docs/architecture/P9_IMPLEMENTATION_PLAN.md` §16.15). Not answered or signed by the owner; the answer lines below stay blank. No further answer is being asked for.**
+
 **For:** the owner of AlphaKolect. **Prepared:** 6 December 2026. **Status: NOT ANSWERED.** Nothing here is decided and no account number is created.
 **Why:** Paystack told us on 6 December that to create a dedicated account number for a customer we must give their **full name, phone number and email address**, that the customer must be **validated** (for our kind of business), and that accounts can only be created by our system, not from their dashboard. We do not collect phone numbers today. Paystack has **not yet said** whether validation needs a BVN, or whose, when the customer is a business or a savings group.
 

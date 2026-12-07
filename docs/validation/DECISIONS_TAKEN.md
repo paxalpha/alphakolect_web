@@ -14,3 +14,4 @@ already taken the same way and are not repeated.
 | Q1 | The old system's data | All of it is test data; none is carried over | The signed rules 1.1 and 1.2 say so; the target architecture plans no data migration | No |
 | Q2 | The one business in the old system with activity | Test data; not re-created | Rule 1.1; its records include a ₦2,500 over-credit that a migration would carry in | No |
 | Q3 | Movement between wallets | A move between wallets is an entry in the books, with no provider call | The provider documents no transfer between accounts; the three-operation model is the reviewer's. **`BUSINESS_RULES.md` is not edited by this** | The rule wording change, if made, is a reviewed amendment |
+| Q4 | Who tests and who signs UAT | The owner tests and signs | The acceptance is the owner's; a delegate would sign for behaviour they cannot accept | **Yes: the signature itself** |

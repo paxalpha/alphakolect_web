@@ -181,7 +181,7 @@ If the web app has no button for one of these, ask the technical lead to run tha
 - a **withdrawal** recorded wrongly;
 - a transfer into **target savings** recorded wrongly.
 
-**So, before approving a hand-in or recording a withdrawal, check the amounts and the customers against the paper.** If one of these is wrong anyway: stop using that customer's account, write the mistake down (who, when, the amounts, the references), keep the paper record as the truth (G6), and give it to the technical lead and the project lead. **Do not invent a correcting entry** (a second withdrawal is real cash on the books, and a manual journal entry would not fix the customer's savings), **and never change the database.** Whether the pilot may start with this gap is the project lead's decision.
+**So, before approving a hand-in or recording a withdrawal, check the amounts and the customers against the paper.** If one of these is wrong anyway: stop using that customer's account, write the mistake down (who, when, the amounts, the references), keep the paper record as the truth (G6), and give it to the technical lead and the project lead. **Do not invent a correcting entry** (a second withdrawal is real cash on the books, and a manual journal entry would not fix the customer's savings), **and never change the database.** **Recommended and recorded:** the pilot may start with this gap, because the paper record stays the master (G6) and the check before approval is cheap, while a reversal operation is new money code that needs its own design and review. It takes effect only with the project lead's sign-off (section 5).
 
 ### 4.4 Export the pilot's records
 

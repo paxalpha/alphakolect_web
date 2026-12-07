@@ -380,4 +380,24 @@ describe('other audiences', () => {
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.status).toBe('authenticated');
   });
+
+  it('an agent token reaches no enrolment endpoint, as a bearer or as a cookie', async () => {
+    const b = await fx.business();
+    const agent = await fx.member(b, 'agent');
+    const paths = [
+      ['/v1/auth/mfa/totp/enrollment', {}],
+      ['/v1/auth/mfa/totp/enrollment/password', { password: TEST_PASSWORD }],
+      ['/v1/auth/mfa/totp/confirm', { code: '123456' }],
+    ] as const;
+    for (const [path, body] of paths) {
+      const bearer = await request(app)
+        .post(path)
+        .set('X-Forwarded-For', clientIp())
+        .set('Authorization', `Bearer ${agent.token}`)
+        .send(body);
+      expect(bearer.status, path).toBe(401);
+      const cookie = await postAs({ access: agent.token, csrf: 'csrf-for-the-test' }, path, body);
+      expect(cookie.status, path).toBe(401);
+    }
+  });
 });

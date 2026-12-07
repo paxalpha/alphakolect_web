@@ -7,7 +7,7 @@ read it as a first mapping, not a verified one: "new operation" means *the close
 proves the behaviour is the matrix's and the integration plan's job. Where the note says "confirm", the mapping is my reading
 and needs the reviewer's ruling. Disposition and state codes are those of the inventory (§1). The column "line" is the line in `server.js`.
 
-Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 29, **DEFERRED** 71, **UNPLACED** 7 (total 190).
+Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 32, **DEFERRED** 71, **UNPLACED** 4 (total 190). Rows changed since generation carry the decision in their note.
 
 | # | line | Legacy route | Disposition | State | New operation | Note |
 |---|---|---|---|---|---|---|
@@ -187,9 +187,9 @@ Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 29, **DEFERRED** 
 | 174 | 398 | `POST /accounting/journal-entries/:id/reverse` | KEPT | B | POST /v1/merchant/ledger/entries/{id}/reversal | BR-11.1 |
 | 175 | 399 | `DELETE /accounting/journal-entries/:id` | DROPPED | - |  | never deleted (BR-11.1) |
 | 176 | 402 | `GET /accounting/ledger` | KEPT | B | GET /v1/merchant/ledger/accounts/{id}/statement |  |
-| 177 | 405 | `POST /accounting/fiscal-periods` | UNPLACED | N |  | no endpoint or phase row (problem P-17) |
-| 178 | 406 | `GET /accounting/fiscal-periods` | UNPLACED | N |  | no endpoint or phase row (problem P-17) |
-| 179 | 407 | `PUT /accounting/fiscal-periods/:id` | UNPLACED | N |  | no endpoint or phase row (problem P-17) |
+| 177 | 405 | `POST /accounting/fiscal-periods` | DROPPED | - |  | decision Q10 (DECISIONS_TAKEN.md): closing periods is not built now; never used |
+| 178 | 406 | `GET /accounting/fiscal-periods` | DROPPED | - |  | decision Q10 (DECISIONS_TAKEN.md): closing periods is not built now; never used |
+| 179 | 407 | `PUT /accounting/fiscal-periods/:id` | DROPPED | - |  | decision Q10 (DECISIONS_TAKEN.md): closing periods is not built now; never used |
 | 180 | 410 | `GET /accounting/reports/trial-balance` | KEPT | B | GET /v1/merchant/reports/trial-balance |  |
 | 181 | 411 | `GET /accounting/reports/balance-sheet` | KEPT | B | GET /v1/merchant/reports/balance-sheet |  |
 | 182 | 412 | `GET /accounting/reports/income-statement` | KEPT | B | GET /v1/merchant/reports/profit-and-loss |  |

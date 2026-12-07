@@ -11,7 +11,7 @@ import { tenancyFixtures } from './support/tenancy.js';
 
 const { app } = await createTestApp();
 const off = await createTestApp({ paymentProvider: null });
-const { business, platformAdmin } = tenancyFixtures(off.app, off.auth);
+const { business, platformAdmin, call } = tenancyFixtures(off.app, off.auth);
 
 // A status an operation can answer and does not declare would be invisible to every client of the contract. With payments
 // disabled, every payment operation answers 503: the contract must say so, for exactly those operations.
@@ -38,9 +38,11 @@ describe('payments switched off: every answer is declared by the contract', () =
         : path.startsWith('/v1/platform/')
           ? admin.token
           : null;
-      const call = endpoint.method === 'get' ? request(off.app).get(path) : request(off.app).post(path);
-      if (token) call.set('authorization', `Bearer ${token}`);
-      const res = await (endpoint.method === 'get' ? call : call.send(bodies[id]));
+      // A session is the cookie, with the Origin and the CSRF header on a change; the webhook has none.
+      const method = endpoint.method === 'get' ? 'get' : 'post';
+      const res = token
+        ? await call(token, method, path, bodies[id])
+        : await request(off.app).post(path).send(bodies[id]);
       const declared = (endpoint.responses as Record<number, { schema?: typeof ErrorResponse }>)[res.status];
       expect(declared, `${id} answered ${res.status}, which its contract does not declare`).toBeDefined();
       expect(declared!.schema!.safeParse(res.body).success, JSON.stringify(res.body)).toBe(true);

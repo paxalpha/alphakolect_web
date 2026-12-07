@@ -174,6 +174,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'identity.second_factor_required(text, uuid)': OWNER_ONLY,
   'identity.apply_new_password(uuid, text, text)': OWNER_ONLY,
   'identity.bootstrap_super_admin(text, boolean)': OWNER_ONLY,
+  'identity.reset_second_factor(text, text, text, text)': OWNER_ONLY,
   'identity.check_grantable_permission()': OWNER_ONLY,
   'identity.consume_one_time_token(text, text)': OWNER_ONLY,
   'identity.eligible_memberships(uuid, text)': OWNER_ONLY,

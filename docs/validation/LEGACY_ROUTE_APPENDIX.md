@@ -7,7 +7,7 @@ read it as a first mapping, not a verified one: "new operation" means *the close
 proves the behaviour is the matrix's and the integration plan's job. Where the note says "confirm", the mapping is my reading
 and needs the reviewer's ruling. Disposition and state codes are those of the inventory (§1). The column "line" is the line in `server.js`.
 
-Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 32, **DEFERRED** 71, **UNPLACED** 4 (total 190). Rows changed since generation carry the decision in their note.
+Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 33, **DEFERRED** 71, **UNPLACED** 3 (total 190). Rows changed since generation carry the decision in their note.
 
 | # | line | Legacy route | Disposition | State | New operation | Note |
 |---|---|---|---|---|---|---|
@@ -193,7 +193,7 @@ Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 32, **DEFERRED** 
 | 180 | 410 | `GET /accounting/reports/trial-balance` | KEPT | B | GET /v1/merchant/reports/trial-balance |  |
 | 181 | 411 | `GET /accounting/reports/balance-sheet` | KEPT | B | GET /v1/merchant/reports/balance-sheet |  |
 | 182 | 412 | `GET /accounting/reports/income-statement` | KEPT | B | GET /v1/merchant/reports/profit-and-loss |  |
-| 183 | 415 | `GET /accounting/transaction-mappings` | UNPLACED | N |  | no endpoint or phase row (problem P-17) |
+| 183 | 415 | `GET /accounting/transaction-mappings` | DROPPED | - |  | decision D-3: the posting templates replace the mapping listing; a read can be added later |
 | 184 | 419 | `GET /dashboard/stats` | DEFERRED | N |  | dashboard aggregates; frontend (P13) |
 | 185 | 420 | `GET /dashboard/transaction-stats` | DEFERRED | N |  | dashboard aggregates; frontend (P13) |
 | 186 | 421 | `GET /dashboard/agent-customer-stats` | DEFERRED | N |  | dashboard aggregates; frontend (P13) |

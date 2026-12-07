@@ -7,7 +7,7 @@ read it as a first mapping, not a verified one: "new operation" means *the close
 proves the behaviour is the matrix's and the integration plan's job. Where the note says "confirm", the mapping is my reading
 and needs the reviewer's ruling. Disposition and state codes are those of the inventory (§1). The column "line" is the line in `server.js`.
 
-Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 35, **DEFERRED** 71, **UNPLACED** 1 (total 190). Rows changed since generation carry the decision in their note.
+Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 36, **DEFERRED** 71 (total 190). Rows changed since generation carry the decision in their note.
 
 | # | line | Legacy route | Disposition | State | New operation | Note |
 |---|---|---|---|---|---|---|
@@ -145,7 +145,7 @@ Tally by disposition: **CHANGED** 48, **KEPT** 35, **DROPPED** 35, **DEFERRED** 
 | 132 | 324 | `PUT /packages` | CHANGED | B | PATCH /v1/merchant/packages/{id} | rename or archive, never re-termed (P8-7) |
 | 133 | 325 | `DELETE /packages/:id` | DROPPED | - | PATCH /v1/merchant/packages/{id} (archive) | archive instead |
 | 134 | 328 | `POST /collections` | CHANGED | B | POST /v1/agent/collections | idempotency key; assigned customers only; counts on remittance approval |
-| 135 | 329 | `POST /collections/bulk` | UNPLACED | N |  | no bulk recording; reviewer decides (plan D-4) |
+| 135 | 329 | `POST /collections/bulk` | DROPPED | - |  | decision D-4: the owner chose that the website only approves (P13 form Q2); an agent records one collection at a time |
 | 136 | 330 | `GET /collections` | KEPT | B | GET /v1/merchant/collections, GET /v1/agent/collections |  |
 | 137 | 331 | `GET /collections/:id` | DROPPED | - |  | no single-read operation; the list carries the fields (confirm) |
 | 138 | 332 | `PUT /collections` | DROPPED | - |  | a recorded collection is never edited (BR-11.1) |

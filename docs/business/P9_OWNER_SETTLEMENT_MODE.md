@@ -1,5 +1,7 @@
 # AlphaKolect: where customers' money lands after Paystack collects it
 
+> **7 December 2026: decided under the user's standing rule, with the suggested option of each question (D-10 and D-11, `docs/architecture/P9_IMPLEMENTATION_PLAN.md` §16.15). Not answered or signed by the owner; the answer lines below stay blank. No further answer is being asked for.**
+
 **For:** the owner of AlphaKolect. **Prepared:** 6 December 2026. **Status: NOT ANSWERED.** Nothing here is decided, and no real deposit can be tested until it is.
 **Why:** Paystack told us on 6 December that, **unless we ask otherwise, it moves all the money collected on our customers' account numbers, fees included, to our bank account the next working day.** Only if we ask for "manual payout" does the money stay in a Paystack balance, from which we can withdraw whenever we like. Everything the engineers have built assumes the second way (one Paystack balance). The first way would put the money in **AlphaKolect's own bank account**, which changes who holds it and what has to be checked.
 

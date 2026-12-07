@@ -53,7 +53,7 @@ Until the web app has those two settings it listens on fixed port 3000, and repl
 | API | `127.0.0.1:14000`, unit `alphakolect-pilot-api.service` |
 | Web app | `127.0.0.1:13000`, unit `alphakolect-pilot-web.service` |
 | Backup job | `alphakolect-pilot-backup.service` and `.timer` |
-| Proxy | one nginx site `alphakolect-pilot` (and a snippet), or the Caddy file |
+| Proxy | one nginx site, enabled as `zz-alphakolect-pilot` (and a snippet), or the Caddy file |
 | Logs | journald for the three units; `/var/log/nginx/alphakolect-pilot.*.log` |
 
 Resource limits: API 512 MB and one CPU; web 768 MB and one CPU; database 1 GB and one CPU (compose limits). If a pre-flight finding shows less room, lower them in the unit files before starting.
@@ -172,9 +172,11 @@ The compose file itself publishes only on `127.0.0.1`; run `ALPHAKOLECT_COMPOSE_
    Use `certonly`, **not** `certbot --nginx`: that command rewrites nginx configuration, including the older application's.
 3. Enable and test **before** loading:
    ```sh
-   ln -s /etc/nginx/sites-available/alphakolect-pilot /etc/nginx/sites-enabled/
+   ln -s /etc/nginx/sites-available/alphakolect-pilot /etc/nginx/sites-enabled/zz-alphakolect-pilot
    nginx -t && systemctl reload nginx
    ```
+   **The name must sort last.** Where the existing sites declare no `default_server`, nginx gives requests for unknown names (and by IP address) to the first site it reads; a pilot file read first would take them from the older application. On a layout with only `conf.d`, call the file `zz-alphakolect-pilot.conf`. Before and after, `curl -sI http://<server address>/` and `curl -skI https://<server address>/` must answer the same. The site does not turn on HTTP/2, which on a shared port would change the older sites too. If nothing else serves port 443, the pilot's site is its only answer there.
+
    If `nginx -t` fails, remove the symlink; nothing was loaded and the older application never noticed. Use `reload`, never `restart`.
 4. Check from your own machine: `curl -fsSI https://the.pilot.host/` and `curl -fsS https://the.pilot.host/v1/health`. Then, once the certificate is seen to work in a browser, turn on the `Strict-Transport-Security` line.
 
@@ -210,7 +212,7 @@ Check each copy against its `.sha256`. The decryption key (`backup.key`) is kept
 ```sh
 systemctl disable --now alphakolect-pilot-web alphakolect-pilot-api alphakolect-pilot-backup.timer
 rm -f /etc/systemd/system/alphakolect-pilot-*.service /etc/systemd/system/alphakolect-pilot-backup.timer && systemctl daemon-reload
-rm -f /etc/nginx/sites-enabled/alphakolect-pilot && nginx -t && systemctl reload nginx
+rm -f /etc/nginx/sites-enabled/zz-alphakolect-pilot && nginx -t && systemctl reload nginx
 ```
 
 That is enough to stop the pilot and leave the older application as it was. The data stays (`/opt`, `/etc/alphakolect-pilot`, the Docker volume, the backups); delete them only after the lead decides, and **export or back up first** (`OPERATIONS_RUNBOOK.md` section 4.4). To delete the database as well: `docker compose --env-file /etc/alphakolect-pilot/database.env -f infrastructure/server/compose.yaml down -v` (**`-v` deletes every record**), run from the pilot's folder only; the project name `alphakolect-pilot` keeps it away from anything else.
@@ -225,6 +227,6 @@ The three units write to journald (`journalctl -u alphakolect-pilot-api`), which
 
 ## 12. What the Operations workflow proves for this pack, and what it cannot
 
-Proved in GitHub Actions on every push (synthetic data, a self-signed certificate, never a real server): the inspection script prints no planted secret and changes nothing; the nginx site and proxy snippet pass `nginx -t` beside an existing site, and answer only for their own host name; the systemd units pass `systemd-analyze verify` (they are **not** started under systemd there, so their hardening and limits are untried until the first install); the secret-making script writes mode-600 files with no value on screen and never overwrites; and, once the branches in section 0 are on `main`, a production-mode boot of the API and web app on a fresh migrated database behind the proxy answers over HTTPS and refuses a plain-HTTP reach to the API's own port.
+Proved in GitHub Actions on every push (synthetic data, a self-signed certificate, never a real server): the inspection script prints no planted secret and changes nothing; the nginx site and proxy snippet pass `nginx -t` beside an existing site, and, added last, leave requests for other names with the older site on ports 80 and 443; the systemd units pass `systemd-analyze verify` (they are **not** started under systemd there, so their hardening and limits are untried until the first install); the secret-making script writes mode-600 files with no value on screen and never overwrites; and, once the branches in section 0 are on `main`, a production-mode boot of the API and web app on a fresh migrated database behind the proxy answers over HTTPS and refuses a plain-HTTP reach to the API's own port.
 
 Not provable there: that this server has what the inspection shows; DNS; the real certificate; the firewall; Docker's behaviour on this server; the real email account; and the older application's own configuration. Each is a line of the pre-flight in section 1.

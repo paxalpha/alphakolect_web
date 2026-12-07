@@ -250,3 +250,11 @@ The three units write to journald (`journalctl -u alphakolect-pilot-api`), which
 Proved in GitHub Actions on every push (synthetic data, a self-signed certificate, never a real server): the inspection script prints no planted secret and changes nothing; the nginx site and proxy snippet pass `nginx -t` beside an existing site, and, added last, leave requests for other names with the older site on ports 80 and 443; the systemd units pass `systemd-analyze verify` (they are **not** started under systemd there, so their hardening and limits are untried until the first install); the secret-making script writes mode-600 files with no value on screen and never overwrites; and a production-mode boot of the API and web app on a fresh migrated database answers over HTTPS through the proxy, with their ports and the database's reachable on loopback only. Until the branches of section 0 are on `main`, the workflow merges them into its own working copy, which proves them as they are on that day, not as they will merge.
 
 Not provable there: that this server has what the inspection shows; DNS; the real certificate; the firewall; Docker's behaviour on this server; the real email account; and the older application's own configuration. Each is a line of the pre-flight in section 1.
+
+## 13. Decisions taken, with their reasons
+
+The recommended option, chosen and recorded (standing rule of 7 December 2026). **Deployment itself waits for the project lead's separate go-ahead**, and the server's facts (what runs there, its addresses, the domain) are theirs to give.
+
+| Decision | Reason |
+|---|---|
+| Add a site to the existing web server (nginx); Caddy only if nothing owns ports 80 and 443 | The older application is live; a second proxy cannot take those ports without stopping it |

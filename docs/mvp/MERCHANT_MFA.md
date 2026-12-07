@@ -60,7 +60,7 @@ The list lives in **one database function** (`identity.second_factor_required`),
 ## 6. A locked-out owner
 
 1. Use a **recovery code** at the code screen (each works once).
-2. If the codes are lost too: **there is no supported way back in yet.** The design is an operator command (no API endpoint, no role): after the person is verified outside the system by a written procedure, it removes the factor, revokes every session of the identity and writes an audit event, so the next sign-in forces enrolment again. **It is not built on this branch** (section 11).
+2. If the codes are lost too (**pilot only**): the platform operator, with a second person and after checking identity outside the system, runs `docs/operations/second-factor-reset.sql` ([procedure](../operations/SECOND_FACTOR_RESET.md)). In one transaction it calls `identity.reset_second_factor` (owner role only; no API endpoint, no application role), which removes the factor and recovery codes, spends open challenges, ends every session and writes `platform.second_factor_reset`; the next sign-in forces enrolment again. An operator command replaces the manual script before wider rollout.
 
 ## 7. Tests (all in GitHub Actions)
 

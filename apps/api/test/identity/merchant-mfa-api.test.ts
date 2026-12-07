@@ -286,6 +286,24 @@ describe('staff', () => {
     expect((await getAs(jar, '/v1/merchant/membership')).status).toBe(401);
     expect((await login(clerk.email)).body.status).toBe('mfa_enrollment_required');
   });
+
+  it('given an administrative permission, cannot renew a session made without a factor', async () => {
+    const o = await newOwner();
+    const clerk = await newStaff(o.merchantId, ['merchant.customers.read']);
+    const first = cookiesOf(await login(clerk.email));
+    await grant(o.merchantId, clerk.roleId, 'merchant.remittances.approve');
+    const res = await request(app)
+      .post('/v1/auth/refresh')
+      .set('X-Forwarded-For', clientIp())
+      .set(
+        'Cookie',
+        `${AUTH_COOKIES.refresh}=${first.get(AUTH_COOKIES.refresh)}; ${AUTH_COOKIES.csrf}=${first.get(AUTH_COOKIES.csrf)}`,
+      )
+      .set('Origin', TEST_WEB_ORIGIN)
+      .set(CSRF_HEADER, first.get(AUTH_COOKIES.csrf)!);
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('INVALID_OR_EXPIRED_TOKEN');
+  });
 });
 
 describe('several businesses', () => {

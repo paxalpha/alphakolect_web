@@ -70,7 +70,7 @@ test('a business signs up, confirms its address, signs in, resets its password a
   await staff.getByLabel('New password').fill(clerk.password);
   await staff.getByLabel('Repeat the password').fill(`${clerk.password} `);
   await staff.getByRole('button', { name: 'Save the password' }).click();
-  await expect(staff.getByRole('alert')).toContainText('not the same');
+  await expect(staff.getByRole('alert').filter({ hasText: 'not the same' })).toBeVisible();
   expect(staff.url()).not.toContain(setup);
   await staff.getByLabel('Repeat the password').fill(clerk.password);
   await staff.getByRole('button', { name: 'Save the password' }).click();
@@ -97,7 +97,7 @@ test('a business signs up, confirms its address, signs in, resets its password a
   await page.getByLabel('New password').fill(`${fresh} again`);
   await page.getByLabel('Repeat the password').fill(`${fresh} again`);
   await page.getByRole('button', { name: 'Save the password' }).click();
-  await expect(page.getByRole('alert')).toContainText('expired or was already used');
+  await expect(page.getByRole('alert').filter({ hasText: 'expired or was already used' })).toBeVisible();
 
   await enterSignIn(page, owner);
   await expect(page.getByRole('alert').filter({ hasText: 'not right' })).toBeVisible();

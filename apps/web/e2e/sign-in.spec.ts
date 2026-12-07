@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, enterSignIn, heading } from './support/browser';
+import { call, enterSignIn, heading, signIn } from './support/browser';
 import { mailedToken, newBusiness } from './support/synthetic';
 
 test('an owner signs in, sees only their business, keeps no token, renews and signs out', async ({
@@ -14,8 +14,7 @@ test('an owner signs in, sees only their business, keeps no token, renews and si
   await enterSignIn(page, { ...owner, password: 'not the password at all' });
   await expect(page.getByRole('alert').filter({ hasText: 'not right' })).toBeVisible();
 
-  await enterSignIn(page, owner);
-  await expect(heading(page, owner.business)).toBeVisible();
+  await signIn(page, owner, owner.business);
 
   const kept = await page.evaluate(() => ({
     local: window.localStorage.length,
@@ -54,8 +53,7 @@ test('a person with two businesses chooses one before any session exists', async
   // The second owner invites the first as staff, in a browser of their own.
   const other = await browser.newContext();
   const inviter = await other.newPage();
-  await enterSignIn(inviter, second);
-  await expect(heading(inviter, second.business)).toBeVisible();
+  await signIn(inviter, second, second.business);
   const role = await call(inviter, 'POST', '/v1/merchant/roles', { name: 'Teller' });
   expect(role.status).toBe(201);
   const invited = await call(inviter, 'POST', '/v1/merchant/invitations', {

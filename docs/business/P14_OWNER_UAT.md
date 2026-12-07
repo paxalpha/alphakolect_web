@@ -7,6 +7,9 @@ sign that it behaves as you expect. Nothing here moves real money or touches the
 These eleven questions are the choices that are yours. Please tick one box for each. Where we made a suggestion, it is marked.
 Nothing is built from your answers until you give them; until then we use the suggestion.
 
+> **No answers are awaited (7 December 2026).** Under the standing rule the recommended options were taken and are recorded in
+> `docs/validation/DECISIONS_TAKEN.md`. This form is kept as written; **it was not answered by the owner**.
+
 **Answered by:** ______ **Date:** ______
 
 ---

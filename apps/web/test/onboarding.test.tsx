@@ -250,4 +250,18 @@ describe('a newer link in the same tab', () => {
     expect(bodies('POST /v1/auth/email/verify')).toEqual([{ token: 'first' }, { token: 'second' }]);
     expect(window.location.hash).toBe('');
   });
+
+  it('starts the page afresh when the very same link is opened again', async () => {
+    server.routes['POST /v1/auth/email/verify'] = done(204);
+    opened('/verify-email#token=same');
+    render(<ConfirmEmail />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm my email address' }));
+    await screen.findByText('Your email address is confirmed.');
+
+    opened('/verify-email#token=same');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(await screen.findByRole('button', { name: 'Confirm my email address' })).toBeTruthy();
+    expect(screen.queryByText('Your email address is confirmed.')).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
 });

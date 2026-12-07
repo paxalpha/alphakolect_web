@@ -48,3 +48,7 @@ Contracts (106), database (918) and API (2118) tests all passed. The separate `p
 ## 8. Self-review of the whole PR (7 December)
 
 No defect found in the product code. Four rules the notes claimed had no test; each now has one, in its own commit: an expired challenge, refresh after a promotion, the rate limit on password-confirmed enrolment, and an agent token against the endpoints whose audience was widened (also: reset does not skip enrolment). Two statements in the notes were wrong and are corrected: the operator reset is not built, and the old challenge function is not used by the new code. This is the author's own review, not an independent one.
+
+## 9. Locked-out reset and the permission lists (7 December)
+
+On the project lead's decisions (design note, section 11). Look at: `identity.reset_second_factor` (what it refuses, and that no role is granted it); `docs/operations/second-factor-reset.sql` and its procedure; the new audit pair and lock plan. The contract is unchanged. The new test of the permission lists reads the forcing names from the function's source, so it follows the function, not a copy of it.

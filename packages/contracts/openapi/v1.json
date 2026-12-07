@@ -8707,6 +8707,16 @@
               }
             }
           },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {
@@ -8770,6 +8780,16 @@
               }
             }
           },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {
@@ -8814,6 +8834,16 @@
           },
           "403": {
             "description": "FORBIDDEN — the caller does not hold merchant.wallet.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
             "content": {
               "application/json": {
                 "schema": {
@@ -8917,6 +8947,16 @@
               }
             }
           },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {
@@ -9000,6 +9040,16 @@
               }
             }
           },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {
@@ -9075,6 +9125,16 @@
           },
           "403": {
             "description": "FORBIDDEN — the caller does not hold platform.payments.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
             "content": {
               "application/json": {
                 "schema": {
@@ -9169,6 +9229,16 @@
           },
           "403": {
             "description": "FORBIDDEN — the caller does not hold merchant.wallet.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
             "content": {
               "application/json": {
                 "schema": {
@@ -9282,6 +9352,16 @@
               }
             }
           },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {
@@ -9378,6 +9458,16 @@
           },
           "409": {
             "description": "INVALID_LIFECYCLE_TRANSITION — already resolved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
             "content": {
               "application/json": {
                 "schema": {
@@ -9492,6 +9582,16 @@
           },
           "422": {
             "description": "INVALID_WALLET — not an active business wallet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
             "content": {
               "application/json": {
                 "schema": {

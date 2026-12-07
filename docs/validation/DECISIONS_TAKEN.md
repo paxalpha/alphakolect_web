@@ -18,3 +18,4 @@ already taken the same way and are not repeated.
 | Q6 | Agent and customer mobile apps | Test with a scripted client now; run again on a real phone when an app exists | No app is in the repository; the contract can be exercised now | No |
 | Q8 | The rules and the owner's later answers | The rules plus the later answers are the specification; the amendments are to be written into the rules as a dated section | One document should be the specification (problem P-20); the register of amendments is in the matrix §5 | No. The writing itself is not done here |
 | Q9 | A separate "charges" feature | Not built | Already answered by the owner on the P13 form Q1 ("Leave it out: package fees cover it"), 30 November 2026 | No |
+| Q10 | Closing an accounting period | Not built now | Never used (no rows in the old data); it can be added later without breaking the contract | No |

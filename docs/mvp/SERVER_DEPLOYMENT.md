@@ -258,3 +258,4 @@ The recommended option, chosen and recorded (standing rule of 7 December 2026). 
 | Decision | Reason |
 |---|---|
 | Add a site to the existing web server (nginx); Caddy only if nothing owns ports 80 and 443 | The older application is live; a second proxy cannot take those ports without stopping it |
+| Own user, folder, ports (13000, 14000, 15436), compose project and volume | Nothing of the older application can be met by name or port, and removal is by our names alone |

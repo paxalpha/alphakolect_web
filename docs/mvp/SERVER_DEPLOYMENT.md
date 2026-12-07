@@ -127,7 +127,7 @@ sudo -u akpilot bash -c '
 '
 ```
 
-(`pnpm build` builds the API and, once it is on the branch deployed, the web app, with the API's address fixed at build time.) Run it under `nice` if the server is busy, and watch its memory: building the web app is the heaviest step of the whole install.
+(`pnpm build` builds the API and, once it is on the branch deployed, the web app, with the API's address fixed at build time. The web app also reads `API_ORIGIN` each time it starts, from `web.env`, and stops without it: **keep the two the same**. `WEB_PORT` and `WEB_TRUSTED_PROXIES` are read at start only, so changing them needs a restart, not a build.) Run it under `nice` if the server is busy, and watch its memory: building the web app is the heaviest step of the whole install.
 
 **Services:**
 
@@ -225,6 +225,6 @@ The three units write to journald (`journalctl -u alphakolect-pilot-api`), which
 
 ## 12. What the Operations workflow proves for this pack, and what it cannot
 
-Proved in GitHub Actions on every push (synthetic data, a self-signed certificate, never a real server): the inspection script prints no planted secret and changes nothing; the nginx site and proxy snippet pass `nginx -t` beside an existing site, and answer only for their own host name; the systemd units pass `systemd-analyze verify`; the secret-making script writes mode-600 files with no value on screen and never overwrites; and, once the branches in section 0 are on `main`, a production-mode boot of the API and web app on a fresh migrated database behind the proxy answers over HTTPS and refuses a plain-HTTP reach to the API's own port.
+Proved in GitHub Actions on every push (synthetic data, a self-signed certificate, never a real server): the inspection script prints no planted secret and changes nothing; the nginx site and proxy snippet pass `nginx -t` beside an existing site, and answer only for their own host name; the systemd units pass `systemd-analyze verify` (they are **not** started under systemd there, so their hardening and limits are untried until the first install); the secret-making script writes mode-600 files with no value on screen and never overwrites; and, once the branches in section 0 are on `main`, a production-mode boot of the API and web app on a fresh migrated database behind the proxy answers over HTTPS and refuses a plain-HTTP reach to the API's own port.
 
 Not provable there: that this server has what the inspection shows; DNS; the real certificate; the firewall; Docker's behaviour on this server; the real email account; and the older application's own configuration. Each is a line of the pre-flight in section 1.

@@ -96,6 +96,8 @@
 | **Inbound Transfer Approval** exists on Paystack-Titan only | a way to refuse a credit before it lands, against P12's decision to flag and never refuse | the owner's form `P9_OWNER_INBOUND_APPROVAL.md` (unanswered) |
 | The **fee** is documented as 1% capped at ₦300 per incoming transaction; who bears it, when it is taken, and VAT are unanswered | none: **gross minus fee is not frozen in the schema**, which is why | unchanged |
 
+**7 December:** the forms named "unanswered" above are now **decided with their suggested options** under the user's standing rule (plan §16.15, D-1 to D-13). That changes no gate: wallet creation and payouts stay off, and the custody and privacy sign-offs and the messages to Paystack are still outstanding.
+
 **Effect on the order below:** none on the merge itself, which changes no live behaviour (wallet creation and payouts are off, nothing is deployed). It does mean that a **first deposit test cannot be authorized** until the settlement mode is chosen.
 
 ## 7. The order

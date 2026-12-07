@@ -8,7 +8,7 @@ Additive: enrolment and confirm open to merchant cookie sessions; new `POST /v1/
 
 ## 2. Database (migration `20261204000100_merchant_second_factor`)
 
-Look at: `identity.second_factor_required` (asks `identity.permissions_of`, so no new role or kind rule); `begin_merchant_second_factor` and `take_second_factor_challenge`; the added condition in `create_session` and `validate_session` (both otherwise copied unchanged from `20261025000200_customers_core`); `mfa_challenges` now names exactly one membership; the new audit pair. `take_mfa_challenge_attempt` and `create_mfa_challenge` are kept for the platform.
+Look at: `identity.second_factor_required` (asks `identity.permissions_of`, so no new role or kind rule); `begin_merchant_second_factor` and `take_second_factor_challenge`; the added condition in `create_session` and `validate_session` (both otherwise copied unchanged from `20261025000200_customers_core`); `mfa_challenges` now names exactly one membership; the new audit pair. `create_mfa_challenge` is still the platform's; `take_mfa_challenge_attempt` is no longer called by the new code and keeps its grant only for an old instance during a deploy.
 
 Guard lists updated with the new functions: lock plan classes, the merchant-scope internal list, the function grants.
 
@@ -44,3 +44,7 @@ Existing API suites failed because fixtures sign owners and administrators in, w
 ## 7. Run 47699207078 (`db548b0`): the concurrency step
 
 Contracts (106), database (918) and API (2118) tests all passed. The separate `pnpm test:concurrency` step failed in the five two-connection race suites, which create full owner sessions directly in the database: the same cause as in section 4, and the same fix (`giveSecondFactor` before the session, no assertion touched). Both the earlier API failures and these were the rule doing its job.
+
+## 8. Self-review of the whole PR (7 December)
+
+No defect found in the product code. Four rules the notes claimed had no test; each now has one, in its own commit: an expired challenge, refresh after a promotion, the rate limit on password-confirmed enrolment, and an agent token against the endpoints whose audience was widened (also: reset does not skip enrolment). Two statements in the notes were wrong and are corrected: the operator reset is not built, and the old challenge function is not used by the new code. This is the author's own review, not an independent one.

@@ -1,5 +1,4 @@
 import { endpoints, ErrorResponse, getHealth, PAYMENTS_UNAVAILABLE } from '@alphakolect/contracts';
-import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { unavailablePaymentHandlers } from '../src/modules/payments/routes.js';
@@ -23,16 +22,18 @@ describe('payments switched off: every answer is declared by the contract', () =
   });
 
   it('what each of them answers is a status it declares, in the declared shape', async () => {
+    // A well-formed id of nothing (the contract's Id is a UUIDv7): validation passes, so the answer is the route's own.
+    const nothing = '01900000-0000-7000-8000-00000000dead';
     const owner = (await business()).owner;
     const admin = await platformAdmin();
     const bodies: Record<string, object> = {
-      classifyWalletReceipt: { accountId: randomUUID() },
+      classifyWalletReceipt: { accountId: nothing },
       resolveUnmatchedTransaction: { resolution: 'dismissed', note: 'Conformance' },
       resolveReconciliationFinding: { note: 'Conformance' },
       receivePaystackEvent: {},
     };
     for (const [id, endpoint] of declaring) {
-      const path = endpoint.path.replace(/\{[^}]+\}/g, () => randomUUID());
+      const path = endpoint.path.replace(/\{[^}]+\}/g, nothing);
       const token = path.startsWith('/v1/merchant/')
         ? owner.token
         : path.startsWith('/v1/platform/')

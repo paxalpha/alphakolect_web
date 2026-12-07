@@ -116,13 +116,15 @@ In a third window, with both running:
 node apps/web/demo/seed.mjs
 ```
 
-It prints one line with a made-up business name, the owner's and the agent's email and password, and the savings package's name. Keep that window open for the demonstration; run it again for another business.
+It prints one line with a made-up business name, the owner's and the agent's email and password, the owner's second factor (`factor.secret`, the key, and ten `factor.recoveryCodes`), and the savings package's name. Keep that window open for the demonstration; run it again for another business.
 
 ## 5. The journey
 
-1. At `http://localhost:3000`, sign in as the printed owner.
+1. At `http://localhost:3000`, sign in as the printed owner. The next screen asks for the second factor: either type the printed key into an authenticator app on a phone and enter its six digits, or choose **Use a recovery code instead** and enter one of the printed codes (each works once).
 2. **Customers → Add a customer**: a made-up name and phone, the printed agent. **Save customer**, then **Enrol** on the package.
-3. The agent has no screen in this sprint. Record the collection by script; the amount is in kobo (`100000` is NGN 1,000.00):
+3. Record the collection as the agent. In a **private window**, open `http://localhost:3000/agent`, sign in with the printed agent's email and password, find the customer, enter `1000`, **Review**, **Confirm and record**. Reloading that page signs the agent out.
+
+   The same can be done by script instead; there the amount is in kobo (`100000` is NGN 1,000.00):
 
 ```powershell
 $env:AGENT_EMAIL = Read-Host "Agent email"
@@ -139,6 +141,10 @@ node apps/web/demo/record-collection.mjs "The customer's name" 100000
 4. Reload the customer: the money is **awaiting approval** and not yet in the balance.
 5. **Remittances**: tick the collection, type the cash counted (`1,000`), **Review approval**, **Confirm and approve**.
 6. The customer's balance is NGN 990.00: the package takes a 1% fee.
+
+## Showing set-up from nothing
+
+Instead of section 4: **Create a business account** on the sign-in page, confirm the address from the email at `http://127.0.0.1:8025`, sign in and set up the second factor, then **Set up**: a branch, a savings package, and an invitation for an agent, who chooses a password from their emailed link.
 
 ## 6. Stop
 
@@ -163,7 +169,3 @@ With the database running: `pnpm install --frozen-lockfile`, then the three `Cre
 | Every change is refused | the page was not opened as `http://localhost:3000`, or `WEB_ORIGINS` is missing |
 | "Too many attempts" | the limits are shared by the whole machine; wait (sign-in: 15 minutes; new businesses: 10 in an hour) |
 | The database does not start | Docker Desktop is not running, or port 5436 is taken |
-
-## Not yet true
-
-Business users have no second factor on this branch (`MFA_DECISION.md`). When it merges, the owner will be asked to set one up with an authenticator app, and this page and the demonstration script change with it.

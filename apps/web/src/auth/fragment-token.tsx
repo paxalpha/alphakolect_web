@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Loading } from '../ui/states';
 
 // The single-use token in the link of an email. It arrives in the address's fragment, which the browser never sends
@@ -12,15 +12,19 @@ export function tokenIn(hash: string): string | undefined {
   return token ? token : undefined;
 }
 
-type Reading = { state: 'reading' } | { state: 'missing' } | { state: 'found'; token: string };
+// `arrival` counts the links opened in this page, so that opening the same link again is still a new opening.
+type Reading =
+  { state: 'reading' } | { state: 'missing' } | { state: 'found'; token: string; arrival: number };
 
 export function useFragmentToken(): Reading {
   const [reading, setReading] = useState<Reading>({ state: 'reading' });
+  const arrivals = useRef(0);
   useEffect(() => {
     const take = () => {
       const token = tokenIn(window.location.hash);
       if (token) {
-        setReading({ state: 'found', token });
+        arrivals.current += 1;
+        setReading({ state: 'found', token, arrival: arrivals.current });
         window.history.replaceState(null, '', window.location.pathname);
       } else {
         // A second run of this effect (development re-mounting) finds the address already cleaned: keep the token.
@@ -46,6 +50,6 @@ export function TokenGate({ children }: { children: (token: string) => React.Rea
         <a href="/login">Back to sign in</a>
       </p>
     );
-  // A new token is a new page: nothing a form of the old one held carries over.
-  return <Fragment key={reading.token}>{children(reading.token)}</Fragment>;
+  // Each opened link is a new page: nothing a form of the earlier opening held carries over.
+  return <Fragment key={reading.arrival}>{children(reading.token)}</Fragment>;
 }

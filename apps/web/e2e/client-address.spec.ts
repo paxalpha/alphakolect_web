@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { request as send, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http';
 import { expect, test } from '@playwright/test';
+import { totpCode } from '../demo/totp.mjs';
 import { newBusiness } from './support/synthetic';
 
 // The API's rate limits and audit must be told the address of the browser's connection to the web server: not the web
@@ -47,7 +48,27 @@ test('the API records the caller’s own address, and no address the caller clai
     JSON.stringify({ audience: 'merchant', email: owner.email, password: owner.password }),
   );
   expect(signedIn.status).toBe(200);
-  const cookies = (signedIn.headers['set-cookie'] ?? []).map((cookie) => cookie.split(';')[0]).join('; ');
+
+  // An owner's session can do nothing until a second factor is set up; the same headers go along with that too.
+  const cookiesOf = (answer: Answer) =>
+    (answer.headers['set-cookie'] ?? []).map((cookie) => cookie.split(';')[0]).join('; ');
+  const changing = {
+    ...claims,
+    Origin: 'http://localhost:3000',
+    Cookie: cookiesOf(signedIn),
+    'X-CSRF-Token': /__Secure-ak_csrf=([^;]+)/.exec(cookiesOf(signedIn))?.[1] ?? '',
+  };
+  const started = await call('POST', '/v1/auth/mfa/totp/enrollment', changing);
+  expect(started.status).toBe(200);
+  const code = totpCode((JSON.parse(started.body) as { secret: string }).secret);
+  const confirmed = await call(
+    'POST',
+    '/v1/auth/mfa/totp/confirm',
+    { ...changing, 'Content-Type': 'application/json' },
+    JSON.stringify({ code }),
+  );
+  expect(confirmed.status).toBe(200);
+  const cookies = cookiesOf(confirmed);
 
   const day = 24 * 60 * 60 * 1000;
   const window = new URLSearchParams({

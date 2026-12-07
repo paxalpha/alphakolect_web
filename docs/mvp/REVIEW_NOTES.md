@@ -67,14 +67,32 @@ Built against the contract of `MERCHANT_MFA.md` §5 (PR #23). The forced paths n
 - **CI at `a31e145`:** **Web end to end passed** on its first run (run 47493665571), 11 tests. In CI run 47493665486 format, lint, the contract check, typecheck, the breaking-change check and the secret scan had passed; its tests were still running when the documents were pushed after it, which cancels it. The head after it carries the full run.
 - **Rate limits:** the end-to-end run now uses 8 of the 10 sign-ups an hour from one address. A further test that creates a business must reuse one.
 
+## Increment 6: the pages the emails link to, the agent's page, set-up screens, the proxy setting
+
+| Built | Tests |
+|---|---|
+| `/signup`, `/verify-email`, `/forgot-password`, `/reset-password`, `/set-password`, `/accept-invitation`. The token is read from the address's fragment, removed from the address bar, kept in memory and sent in a body | `onboarding.test.tsx`, `server-render.test.tsx`, `e2e/onboarding.spec.ts` |
+| `/agent`: sign in, record a collection, own collections. Token in memory only (`WEB_SLICE.md` §2: **an exception to cookies only, please judge it**) | `agent.test.tsx`, `operations.test.ts`, `e2e/refusals.spec.ts` |
+| `/setup`: branches, savings packages, roles, invitations | `setup.test.tsx`, `e2e/onboarding.spec.ts` |
+| `WEB_TRUSTED_PROXIES`, `WEB_PORT` (`RUNBOOK_WEB.md`) | `client-address.test.ts`; **no real proxy tried** |
+
+- **Product defects the browser tests found and that are fixed:** opening the same email link twice in one tab left the old state on screen; the agent's sign-in touched `window` while rendering on the server; the warning against leaving the recovery codes was set a moment after they showed.
+- **Rate limits:** the end-to-end run uses 9 of the 10 sign-ups an hour from one address.
+
+## Increment 7: the second factor against the real API
+
+PR #23 (`bd1a9f7`, its note marks the contract final) is **merged into this branch** so that the screens run against it. **PR #23 is still to be reviewed and merged on its own**; until then this pull request's difference includes its commits. One conflict, a comment in `.gitleaksignore`.
+
+- Browser tests: new owners set the factor up on the real screens, later sign-ins use a recovery code, and one uses the app's code after a password reset. The demonstration set-up enrols its owner and prints the key and recovery codes (synthetic accounts).
+- **CI at `77d5fa5`:** Web end to end passed (run 47764439101).
+- **Not covered:** optional set-up from a full session (no screen); an administrator who is not the owner being forced to set up, and the business-choice path to a second step, in a browser (unit tests only); a real authenticator app.
 ## Known intermittent failure on `main`, not from this branch
 
 **P-25:** `apps/api/test/locks/transaction-classes.test.ts`, `TypeError: Cannot read properties of null (reading 'indexOf')` (`packages/db/test/support/lock-analysis.ts:452`), 2085 passed, 19 skipped, in run **47417774581** on `61a2e8c`. This branch changes neither file. Not re-run, test not changed.
 
 ## Known gaps
 
-- Second factor: screens built, API not merged (`MFA_DECISION.md`); the pilot gate G4 is unmet.
-- No agent app: collections cannot be recorded through any screen (`WEB_SLICE.md` §2).
+- Second factor: PR #23 not reviewed or merged; the pilot gate G4 is unmet (`MFA_DECISION.md`). A locked-out owner has no way back yet (`MERCHANT_MFA.md` section 11).
+- No agent app: the agent's page needs a connection and signs out on reload; not tried on a phone.
 - Chromium only; no automated accessibility check; not the legacy look; the runbook is not rehearsed.
-- The sign-up, email confirmation, password and invitation pages are not built.
 - `apps/web/server` has no test of upgraded connections; it closes them.

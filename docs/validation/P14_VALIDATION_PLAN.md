@@ -99,7 +99,7 @@ moves; the matrix cites the commit beside every provider-specific row.
 | Integration | 16 journeys; J-01 to J-10 can run on `main` with the fake provider; J-11 to J-16 wait |
 | UAT | 17 scripts designed; S-01 to S-11 and S-17 can be dry-run now; nothing can be signed until features and a staging environment exist |
 | Problems found | 33 numbered problems (P-01 to P-33) and two financial defects (F-1 critical, F-2 high) recorded in `PROBLEMS_LOG.md`; **three blockers kept at its top: P-25 (open until root cause, fix and regression evidence), P-22, P-24**, each with a closure plan and no closure evidence |
-| Owner questions | 11 on `docs/business/P14_OWNER_UAT.md`, each with a suggestion; none answered. Other lanes' forms: answered, ambiguous or unanswered as listed in matrix §6; an unanswered form is never called confirmed |
+| Owner questions | Nine of the eleven on `P14_OWNER_UAT.md` decided under the standing rule (`DECISIONS_TAKEN.md`; **not answered by the owner**); Q5 (volumes) and Q7 (notices and promises) go to the lead. Other lanes' forms are listed in matrix §6 |
 
 
 ## 5. Work packages and acceptance criteria

@@ -248,7 +248,13 @@ jobs:
           if grep -q WEB_PORT apps/web/server/main.mjs; then WEBP=13000; else WEBP=3000; echo "::notice::the web app has no WEB_PORT yet; testing on 3000"; fi
           echo "WEBP=$WEBP" >> "$GITHUB_ENV"
           (cd apps/api && nohup node --env-file="$PILOT_ETC/api.env" dist/server.js > "$RUNNER_TEMP/api.log" 2>&1 &)
-          (cd apps/web && WEB_PORT=$WEBP WEB_TRUSTED_PROXIES=loopback nohup node server/main.mjs > "$RUNNER_TEMP/web.log" 2>&1 &)
+          # The web app takes its settings from the template the unit reads (WEB_PORT is overridden only for an older web app).
+          cp infrastructure/server/web.env.example "$PILOT_ETC/web.env"
+          if (cd apps/web && timeout 60 env -u API_ORIGIN WEB_PORT=$WEBP node server/main.mjs > "$RUNNER_TEMP/web-no-origin.log" 2>&1); then
+            echo "::error::the web app started without API_ORIGIN"; exit 1
+          fi
+          grep -q 'API_ORIGIN is required' "$RUNNER_TEMP/web-no-origin.log"
+          (cd apps/web && WEB_PORT=$WEBP nohup node --env-file="$PILOT_ETC/web.env" server/main.mjs > "$RUNNER_TEMP/web.log" 2>&1 &)
           for i in $(seq 1 60); do
             curl -sf http://127.0.0.1:14000/v1/health > /dev/null && curl -sf -o /dev/null http://127.0.0.1:$WEBP/ && break; sleep 1
           done

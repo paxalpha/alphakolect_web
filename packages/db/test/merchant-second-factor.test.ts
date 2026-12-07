@@ -238,3 +238,36 @@ describe('the merchant challenge', () => {
     );
   });
 });
+
+/** Merchant permissions that, alone, do not make a second factor compulsory (docs/mvp/MERCHANT_MFA.md section 11).
+ * A new merchant permission must be put here or in the forcing list of identity.second_factor_required. */
+const DOES_NOT_FORCE = [
+  'merchant.audit.read',
+  'merchant.branches.read',
+  'merchant.customers.assign',
+  'merchant.customers.manage',
+  'merchant.customers.read',
+  'merchant.invitations.read',
+  'merchant.ledger.read',
+  'merchant.members.read',
+  'merchant.packages.manage',
+  'merchant.profile.read',
+  'merchant.roles.read',
+  'merchant.savings.read',
+  'merchant.wallet.read',
+];
+
+describe('every merchant permission is decided', () => {
+  it('is in the forcing list of second_factor_required or in the does-not-force list, never both or neither', async () => {
+    const fn = await one(
+      `SELECT prosrc FROM pg_proc WHERE oid = 'identity.second_factor_required(text, uuid)'::regprocedure`,
+      [],
+    );
+    const forcing = [...(fn.prosrc as string).matchAll(/'(merchant\.[a-z_.]+)'/g)].map((m) => m[1] as string);
+    const { rows } = await owner.query(
+      `SELECT identifier FROM identity.permission_catalog WHERE scope = 'merchant'`,
+    );
+    // sorted and compared whole: a missing, doubled or misspelt name is a difference
+    expect([...forcing, ...DOES_NOT_FORCE].sort()).toEqual(rows.map((r) => r.identifier as string).sort());
+  });
+});

@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { totpCode } from './totp.mjs';
 
 export const API = 'http://127.0.0.1:4000';
 const MAIL = 'http://127.0.0.1:8025';
@@ -46,17 +47,36 @@ export async function mailedToken(to, page) {
   throw new Error(`no email arrived linking to /${page}`);
 }
 
-/** A business user signed in as a browser would be: the session cookies, with the CSRF header for changes. */
-export async function businessSession(email, password) {
-  const { response } = await call('POST', '/v1/auth/login', {
+/** The headers a browser holding this answer's cookies would send for a change. */
+function browserHeaders(response) {
+  const jar = response.headers.getSetCookie().map((cookie) => cookie.split(';')[0]);
+  const csrf = jar.find((cookie) => cookie.startsWith('__Secure-ak_csrf='))?.split('=')[1] ?? '';
+  return { Origin: ORIGIN, Cookie: jar.join('; '), 'X-CSRF-Token': csrf };
+}
+
+/**
+ * A new business owner signing in for the first time, as a browser would. An owner must set up a second factor before
+ * the session can do anything; the key and the recovery codes are returned so that the next sign-in is possible.
+ */
+export async function newOwnerSession(email, password) {
+  const signedIn = await call('POST', '/v1/auth/login', {
     body: { audience: 'merchant', email, password },
     headers: { Origin: ORIGIN },
     expect: 200,
   });
-  const jar = response.headers.getSetCookie().map((cookie) => cookie.split(';')[0]);
-  const csrf = jar.find((cookie) => cookie.startsWith('__Secure-ak_csrf='))?.split('=')[1] ?? '';
-  const headers = { Origin: ORIGIN, Cookie: jar.join('; '), 'X-CSRF-Token': csrf };
+  if (signedIn.answer.status !== 'mfa_enrollment_required')
+    throw new Error(`a new owner was expected to set up a second factor, not ${signedIn.answer.status}`);
+  const enrolling = browserHeaders(signedIn.response);
+  const started = await call('POST', '/v1/auth/mfa/totp/enrollment', { headers: enrolling, expect: 200 });
+  const { secret } = started.answer;
+  const confirmed = await call('POST', '/v1/auth/mfa/totp/confirm', {
+    body: { code: totpCode(secret) },
+    headers: enrolling,
+    expect: 200,
+  });
+  const headers = browserHeaders(confirmed.response);
   return {
+    factor: { secret, recoveryCodes: confirmed.answer.recoveryCodes },
     post: (path, body, expect = 201) => call('POST', path, { body, headers, expect }).then((r) => r.answer),
     end: () => call('POST', '/v1/auth/logout', { headers, expect: 204 }),
   };

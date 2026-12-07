@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, type APIRequestContext } from '@playwright/test';
+import type { SignInAs } from './browser';
 
 // Set-up of synthetic people and businesses through the API's own public operations and the mail catcher. Nothing
 // writes to the database, and nothing here is real.
@@ -7,7 +8,7 @@ import { expect, type APIRequestContext } from '@playwright/test';
 export const API = 'http://127.0.0.1:4000';
 const MAIL = 'http://127.0.0.1:8025';
 
-export type Person = { email: string; password: string; business: string };
+export type Person = SignInAs & { business: string };
 
 export function person(label: string): Person {
   const id = randomBytes(5).toString('hex');
@@ -42,7 +43,7 @@ export async function mailedToken(request: APIRequestContext, to: string, page: 
 
 /** A business and its owner, signed up and verified. */
 export async function newBusiness(request: APIRequestContext, label: string): Promise<Person> {
-  const owner = person(label);
+  const owner: Person = { ...person(label), owner: true };
   const signup = await request.post(`${API}/v1/auth/signup`, {
     data: { email: owner.email, password: owner.password, businessName: owner.business },
   });

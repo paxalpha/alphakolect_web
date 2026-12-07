@@ -70,6 +70,58 @@ An owner cannot get a full session without a code, by login, by business selecti
 
 SMS or email codes; remembering a device; recovery-code regeneration; a self-service "remove my factor"; agents and customers; removing platform challenges' existing behaviour; consuming outstanding challenges on password reset (a 5-minute window that needs the old password; recorded as a follow-up).
 
-## 9. Review notes
+## 9. What changed (read in this order)
 
-Each increment adds its note to `docs/mvp/MERCHANT_MFA_REVIEW.md`: what changed, what to look at, what CI showed.
+- **Migration `20261204000100_merchant_second_factor`**: `second_factor_required` and `second_factor_confirmed` (inner, no grant); `begin_merchant_second_factor` and `take_second_factor_challenge` (the only two new grants, to the app role); one added condition in `create_session` and one in `validate_session`; `mfa_challenges` names exactly one membership; the sessions constraint allows an enrolment-only session for the merchant audience; one audit catalog row. `validate_session` is what `session_authority` and every authority check read, so the rule reaches reads, writes and refresh.
+- **Lock guard and grants guard**: both new callable functions are classed with the P3 functions they mirror (`take_…` as a flow in categories 5 and 6, `begin_…` as identity, writing only `mfa_challenges`); the two inner functions are readers; the guards' allowlists were not widened.
+- **API**: `SessionService.login` and `selectMembership`, `MfaService`, one route, the audit catalog entry.
+- **Contract**: additive (section 5). **Final** for the web lane as of this note.
+
+**Behaviour changes outside merchants, stated so they are not found by surprise:** confirming an enrolment now ends **every** session of that identity, including a platform administrator's enrolment or a same person's agent mobile session (before, only the session that enrolled). A factor belongs to the identity, so a person enrolled as a merchant is also challenged at platform sign-in with the same factor. `take_mfa_challenge_attempt` keeps its grant so that an API instance still running the old code during a deploy keeps working; the new code no longer calls it.
+
+## 10. Rules and the tests that prove them
+
+API = `apps/api/test/identity/merchant-mfa-api.test.ts`; DB = `packages/db/test/merchant-second-factor.test.ts`.
+
+| Rule | Proved by |
+|---|---|
+| No full session for an owner or administrator without a factor | DB "who must have a second factor"; API "an owner without a second factor" |
+| A session made before the rule, or before a promotion, stops | DB "a full session ends…", "a promotion applies…"; API "loses a session…" and "cannot renew a session…" |
+| Enrolment-only session reaches nothing else and never widens | DB first test; API "gets only an enrolment session…", "refreshing the enrolment session…" |
+| Enrolled: no session without the code; wrong and replayed codes refused | API "cannot get a session without the code…" |
+| 5 attempts, single use, expiry, recovery code once | DB "the merchant challenge"; API "a challenge allows 5 attempts…" |
+| Rate limits | API "code attempts are rate limited…", "password guesses at optional enrolment…" |
+| Password reset neither removes the factor nor skips enrolment | API "a password reset keeps the factor", "…does not get past enrolment" |
+| A full session enrols only with the password | API "may enrol only with the password"; `audit/refusal-paths.test.ts` |
+| Tenant separation | DB "nobody can be challenged for another person's membership"; API "several businesses" |
+| Agents unchanged and shut out of enrolment | API "other audiences"; DB "agents are unchanged" |
+| Platform unchanged | `identity/mfa-api.test.ts`, not edited |
+| No secret in a log, response or audit row | `identity/no-secrets-sweep.test.ts`, now including the merchant journeys |
+
+**Existing assertions and expectation lists that changed** (everything else in the fixture changes only gives the identity a factor, or signs in through both steps):
+
+| File | Change | Why |
+|---|---|---|
+| `db identity-schema` | the refused enrolment-only session is now an agent's, not a merchant's | merchants may now have one, by decision |
+| `api sessions-api` | the owner sign-in test asserts two steps (stages `mfa_required` and `auth.mfa_verify`, not `authenticated`); a second test covers the unenrolled owner | the behaviour changed |
+| `api audit/coverage` | `auth.login/success` merchant uses a member with no factor; a new case for the owner's challenge | an owner no longer gets a session at the password step |
+| `api audit/guards` | writer renamed to `MfaService.newSecret`; new failure pair listed | the writer moved; the pair is new |
+| `api authorization-declarations` | 109 to 110 operations | the new endpoint |
+| `api isolation-matrix` | the self endpoint list gains `beginTotpEnrollmentWithPassword`; for it, `409 MFA_ALREADY_ENROLLED` is expected instead of success | fixture callers are already enrolled |
+| `api invitations-api` | the business assertion reads the second step's answer | the account is an owner |
+| `api no-secrets-sweep` | the unexpected-failure filter also tolerates the label "second step required"; business selection picks by name; the D9 injected failure moved to the second step | selection answers 403 for an enrolled account; the session is now inserted at the second step |
+
+## 11. Known gaps (none hidden by a test)
+
+1. **No reset for a locked-out owner** (section 6): lost authenticator and lost recovery codes means no supported way in. Decide before the pilot: build the operator command, or accept a manual database procedure.
+2. **Deploy order:** with this API deployed and no web screens, **owners and administrators cannot use the web app**. API, migration and web screens go together.
+3. Before the first enrolment, the password (or the email, through a reset) is enough to enrol an authenticator: trust on first use.
+4. No recovery-code regeneration; 10 codes and then none.
+5. The business's activity record does not show wrong codes or the password step: those events carry no business (as for the platform). Successful verification does.
+6. Anyone with the password can use up the identity's code attempts for 15 minutes.
+7. `merchant.packages.manage`, `merchant.customers.manage` and `merchant.customers.assign` do **not** force a factor. The list is the project lead's to change.
+8. A refresh refused because of a promotion has already rotated the token; the session is unusable either way.
+9. Outstanding challenges are not consumed on password reset (5 minutes at most).
+10. Not tried by hand against a real authenticator app, and the web screens do not exist yet.
+
+Per-increment notes: `docs/mvp/MERCHANT_MFA_REVIEW.md`.

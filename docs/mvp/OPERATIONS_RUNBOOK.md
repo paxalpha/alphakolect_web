@@ -212,3 +212,4 @@ Every line of `MVP_SPRINT.md` section 6 must be met and the project lead must sa
 | Decision | Reason |
 |---|---|
 | One encrypted backup a day, with a person checking it exists | The smallest thing that works on one machine; the paper record covers the hours between backups |
+| Keep 35 backups | Five weeks, so a mistake found late can still be traced, at little disk cost |

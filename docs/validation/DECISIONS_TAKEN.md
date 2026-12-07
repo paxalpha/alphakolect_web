@@ -11,3 +11,4 @@ already taken the same way and are not repeated.
 
 | # | Question | Taken | Reason | Needs a person later? |
 |---|---|---|---|---|
+| Q1 | The old system's data | All of it is test data; none is carried over | The signed rules 1.1 and 1.2 say so; the target architecture plans no data migration | No |

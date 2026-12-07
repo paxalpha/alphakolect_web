@@ -264,3 +264,4 @@ The recommended option, chosen and recorded (standing rule of 7 December 2026). 
 | No payments worker unit installed while payments are disabled | It has nothing it may do and ends with status 78; not installing it is simpler than a unit that always fails |
 | Build on the server from a `git archive` of one commit | No repository credential is ever on the server, and the commit is recorded in the release |
 | Add no firewall rule | Every service listens on loopback; changing a shared server's firewall can cut off the live application |
+| Backups are pulled off the server by the lead's side | No key or password for the other place is ever stored on the server |

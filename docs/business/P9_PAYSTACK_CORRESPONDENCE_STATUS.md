@@ -73,3 +73,24 @@ Read from the sent message. It thanks support and asks for written confirmation,
 **Reported by the user, relayed by the lead; the sent copy was not read by the engineering side.** Sent on 8 December 2026 as a reply in the 6 December thread, covering the account's current settlement mode, manual payout and B2B account naming (the draft: `P9_PAYSTACK_EMAIL_SETTLEMENT_AND_NAMING.md`). **The sender adjusted the wording so that it asks and authorises no change yet**, so no setting of the account is being changed by it.
 
 **State: awaiting Paystack's reply. Nothing is authorised.** The settlement mode is **unconfirmed**, so no real deposit, test or otherwise, may be made (plan §16.15, D-11). Condition 3 stays unmet; wallet creation and payouts stay off.
+
+## 8 December 2026, 17:41 UTC: Paystack acknowledged and escalated
+
+**Reported by the lead; not read by the engineering side.** Paystack replied in the same thread: it apologises for the delay and says the enquiry has been **reassigned to the relevant team** and an agent will be in touch. **It is an acknowledgement and an escalation only. None of the questions is answered.** (The sender's address is left out, as for the rest of this file.)
+
+**Status: escalated to a specialist team, awaiting a substantive reply.** Nothing is authorised, and **no gate changes**: condition 3 stays unmet; wallet creation, payouts, identity collection and any real deposit, test or otherwise, stay off.
+
+**Decision (the lead, under the standing rule): wait, and send no further email now.**
+
+**What the next reply must contain to be accepted as an answer** (each in writing; one missing leaves its gate where it is):
+
+| # | Acceptance criterion |
+|---|---|
+| 1 | Written **permission for the multi-business model**: many independent businesses and savings groups, accounts through one merchant account, our ledger attributing collections |
+| 2 | The **exact validation rules**: when a BVN is required and whose; how a business is validated; how a cooperative is validated |
+| 3 | **Custody, segregation and settlement** explained: who holds the money, whether it is pooled or segregated, how and when it settles |
+| 4 | The account's **current payout setting**, and its **eligibility for manual payout** |
+| 5 | **B2B naming** requirements: how it is enabled and what creation must send |
+| 6 | **Fees, VAT and the duties to notify customers** |
+
+Meeting these does not itself open a gate: the reviewer judges the reply, and the custody confirmation also needs a lawyer's written word.

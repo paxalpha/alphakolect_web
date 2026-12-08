@@ -13,7 +13,12 @@ import { environmentProblems } from './check-env.mjs';
 const PASSWORD = 'x'.repeat(8);
 const address = (host, port, query = '') =>
   `postgresql://role:${PASSWORD}@${host}:${port}/alphakolect${query}`;
-const good = { NODE_ENV: 'production', HOST: '127.0.0.1', DATABASE_URL: address('127.0.0.1', 15436) };
+const good = {
+  NODE_ENV: 'production',
+  HOST: '127.0.0.1',
+  PILOT_DB_PORT: '15436',
+  DATABASE_URL: address('127.0.0.1', 15436),
+};
 
 test('the pack as written passes', () => {
   assert.deepEqual(environmentProblems(good, '15436'), []);
@@ -50,10 +55,15 @@ test('a pooler by port, host or parameter is refused, and no password is repeate
   }
 });
 
-test("with the database file, only the database's own port is direct", () => {
+test("only the database's own port is direct, and the port must be stated", () => {
   const other = { ...good, DATABASE_URL: address('127.0.0.1', 15999) };
-  assert.deepEqual(environmentProblems(other), []);
-  assert.match(environmentProblems(other, '15436').join(), /does not use the database's own port 15436/);
+  assert.match(environmentProblems(other).join(), /does not use the database's own port 15436/);
+  for (const PILOT_DB_PORT of [undefined, '', 'none'])
+    assert.match(environmentProblems({ ...good, PILOT_DB_PORT }).join(), /PILOT_DB_PORT must be set/);
+});
+
+test("the release check refuses a port that differs from the database file's", () => {
+  assert.match(environmentProblems(good, '15437').join(), /differs from the one in the database file/);
 });
 
 test('a missing database address or a development configuration is refused', () => {

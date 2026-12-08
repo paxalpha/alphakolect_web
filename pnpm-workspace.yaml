@@ -8,3 +8,4 @@ allowBuilds:
   esbuild: true # native binary used by tsx and vitest
   '@prisma/engines': true # downloads Prisma's schema/migration engine (packages/db)
   prisma: true # Prisma CLI setup (packages/db)
+  sharp: false # optional image processing of Next; images are not optimised by the web app, so it never builds

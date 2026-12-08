@@ -51,4 +51,57 @@ const boundaries = MODULES.map((module) => ({
   },
 }));
 
-export default [...alphakolect, ...boundaries];
+/**
+ * The web app's security rules (P13 plan §3.3): the browser keeps no token or record of its own, every request goes
+ * through the generated client, nothing is injected as HTML, and the first release has no copy or print of data
+ * (owner decision OD-5).
+ */
+const STORAGE = 'The web app keeps nothing in browser storage: the session is HttpOnly cookies of the API.';
+const COPY = 'No copy or print of data in the first release (owner decision OD-5).';
+const web = [
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        { name: 'localStorage', message: STORAGE },
+        { name: 'sessionStorage', message: STORAGE },
+        { name: 'indexedDB', message: STORAGE },
+      ],
+      'no-restricted-properties': [
+        'error',
+        { object: 'window', property: 'localStorage', message: STORAGE },
+        { object: 'window', property: 'sessionStorage', message: STORAGE },
+        { object: 'window', property: 'print', message: COPY },
+        { object: 'navigator', property: 'clipboard', message: COPY },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message: 'No raw HTML: text is rendered as text.',
+        },
+        {
+          selector: 'CallExpression[callee.name=/^(Number|parseFloat|parseInt)$/]',
+          message: 'Money is text here: format and read it with src/money.ts, never as a number.',
+        },
+        {
+          selector: "CallExpression[callee.name='fetch']",
+          message: 'Call the API through the generated API client (src/api/client.ts).',
+        },
+        {
+          selector:
+            "MemberExpression[object.object.name='process'][object.property.name='env'][property.name!='NODE_ENV']",
+          message: 'Configuration is read in src/env.ts only.',
+        },
+      ],
+    },
+  },
+  {
+    // The two places that hand requests to the network: the cookie client, and the agent screens' bearer client.
+    files: ['apps/web/src/api/client.ts', 'apps/web/src/agent/agent-client.ts'],
+    rules: { 'no-restricted-syntax': 'off' },
+  },
+];
+
+export default [...alphakolect, ...boundaries, ...web];

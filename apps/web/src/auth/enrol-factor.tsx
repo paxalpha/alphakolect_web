@@ -2,13 +2,14 @@
 
 import { useLayoutEffect, useState } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { refusalMessage } from '../api/messages';
 import { QrCode } from '../ui/qr-code';
 import { useHydrated } from '../ui/use-hydrated';
 
-// Setting up the second factor, for an account that must have one: the session at this point can do nothing else.
-// The secret and the recovery codes live in this component's memory only: never stored, logged or put in an address.
+// Setting up the second factor: forced, with a session that can do nothing else, for an account that must have one;
+// or chosen by someone signed in, who gives the password again. The password, the secret and the recovery codes live
+// in this component's memory only: never stored, logged or put in an address.
 
 type Enrolment = { otpauthUri: string; secret: string };
 
@@ -55,6 +56,8 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
   const [enrolment, setEnrolment] = useState<Enrolment>();
   const [codes, setCodes] = useState<string[]>();
   const [typed, setTyped] = useState('');
+  const [askPassword, setAskPassword] = useState(false);
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
 
@@ -65,8 +68,32 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
     try {
       setEnrolment(await unwrap(api().POST('/v1/auth/mfa/totp/enrollment')));
     } catch (error) {
-      setMessage(refusalMessage(error));
+      // Someone already fully signed in proves who they are again before a factor is added to the account.
+      if (error instanceof ApiError && error.code === 'PASSWORD_CONFIRMATION_REQUIRED') setAskPassword(true);
+      else setMessage(refusalMessage(error));
     }
+    setBusy(false);
+  }
+
+  async function startWithPassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!password) return setMessage('Enter your password.');
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      const started = await unwrap(
+        api().POST('/v1/auth/mfa/totp/enrollment/password', { body: { password } }),
+      );
+      setAskPassword(false);
+      setEnrolment(started);
+    } catch (error) {
+      setMessage(
+        error instanceof ApiError && error.code === 'INVALID_CREDENTIALS'
+          ? 'The password is not right.'
+          : refusalMessage(error),
+      );
+    }
+    setPassword('');
     setBusy(false);
   }
 
@@ -95,12 +122,35 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
 
   if (codes) return <RecoveryCodes codes={codes} onKept={() => go('/')} />;
 
+  if (askPassword)
+    return (
+      <form method="post" onSubmit={startWithPassword} noValidate>
+        <p>Enter your password again to add a second factor to your account.</p>
+        <label>
+          Your password
+          <input
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="current-password"
+          />
+        </label>
+        {refused}
+        <button type="submit" disabled={busy}>
+          {busy ? 'Checking…' : 'Continue'}
+        </button>
+        <p>
+          <a href="/">Back to your business</a>
+        </p>
+      </form>
+    );
+
   if (!enrolment)
     return (
       <>
         <p>
-          Your account must use a second factor. You need an authenticator app on your phone. Have something
-          to write recovery codes on.
+          A second factor is a code from an authenticator app on your phone, asked for after your password.
+          Have something to write recovery codes on.
         </p>
         {refused}
         <button type="button" disabled={!ready || busy} onClick={() => void start()}>

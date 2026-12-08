@@ -45,6 +45,12 @@ It prints one row, `reset_identity_id`. Any error means **nothing changed**: the
 ## After
 
 1. Tell the person to sign in with their new password. An owner or administrator is made to enrol a new authenticator and receives new recovery codes. Other staff sign in with the password and may enrol again.
-2. Confirm they are in. Record the output, the time and both names in the support record.
+2. **Send a notice to the account's email on record** (the address the script was run with, not one given in the request). A manual email is enough for the pilot:
+
+   > Subject: Your second sign-in step was reset
+   >
+   > The second sign-in step on your Alphakolect account was reset on [date and time, with time zone] by the platform operator. You have been signed out everywhere. If you did not ask for this, contact us at once.
+
+3. Confirm they are in. Record the output, the time, both names and when the notice was sent in the support record.
 
 The event is `platform.second_factor_reset`, with the account as its target. It is a platform-level record: it does not appear in the business's own activity record.

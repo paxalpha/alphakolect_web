@@ -21,6 +21,7 @@ already taken the same way and are not repeated.
 | Q10 | Closing an accounting period | Not built now | Never used (no rows in the old data); it can be added later without breaking the contract | No |
 | Q11 | An outside security test before real money | Plan for one before real money and obtain quotes | An internal review cannot give an outside attacker's view | **Yes: spending the money** |
 | Q5 | Expected volumes | **A PLANNING ASSUMPTION, not a fact.** Pilot: 1 to 3 businesses, 1,000 customers, 20 agents, 2,000 collections a day. Performance target, ten times the pilot: 30 businesses, 10,000 customers, 200 agents, 20,000 collections a day, with peaks in the 2-hour end-of-day remittance window. **To be replaced by the user's real figures when they are known** | **Decided by the lead** under the standing rule (8 December 2026): there are no real figures yet, and performance testing needs a stated target to proceed | The real figures are the user's |
+| Q7 | Notices of change, and where promises are written | Material changes are told to each business owner **by email and an in-app notice at least 30 days ahead** (security fixes may apply at once, with notice after). Promises to businesses are written in **one versioned document**, `docs/business/SERVICE_TERMS_AND_CHANGES.md`, each change dated | **Decided by the lead** under the standing rule (8 December 2026) | No. The in-app notice needs P12 |
 
 ## Not taken: for the lead
 

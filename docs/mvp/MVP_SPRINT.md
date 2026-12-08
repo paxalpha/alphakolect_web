@@ -67,6 +67,7 @@
 | Start the web app now | **Yes**, on `feat/mvp-sprint` (draft PR #22); plan lanes P9 to P15 paused for the week |
 | Where it runs | **One machine** |
 | Who must use a second factor in the pilot (8 December) | **The business owner, and staff holding a permission that forces it** (the list is in `MERCHANT_MFA.md` §2). Ordinary staff may add one and are not forced; agents are outside the business users' second factor. Reason: these are the accounts that change access, the books or approve money records, and this is what the tests cover |
+| Which browser the pilot supports (8 December) | **Chromium: Chrome or Edge on the staff machines.** Reason: it is what the end-to-end tests run in. Firefox and WebKit are a later item |
 
 **Testing rule (project lead, 4 December):** all testing runs in GitHub Actions on PR #22; no containers, database, test suites, builds, dev servers or browser runs on the lead's machine (editing, git and a quick format or type check of changed files only). This replaces "API runs locally" in section 3.
 

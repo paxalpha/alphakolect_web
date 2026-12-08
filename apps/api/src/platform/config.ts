@@ -1,4 +1,4 @@
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 import { z } from 'zod';
 
 // All configuration comes from the environment and is validated at startup (TARGET_ARCHITECTURE §22).
@@ -129,10 +129,19 @@ function hasRealTopLevelDomain(domain: string): boolean {
   return /^[a-z]{2,}$/.test(ending) && !RESERVED_TOP_LEVEL_DOMAINS.has(ending);
 }
 
+const LOOPBACK = new BlockList();
+LOOPBACK.addSubnet('127.0.0.0', 8, 'ipv4');
+LOOPBACK.addAddress('::1', 'ipv6');
+const isLoopback = (host: string): boolean => {
+  if (host === 'localhost') return true;
+  const family = isIP(host);
+  return family !== 0 && LOOPBACK.check(host, family === 4 ? 'ipv4' : 'ipv6');
+};
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  // The address the API listens on, e.g. 127.0.0.1 for this machine alone. Unset: every interface, as before.
+  // The address the API listens on. Production requires a loopback address; elsewhere unset means every interface.
   HOST: z
     .string()
     .refine((v) => v === 'localhost' || isIP(v) !== 0, 'must be an IP address or "localhost"')
@@ -252,12 +261,19 @@ const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
     if (e[name] === undefined)
       ctx.addIssue({ code: 'custom', path: [name], message: 'is required in production' });
   }
+  // R1-15: fail closed. Only a proxy on this host reaches a production API, whatever starts it.
+  if (e.HOST === undefined || !isLoopback(e.HOST))
+    ctx.addIssue({
+      code: 'custom',
+      path: ['HOST'],
+      message: 'must be a loopback address (127.0.0.0/8, ::1 or localhost) in production',
+    });
 });
 
 export type Config = Readonly<{
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
-  /** The address to listen on; undefined listens on every interface. */
+  /** The address to listen on; undefined (never in production) listens on every interface. */
   host: string | undefined;
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
   databaseUrl: string;

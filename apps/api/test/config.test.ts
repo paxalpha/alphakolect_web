@@ -365,6 +365,7 @@ describe('loadConfig', () => {
       'SMTP_URL is required in production',
       'MAIL_FROM is required in production',
       'WEB_APP_URL is required in production',
+      'HOST must be a loopback address (127.0.0.0/8, ::1 or localhost) in production',
     ]);
     const config = loadConfig({
       ...valid,

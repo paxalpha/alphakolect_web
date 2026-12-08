@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 17 (2026-12-04), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 18 (2026-12-08), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -743,6 +743,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 18 | 2026-12-08 | R1-14: §32 (the lead's ruling, D-14) and §33: every open choice decided under the standing rule, not as the owner's answer (P11-18 to P11-29, permission wording included); the cash repayment addressed by loan number (`POST /v1/merchant/cash-repayments`) so a suspended business needs no lookup; nothing without a recommended option |
 | 17 | 2026-12-04 | §31: the charge confirmation request to P6 as its own document (unanswered, the leg stays gated); P15 at `2375fe1` checked against P11's functions, eight mismatches (M-1 to M-8); slice A (loan products and applications, no arithmetic, no date, no posting) with entry conditions E-1 to E-6, slices B and C with E-7 to E-10 including P10's WAT functions and P6's shared arithmetic; pins refreshed |
 | 16 | 2026-12-03 | The reviewer's fifth verdict (register §19 at `274db89`): the dates of revisions 11 to 15 corrected to 30 November (chronology note above); §30.1 one table for `loans.read_balance_checks`, `loans.read_balance_findings` and `loans.read_balance_finding_detail`; the permission `platform.loans.audit` is a proposed name whose wording the owner has not approved; §30.2 Q4 resolved, the charge leg gated on P6 (2100, 4300, `charge.loan_application` v1, non-negative refusal), the cash repayment strict |
 | 15 | 2026-11-30 | P15's PR-14: §29.9 the operator's findings read returns counts, codes and an opaque `finding_ref` only; the detail is `loans.read_balance_finding_detail` on the platform-staff path under a new proposed permission `platform.loans.audit` (owner approval of wording), audited as a sensitive read |
@@ -1335,7 +1336,7 @@ invoices and the wallet's details, "nothing else"). A form is written and **unan
 refused while suspended / not sure; it states the Q13 scope that applies and what each option means for a customer who
 repaid in cash).
 
-**Until the owner answers, the strict S5 refusal stands for both repayment operations.** That is a safe refusal and may not be
+**Superseded by §32 and §33.1 (D-14): a cash repayment is allowed and audited; savings repayment stays refused.** *(Rev 9:)* Until the owner answers, the strict S5 refusal stands for both repayment operations. That is a safe refusal and may not be
 the business's rule. The tests for each answer are written now so neither costs a design change:
 
 | Owner's answer | `…/repayments` (cash) while suspended | Test (CI) |
@@ -1632,7 +1633,7 @@ No P6 submission is required for Q4; S-1 to S-4 (write-off, cash from bank) are 
 
 **Acceptance (AC-2) is now satisfiable for every question Q1–Q14** (the last item the owner had open was Q4).
 
-### 27.2 The cash repayment of a suspended business: the owner's note selects nothing; the strict refusal stands
+### 27.2 The cash repayment of a suspended business: the owner's note selects nothing; the strict refusal stands **(superseded by §32, D-14)**
 
 The owner wrote on `P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md`: "**I go with what you recommend best**" (30 November 2026). **That form marks no option as
 recommended**: it lists "Allowed", "Refused while suspended" and "Not sure", each with its meaning, and no suggestion. The note therefore **selects no option, and the plan
@@ -1808,7 +1809,7 @@ Until P6 answers, the plan treats the four points as **unconfirmed**, the first 
 
 The maturity functions (`list_due_maturities`, `mature_investment`) and `verify_balances` run in the **core-jobs runtime (database access only)**: **not the payments runtime** (Paystack key) and **not the platform runtime** (mail and storage credentials). None needs a provider, a mail or a storage credential. P15 placed `jobs.run_scheduled_task` there (register §17.2). `mature_now` is the API process's (its role). This replaces "the platform runtime's scheduler pass" in §25.1.
 
-### 29.5 The cash repayment of a suspended business stays unanswered
+### 29.5 The cash repayment of a suspended business stays unanswered **(superseded by §32, D-14)**
 
 **Unchanged:** the owner's note on that form selected no option (the form marks none as recommended); the strict refusal stands (§27.2, exact question stands).
 
@@ -1900,7 +1901,7 @@ These restate §29.1 and §29.9 in one place; where they differ, this table gove
 | Positive tests | the operator reads checks in pages | the operator reads a check's references and codes | a member holding the permission reads the detail and the read is audited |
 | Negative tests | the API, worker, scheduler and read-only roles are refused (`42501`) | the same, **and the result type has exactly the two columns** (a catalog assertion) | without the permission: `forbidden`; a merchant, agent or customer session: refused; **the operator role cannot call it**; unknown reference: `not_found` |
 
-**The permission's wording is not approved.** `platform.loans.audit` is a **proposed name**; neither its wording nor its existence is assumed. **The owner approves the wording** (in the
+**(Superseded by §33.3, P11-20: the wording is decided under the standing rule, not approved by the owner.)** **The permission's wording is not approved.** `platform.loans.audit` is a **proposed name**; neither its wording nor its existence is assumed. **The owner approves the wording** (in the
 P5/P6/P8 permission form manner) **before** it is created, and until then the detail function is not built and nobody can read a finding's detail through it. A proposal for the owner's form,
 **not an approved text**: *"See the details behind a loan balance check's finding: which business, customer and loan, and the amounts."*
 
@@ -1912,7 +1913,7 @@ P5/P6/P8 permission form manner) **before** it is created, and until then the de
 - **The charge leg stays gated on P6's confirmation** of **account `2100`** (the customer's Collection wallet), **account `4300`** (Loan application charges) and **`charge.loan_application` version 1**
   (Dr `2100` customer / Cr `4300`), **including the non-negative behaviour**: `2100` is non-negative, so a charge above the wallet's balance must be refused by the ledger (`INSUFFICIENT_BALANCE`) with **nothing written**, and
   P6 confirms that no template, account or ledger change is needed for that refusal. The exact request is in §29.3; its point (2) includes this. **Not confirmed.** Disbursement of a zero-charge product is not gated.
-- **A cash repayment recorded while a business is suspended stays refused (strict)** until the owner ticks one option (§27.2).
+- ~~A cash repayment recorded while a business is suspended stays refused (strict) until the owner ticks one option (§27.2).~~ **Superseded by §32 (D-14): allowed and audited.**
 
 
 ## 31. Revision 17: the charge request, P15 checked at `2375fe1`, the first implementation slice, pins

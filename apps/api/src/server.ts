@@ -1,3 +1,4 @@
+import { destination } from 'pino';
 import { createPaymentProvider } from './integrations/payments/index.js';
 import { AccessTokens } from './modules/identity/access-tokens.js';
 import { IdentityRepository } from './modules/identity/repository.js';
@@ -23,7 +24,9 @@ function readConfig(): Config {
 }
 
 const config = readConfig();
-const logger = createLogger(config);
+// Synchronous stdout, as in the worker (F-11): shutdown ends with process.exit, and an asynchronous destination can write the last
+// request's line before 'Shutting down', still in flight.
+const logger = createLogger(config, destination({ dest: 1, sync: true }));
 const db = createDb(config.databaseUrl);
 const email = new SmtpEmailSender(config.email.smtpUrl, config.email.from);
 const app = createApp({

@@ -67,3 +67,9 @@ Read from the sent message. It thanks support and asks for written confirmation,
 
 **This covers every open point of the 28 November request except one:** whether two dedicated accounts can transfer between each other (draft `P9_PAYSTACK_FOLLOWUP_VA_TRANSFER.md`, still unsent, still unneeded unless their answer leaves it open). **New question worth adding if they reply on settlement:** which settlement mode applies to this account, and how to request manual payout.
 **Condition 3 stays unmet until written answers arrive.**
+
+## 8 December 2026: the settlement and naming questions were sent
+
+**Reported by the user, relayed by the lead; the sent copy was not read by the engineering side.** Sent on 8 December 2026 as a reply in the 6 December thread, covering the account's current settlement mode, manual payout and B2B account naming (the draft: `P9_PAYSTACK_EMAIL_SETTLEMENT_AND_NAMING.md`). **The sender adjusted the wording so that it asks and authorises no change yet**, so no setting of the account is being changed by it.
+
+**State: awaiting Paystack's reply. Nothing is authorised.** The settlement mode is **unconfirmed**, so no real deposit, test or otherwise, may be made (plan §16.15, D-11). Condition 3 stays unmet; wallet creation and payouts stay off.

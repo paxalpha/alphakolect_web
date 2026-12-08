@@ -111,6 +111,20 @@ describe('production with payments disabled', () => {
     },
   );
 
+  it('the API refuses to start unless HOST is a loopback address (R1-15)', { timeout: 90_000 }, async () => {
+    for (const host of [{}, { HOST: '0.0.0.0' }]) {
+      const port = await freePort();
+      const api = await start('src/server.ts', {
+        DATABASE_URL: inject('apiDatabaseUrl'),
+        PORT: String(port),
+        ...host,
+      });
+      expect(await api.exit).toBe(1);
+      expect(api.output.err).toContain('HOST must be a loopback address');
+      expect(api.output.out).not.toContain('API listening');
+    }
+  });
+
   it('the payments worker refuses to start, and says why', { timeout: 90_000 }, async () => {
     const worker = await start('src/worker.ts', {
       DATABASE_URL: inject('apiDatabaseUrl'),

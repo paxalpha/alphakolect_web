@@ -1,0 +1,390 @@
+# The one-machine pilot's operations (docs/mvp/OPERATIONS_RUNBOOK.md): backup and restore rehearsed against the compose
+# PostgreSQL, and the listening ports checked. Synthetic data only; every secret below is made inside the job and
+# discarded with it.
+name: Operations
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: operations-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    name: Backup, restore rehearsal and loopback (G1, G3, G9)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Bring in what is still on branches (temporary)
+        run: bash infrastructure/ops/ci-open-branches.sh
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node infrastructure/ops/selftest.mjs
+
+      - name: Make this job's passwords and keys
+        run: |
+          node -e '
+            const { randomBytes, generateKeyPairSync } = require("node:crypto");
+            const fs = require("node:fs");
+            const secret = () => randomBytes(24).toString("base64url");
+            const names = ["POSTGRES_PASSWORD", "DB_MIGRATOR_PASSWORD", "DB_APP_PASSWORD", "DB_WORKER_PASSWORD", "DB_READONLY_PASSWORD"];
+            fs.writeFileSync("infrastructure/.env", names.map((n) => `${n}=${secret()}`).join("\n") + "\n");
+            fs.writeFileSync(process.env.RUNNER_TEMP + "/backup.key", randomBytes(48).toString("base64url"));
+            const jwk = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" });
+            fs.writeFileSync(
+              process.env.RUNNER_TEMP + "/api.env",
+              `export AUTH_SIGNING_JWK=\x27${JSON.stringify({ ...jwk, kid: "ci" })}\x27\nexport MFA_ENCRYPTION_KEY=ci:${randomBytes(32).toString("base64")}\n`,
+            );
+          '
+          echo "ALPHAKOLECT_BACKUP_KEY_FILE=$RUNNER_TEMP/backup.key" >> "$GITHUB_ENV"
+
+      - name: Start the compose services
+        run: docker compose -f infrastructure/compose.yaml up -d --wait
+
+      - name: The database and mail catcher are reachable from this machine only (G3)
+        run: node infrastructure/ops/check-loopback.mjs --ports 5436,1025,8025 --require 5436,1025,8025
+
+      - name: Migrate and load synthetic data
+        run: |
+          set -a; . infrastructure/.env; set +a
+          export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:5436/alphakolect"
+          pnpm --filter @alphakolect/db generate
+          pnpm --filter @alphakolect/db migrate:deploy
+          pnpm --filter @alphakolect/api exec tsx ../../packages/db/test/support/rehearsal-seed.ts
+
+      - name: Back up (G1)
+        run: |
+          node infrastructure/ops/fingerprint.mjs --database alphakolect --out "$RUNNER_TEMP/source.fp"
+          node infrastructure/ops/backup.mjs --out "$RUNNER_TEMP/backups" --keep 3
+          BACKUP=$(ls "$RUNNER_TEMP"/backups/*.dump.enc)
+          echo "BACKUP=$BACKUP" >> "$GITHUB_ENV"
+          if grep -a -q "Synthetic Customer" "$BACKUP"; then
+            echo "::error::the backup holds readable records"; exit 1
+          fi
+
+      - name: Restore beside the working database and compare (G1)
+        run: |
+          node infrastructure/ops/restore.mjs --file "$BACKUP" --database alphakolect_restore
+          node infrastructure/ops/fingerprint.mjs --database alphakolect_restore --out "$RUNNER_TEMP/restored.fp"
+          node infrastructure/ops/fingerprint.mjs --compare "$RUNNER_TEMP/source.fp" --with "$RUNNER_TEMP/restored.fp"
+          grep -c "^table " "$RUNNER_TEMP/source.fp"
+
+      - name: The roles meet the same walls in the restored database as in the source
+        run: |
+          # Each role asks the same question of both databases; the answers, refusals included, must be identical.
+          ask() { docker compose -f infrastructure/compose.yaml exec -T postgres psql -X -At -v ON_ERROR_STOP=1 -U "$1" -d "$2" -c "SELECT count(*) FROM customers.customers" 2>&1 || true; }
+          for role in alphakolect alphakolect_app alphakolect_readonly alphakolect_worker; do
+            a=$(ask "$role" alphakolect); b=$(ask "$role" alphakolect_restore)
+            echo "$role: source says '$a', restored says '$b'"
+            test "$a" = "$b"
+          done
+          test "$(ask alphakolect alphakolect_restore)" = "2"
+
+      - name: What must be refused is refused
+        run: |
+          refuse() { if "$@"; then echo "::error::allowed: $*"; exit 1; fi; }
+          refuse node infrastructure/ops/restore.mjs --file "$BACKUP" --database alphakolect_restore
+          refuse node infrastructure/ops/restore.mjs --file "$BACKUP" --database alphakolect
+          refuse node infrastructure/ops/backup.mjs --out infrastructure/backups
+          head -c 48 /dev/urandom | base64 > "$RUNNER_TEMP/wrong.key"
+          refuse env ALPHAKOLECT_BACKUP_KEY_FILE="$RUNNER_TEMP/wrong.key" node infrastructure/ops/restore.mjs --file "$BACKUP" --database wrong_key
+          cp "$BACKUP" "$RUNNER_TEMP/changed.dump.enc"; cp "$BACKUP.sha256" "$RUNNER_TEMP/changed.dump.enc.sha256"
+          printf 'x' >> "$RUNNER_TEMP/changed.dump.enc"
+          refuse node infrastructure/ops/restore.mjs --file "$RUNNER_TEMP/changed.dump.enc" --database changed
+
+      - name: Export one business's records (G9)
+        run: |
+          node infrastructure/ops/export.mjs --list-businesses
+          node infrastructure/ops/export.mjs --business 01900000-0000-7000-8000-00000000000a --out "$RUNNER_TEMP/exports"
+          DIR=$(ls -d "$RUNNER_TEMP"/exports/export-*)
+          node infrastructure/ops/decrypt.mjs --file "$DIR/customers.customers.csv.enc" --out "$RUNNER_TEMP/customers.csv"
+          grep -q "Synthetic Customer A" "$RUNNER_TEMP/customers.csv"
+          if grep -q "Synthetic Customer B" "$RUNNER_TEMP/customers.csv"; then
+            echo "::error::another business's records were exported"; exit 1
+          fi
+
+      - name: Lose the disk, restore into a fresh machine's empty database and compare (G1)
+        run: |
+          docker compose -f infrastructure/compose.yaml down -v
+          docker compose -f infrastructure/compose.yaml up -d --wait
+          node infrastructure/ops/restore.mjs --file "$BACKUP" --database alphakolect
+          node infrastructure/ops/fingerprint.mjs --database alphakolect --out "$RUNNER_TEMP/rebuilt.fp"
+          node infrastructure/ops/fingerprint.mjs --compare "$RUNNER_TEMP/source.fp" --with "$RUNNER_TEMP/rebuilt.fp"
+
+      - name: The built API listens on this machine only (G3)
+        run: |
+          API_ORIGIN=http://127.0.0.1:4000 pnpm build
+          set -a; . infrastructure/.env; set +a
+          . "$RUNNER_TEMP/api.env"
+          export HOST=127.0.0.1
+          export DATABASE_URL="postgresql://alphakolect_app:${DB_APP_PASSWORD}@127.0.0.1:5436/alphakolect"
+          node apps/api/dist/server.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          API=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:4000/v1/health > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:4000/v1/health > /dev/null || { cat "$RUNNER_TEMP/api.log"; exit 1; }
+          node infrastructure/ops/check-loopback.mjs --no-compose --ports 4000 --require 4000
+          kill $API
+
+      - name: The check can fail
+        run: |
+          node -e 'require("node:net").createServer().listen(4100, "0.0.0.0")' &
+          OPEN=$!
+          sleep 1
+          if REPORT=$(node infrastructure/ops/check-loopback.mjs --no-compose --ports 4100 --require 4100 2>&1); then
+            echo "::error::a port open to the network passed"; exit 1
+          fi
+          echo "$REPORT"
+          echo "$REPORT" | grep -q "not only on loopback"
+          kill $OPEN
+
+      - name: Remove the containers and data
+        if: always()
+        run: docker compose -f infrastructure/compose.yaml down -v
+
+  windows:
+    name: Operations scripts on Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: node infrastructure/ops/selftest.mjs
+
+      - name: The loopback check reads Windows' sockets, passes and fails as it should
+        shell: pwsh
+        run: |
+          $closed = Start-Process node -ArgumentList '-e', 'require(''node:net'').createServer().listen(4000,''127.0.0.1'')' -PassThru
+          $open = Start-Process node -ArgumentList '-e', 'require(''node:net'').createServer().listen(4100,''0.0.0.0'')' -PassThru
+          Start-Sleep -Seconds 3
+          node infrastructure/ops/check-loopback.mjs --no-compose --ports 4000 --require 4000
+          if ($LASTEXITCODE -ne 0) { throw 'a loopback port failed the check' }
+          $report = node infrastructure/ops/check-loopback.mjs --no-compose --ports 4100 --require 4100 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $report
+          if ($code -eq 0) { throw 'a port open to the network passed the check' }
+          if ($report -notmatch 'not only on loopback') { throw 'the check failed for another reason' }
+          Stop-Process -Id $closed.Id, $open.Id
+          exit 0
+
+  server-pack:
+    name: Server pack, production boot behind a TLS proxy (shared server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Bring in what is still on branches (temporary)
+        run: bash infrastructure/ops/ci-open-branches.sh
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: The configuration check refuses an open HOST and a connection pooler
+        run: node --test infrastructure/server/check-env.test.mjs
+
+      - name: The shell scripts are well formed
+        run: shellcheck -S error infrastructure/server/inspect.sh infrastructure/ops/ci-open-branches.sh
+
+      - name: Secret files are written with no value shown, mode 600, never over another file
+        run: |
+          D="$RUNNER_TEMP/pilot-etc"; mkdir -p "$D"
+          OUT=$(node infrastructure/server/make-secrets.mjs database --out "$D/database.env" --db-port 15436)
+          OUT="$OUT$(node infrastructure/server/make-secrets.mjs api --database-env "$D/database.env" --out "$D/api.env" --public-url https://pilot.test)"
+          echo "$OUT"
+          test "$(stat -c %a "$D/database.env")" = 600
+          test "$(stat -c %a "$D/api.env")" = 600
+          for value in $(grep -E '^(POSTGRES|DB_[A-Z]+)_?PASSWORD=' "$D/database.env" | cut -d= -f2) $(grep -E '^(AUTH_SIGNING_JWK|MFA_ENCRYPTION_KEY)=' "$D/api.env" | cut -d= -f2 | cut -c1-30); do
+            if printf '%s' "$OUT" | grep -qF -- "$value"; then echo "::error::a secret was printed"; exit 1; fi
+          done
+          if node infrastructure/server/make-secrets.mjs database --out "$D/database.env"; then echo "::error::a file was overwritten"; exit 1; fi
+          if node infrastructure/server/make-secrets.mjs api --database-env "$D/database.env" --out "$D/x.env" --public-url http://pilot.test; then echo "::error::a plain-http address was accepted"; exit 1; fi
+          grep -q '^PAYMENT_PROVIDER=disabled$' "$D/api.env"
+          if grep -qi transactpay "$D/api.env" infrastructure/server/*.example; then echo "::error::a TransactPay setting is in the templates"; exit 1; fi
+          sed -i 's#^SMTP_URL=.*#SMTP_URL=smtp://127.0.0.1:1025#; s#^MAIL_FROM=.*#MAIL_FROM=Pilot <no-reply@pilot.test>#' "$D/api.env"
+          echo "PILOT_ETC=$D" >> "$GITHUB_ENV"
+
+      - name: The pilot database starts on its own project and port, on the server's compose file
+        run: |
+          echo "ALPHAKOLECT_COMPOSE_FILE=$PWD/infrastructure/server/compose.yaml" >> "$GITHUB_ENV"
+          echo "ALPHAKOLECT_COMPOSE_ENV_FILE=$PILOT_ETC/database.env" >> "$GITHUB_ENV"
+          docker compose --env-file "$PILOT_ETC/database.env" -f infrastructure/server/compose.yaml up -d --wait
+          docker compose ls
+          test "$(docker compose ls --format json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).filter(p=>p.Name==="alphakolect-pilot").length))')" = 1
+
+      - name: Migrate, then build with the API's address fixed
+        run: |
+          set -a; . "$PILOT_ETC/database.env"; set +a
+          export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
+          pnpm --filter @alphakolect/db generate
+          pnpm --filter @alphakolect/db migrate:deploy
+          API_ORIGIN=http://127.0.0.1:14000 pnpm build
+
+      - name: The release check passes this release, and refuses a second factor without its web screens
+        run: |
+          git rev-parse HEAD > RELEASE_COMMIT
+          node infrastructure/server/check-release.mjs "$PWD" --api-env "$PILOT_ETC/api.env" --database-env "$PILOT_ETC/database.env" | tee "$RUNNER_TEMP/release.txt"
+          grep -q 'second-factor migration with its web screens' "$RUNNER_TEMP/release.txt"
+          API_ONLY="$RUNNER_TEMP/api-only"
+          mkdir -p "$API_ONLY/apps/api/dist" "$API_ONLY/apps/web/.next" "$API_ONLY/packages/db/prisma"
+          cp RELEASE_COMMIT "$API_ONLY/"; cp -r packages/db/prisma/migrations "$API_ONLY/packages/db/prisma/"
+          touch "$API_ONLY/apps/api/dist/server.js" "$API_ONLY/apps/web/.next/BUILD_ID"
+          if REPORT=$(node infrastructure/server/check-release.mjs "$API_ONLY" --api-env "$PILOT_ETC/api.env" 2>&1); then
+            echo "::error::a second factor without web screens passed"; exit 1
+          fi
+          echo "$REPORT" | grep -q 'Owners would be locked out'
+
+      - name: The release is refused with HOST open or unset, or a database behind a pooler
+        run: |
+          BAD="$RUNNER_TEMP/bad.env"
+          refused() {
+            if REPORT=$(node infrastructure/server/check-release.mjs "$PWD" --api-env "$BAD" --database-env "$PILOT_ETC/database.env" 2>&1); then
+              echo "::error::accepted: $1"; exit 1
+            fi
+            echo "$REPORT" | grep -q "$2"
+          }
+          grep -v '^HOST=' "$PILOT_ETC/api.env" > "$BAD"; refused "no HOST" 'HOST is not set'
+          sed 's/^HOST=.*/HOST=0.0.0.0/' "$PILOT_ETC/api.env" > "$BAD"; refused "an open HOST" 'HOST is not a loopback address'
+          sed 's/@127\.0\.0\.1:15436/@127.0.0.1:6432/' "$PILOT_ETC/api.env" > "$BAD"; refused "a pooler port" "pooler's port"
+          sed 's/@127\.0\.0\.1:15436/@pgbouncer:15436/' "$PILOT_ETC/api.env" > "$BAD"; refused "a pooler host" 'pooler host'
+          # The unit's own check before start reads the process's environment.
+          node --env-file="$PILOT_ETC/api.env" infrastructure/server/check-env.mjs
+          grep -v '^HOST=' "$PILOT_ETC/api.env" > "$BAD"
+          if node --env-file="$BAD" infrastructure/server/check-env.mjs; then echo "::error::started without HOST"; exit 1; fi
+
+      - name: With payments disabled the worker ends with 78, so it is not restarted
+        run: |
+          cd apps/api
+          set -a; . "$PILOT_ETC/database.env"; set +a
+          WORKER_URL="postgresql://alphakolect_worker:${DB_WORKER_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
+          code=0
+          timeout 30 env WORKER_DATABASE_URL="$WORKER_URL" node --env-file="$PILOT_ETC/api.env" dist/worker.js || code=$?
+          echo "worker exit: $code"; test "$code" = 78
+          ! ls ../../infrastructure/server/systemd/alphakolect-pilot-*.service | grep -q worker
+          grep -q '^RestartPreventExitStatus=78$' ../../infrastructure/server/systemd/later/alphakolect-pilot-worker.service
+
+      - name: A production API refuses to start with the fake payment provider
+        run: |
+          cd apps/api
+          if timeout 20 env PAYMENT_PROVIDER=fake node --env-file="$PILOT_ETC/api.env" dist/server.js; then
+            echo "::error::a production API started with the fake provider"; exit 1
+          fi
+
+      - name: Start the API and the web app as the units do, in production mode
+        run: |
+          # Until the web app reads WEB_PORT (feat/mvp-sprint), it listens on 3000 and the proxy snippet is pointed there.
+          if grep -q WEB_PORT apps/web/server/main.mjs; then WEBP=13000; else WEBP=3000; echo "::notice::the web app has no WEB_PORT yet; testing on 3000"; fi
+          echo "WEBP=$WEBP" >> "$GITHUB_ENV"
+          (cd apps/api && nohup node --env-file="$PILOT_ETC/api.env" dist/server.js > "$RUNNER_TEMP/api.log" 2>&1 &)
+          # The web app takes its settings from the template the unit reads (WEB_PORT is overridden only for an older web app).
+          cp infrastructure/server/web.env.example "$PILOT_ETC/web.env"
+          if (cd apps/web && timeout 60 env -u API_ORIGIN WEB_PORT=$WEBP node server/main.mjs > "$RUNNER_TEMP/web-no-origin.log" 2>&1); then
+            echo "::error::the web app started without API_ORIGIN"; exit 1
+          fi
+          grep -q 'API_ORIGIN is required' "$RUNNER_TEMP/web-no-origin.log"
+          (cd apps/web && WEB_PORT=$WEBP nohup node --env-file="$PILOT_ETC/web.env" server/main.mjs > "$RUNNER_TEMP/web.log" 2>&1 &)
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:14000/v1/health > /dev/null && curl -sf -o /dev/null http://127.0.0.1:$WEBP/ && break; sleep 1
+          done
+          curl -sf http://127.0.0.1:14000/v1/health || { cat "$RUNNER_TEMP/api.log"; cat "$RUNNER_TEMP/web.log"; exit 1; }
+          curl -sf -o /dev/null http://127.0.0.1:$WEBP/ || { cat "$RUNNER_TEMP/web.log"; exit 1; }
+          grep -q '"env":"production"' "$RUNNER_TEMP/api.log"
+
+      - name: A server with an older site on it, and the pilot's site added beside it
+        run: |
+          sudo systemctl stop apache2 nginx 2>/dev/null || true
+          sudo apt-get install -y nginx > /dev/null
+          sudo systemctl stop nginx
+          sudo rm -f /etc/nginx/sites-enabled/default
+          # The older application: its own host name on 80 and 443, NO default_server, and a secret in its configuration.
+          sudo install -d /etc/legacy-tls
+          sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=legacy.test" -addext "subjectAltName=DNS:legacy.test" -keyout /etc/legacy-tls/privkey.pem -out /etc/legacy-tls/fullchain.pem 2> /dev/null
+          printf '%s\n' 'server {' '  listen 80;' '  listen 443 ssl;' '  server_name legacy.test;' '  ssl_certificate /etc/legacy-tls/fullchain.pem; ssl_certificate_key /etc/legacy-tls/privkey.pem;' '  location / { proxy_set_header Authorization "Bearer SENTINEL-nginx-7c41"; return 200 "legacy-ok\n"; } }' | sudo tee /etc/nginx/sites-enabled/legacy > /dev/null
+          sudo install -d /etc/alphakolect-pilot/tls /var/www/alphakolect-pilot-acme
+          sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=pilot.test" -addext "subjectAltName=DNS:pilot.test" \
+            -keyout /etc/alphakolect-pilot/tls/privkey.pem -out /etc/alphakolect-pilot/tls/fullchain.pem 2> /dev/null
+          sed "s/127.0.0.1:13000/127.0.0.1:$WEBP/" infrastructure/server/nginx/alphakolect-pilot-proxy.conf | sudo tee /etc/nginx/snippets/alphakolect-pilot-proxy.conf > /dev/null
+          sed 's/PILOT_HOST/pilot.test/g' infrastructure/server/nginx/alphakolect-pilot.conf | sudo tee /etc/nginx/sites-enabled/zz-alphakolect-pilot > /dev/null
+          sudo nginx -t
+          sudo systemctl start nginx
+
+      - name: Smoke test over HTTPS with the self-signed certificate; the older site is untouched
+        run: |
+          CERT=/etc/alphakolect-pilot/tls/fullchain.pem
+          pilot() { curl -sS --cacert "$CERT" --resolve pilot.test:443:127.0.0.1 "$@"; }
+          test "$(curl -sS http://127.0.0.1/)" = "legacy-ok"
+          test "$(curl -sS -H 'Host: other.test' http://127.0.0.1/)" = "legacy-ok"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: pilot.test' http://127.0.0.1/)" = 301
+          code=$(pilot -L -o /dev/null -w '%{http_code}' https://pilot.test/); echo "pilot page: $code"; test "$code" = 200
+          pilot -fsS https://pilot.test/v1/health
+          echo
+          pilot -fsS -o /dev/null -D - https://pilot.test/ | grep -qi '^x-content-type-options: nosniff'
+          # On 443 the older site keeps its own name, and still gets names nobody declared (it is read first).
+          test "$(curl -sS --cacert /etc/legacy-tls/fullchain.pem --resolve legacy.test:443:127.0.0.1 https://legacy.test/)" = "legacy-ok"
+          test "$(curl -sSk --resolve other.test:443:127.0.0.1 https://other.test/)" = "legacy-ok"
+          test "$(curl -sSk https://127.0.0.1/)" = "legacy-ok"
+
+      - name: Only the proxy can reach the pilot's own ports
+        run: node infrastructure/ops/check-loopback.mjs --ports $WEBP,14000,15436 --require $WEBP,14000,15436
+
+      - name: A backup and a restore through the server's own compose file
+        run: |
+          head -c 48 /dev/urandom | base64 -w0 > "$RUNNER_TEMP/pilot-backup.key"
+          export ALPHAKOLECT_BACKUP_KEY_FILE="$RUNNER_TEMP/pilot-backup.key"
+          node infrastructure/ops/backup.mjs --out "$RUNNER_TEMP/pilot-backups" --keep 2
+          node infrastructure/ops/restore.mjs --file "$(ls "$RUNNER_TEMP"/pilot-backups/*.dump.enc)" --database alphakolect_restore
+
+      - name: The inspection script prints no secret and changes nothing
+        run: |
+          docker run -d --name legacy-decoy -e SECRET_SENTINEL=SENTINEL-docker-7c41 -p 127.0.0.1:18080:80 nginx:alpine > /dev/null
+          sudo touch /tmp/inspect-marker; sleep 1
+          export SENTINEL_ENV=SENTINEL-env-7c41
+          bash infrastructure/server/inspect.sh > "$RUNNER_TEMP/inspection.txt"
+          sudo -E bash infrastructure/server/inspect.sh > "$RUNNER_TEMP/inspection-root.txt"
+          for f in inspection inspection-root; do
+            if grep -q SENTINEL "$RUNNER_TEMP/$f.txt"; then echo "::error::$f.txt shows a secret"; exit 1; fi
+            grep -q 'server_name legacy.test;' "$RUNNER_TEMP/$f.txt"
+            grep -q 'server_name pilot.test;' "$RUNNER_TEMP/$f.txt"
+            grep -q 'port 14000: IN USE' "$RUNNER_TEMP/$f.txt"
+            grep -q 'alphakolect-pilot-postgres' "$RUNNER_TEMP/$f.txt"
+          done
+          CHANGED=$(sudo find /etc/nginx /etc/alphakolect-pilot /opt /var/backups -newer /tmp/inspect-marker 2>/dev/null | head -n 5)
+          test -z "$CHANGED" || { echo "::error::files changed: $CHANGED"; exit 1; }
+          docker rm -f legacy-decoy > /dev/null
+          cat "$RUNNER_TEMP/inspection.txt" | head -n 60
+
+      - name: The systemd units are well formed
+        run: |
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin akpilot
+          sudo install -d /opt/alphakolect-pilot/tools/node/bin /opt/alphakolect-pilot/current/apps/api /opt/alphakolect-pilot/current/apps/web
+          sudo ln -sf "$(command -v node)" /opt/alphakolect-pilot/tools/node/bin/node
+          sudo touch /etc/alphakolect-pilot/api.env /etc/alphakolect-pilot/web.env
+          sudo systemd-analyze verify infrastructure/server/systemd/alphakolect-pilot-api.service \
+            infrastructure/server/systemd/alphakolect-pilot-web.service infrastructure/server/systemd/alphakolect-pilot-backup.service \
+            infrastructure/server/systemd/alphakolect-pilot-backup.timer infrastructure/server/systemd/later/alphakolect-pilot-worker.service
+
+      - name: Remove everything this job made
+        if: always()
+        run: |
+          pkill -f 'dist/server.js' || true
+          pkill -f 'server/main.mjs' || true
+          docker rm -f legacy-decoy 2> /dev/null || true
+          docker compose --env-file "$PILOT_ETC/database.env" -f infrastructure/server/compose.yaml down -v || true

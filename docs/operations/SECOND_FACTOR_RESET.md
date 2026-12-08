@@ -13,6 +13,15 @@ The **platform operator**, with a **second person** present. Both are named in t
 1. **Check the person's identity outside the system.** Not by replying to the email or message that asked: use a contact already on record (for example call the number held for the business), and for an owner confirm a detail only they would know. If in doubt, stop.
 2. The second person reviews the check and agrees.
 3. Open an incident or support reference. It goes in `reason` (200 characters at most; no personal details).
+4. [ ] **Required: the account holder has reset their password** with the emailed link ("forgot password"), after the identity check. Do this every time: after the reset, until they enrol, the password alone is enough to enrol an authenticator. In a `psql` session on the same connection, with the address in lower case, confirm that a time after your check comes back:
+
+   ```sql
+   SELECT e.occurred_at FROM audit.audit_events e JOIN identity.identities i ON i.id = e.actor_identity_id
+    WHERE i.email = 'owner@example.test' AND e.action = 'auth.password_reset' AND e.outcome = 'success'
+    ORDER BY e.occurred_at DESC LIMIT 1;
+   ```
+
+   No row, or an older time: **do not run the script**. If they cannot receive the email, stop and escalate.
 
 ## Run
 
@@ -35,8 +44,7 @@ It prints one row, `reset_identity_id`. Any error means **nothing changed**: the
 
 ## After
 
-1. Tell the person to sign in with their password. An owner or administrator is made to enrol a new authenticator and receives new recovery codes. Other staff sign in with the password and may enrol again.
-2. If the password may be known to someone else, have them reset it first: until they enrol, the password alone is enough to enrol an authenticator.
-3. Confirm they are in. Record the output, the time and both names in the support record.
+1. Tell the person to sign in with their new password. An owner or administrator is made to enrol a new authenticator and receives new recovery codes. Other staff sign in with the password and may enrol again.
+2. Confirm they are in. Record the output, the time and both names in the support record.
 
 The event is `platform.second_factor_reset`, with the account as its target. It is a platform-level record: it does not appear in the business's own activity record.

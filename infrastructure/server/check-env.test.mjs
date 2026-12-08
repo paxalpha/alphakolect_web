@@ -1,6 +1,13 @@
 // node --test infrastructure/server/check-env.test.mjs   (run in the Operations workflow)
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { environmentProblems } from './check-env.mjs';
 
 const PASSWORD = 'x'.repeat(8);
@@ -55,4 +62,44 @@ test('a missing database address or a development configuration is refused', () 
     environmentProblems({ ...good, NODE_ENV: 'development' }).join(),
     /NODE_ENV must be production/,
   );
+});
+
+const script = (name) => fileURLToPath(new URL(name, import.meta.url));
+
+/** What systemd does before a start: `node check-env.mjs`, with api.env as the environment and nothing else. */
+const preStart = (env) => spawnSync(process.execPath, [script('check-env.mjs')], { env, encoding: 'utf8' });
+
+/** The api.env the secrets generator writes beside a database.env on the pilot's port. */
+function generatedApiEnv() {
+  const folder = mkdtempSync(join(tmpdir(), 'check-env-'));
+  try {
+    const database = join(folder, 'database.env');
+    const api = join(folder, 'api.env');
+    for (const args of [
+      ['database', '--out', database],
+      ['api', '--database-env', database, '--out', api, '--public-url', 'https://pilot.example.test'],
+    ]) {
+      const made = spawnSync(process.execPath, [script('make-secrets.mjs'), ...args], { encoding: 'utf8' });
+      assert.equal(made.status, 0, made.stderr);
+    }
+    return parseEnv(readFileSync(api, 'utf8'));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+test('before a start, only the port of the pilot database is accepted', () => {
+  const env = generatedApiEnv();
+  const started = preStart(env);
+  assert.equal(started.status, 0, started.stderr);
+
+  // Another PostgreSQL on this machine, on a port that no pooler uses.
+  const elsewhere = env.DATABASE_URL.replace(':15436/', ':5433/');
+  assert.notEqual(elsewhere, env.DATABASE_URL);
+  for (const name of ['DATABASE_URL', 'WORKER_DATABASE_URL']) {
+    const refused = preStart({ ...env, [name]: elsewhere });
+    assert.equal(refused.status, 1, `${name} on port 5433 was accepted`);
+    assert.match(refused.stderr, new RegExp(`${name} does not use the database's own port 15436`));
+    assert.ok(!refused.stderr.includes(new URL(elsewhere).password), 'a password was repeated');
+  }
 });

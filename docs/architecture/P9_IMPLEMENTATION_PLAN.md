@@ -620,4 +620,4 @@ anything but software. A clarification request was **sent to Paystack on 28 Nove
 **Escalated, not decided:**
 1. **The cash repayment while suspended** was escalated here and is now **decided: D-14** (the lead, 8 December).
 2. **Named sign-offs:** privacy approval before any phone or identity detail is collected (D-6, D-7); custody confirmed in writing by Paystack and a lawyer before any real money (D-10).
-3. **Outward actions only the user's side can take:** asking Paystack to enable B2B naming (D-9) and manual payout (D-10), and asking which settlement mode applies today (a fact only Paystack and the account holder have).
+3. **Outward actions only the user's side can take:** asking Paystack to enable B2B naming (D-9) and manual payout (D-10), and asking which settlement mode applies today (a fact only Paystack and the account holder have). **Update, 8 December: the questions were sent by the user (D-9, D-10), worded to ask and not to authorise any change; the reply is awaited** (`P9_PAYSTACK_CORRESPONDENCE_STATUS.md`).

@@ -17,6 +17,8 @@ All commands are PowerShell, run in the repository folder.
 
 A green run proves the scripts on CI's copy. It does not prove anything about this machine.
 
+**The right-hand column is operator work, not evidence:** disk encryption, accounts, where the secrets and the backup key are kept, the daily encrypted backup and its off-machine copy, a real restore rehearsal, the firewall and what is listening. Each counts as done only when a person has done it here and written down their name and the date. The database is reached directly: **never put a connection pooler in front of it** (finding P-24).
+
 ## 1. Backups and restore (G1)
 
 ### 1.1 The key (once)

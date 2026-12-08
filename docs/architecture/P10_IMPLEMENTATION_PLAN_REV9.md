@@ -1248,7 +1248,7 @@ Superseding §5's field names and the sequence rule. **One contract, P12's eight
 
 **S11 stays isolated.** The owner's Q13 scope is in force: a billing-suspended business sees the subscription, the amount owed, its invoices and its wallet details, and the suspension and restore notices (S11a). **S11b (support, announcements, invoice documents, identity review) is refused until the owner answers form J1**; nothing in this plan assumes it.
 
-**Staff-recorded cash repayment while suspended** (P11's question). **Default: refused**, as P11's strict S5. It becomes an inbound-money bookkeeping operation (S6) **only if the owner allows it**, on P11's own form `docs/business/P11_OWNER_CASH_REPAYMENT_WHILE_SUSPENDED.md` (on `feat/p11-loans-investments`, unanswered). `SUSPENSION_SEMANTICS.md` states the row; P10 does not decide it.
+**Staff-recorded cash repayment while suspended** (P11's question): **allowed for a billing restriction**, replacing the earlier default of refusal. Ruled by the lead on 8 December 2026 under the user's standing rule (P9 plan §16.15, D-14, on `feat/p9-paystack`): the owner had delegated it ("I go with what you recommend best", 30 November). S6b; audited like any repayment; the one action added to the Q13 list. `SUSPENSION_SEMANTICS.md` states the row. Not built.
 
 **Late reversal.** **Reverse and reopen stays P10's recommendation, not a decision.** **P6's non-negative rule on 1100 stays visible and unchanged** (alternative 1 needs P6's approval); **P9's planning default is alternative 3** and P10's is the same. Nothing is built on alternative 2.
 

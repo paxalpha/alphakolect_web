@@ -62,6 +62,18 @@ describe('loadConfig', () => {
     }
   });
 
+  it('R1-15: production refuses to load unless HOST is a loopback address, so nothing listens on every interface', () => {
+    const off = () => ({ ...production(), PAYMENT_PROVIDER: 'disabled' });
+    const refusal = 'HOST must be a loopback address (127.0.0.0/8, ::1 or localhost) in production';
+    for (const host of [undefined, '0.0.0.0', '::', '10.0.0.5', '128.0.0.1', 'fd00::1']) {
+      const { problems, message } = problemsOf({ ...off(), HOST: host });
+      expect(problems, String(host)).toEqual([refusal]);
+      if (host && host !== '::') expect(message).not.toContain(host);
+    }
+    for (const host of ['127.0.0.1', '127.200.3.4', '::1', 'localhost'])
+      expect(loadConfig({ ...off(), HOST: host }).host).toBe(host);
+  });
+
   it('applies safe defaults for non-secret settings', () => {
     const config = loadConfig(valid);
     expect(config).toMatchObject({ nodeEnv: 'development', port: 4000, logLevel: 'info' });

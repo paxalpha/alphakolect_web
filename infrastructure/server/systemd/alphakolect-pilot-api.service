@@ -12,6 +12,8 @@ Group=akpilot
 WorkingDirectory=/opt/alphakolect-pilot/current/apps/api
 EnvironmentFile=/etc/alphakolect-pilot/api.env
 # Node 24 is kept under the pilot's own folder, so the server's own Node (if any) is never touched.
+# Refuses to start with HOST open to the network or a database behind a connection pooler.
+ExecStartPre=/opt/alphakolect-pilot/tools/node/bin/node /opt/alphakolect-pilot/current/infrastructure/server/check-env.mjs
 ExecStart=/opt/alphakolect-pilot/tools/node/bin/node dist/server.js
 Restart=on-failure
 RestartSec=5

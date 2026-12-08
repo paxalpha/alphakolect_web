@@ -1,6 +1,17 @@
 import { randomInt } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { call, enterAppCode, enterSignIn, heading, section, signIn } from './support/browser';
+import { totpCode } from '../demo/totp.mjs';
+import {
+  call,
+  confirmFactor,
+  enterAppCode,
+  enterRecoveryCode,
+  enterSignIn,
+  heading,
+  offerRecoveryCode,
+  section,
+  signIn,
+} from './support/browser';
 import { mailedToken, person, type Person } from './support/synthetic';
 
 // The two tests share one business, in order: the first creates it, the second sets it up and works in it.
@@ -76,6 +87,17 @@ test('a business signs up, confirms its address, signs in, resets its password a
   await staff.getByRole('button', { name: 'Save the password' }).click();
   await expect(staff.getByRole('status')).toContainText('Your password is saved');
   await signIn(staff, clerk, owner.business);
+
+  // Staff who need no second factor may still add one, after giving the password again.
+  await staff.getByRole('link', { name: 'Second factor' }).click();
+  await staff.getByRole('button', { name: 'Set up the second factor' }).click();
+  await staff.getByLabel('Your password').fill('not the password at all');
+  await staff.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(staff.getByRole('alert').filter({ hasText: 'password is not right' })).toBeVisible();
+  await staff.getByLabel('Your password').fill(clerk.password);
+  await staff.getByRole('button', { name: 'Continue', exact: true }).click();
+  await confirmFactor(staff);
+  await expect(heading(staff, owner.business)).toBeVisible();
   await theirs.close();
 
   // A forgotten password: the old one stops working, and the link works once.
@@ -104,6 +126,13 @@ test('a business signs up, confirms its address, signs in, resets its password a
   await expect(page.getByRole('alert').filter({ hasText: 'not right' })).toBeVisible();
   // The new password does not remove the second factor.
   await enterSignIn(page, { ...owner, password: fresh });
+
+  // A wrong code is refused and nothing opens; the right one then does.
+  await expect(page).toHaveURL(/\/login\/code$/);
+  await page.getByLabel('Code from your authenticator app').fill(totpCode(owner.factor!.secret, 100));
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'code is not right' })).toBeVisible();
+  expect((await page.request.get('/v1/merchant/membership')).status()).toBe(401);
   await enterAppCode(page, owner.factor!);
   await expect(heading(page, owner.business)).toBeVisible();
   founder = { ...owner, password: fresh };
@@ -119,6 +148,7 @@ test('a new business sets itself up on its own pages, and its agent records a co
   const agent = person('agent');
   const name = `Synthetic Customer ${randomInt(100_000, 999_999)}`;
 
+  const spent = owner.factor!.recoveryCodes[0]!;
   await signIn(page, owner, owner.business);
   await page.getByRole('link', { name: 'Set up' }).click();
   await expect(heading(page, 'Set up the business')).toBeVisible();
@@ -203,6 +233,17 @@ test('a new business sets itself up on its own pages, and its agent records a co
   await page.getByRole('link', { name: 'Customers' }).click();
   await page.getByRole('link', { name: name }).click();
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 990.00');
+
+  // A recovery code works once: the one this test signed in with is refused, another is taken.
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await enterSignIn(page, owner);
+  await offerRecoveryCode(page, spent);
+  await expect(page.getByRole('alert').filter({ hasText: 'code is not right' })).toBeVisible();
+  expect((await page.request.get('/v1/merchant/membership')).status()).toBe(401);
+  await page.getByRole('button', { name: 'Use the authenticator app' }).click();
+  await enterRecoveryCode(page, owner.factor!);
+  await expect(heading(page, owner.business)).toBeVisible();
 });
 
 test('a link without its token opens nothing', async ({ page }) => {

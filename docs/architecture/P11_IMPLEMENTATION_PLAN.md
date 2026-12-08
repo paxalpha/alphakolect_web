@@ -2108,3 +2108,49 @@ suspension table; payouts and custody.
 
 **Escalated for lack of a recommended option: nothing.** For the lead to note: the loan number (P11-19) the no-reversal consequence of §33.1, and that P11-19 changes the address of §32's cash operation.
 
+
+## 34. Lead decision: while suspended, a business may reverse a cash repayment it entered during that suspension
+
+**Decided by the lead on 8 December 2026 under the user's standing rule. Not the owner's answer.** It **overturns** the consequence §33.1 recorded
+("a wrong entry cannot be reversed until the business is restored"). **Reason given:** a wrong entry must not leave a customer's balance wrong for the whole
+suspension. **The decision:** newest-first, with a reason and the same audit; **every other reversal stays refused until the business is restored.**
+
+### 34.1 The design (P11's)
+
+| | |
+|---|---|
+| Operation | `POST /v1/merchant/cash-repayments/reversal` with `{ loanNumber, amount, dateReceived, reason }` and an `Idempotency-Key`. **No lookup is needed**, because suspended staff can read no loan: they name what they entered |
+| Which entry | the loan's **newest posted repayment**, and only if **all** of these hold: it is a **cash** repayment; its amount and date received equal the request's; it was **entered during the business's current billing suspension** |
+| "That same suspension" | the repayment stores `entered_under_restriction_id`: the id of the active **billing** restriction record when it was recorded (NULL when the business was not suspended). The reversal requires it to equal the id of the billing restriction active now. A repayment entered before the suspension, or during an earlier one, does not qualify |
+| When not suspended | this operation always refuses; the ordinary reversal (§7.1) is the one to use |
+| Several wrong entries | newest first, one at a time; each next one becomes the newest |
+| Reason | required, stored on the repayment's reversal as any reversal's (§4.1) |
+| Permission and scope | `merchant.loans.repay`, branch scope, the business from the session; agents and customers refused |
+| Posting | as any repayment reversal (§5.8): both entries mirrored with `ledger.post_reversal_locked`, the schedule and interest restored, the loan back to `active` or `defaulted` if that repayment had completed it |
+| Audit | `loans.repayment_reversed`, atomic, naming the actor, with **`whileSuspended` true**: the same audit as the recording |
+| Answer | `{ repaymentId, loanNumber, amount, reversed: true }`: no balance, name or schedule |
+| Refusal | one code, `NOT_REVERSIBLE`, for every non-qualifying case, so the answer tells nothing about the loan |
+| Footprint | projections `14:NKU`, customer `16:S`, loan, repayment and instalments `20:NKU`, then `+15`; no restriction lock, as the recording (S6b); no 27 |
+| Restriction type | **billing only**; under any other restriction it is refused (P11-29) |
+
+**A race at the edge, stated:** the restriction is read without a lock (S6b). A repayment recorded at the very instant a suspension begins may be stored as
+entered before it, and then cannot be reversed until restoration; it never lets an earlier entry be reversed.
+
+**Requests to P10 (not facts):** (1) record this exception beside "reversing a repayment stays S4" in `SUSPENSION_SEMANTICS.md`, as S6b for this one operation;
+(2) provide a read of the **active billing restriction's id** for a business, which P11 stores and compares: **a new implementation dependency (class b)** of the loan
+repayment step. Until it exists, the column is NULL and the operation refuses.
+**For the lead:** D-14's text in the P9 plan still says reversing stays refused; it needs the same amendment.
+
+### 34.2 Tests (CI, when built)
+
+| # | Scenario | Assertion |
+|---|---|---|
+| V-1 | Suspended: record cash, then reverse it with a reason | reversed; loan, schedule, interest and every balance back to the earlier values; both audits carry `whileSuspended` |
+| V-2 | Two entries in the suspension | the older is refused while the newer stands; reversing newest then older works |
+| V-3 | An entry made **before** the suspension, and one made in an **earlier** suspension | `NOT_REVERSIBLE`, nothing written |
+| V-4 | Wrong amount, wrong date, unknown loan number, or a savings repayment as newest | `NOT_REVERSIBLE`, nothing written |
+| V-5 | No reason; an agent; a customer; a non-billing restriction; an unsuspended business | refused, nothing written |
+| V-6 | A retry with the same key; two concurrent reversals | reversed once |
+| V-7 | The ordinary reversal endpoint while suspended | still refused (S4) |
+
+**Counts:** this adds one merchant operation (33 with the maturity command counted apart). It supersedes D-2 of §33.1 as far as "every reversal stays refused".

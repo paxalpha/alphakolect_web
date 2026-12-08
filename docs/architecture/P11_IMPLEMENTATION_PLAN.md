@@ -1,6 +1,6 @@
 # P11 implementation plan — loans and investments
 
-**Status: revision 18 (2026-12-08), DRAFT for the independent reviewer. No code, no migration and no contract has been
+**Status: revision 19 (2026-12-08), DRAFT for the independent reviewer. No code, no migration and no contract has been
 written, and none will be until the plan is reviewed and implementation is authorized.** The lane's orientation is
 `docs/architecture/lanes/P11_LANE.md` (not the specification). The owner's open questions are
 `docs/business/P11_OWNER_LOANS_INVESTMENTS.md`, **unanswered**: every owner-dependent point below is marked as such and
@@ -743,6 +743,7 @@ the BR traceability report rows for 8.1–8.3 (8.2 marked not delivered).
 
 | Rev | Date | Change |
 |---|---|---|
+| 19 | 2026-12-08 | Two lead decisions under the standing rule: the cash repayment by loan number confirmed (§33.1 supersedes §32's loan-id wording); §34 a suspended business may reverse a cash repayment it entered during that suspension, newest first, with a reason and the same audit (`POST /v1/merchant/cash-repayments/reversal`); every other reversal stays refused; new class (b) dependency on P10: the active billing restriction's id |
 | 18 | 2026-12-08 | R1-14: §32 (the lead's ruling, D-14) and §33: every open choice decided under the standing rule, not as the owner's answer (P11-18 to P11-29, permission wording included); the cash repayment addressed by loan number (`POST /v1/merchant/cash-repayments`) so a suspended business needs no lookup; nothing without a recommended option |
 | 17 | 2026-12-04 | §31: the charge confirmation request to P6 as its own document (unanswered, the leg stays gated); P15 at `2375fe1` checked against P11's functions, eight mismatches (M-1 to M-8); slice A (loan products and applications, no arithmetic, no date, no posting) with entry conditions E-1 to E-6, slices B and C with E-7 to E-10 including P10's WAT functions and P6's shared arithmetic; pins refreshed |
 | 16 | 2026-12-03 | The reviewer's fifth verdict (register §19 at `274db89`): the dates of revisions 11 to 15 corrected to 30 November (chronology note above); §30.1 one table for `loans.read_balance_checks`, `loans.read_balance_findings` and `loans.read_balance_finding_detail`; the permission `platform.loans.audit` is a proposed name whose wording the owner has not approved; §30.2 Q4 resolved, the charge leg gated on P6 (2100, 4300, `charge.loan_application` v1, non-negative refusal), the cash repayment strict |
@@ -2062,9 +2063,9 @@ and reversing a repayment stay refused; agents stay blocked.
 | Class | **S6b** (business-side bookkeeping of money already received), as P10 now states; **for a billing restriction only** (P11-29) |
 | Requests to P13 | a way to enter this on the page a suspended business can reach |
 
-**Consequence to note:** a repayment entered wrongly while suspended **cannot be reversed until the business is restored** (D-14 keeps reversals refused). The check digit and the overpayment refusal are the guards.
+**Overturned by the lead (§34): the narrow reversal there is allowed.** *(Rev 18:)* **Consequence to note:** a repayment entered wrongly while suspended **cannot be reversed until the business is restored** (D-14 keeps reversals refused). The check digit and the overpayment refusal are the guards.
 
-**Tests (CI), added to §32's:** D-1 a suspended business records a cash repayment: accepted, posted, audited with `whileSuspended = true`; D-2 the savings repayment, the reversal and every other loan write stay refused; D-3 an agent and a customer are refused, and so is the cash operation under a non-billing restriction; D-4 a wrong check digit and an unknown number write nothing; D-5 a retry records once; D-6 the answer has exactly the four fields.
+**Tests (CI), added to §32's:** D-1 a suspended business records a cash repayment: accepted, posted, audited with `whileSuspended = true`; D-2 the savings repayment, every reversal but §34's, and every other loan write stay refused; D-3 an agent and a customer are refused, and so is the cash operation under a non-billing restriction; D-4 a wrong check digit and an unknown number write nothing; D-5 a retry records once; D-6 the answer has exactly the four fields.
 
 ### 33.2 The other open choices, decided under the standing rule (not the owner's answers)
 
@@ -2106,7 +2107,7 @@ and reversing a repayment stay refused; agents stay blocked.
 C-1 to C-6: the lane's recommendation is yes to each, but a lane does not confirm another's objects or its own request); P6's shared arithmetic; the accountant's review; P10's WAT functions and
 suspension table; payouts and custody.
 
-**Escalated for lack of a recommended option: nothing.** For the lead to note: the loan number (P11-19) the no-reversal consequence of §33.1, and that P11-19 changes the address of §32's cash operation.
+**Both points below were ruled by the lead on 8 December: the loan number confirmed (§32), the reversal consequence overturned (§34).** **Escalated for lack of a recommended option: nothing.** For the lead to note: the loan number (P11-19) the no-reversal consequence of §33.1, and that P11-19 changes the address of §32's cash operation.
 
 
 ## 34. Lead decision: while suspended, a business may reverse a cash repayment it entered during that suspension

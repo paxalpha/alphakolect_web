@@ -266,8 +266,9 @@ jobs:
           sed 's/@127\.0\.0\.1:15436/@127.0.0.1:6432/' "$PILOT_ETC/api.env" > "$BAD"; refused "a pooler port" "pooler's port"
           sed 's/@127\.0\.0\.1:15436/@pgbouncer:15436/' "$PILOT_ETC/api.env" > "$BAD"; refused "a pooler host" 'pooler host'
           # The unit's own check before start reads the process's environment.
-          (set -a; . "$PILOT_ETC/api.env"; set +a; node infrastructure/server/check-env.mjs)
-          if (set -a; . "$PILOT_ETC/api.env"; set +a; unset HOST; node infrastructure/server/check-env.mjs); then echo "::error::started without HOST"; exit 1; fi
+          node --env-file="$PILOT_ETC/api.env" infrastructure/server/check-env.mjs
+          grep -v '^HOST=' "$PILOT_ETC/api.env" > "$BAD"
+          if node --env-file="$BAD" infrastructure/server/check-env.mjs; then echo "::error::started without HOST"; exit 1; fi
 
       - name: With payments disabled the worker ends with 78, so it is not restarted
         run: |

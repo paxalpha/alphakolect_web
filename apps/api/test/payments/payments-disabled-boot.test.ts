@@ -115,6 +115,8 @@ describe('production with payments disabled', () => {
     const worker = await start('src/worker.ts', {
       DATABASE_URL: inject('apiDatabaseUrl'),
       WORKER_DATABASE_URL: inject('workerDatabaseUrl'),
+      // The configuration is one for both processes; the worker listens on nothing.
+      HOST: '127.0.0.1',
     });
     // 78, not a failure's 1: what a supervisor is told not to restart.
     expect(await worker.exit).toBe(78);

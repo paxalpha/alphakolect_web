@@ -1559,3 +1559,37 @@ P15 has replaced its billing rows with P10's table **as it stood at `53833ac`** 
 **P15's two conflicts.**
 1. **Who executes `settle_merchant`:** **no login role.** The core-jobs worker executes **`settle_due`**, which accepts only `run`, `sweep` and `retry` and calls `settle_merchant` as the owner. P9's contract wording that the core-jobs role calls `settle_merchant` should say `settle_due` (**request to P9**).
 2. **How core jobs reaches its functions:** **directly, from its own worker loop,** each call its own transaction. They are **not** called by `jobs.run_scheduled_task` and **need no row in P12's `jobs.task_catalog`**; P10's earlier request to list five tasks is withdrawn (§23.24). If P12 or P15 prefer the scheduler to trigger billing, it must trigger the worker loop; a database function that loops over businesses is not acceptable. **For P12, P15 and the reviewer to confirm.**
+
+### 23.27 P10's base now holds P9 `4236b95` (R1-6), and the decisions under the standing rule
+
+**The merge.** `4236b958862570f48df4f0fc214e126a984a774e` was merged forward into this branch (merge commit `e9dcd60`, parents `5ecfc3d` and `4236b95`): no rebase, no change of PR base. **No conflicts.** P10 had changed only documents since `7a80448`, no file was changed on both sides, and **outside `docs/` the merged tree is identical to `4236b95`**, so the merge alters no guard and no test. This replaces §23.23's "nothing moves now" and every statement that P10's branch descends from `7a80448` without Option B.
+
+**What §23.23 said to verify, read on the merged tree** (a reading of the code; the tests are CI's): one payments migration added since `7a80448`, `20261130000100_payments_gross_and_fee` (`record_event`, `record_finding`, `refuse_event` as §23.22 states them); `lock-plan.ts` gains `payments.refuse_event` (`18:NKU, 18:W, +18`) and nothing else changes, so **no P10 footprint changes**; since `ff472ea`, `worker.ts` writes its log synchronously (F-11, the SIGTERM ordering failure this PR saw on `938b8c5`), a reconciliation finding's scope may be `event`, and the worker-process and webhook-proxy tests changed. `payments.check_settled_share` is still absent: the charge stays gated.
+
+| Path | Last-change commit at `4236b95` | In P10's tree |
+|---|---|---|
+| `apps/api/src/worker.ts` | `07907503b5f9fe1412ba2e0570e9d1e2f92f8f24` | present |
+| `apps/api/src/modules/payments/worker-loop.ts` | `dd7c23d498b4e67d0252edb0b965feb996327140` | present |
+| `apps/api/src/modules/payments/worker-tasks.ts` | `c29784a7447bf57f7be8afc78d05ec1e5610e50f` | present |
+| `packages/db/test/support/lock-plan.ts` | `3c34f501147cdb2505a4b75cf56962f3774989e3` | present |
+| `packages/db/prisma/migrations/20261130000100_payments_gross_and_fee` | `3c34f501147cdb2505a4b75cf56962f3774989e3` | present |
+| `docs/architecture/P9_DEPENDENCY_CONTRACT.md` | `c67cd0c4c11205fa0f398cbe00240aff58140432` | present |
+| `docs/architecture/CROSS_PHASE_DECISIONS.md` | `ab1a17b6d066d15fa37406ac1cfdcf56e5a45172` | present |
+| `docs/architecture/P9_IMPLEMENTATION_PLAN.md` | `9de611042e1a81b577b0be166c1a32e5a2a3715b` | present |
+
+P10 read §16.15 of P9's plan for the decisions below and did not re-read the rest of the three documents.
+
+**Carried from P9 plan §16.15.** **D-13:** beyond the Q13 list a billing-suspended business gets only the notice that says it is suspended and why; **S11b is refused**. **D-14:** staff may record a cash loan repayment already received while suspended, audited like any repayment; repaying from savings and reversing a repayment stay refused; agents stay blocked.
+
+**P10's own open owner questions, decided under the same rule** (take the recommended option and record it). **None is the owner's answer or signature; the form's answer lines stay blank.**
+
+| # | Question (`P10_OWNER_BILLING_PAYSTACK.md`) | Decided: the recommended option | Reason |
+|---|---|---|---|
+| P10-47 | H1, a business with no wallet | It owes the month and is not suspended while it has no wallet | a business shouldn't lose access over something AlphaKolect has not provided |
+| P10-48 | H2, a fault on our side | Never suspends; held after three tries, retried hourly | the principle of the owner's G2 answer |
+| P10-49 | H3, "immediately" | Pay now restores at once; a deposit within about a minute | instant when asked, no change to P9's credit path |
+| P10-50 | H4, a deposit reversed after the charge | The Super Admin decides each case | rare and case-dependent. **The accounting policy among the three alternatives stays the reviewer's, P6's and the lead's** |
+| P10-51 | H5, F4 and F5 | They stand as written | nothing changes for the business |
+| P10-52 | H6, unsettled money | Only settled money counts; no suspension while waiting | the planning default |
+
+**Escalated, not decided:** **H7**, the dated note under rule 10.3, changes the owner's signed rules and needs the owner's own approval, as rules 2.5 and 10.6 did. Release approvals A and B (P9's live-money conditions; the accountant's VAT letter) and the reviewer's approvals (the plan, K1 to K8) are named sign-offs and are not covered by the rule.

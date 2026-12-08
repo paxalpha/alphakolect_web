@@ -156,4 +156,24 @@ describe('the role bootstrap and the worker', () => {
     }
     await expect(inDatabase.query(check)).resolves.toBeDefined();
   });
+
+  it('the check also refuses a function the worker needs and cannot execute', async () => {
+    await inDatabase.query(
+      `REVOKE EXECUTE ON FUNCTION payments.request_wallets(text) FROM alphakolect_worker`,
+    );
+    try {
+      const message = await inDatabase.query(check).then(
+        () => null,
+        (err: Error) => err.message,
+      );
+      expect(message).toMatch(
+        /^alphakolect_worker cannot execute functions it needs: payments\.request_wallets\(text\)/,
+      );
+    } finally {
+      await inDatabase.query(
+        `GRANT EXECUTE ON FUNCTION payments.request_wallets(text) TO alphakolect_worker`,
+      );
+    }
+    await expect(inDatabase.query(check)).resolves.toBeDefined();
+  });
 });

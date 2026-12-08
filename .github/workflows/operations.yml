@@ -241,16 +241,33 @@ jobs:
       - name: The release check passes this release, and refuses a second factor without its web screens
         run: |
           git rev-parse HEAD > RELEASE_COMMIT
-          node infrastructure/server/check-release.mjs "$PWD" | tee "$RUNNER_TEMP/release.txt"
+          node infrastructure/server/check-release.mjs "$PWD" --api-env "$PILOT_ETC/api.env" --database-env "$PILOT_ETC/database.env" | tee "$RUNNER_TEMP/release.txt"
           grep -q 'second-factor migration with its web screens' "$RUNNER_TEMP/release.txt"
           API_ONLY="$RUNNER_TEMP/api-only"
           mkdir -p "$API_ONLY/apps/api/dist" "$API_ONLY/apps/web/.next" "$API_ONLY/packages/db/prisma"
           cp RELEASE_COMMIT "$API_ONLY/"; cp -r packages/db/prisma/migrations "$API_ONLY/packages/db/prisma/"
           touch "$API_ONLY/apps/api/dist/server.js" "$API_ONLY/apps/web/.next/BUILD_ID"
-          if REPORT=$(node infrastructure/server/check-release.mjs "$API_ONLY" 2>&1); then
+          if REPORT=$(node infrastructure/server/check-release.mjs "$API_ONLY" --api-env "$PILOT_ETC/api.env" 2>&1); then
             echo "::error::a second factor without web screens passed"; exit 1
           fi
           echo "$REPORT" | grep -q 'Owners would be locked out'
+
+      - name: The release is refused with HOST open or unset, or a database behind a pooler
+        run: |
+          BAD="$RUNNER_TEMP/bad.env"
+          refused() {
+            if REPORT=$(node infrastructure/server/check-release.mjs "$PWD" --api-env "$BAD" --database-env "$PILOT_ETC/database.env" 2>&1); then
+              echo "::error::accepted: $1"; exit 1
+            fi
+            echo "$REPORT" | grep -q "$2"
+          }
+          grep -v '^HOST=' "$PILOT_ETC/api.env" > "$BAD"; refused "no HOST" 'HOST is not set'
+          sed 's/^HOST=.*/HOST=0.0.0.0/' "$PILOT_ETC/api.env" > "$BAD"; refused "an open HOST" 'HOST is not a loopback address'
+          sed 's/@127\.0\.0\.1:15436/@127.0.0.1:6432/' "$PILOT_ETC/api.env" > "$BAD"; refused "a pooler port" "pooler's port"
+          sed 's/@127\.0\.0\.1:15436/@pgbouncer:15436/' "$PILOT_ETC/api.env" > "$BAD"; refused "a pooler host" 'pooler host'
+          # The unit's own check before start reads the process's environment.
+          (set -a; . "$PILOT_ETC/api.env"; set +a; node infrastructure/server/check-env.mjs)
+          if (set -a; . "$PILOT_ETC/api.env"; set +a; unset HOST; node infrastructure/server/check-env.mjs); then echo "::error::started without HOST"; exit 1; fi
 
       - name: With payments disabled the worker ends with 78, so it is not restarted
         run: |

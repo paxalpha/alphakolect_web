@@ -3,7 +3,7 @@
 //
 //   node infrastructure/server/make-secrets.mjs database --out /etc/alphakolect-pilot/database.env [--db-port 15436]
 //   node infrastructure/server/make-secrets.mjs api --database-env /etc/alphakolect-pilot/database.env \
-//        --out /etc/alphakolect-pilot/api.env --public-url https://pilot.example.org [--db-port 15436]
+//        --out /etc/alphakolect-pilot/api.env --public-url https://pilot.example.org
 import { randomBytes, generateKeyPairSync } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -77,6 +77,7 @@ if (kind === 'database') {
       .map((m) => [m[1], m[2]]),
   );
   if (!database.DB_APP_PASSWORD) fail('the database file has no DB_APP_PASSWORD');
+  if (!/^\d{2,5}$/.test(database.PILOT_DB_PORT ?? '')) fail('the database file has no PILOT_DB_PORT');
   let origin;
   try {
     origin = new URL(found['public-url']);
@@ -87,7 +88,8 @@ if (kind === 'database') {
     fail('--public-url must be an https:// origin with no path and no trailing slash');
   const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
   const values = {
-    DATABASE_URL: `postgresql://alphakolect_app:${database.DB_APP_PASSWORD}@127.0.0.1:${database.PILOT_DB_PORT ?? dbPort}/alphakolect`,
+    DATABASE_URL: `postgresql://alphakolect_app:${database.DB_APP_PASSWORD}@127.0.0.1:${database.PILOT_DB_PORT}/alphakolect`,
+    PILOT_DB_PORT: database.PILOT_DB_PORT,
     AUTH_SIGNING_JWK: `'${JSON.stringify({ ...jwk, kid: `pilot-${new Date().toISOString().slice(0, 10)}` })}'`,
     MFA_ENCRYPTION_KEY: `pilot-1:${randomBytes(32).toString('base64')}`,
     WEB_ORIGINS: origin.origin,

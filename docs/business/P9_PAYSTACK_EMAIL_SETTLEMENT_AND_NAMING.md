@@ -1,6 +1,6 @@
-# Email to Paystack: settlement and account naming (NOT SENT)
+# Email to Paystack: settlement and account naming (SENT 8 December 2026)
 
-**For the owner's side to send.** Not sent by anyone. Reply in the thread of 6 December if you can. Fill in the two blanks.
+**Sent on 8 December 2026** as a reply in the 6 December thread (reported by the user; the sent copy was not read here). **The sender adjusted the wording to ask and not to authorise any change yet**, so the text below is the draft, not the sent message. Awaiting reply; nothing is authorised.
 
 **Subject:** AlphaKolect: which settlement mode we are on, manual payout, and B2B account naming
 

@@ -81,18 +81,20 @@ Built against the contract of `MERCHANT_MFA.md` §5 (PR #23). The forced paths n
 
 ## Increment 7: the second factor against the real API
 
-PR #23 (`bd1a9f7`, its note marks the contract final) is **merged into this branch** so that the screens run against it. **PR #23 is still to be reviewed and merged on its own**; until then this pull request's difference includes its commits. One conflict, a comment in `.gitleaksignore`.
+PR #23 is **merged into this branch** so that the screens run against it: `4830978` (the merge commit's message says `bd1a9f7`, which is wrong) and then `5e56d4b`, two operator documents. **PR #23 is still to be reviewed and merged on its own**; until then this pull request's difference includes its commits. One conflict, a comment in `.gitleaksignore`. Merges and not a rebase, because the branch is pushed and a rewrite would need a force push.
 
-- Browser tests: new owners set the factor up on the real screens, later sign-ins use a recovery code, and one uses the app's code after a password reset. The demonstration set-up enrols its owner and prints the key and recovery codes (synthetic accounts).
-- **CI at `77d5fa5`:** Web end to end passed (run 47764439101).
-- **Not covered:** optional set-up from a full session (no screen); an administrator who is not the owner being forced to set up, and the business-choice path to a second step, in a browser (unit tests only); a real authenticator app.
+- Screens added: someone signed in may add a factor, after giving the password again (**Second factor** in the header).
+- Browser tests: an owner is made to set the factor up and sees the recovery codes once; two-step sign-in with the app's code and with a recovery code; a wrong code refused; a recovery code refused the second time; staff who need none add one with their password. The demonstration set-up enrols its owner and prints the key and recovery codes (synthetic accounts).
+- **CI at `3f29cf1`** (with `4830978`, before the password screen): both workflows passed.
+- **Not covered:** a non-owner who is forced because of a permission, and the business-choice path to a second step, in a browser (unit and API tests only); a real authenticator app.
+
 ## Known intermittent failure on `main`, not from this branch
 
 **P-25:** `apps/api/test/locks/transaction-classes.test.ts`, `TypeError: Cannot read properties of null (reading 'indexOf')` (`packages/db/test/support/lock-analysis.ts:452`), 2085 passed, 19 skipped, in run **47417774581** on `61a2e8c`. This branch changes neither file. Not re-run, test not changed.
 
 ## Known gaps
 
-- Second factor: PR #23 not reviewed or merged; the pilot gate G4 is unmet (`MFA_DECISION.md`). A locked-out owner has no way back yet (`MERCHANT_MFA.md` section 11).
+- Second factor: PR #23 not reviewed or merged; the pilot gate G4 is unmet (`MFA_DECISION.md`). A locked-out owner has a pilot-only operator reset (`docs/operations/SECOND_FACTOR_RESET.md`), not rehearsed from this branch.
 - No agent app: the agent's page needs a connection and signs out on reload; not tried on a phone.
 - Chromium only; no automated accessibility check; not the legacy look; the runbook is not rehearsed.
 - `apps/web/server` has no test of upgraded connections; it closes them.

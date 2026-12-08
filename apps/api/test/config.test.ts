@@ -34,6 +34,7 @@ describe('loadConfig', () => {
   const production = () => ({
     ...valid,
     NODE_ENV: 'production',
+    HOST: '127.0.0.1',
     SMTP_URL: 'smtp://127.0.0.1:1025',
     MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
     WEB_APP_URL: 'https://app.example.test',
@@ -152,6 +153,7 @@ describe('loadConfig', () => {
     const live = {
       ...valid,
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SMTP_URL: 'smtp://mail.example.test:25',
       MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
       WEB_APP_URL: 'https://app.example.test',
@@ -271,6 +273,7 @@ describe('loadConfig', () => {
     const production = {
       ...paystack,
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SMTP_URL: 'smtp://mail.example.test:25',
       MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
       WEB_APP_URL: 'https://app.example.test',
@@ -297,6 +300,7 @@ describe('loadConfig', () => {
     const production = problemsOf({
       ...paystack,
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SMTP_URL: 'smtp://mail.example.test:25',
       MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
       WEB_APP_URL: 'https://app.example.test',
@@ -327,6 +331,7 @@ describe('loadConfig', () => {
     const production = {
       ...valid,
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SMTP_URL: 'smtp://mail.example.test:25',
       MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
       WEB_APP_URL: 'https://app.example.test',
@@ -364,6 +369,7 @@ describe('loadConfig', () => {
     const config = loadConfig({
       ...valid,
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SMTP_URL: 'smtps://mailer:pw@smtp.example.com:465', // gitleaks:allow
       MAIL_FROM: 'AlphaKolect <no-reply@alphakolect.com>',
       WEB_APP_URL: 'https://app.alphakolect.com/',

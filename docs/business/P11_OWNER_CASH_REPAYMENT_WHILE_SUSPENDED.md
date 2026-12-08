@@ -1,5 +1,7 @@
 # AlphaKolect: Loans — can a suspended business still record a cash repayment?
 
+> **8 December 2026: decided "Allowed" by the lead under the user's standing rule, as delegated by the owner's answer below ("I go with what you recommend best"). The option boxes are left as they were. Recorded in the P11 plan §32.**
+
 **For:** the owner of AlphaKolect
 **Prepared:** 30 November 2026
 **Status: NOT ANSWERED.** Nothing here is decided. Until you answer, the **stricter rule applies: a business whose

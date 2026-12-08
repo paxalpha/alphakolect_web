@@ -2012,3 +2012,16 @@ Read on 2026-12-04: `P15_ROLE_RUNTIME_MATRIX.md` (last changed `2aa8a170411b2942
 | M-8 ("five rows, I1 to I5") | **open** |
 
 The signatures, return columns and grants of I5, I6 and I7 and the operator's list (O-5, O-6) still match.
+
+## 32. The lead's ruling on a cash repayment while suspended (8 December 2026)
+
+**Allowed for a billing restriction.** Ruled by the lead under the user's standing rule (P9 plan §16.15, D-14, on `feat/p9-paystack`): the owner had delegated it ("I go with what you recommend best", 30 November). **This supersedes the strict S5 default for cash** wherever this plan states it (the S5 table of the earlier revisions and §23's "if the reviewer rules the other way").
+
+| Operation | Class now |
+|---|---|
+| `POST …/loans/{loanId}/repayments`, **cash received and recorded** (staff only) | **S6** (P10's S6b): continues while the business is suspended; **audited like any repayment**, naming who recorded it; it is the one action added to the owner's Q13 list |
+| `POST …/repayments/from-savings` | **S5**: refused while suspended |
+| Reversing a cash repayment | **S4**: refused while suspended |
+| Agents | blocked, as Q13 says |
+
+**So the split of §23 is adopted:** two operations, and the counts it states for "if the split is accepted" are the counts. Other restriction types (compliance, security and so on) are not covered by this ruling. **Tests (when built, in CI):** a restricted business records a cash repayment and it is posted and audited; the same call by an agent or a customer is refused; repaying from savings and reversing are refused with no entry and no wallet change. Nothing is built by this section.

@@ -1,13 +1,14 @@
 // Run on a BUILT release before anything is restarted (docs/mvp/SERVER_DEPLOYMENT.md). It only reads.
 //
-//   node infrastructure/server/check-release.mjs <release folder>
+//   node infrastructure/server/check-release.mjs <release folder> --api-env <api.env> [--database-env <database.env>]
 //
 // The API and the web app are one release: both built, from one commit. Above all, a release whose database migration
 // requires a second factor of business owners and administrators (PR 23) must carry the web screens that set it up and
-// ask for it (PR 22), or those people are locked out.
+// ask for it (PR 22), or those people are locked out. The configuration it will run with is checked too (check-env.mjs).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
+import { environmentProblems, readEnvironment } from './check-env.mjs';
 
 const root = process.argv[2];
 if (!root) {
@@ -41,6 +42,16 @@ if (secondFactor) {
     problems.push(
       `this release requires a second factor but its web screens are missing: ${missing.join(', ')}. Owners would be locked out`,
     );
+}
+
+const option = (name) => {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : undefined;
+};
+if (!option('--api-env')) problems.push('--api-env is required: the configuration is part of the release');
+else {
+  const { env, directPort } = readEnvironment(option('--api-env'), option('--database-env'));
+  problems.push(...environmentProblems(env, directPort));
 }
 
 if (problems.length > 0) {

@@ -74,7 +74,7 @@ moves or records money ends by calling the check; omitting it is a defect in the
 | **Upgrade path** | Apply the migrations of `main` to a database populated by the previous release's fixtures and run J-04 on it; extends `mixed-version.test.ts` | Now (needs a recorded "previous release": the last merged commit) |
 | **Failure injection** | Kill the worker mid-order; drop the database connection mid-approval; let an audit write fail: in each case nothing is half-written and nothing is lost or doubled | Partly exists (P5 failure injection, P8 R2, P9 R3); extend to whole journeys; the process-level cases need P15's environment |
 | **Concurrency** | The existing concurrency suite (38 tests) plus journeys' own races (two approvals of one remittance; cancel racing approve; two invitations accepted at once) | Now |
-| **Performance and soak** | Throughput and latency of the hot paths (record a collection, approve a remittance, statement read) against stated volumes | **Waits for the owner's expected volumes (Q5, P-13)**; not scheduled |
+| **Performance and soak** | Throughput and latency of the hot paths (record a collection, approve a remittance, statement read) at the planning volumes of §5a | **Unblocked against a planning assumption** (decision Q5); to be redone when real figures exist |
 | **Contract** | The existing spec drift, breaking-change and round-trip checks; add a check that every journey step used a documented operation | Now |
 | **Provider sandbox** | The on-demand provider suite; the D2 gates (P9 §16.13) are the reviewer's, not P14's | Held by P9; P14 only consumes the evidence |
 

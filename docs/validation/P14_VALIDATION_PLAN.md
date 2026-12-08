@@ -180,7 +180,7 @@ P14 has **no dependency on any lane for the read-only work** (WP-1 to WP-4); it 
 | Final security acceptance | P10 to P13 and P15 | The riskiest money logic (billing, repayments) and the production environment are not built |
 | Any run against a real provider account, any real deposit, wallet creation switched on | The reviewer's and the owner's separate authorizations (P9 D2) | P14 never authorizes these |
 | "Production ready" as a statement | Records from Paystack (identity and live approval), a lawyer (custody), P15 (backups, restore, monitoring), the owner (privacy, the old provider's closure) | Not a property any test can supply (plan §1) |
-| Performance testing | The owner's expected volumes (Q5) | The numbers would be invented |
+| Performance testing | **No longer gated on figures**: proceeds against the planning assumption (decision Q5) | Results are redone when the user gives real figures; production capacity still needs P15's environment |
 
 **Technically complete, release blocked.** When P14's engineering is complete (WP-1 to WP-7 done on the merged lanes), the
 report says so *and* lists the open release gates beside it. P14 closing never implies release.

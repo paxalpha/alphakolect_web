@@ -198,6 +198,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      - name: The configuration check refuses an open HOST and a connection pooler
+        run: node --test infrastructure/server/check-env.test.mjs
+
       - name: The shell scripts are well formed
         run: shellcheck -S error infrastructure/server/inspect.sh infrastructure/ops/ci-open-branches.sh
 

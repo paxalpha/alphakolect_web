@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // P4.5 (ADR-15 T17): tenancy.transfer_ownership, called as alphakolect_app. Super admin only (from the session);
 // the new owner is an active, verified staff member of the same business; the former owner becomes staff with the
@@ -22,6 +23,7 @@ const ARGON = `$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$x`;
 const email = (tag: string) => `${tag}-${process.pid}-${randomBytes(4).toString('hex')}@example.test`;
 
 async function session(identityId: string, audience: string, membershipId: string) {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
   const {
     rows: [s],
   } = await app.query(`SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, $5, $6, NULL, NULL)`, [

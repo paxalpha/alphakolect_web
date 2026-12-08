@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
 import { FIXTURE } from './support/fixtures.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The ledger (P6; docs/architecture/P6_IMPLEMENTATION_PLAN.md §2–§6): ledgers opened with the owner's chart (TA-1,
 // owner Q1), the one posting function (TA-3), reversal (TA-4), sub-accounts (TA-5), idempotency records (TA-6), every
@@ -29,6 +30,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const one = async (sql: string, params: unknown[] = []) => (await owner.query(sql, params)).rows[0];
 
 async function session(identityId: string, audience: string, membershipId: string) {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
   const { rows } = await app.query(
     `SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, 86400, 1209600, NULL, NULL)`,
     [identityId, audience, membershipId, hash()],

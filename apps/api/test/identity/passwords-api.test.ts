@@ -8,6 +8,7 @@ import { LIMITS } from '../../src/modules/identity/rate-limits.js';
 import { newOpaqueToken } from '../../src/modules/identity/tokens.js';
 import { createTestApp, TEST_WEB_APP_URL, TEST_WEB_ORIGIN } from '../support/app.js';
 import { databaseWindow, inOneWindow } from '../support/rate-limit-window.js';
+import { completeSecondStep, enrolSecondFactor } from '../support/second-factor.js';
 
 // Forgot / reset / first-password setup / change through the real app and database (§3.2; ADR-14 D5, D9, D10,
 // D12 and the 2026-10-04 clarifications; P3 exit criteria 4, 6, 8, 11).
@@ -45,6 +46,17 @@ async function merchantOwner({ verified = true } = {}) {
     await repo.verifyEmail(t.hash);
   }
   return { address, identityId: signup.identity_id!, merchantId: signup.merchant_id! };
+}
+
+/**
+ * A full merchant session as a real owner gets one since the merchant second factor: the password step answers with a
+ * challenge, and a recovery code of the fixture's factor opens the session.
+ */
+async function fullSession(m: { address: string; identityId: string }, password = PASSWORD) {
+  await enrolSecondFactor(repo, m.identityId);
+  const second = await completeSecondStep(app, m.identityId, await login(m.address, password));
+  expect(second.status, JSON.stringify(second.body)).toBe(200);
+  return second;
 }
 
 /** The n-th email of a template to an address, and the token in its link. */
@@ -120,8 +132,8 @@ describe('forgot (D12, exit criterion 4)', () => {
 describe('reset (exit criterion 4)', () => {
   it('sets the password, ends every session, and works only once', async () => {
     const m = await merchantOwner();
-    const a = jarOf(await login(m.address, PASSWORD));
-    const b = jarOf(await login(m.address, PASSWORD));
+    const a = jarOf(await fullSession(m));
+    const b = jarOf(await fullSession(m));
     expect((await session(a)).status).toBe(200);
 
     await forgot(m.address);
@@ -245,7 +257,7 @@ describe('first-password setup (D9, option A)', () => {
 describe('change (D5, exit criterion 6)', () => {
   it('needs the current password', async () => {
     const m = await merchantOwner();
-    const jar = jarOf(await login(m.address, PASSWORD));
+    const jar = jarOf(await fullSession(m));
     const res = await change(jar, { currentPassword: 'not my password at all', newPassword: NEW_PASSWORD });
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('INVALID_CREDENTIALS');
@@ -257,8 +269,8 @@ describe('change (D5, exit criterion 6)', () => {
 
   it('changes the password and ends every session, this one included', async () => {
     const m = await merchantOwner();
-    const jar = jarOf(await login(m.address, PASSWORD));
-    const other = jarOf(await login(m.address, PASSWORD));
+    const jar = jarOf(await fullSession(m));
+    const other = jarOf(await fullSession(m));
     const res = await change(jar, { currentPassword: PASSWORD, newPassword: NEW_PASSWORD });
     expect(res.status).toBe(204);
     expect((await session(jar)).status).toBe(401);
@@ -268,7 +280,7 @@ describe('change (D5, exit criterion 6)', () => {
 
   it('refuses a weak new password, needs the CSRF header, and is not open to enrolment-only sessions', async () => {
     const m = await merchantOwner();
-    const jar = jarOf(await login(m.address, PASSWORD));
+    const jar = jarOf(await fullSession(m));
     expect((await change(jar, { currentPassword: PASSWORD, newPassword: 'short' })).status).toBe(422);
     expect(
       (await change(jar, { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }, { csrf: false })).status,

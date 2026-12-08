@@ -3,6 +3,7 @@ import type { Db } from '../../platform/db.js';
 import { AppError } from '../../platform/errors.js';
 import type { AuthContext } from '../../platform/http/authenticate.js';
 import type { AuditLog } from '../audit/index.js';
+import { burnPasswordCheck, verifyPassword } from './passwords.js';
 import type { RateLimiter } from './rate-limits.js';
 import { hashRecoveryCode, newRecoveryCodes } from './recovery-codes.js';
 import type { IdentityRepository } from './repository.js';
@@ -11,9 +12,10 @@ import type { IssuedSession, RequestContext, SessionService } from './sessions.j
 import { hashReceivedToken } from './tokens.js';
 import { base32Encode, newTotpSecret, otpauthUri, verifyTotp } from './totp.js';
 
-// Platform MFA (TARGET_ARCHITECTURE §3.2, ADR-14 D8; P3 exit criterion 7): forced TOTP enrolment from the
-// enrolment-only session, and the second login step against the 5-minute, 5-attempt challenge. The TOTP secret
-// is stored only encrypted (AES-256-GCM, bound to the identity); recovery codes only hashed.
+// The second factor of the web audiences (TARGET_ARCHITECTURE §3.2, ADR-14 D8; P3 exit criterion 7; merchants:
+// docs/mvp/MERCHANT_MFA.md): TOTP enrolment, forced from the enrolment-only session or chosen from a full merchant
+// session with the password again, and the second login step against the 5-minute, 5-attempt challenge. The TOTP
+// secret is stored only encrypted (AES-256-GCM, bound to the identity); recovery codes only hashed.
 
 const invalidCode = () => new AppError(401, 'INVALID_MFA_CODE', 'That code is not valid');
 const challengeOver = () =>
@@ -36,8 +38,44 @@ export class MfaService {
   // Audit (P5.3a, plan §8.3, §8.4): each successful step commits together with its event (pattern B); failures are
   // best effort. The P3 shared helper is split accordingly.
 
-  /** A new unconfirmed secret (replacing any earlier unconfirmed one). The response is its only appearance. */
+  /**
+   * From the enrolment-only session. A full merchant session must confirm the password instead: a stolen cookie
+   * alone must not be able to enrol a thief's authenticator and lock the owner out.
+   */
   async beginEnrollment(auth: AuthContext, ctx: RequestContext): Promise<TotpEnrollment> {
+    if (auth.audience === 'merchant' && auth.scope === 'full') {
+      const credential = await this.deps.identity.mfaCredential(auth.identityId);
+      if (credential?.confirmed) throw alreadyEnrolled();
+      throw new AppError(403, 'PASSWORD_CONFIRMATION_REQUIRED', 'Confirm your password to set this up');
+    }
+    return this.newSecret(auth, ctx);
+  }
+
+  /** Optional enrolment from a full merchant session, with the password again. */
+  async beginEnrollmentWithPassword(
+    auth: AuthContext,
+    password: string,
+    ctx: RequestContext,
+  ): Promise<TotpEnrollment> {
+    const { identity, limiter, audit } = this.deps;
+    await limiter.enforce('mfa', ctx.ip, auth.identityId);
+    const account = await identity.credentialsFor(auth.identityId);
+    const ok = account?.password_hash
+      ? await verifyPassword(password, account.password_hash)
+      : await burnPasswordCheck(password);
+    if (!ok) {
+      await audit.recordBestEffort({
+        ...this.event(auth, ctx, 'auth.mfa_enrollment_started'),
+        outcome: 'failure',
+        summary: { reason: 'wrong_password' },
+      });
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'The password is incorrect');
+    }
+    return this.newSecret(auth, ctx);
+  }
+
+  /** A new unconfirmed secret (replacing any earlier unconfirmed one). The response is its only appearance. */
+  private async newSecret(auth: AuthContext, ctx: RequestContext): Promise<TotpEnrollment> {
     const secret = newTotpSecret();
     const sealed = this.deps.secretBox.seal(secret, auth.identityId);
     // #11: the new secret and its event commit together.
@@ -49,12 +87,13 @@ export class MfaService {
       return ok;
     });
     if (!started) throw alreadyEnrolled();
-    return { otpauthUri: otpauthUri(secret, 'platform'), secret: base32Encode(secret) };
+    return { otpauthUri: otpauthUri(secret, auth.audience), secret: base32Encode(secret) };
   }
 
   /**
-   * Confirm with a valid code: TOTP becomes active, 10 recovery codes are issued (returned once), and the
-   * enrolment-only session is replaced by a full platform session — all of it with its event, in one transaction.
+   * Confirm with a valid code: TOTP becomes active, 10 recovery codes are issued (returned once), every session of
+   * the identity ends (none of them proved the new factor) and a full session of this audience and membership
+   * replaces the current one — all of it with its event, in one transaction.
    */
   async confirmEnrollment(
     auth: AuthContext,
@@ -92,11 +131,11 @@ export class MfaService {
         recoveryCodes.map((c) => hashRecoveryCode(c)!),
       );
       if (!confirmed) return null;
-      await repo.revokeSession(auth.sessionId, 'mfa_enrolled');
+      await repo.revokeAllSessions(auth.identityId, 'mfa_enrolled');
       const started = await sessions.startSession(
         {
           identityId: auth.identityId,
-          audience: 'platform',
+          audience: auth.audience,
           membershipId: auth.membershipId,
           scope: 'full',
           ctx,
@@ -119,7 +158,7 @@ export class MfaService {
     const { db, identity, limiter, sessions, audit } = this.deps;
     const challengeHash = hashReceivedToken(rawChallenge);
     // The attempt is counted in its own statement, so a failed code still uses one up.
-    const challenge = challengeHash ? await identity.takeMfaChallengeAttempt(challengeHash) : null;
+    const challenge = challengeHash ? await identity.takeSecondFactorChallenge(challengeHash) : null;
     const request = { ip: ctx.ip, userAgent: ctx.userAgent, requestId: ctx.requestId };
     if (!challenge || !challengeHash) {
       await audit.recordBestEffort({
@@ -136,8 +175,8 @@ export class MfaService {
     const event = {
       action: 'auth.mfa_verify' as const,
       actorIdentityId: challenge.identity_id,
-      actorAudience: 'platform',
-      actorMembershipId: challenge.platform_membership_id,
+      actorAudience: challenge.audience,
+      actorMembershipId: challenge.membership_id,
       ...request,
     };
     // #13: the code's use (the TOTP step, or the recovery code), the challenge's consumption, the session and the
@@ -153,14 +192,19 @@ export class MfaService {
       const issued = await sessions.startSession(
         {
           identityId: challenge.identity_id,
-          audience: 'platform',
-          membershipId: challenge.platform_membership_id,
+          audience: challenge.audience,
+          membershipId: challenge.membership_id,
           scope: 'full',
           ctx,
         },
         repo,
       );
-      await audit.mutateAudited(tx, { ...event, outcome: 'success', summary: { method } });
+      await audit.mutateAudited(tx, {
+        ...event,
+        merchantId: issued.session.merchantId,
+        outcome: 'success',
+        summary: { method },
+      });
       return issued;
     });
     if (result === 'invalid_code') {
@@ -205,6 +249,7 @@ export class MfaService {
     return {
       action,
       outcome: 'success' as const,
+      merchantId: auth.merchantId,
       actorIdentityId: auth.identityId,
       actorAudience: auth.audience,
       actorMembershipId: auth.membershipId,

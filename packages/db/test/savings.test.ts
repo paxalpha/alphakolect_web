@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // Savings (P8; docs/architecture/P8_IMPLEMENTATION_PLAN.md; the owner's answers of 2026-10-25,
 // docs/business/P8_OWNER_SAVINGS.md): packages with one fee rule, enrolment, cash collections by the customer's agent
@@ -28,6 +29,7 @@ const one = async (sql: string, params: unknown[] = []) => (await owner.query(sq
 const call = async (sql: string, params: unknown[]) => (await app.query(sql, params)).rows[0];
 
 async function session(identityId: string, audience: string, membershipId: string) {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
   const { rows } = await app.query(
     `SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, 86400, 1209600, NULL, NULL)`,
     [identityId, audience, membershipId, hash()],

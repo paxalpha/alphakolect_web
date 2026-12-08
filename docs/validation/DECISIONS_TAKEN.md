@@ -20,6 +20,7 @@ already taken the same way and are not repeated.
 | Q9 | A separate "charges" feature | Not built | Already answered by the owner on the P13 form Q1 ("Leave it out: package fees cover it"), 30 November 2026 | No |
 | Q10 | Closing an accounting period | Not built now | Never used (no rows in the old data); it can be added later without breaking the contract | No |
 | Q11 | An outside security test before real money | Plan for one before real money and obtain quotes | An internal review cannot give an outside attacker's view | **Yes: spending the money** |
+| Q5 | Expected volumes | **A PLANNING ASSUMPTION, not a fact.** Pilot: 1 to 3 businesses, 1,000 customers, 20 agents, 2,000 collections a day. Performance target, ten times the pilot: 30 businesses, 10,000 customers, 200 agents, 20,000 collections a day, with peaks in the 2-hour end-of-day remittance window. **To be replaced by the user's real figures when they are known** | **Decided by the lead** under the standing rule (8 December 2026): there are no real figures yet, and performance testing needs a stated target to proceed | The real figures are the user's |
 
 ## Not taken: for the lead
 

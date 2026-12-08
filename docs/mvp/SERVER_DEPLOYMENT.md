@@ -132,7 +132,7 @@ sudo -u akpilot bash -c '
 **Check the release before starting it** (section 7.1; it only reads):
 
 ```sh
-/opt/alphakolect-pilot/tools/node/bin/node infrastructure/server/check-release.mjs /opt/alphakolect-pilot/current
+/opt/alphakolect-pilot/tools/node/bin/node infrastructure/server/check-release.mjs /opt/alphakolect-pilot/current --api-env /etc/alphakolect-pilot/api.env --database-env /etc/alphakolect-pilot/database.env
 ```
 
 **Services** (the API and the web app only; there is **no payments worker** in the pilot, section 3.1):
@@ -151,6 +151,10 @@ The first administrator is created with the API's own script (`pnpm --filter @al
 ### 3.1 No payments worker, no webhook
 
 Payments are disabled (`PAYMENT_PROVIDER=disabled`), so **the payments worker is not installed**. Its unit is kept for later in `infrastructure/server/systemd/later/`, outside the files the install step copies; with payments disabled the worker ends with status 78, and the unit tells systemd not to restart it on 78. **No webhook is registered at Paystack** while payments are disabled, and no Paystack key is put on the server.
+
+### 3.2 The database is reached directly: no connection pooler
+
+**Do not put PgBouncer or any other connection pooler between the API and the database.** Tenant isolation was proven on direct database connections only (finding P-24): a pooler that shares sessions could carry one business's context into another's request. `DATABASE_URL` names `127.0.0.1` and the database's own port (`PILOT_DB_PORT`), and nothing else. `check-env.mjs` refuses another host or port, a pooler's name or port (6432, 6543) and parameters that redirect the connection; it runs in the release check and before every start of the API. The same check refuses a `HOST` that is unset or not loopback. It reads the configuration only: it cannot see a pooler someone placed on the database's own port.
 
 ## 4. Check that only the proxy can reach us
 
@@ -203,7 +207,7 @@ From a browser at `https://PILOT_HOST/`: the sign-in page loads; signing in as t
 **The merchant second-factor migration and API (PR 23) and the web screens (PR 22) deploy as one release, never the API alone: owners and administrators would be locked out.** The same holds for every release here: one commit, one folder, both built, both restarted. Before any restart, run on the built release folder:
 
 ```sh
-/opt/alphakolect-pilot/tools/node/bin/node infrastructure/server/check-release.mjs /opt/alphakolect-pilot/releases/<id>
+/opt/alphakolect-pilot/tools/node/bin/node infrastructure/server/check-release.mjs /opt/alphakolect-pilot/releases/<id> --api-env /etc/alphakolect-pilot/api.env --database-env /etc/alphakolect-pilot/database.env
 ```
 
 It must print the commit and "API and web built" (and, from PR 23 on, "second-factor migration with its web screens"). **If it fails, do not restart.** Once the second-factor migration has been applied to the database, **never roll back to a release from before the web screens**.

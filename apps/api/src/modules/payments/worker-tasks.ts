@@ -8,7 +8,7 @@ import {
   type VaOwner,
   type VaRef,
 } from '../../integrations/payments/provider.js';
-import type { Db } from '../../platform/db.js';
+import type { Db, Queryable } from '../../platform/db.js';
 import { ngn } from '../../platform/money.js';
 
 // The payments worker's tasks (P9 §3; TA-8, TA-11). Each claims one row in a short transaction, calls the provider with
@@ -33,6 +33,49 @@ const EVENT_STUCK_ATTEMPTS = 8;
 
 const errorText = (err: unknown) =>
   err instanceof ProviderError ? `${err.code}: ${err.message}` : 'Unexpected error';
+
+type ClaimedEvent = { id: string; lease_token: string };
+
+/**
+ * Records what the provider said of one event, or that it said nothing usable (`unavailable`). The books are to credit
+ * the payment less the fee the provider stated: a provisional policy (how the fee is collected and who bears it are not
+ * confirmed, plan Option B), so the gross and the fee are recorded beside the credit, as stated.
+ */
+async function recordEvent(
+  tx: Queryable,
+  event: ClaimedEvent,
+  money: ProviderTransaction | null,
+  unavailable: boolean,
+): Promise<string> {
+  const [row] = await tx.query<{ outcome: string }>(
+    `SELECT payments.record_event($1, $2, $3, $4, $5, $6::bigint, $7::bigint, $8::bigint, $9, $10, $11, $12) AS outcome`,
+    [
+      event.id,
+      event.lease_token,
+      unavailable || money !== null,
+      money?.providerTxId ?? null,
+      money?.toAccountNumber ?? null,
+      money?.amount.amountMinor.toString() ?? null,
+      money?.feeMinor.toString() ?? null,
+      money ? (money.amount.amountMinor - money.feeMinor).toString() : null,
+      money?.amount.currency ?? null,
+      unavailable ? 'pending' : (money?.status ?? null),
+      money?.createdAt ?? null,
+      EVENT_MAX_ATTEMPTS,
+    ],
+  );
+  return row!.outcome;
+}
+
+/** An event whose answer cannot be recorded: it stays pending and backs off, and its own finding names the rule. */
+async function refuseEvent(tx: Queryable, event: ClaimedEvent, reason: string): Promise<void> {
+  await tx.query(`SELECT payments.refuse_event($1, $2, $3)`, [event.id, event.lease_token, reason]);
+}
+
+/** The one open finding of an event, naming it: seen again, it is refreshed, never doubled (the amounts are a marker). */
+async function eventFinding(tx: Queryable, eventId: string, reason: string): Promise<void> {
+  await tx.query(`SELECT payments.record_finding('event', NULL, 1, 0, $1, $2)`, [eventId, reason]);
+}
 
 export type PaymentsWorkerDeps = {
   db: Db;
@@ -155,6 +198,8 @@ export class PaymentsWorker {
       if (!e) return;
       let tx: ProviderTransaction | null = null;
       let unavailable = false;
+      // Why the provider's figures could not be used, when it answered with figures that cannot be recorded.
+      let refused: string | undefined;
       if (e.reference) {
         try {
           tx = await provider.getTransaction(e.reference);
@@ -162,6 +207,8 @@ export class PaymentsWorker {
           // NOT_FOUND: the provider does not know it. Anything else tells nothing, an amount we cannot record included:
           // look again later.
           unavailable = !(err instanceof ProviderError && err.code === 'NOT_FOUND');
+          if (err instanceof ProviderError && err.code === 'INVALID_EVENT')
+            refused = err.reason ?? 'invalid_answer';
           if (unavailable)
             logger.warn(
               { eventId: e.id, code: (err as ProviderError).code },
@@ -172,28 +219,29 @@ export class PaymentsWorker {
       // Could not ask: found, still pending. Unknown to the provider, or not money arriving (an order is settled by its
       // own lookup): not found. Otherwise what the provider said.
       const money = !unavailable && tx?.to.kind === 'va' ? tx : null;
-      await db.transaction(async (t) => {
-        await t.query(`SELECT payments.record_event($1, $2, $3, $4, $5, $6::bigint, $7, $8, $9, $10)`, [
-          e.id,
-          e.lease_token,
-          unavailable || money !== null,
-          money?.providerTxId ?? null,
-          money?.toAccountNumber ?? null,
-          // What arrived: the amount less what the provider kept from it (P9-14), both the provider's own figures.
-          money ? (money.amount.amountMinor - (money.feeMinor ?? 0n)).toString() : null,
-          money?.amount.currency ?? null,
-          unavailable ? 'pending' : (money?.status ?? null),
-          money?.createdAt ?? null,
-          EVENT_MAX_ATTEMPTS,
-        ]);
-      });
-      if (unavailable && e.attempts >= EVENT_STUCK_ATTEMPTS) {
-        // Money may be behind it, and the books will not show it: one open finding says so (the amounts are a marker, not
-        // money: this is not a balance). The log names the event.
+      if (!refused) {
+        try {
+          const outcome = await db.transaction((t) => recordEvent(t, e, money, unavailable));
+          // The books refuse figures too, and say by which rule.
+          if (outcome.startsWith('invalid:')) refused = outcome.slice('invalid:'.length);
+        } catch (err) {
+          // One event the books cannot take must not stop the pass or go unseen (F-4).
+          logger.error(
+            { eventId: e.id, code: (err as { code?: string }).code },
+            'An event could not be recorded',
+          );
+          refused = 'record_failed';
+        }
+      }
+      if (refused) {
+        // Told at once, not after the looks: the money may be real and the books will not show it.
+        const reason = refused;
+        logger.error({ eventId: e.id, reason }, 'An event’s answer was refused');
+        await db.transaction((t) => refuseEvent(t, e, reason));
+      } else if (unavailable && e.attempts >= EVENT_STUCK_ATTEMPTS) {
+        // Money may be behind it, and the books will not show it: the event's own finding says so.
         logger.error({ eventId: e.id }, 'An event has had no usable answer from the provider');
-        await db.transaction(async (t) => {
-          await t.query(`SELECT payments.record_finding('event', NULL, 1, 0)`);
-        });
+        await db.transaction((t) => eventFinding(t, e.id, 'no_usable_answer'));
       }
     }
   }

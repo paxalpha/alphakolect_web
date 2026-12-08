@@ -161,6 +161,8 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'PaymentsWorker.confirmEvents #1',
       'PaymentsWorker.confirmEvents #2',
       'PaymentsWorker.confirmEvents #3',
+      // Option B: the refusal of an answer that cannot be recorded, one operation of its own.
+      'PaymentsWorker.confirmEvents #4',
       'PaymentsWorker.createWallets #1',
       'PaymentsWorker.createWallets #2',
       'PaymentsWorker.createWallets #3',

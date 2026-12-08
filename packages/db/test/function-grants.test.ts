@@ -101,9 +101,10 @@ const EXPECTED: Record<string, Grantee[]> = {
   'payments.platform_list_unmatched(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
   'payments.platform_list_wallets(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
   'payments.reconcile_wallets()': WORKER,
-  'payments.record_event(uuid, uuid, boolean, text, text, bigint, text, text, timestamp with time zone, integer)':
+  'payments.record_event(uuid, uuid, boolean, text, text, bigint, bigint, bigint, text, text, timestamp with time zone, integer)':
     WORKER,
-  'payments.record_finding(text, uuid, bigint, bigint)': WORKER,
+  'payments.record_finding(text, uuid, bigint, bigint, uuid, text)': WORKER,
+  'payments.refuse_event(uuid, uuid, text)': WORKER,
   'payments.record_order(uuid, uuid, text, text, text, text)': WORKER,
   'payments.record_wallet_created(uuid, uuid, text, text, text, text)': WORKER,
   'payments.record_wallet_failed(uuid, uuid, text, integer)': WORKER,

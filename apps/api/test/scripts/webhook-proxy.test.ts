@@ -108,7 +108,7 @@ describe('the webhook-only door', () => {
       ['POST', `${WEBHOOK_PATH}?x=1`],
       ['POST', `${WEBHOOK_PATH}/extra`],
       ['POST', '/v1/webhooks/Paystack'],
-      ['POST', '/v1/webhooks/transactpay'],
+      ['POST', '/v1/webhooks/another-provider'],
       ['POST', `/${WEBHOOK_PATH}`],
       ['POST', `/v1/webhooks/../auth/login`],
     ];

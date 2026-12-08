@@ -1,6 +1,6 @@
 # P9 implementation plan — payments
 
-**Status: revision 8 (2026-11-19): the payments provider is Paystack and TransactPay is removed (§16). §16 supersedes every
+**Status: revision 8 (2026-11-19, with §16.12 to §16.14 added 25 to 28 November; the current status is `P9_STATUS_AND_CLOSING_PLAN.md`): the payments provider is Paystack and TransactPay is removed (§16). §16 supersedes every
 statement about TransactPay in §1 to §15, which are kept as the record of how P9 got here. The independent reviewer's
 conditional code-scope approval at revision 7 was for the TransactPay adapter: the Paystack adapter, the webhook's signature
 check and the provider-scoped claims are new and are for the reviewer's verdict (§16.8). The project lead's closure is still to
@@ -15,7 +15,7 @@ the independent reviewer's.
 
 | | |
 |---|---|
-| Branch | `feat/p9-payments`, from the P8 tip (P8 closed 2026-10-26) |
+| Branch | Revision 8: `feat/p9-paystack` (PR #13), from `main` at `031e4db`. Revisions 1 to 7: `feat/p9-payments` (PR #11, merged 2026-11-11), from the P8 tip (P8 closed 2026-10-26) |
 | Inputs | `TARGET_ARCHITECTURE.md` §8 (wallets), §12 (TransactPay boundary), §20 (jobs); `TARGET_ARCHITECTURE_REVIEW.md` TA-2, TA-8, TA-11 (due before P9); `RESTRUCTURING_MAP.md` P9 row and §8 (TransactPay's facts); `BUSINESS_RULES.md` 2.3, 2.4, 4.1–4.5; the P0 provider port and FakeProvider (`apps/api/src/integrations/payments`); the legacy TransactPay client (`legacy/current-system/backend/utils/transactPay.js`, read for its endpoints only) |
 | Exit (RESTRUCTURING_MAP) | BR-2.3 test; a replayed or forged event cannot credit (test); the reconciler detects drift (test) |
 
@@ -178,7 +178,7 @@ task: closing the old virtual accounts (Q3) once TransactPay answers B3.
 
 | Rev | Date | Change |
 |---|---|---|
-| 8 | 2026-11-19 | The provider is Paystack (§16): adapter, signed notifications, fees, provider-scoped claims, conditions rewritten, owner form |
+| 8 | 2026-11-19 to 2026-11-28 | The provider is Paystack (§16): adapter, signed notifications, fees, provider-scoped claims, conditions rewritten, owner form. Added after: the reviewer's first review (§16.10), the owner's answers (§16.11), the closing roadmap (§16.12, §16.13), the DVA research and decisions P9-30 to P9-38 (§16.14); status record `P9_STATUS_AND_CLOSING_PLAN.md` |
 | 7 | 2026-11-10 | The reviewer's second re-check (§15): the four rulings, R2 hardened, the API refuses the worker's connection in production; condition 10 |
 | 6 | 2026-10-31 | The sandbox's first results (§14): real not-found answers, creation not idempotent, the wallet holds the lookup's account |
 | 5 | 2026-10-31 | The money-flow matrix and three journeys (§13); P9 stays open |
@@ -352,7 +352,7 @@ adapter, the webhook and a few rules around them change. What was read of Paysta
   is refused (401) and **not stored**; one that passes is stored as it arrived and is still only a lead, confirmed by the API
   (P9-2, P9-15). Only `charge.success` carries a reference to confirm.
 - **Two switches, both off by default** (P9-22, P9-23): wallet creation and payouts. They gate what AlphaKolect cannot yet do correctly (a customer's phone and identity; payout fees in the books).
-- **Fees.** The books are credited what arrived: the amount less the fee Paystack names (P9-14). Both figures are Paystack's.
+- **Fees.** The books are credited what arrived: the amount less the fee Paystack names (P9-14). Both figures are Paystack's. **Correction (revision 8, 30 November 2026, F-1): the code reads a missing or null fee as zero and credits the gross; "the fee Paystack names" holds only when Paystack names one. See `P9_FEE_CORRECTION_PLAN.md`.**
 - **One balance.** `perAccountBalance` is false, so the reconciler compares the one balance against the sum of every wallet's
   1100 (P9-3, built before). A test shows that what the balance gains is what the books gain, fees included.
 - **No transfer between accounts** (`vaTransfer` false). A business's payment to AlphaKolect (P10) cannot be a call to the
@@ -511,7 +511,7 @@ Nothing here switches on wallet creation or payouts anywhere, opens a tunnel, ma
 | B | The wallet email domain must have a real ending | **Done, for CI to confirm**: P9-26, tested | `config.ts`, `config.test.ts`; the suite names its domain |
 | C | Local readiness: database, credentials, worker, webhook, switches | **Report written, for the reviewer's acceptance** | `P9_LOCAL_READINESS_REPORT.md`; `webhook-proxy.ts` and its test |
 | D | The sandbox wallet and a test deposit, end to end | **D1 done (26 November 2026, authorized by the reviewer):** the local database migrated (57 migrations), the API up on loopback, the worker's role checked after migration, wallet creation and payouts off, no tunnel or deposit; it found and fixed two defects (the worker could not connect to an older database; the worker ended after one pass). **Not authorized:** wallet creation on, a tunnel, a deposit; the signing secret and the proxy are to be verified first | `docs/architecture/evidence/p9-d1-local-integration-2026-11-26/` |
-| E | Paystack's written requirements (category, phone, BVN, account name) | **Sent 28 November 2026; the reply is awaited** | `P9_PAYSTACK_REQUIREMENTS_REQUEST.md` |
+| E | Paystack's written requirements (category, phone, BVN, account name) | **Sent 28 November 2026; the reply is awaited** | `docs/business/P9_PAYSTACK_REQUIREMENTS_SENT.md` (the record of the email sent; the earlier draft, `P9_PAYSTACK_REQUIREMENTS_REQUEST.md`, was never sent) |
 | F | The worker's role and credentials | **The bootstrap strips memberships and a check exists (P9-27), tested**; running both in each real environment, and the runtime separation (P15), remain | `roles.sql`, `worker-role.sql`, `worker-role.test.ts` |
 | G | Close TransactPay, revoke its keys | **Checklist written, nothing done** | `P9_TRANSACTPAY_CLOSURE_CHECKLIST.md` |
 | H | Custody confirmed in writing, by Paystack and a lawyer | **Questions written, not sent** | `P9_CUSTODY_CONFIRMATION_REQUEST.md` |
@@ -593,3 +593,31 @@ anything but software. A clarification request was **sent to Paystack on 28 Nove
 | P9-38 | Three ledgers | Paystack's transaction record (`provider_transactions`), AlphaKolect's customer ledger (the books), and Paystack's settled, available balance: reconciliation connects all three and does not assume they are equal at one moment. |
 
 **Unchanged by any of this:** D2a (the webhook door) stays a separate, bounded authorization with no wallet created; D2b waits for Paystack's reply (P9-31); D2c is separate; custody, the legal review and the TransactPay remediation stay independent live-money gates; payouts stay off.
+
+### 16.15 Decisions taken under the user's standing rule of 7 December 2026
+
+**The rule (the user, relayed by the lead):** for any decision, take the recommended option and record it with its reason; draft no questionnaire; escalate only where there is no recommended option, the answer is a fact only the user has, or a named person's sign-off is needed. **These are decisions under that rule. None is an answer or a signature of the owner**, and the forms' answer lines are left blank. **Wallet creation and payouts stay off whatever is recorded here; nothing is built, sent or switched on by this section.**
+
+| # | Question (form) | Decided: the recommended option | Reason |
+|---|---|---|---|
+| D-1 | How a customer adds money (wallet flow Q1) | By bank transfer to their own account number; the only step that involves Paystack | It is the only inbound path Paystack offers for these accounts |
+| D-2 | An Ajo contribution or a payment to a merchant (Q2) | A change in AlphaKolect's records only: no Paystack call, no Paystack fee | Paystack moves money only from its balance to a bank; matches the lead's stated model (matrix §10) |
+| D-3 | A business's subscription (Q3) | A change in the records only | The same; already the owner's answer of 19 November (Q5 of the Paystack form) |
+| D-4 | Transfers between Paystack accounts (Q4) | Build without any; change only on Paystack's written answer | None is claimed to exist or to be free |
+| D-5 | Who bears the fee when a customer pays money in (Q5) | The customer: credited the amount less Paystack's fee | Consistent with the business bearing its own (19 November, Q2); AlphaKolect takes no cost it cannot yet measure. The credit rule stays provisional until Paystack says how the fee is taken |
+| D-6 | A phone number for an account number (DVA details Q1) | Collected only when a business asks for an account number, with the reason shown | Paystack requires it; collecting at any other time has no purpose. **Nothing is collected now: creation is off, and a privacy sign-off is needed first** |
+| D-7 | BVN and other identity numbers (Q2) | Collect nothing more until Paystack answers in writing; then decide what, why, who sees it and how long | Paystack has not said whose identity or which fields |
+| D-8 | Who an account is made for (Q3) | One account per business, its owner the person validated, **if Paystack confirms that is allowed** | Fewest identities collected; matches the design |
+| D-9 | B2B account naming (Q4) | Ask Paystack to switch it on | A payer sees which business they are paying. **Asking is an outward message: not sent by me** |
+| D-10 | Settlement mode (settlement form Q1) | Ask Paystack for **manual payout**, so money stays in the Paystack Balance | It is what the reconciler, the settled share and payouts are designed on, and keeps money out of AlphaKolect's own bank account. **The custody sign-off (Paystack and a lawyer, in writing) is still required; the request to Paystack is not sent** |
+| D-11 | Until D-10 is done (Q2) | No real deposit, a test one included | A deposit under the default mode would produce findings nobody could trust |
+| D-12 | Refuse or flag a doubtful inbound transfer (inbound approval Q1) | Flag for a person; never refuse | The standing decision (P12); no money is bounced by a rule; refusing needs an endpoint that does not exist |
+| D-13 | What a suspended business may use beyond Q13 (S11, P10's form J1) | Only the notice that says it is suspended and why | The form's suggestion; it follows the owner's Q13 answer exactly. P10 carries it into its plan |
+| D-14 | A cash repayment recorded while a business is suspended for not paying (P11's form) | **Allowed.** Decided by the lead on 8 December 2026 under the standing rule | The owner delegated it ("I go with what you recommend best", 30 November). It records cash already received; refusing would show a customer who has paid as owing, perhaps overdue. **Conditions:** audited like any repayment, naming who recorded it; it adds exactly this one action to the Q13 list. Repaying from a customer's savings and reversing a repayment stay refused; agents stay blocked |
+
+**Already answered, not decided here:** P11's **Q4** (the loan charge): the owner signed "I go with your suggestions" on 30 November: the charge is taken from the customer's Collection wallet when the loan is handed over (register §16).
+
+**Escalated, not decided:**
+1. **The cash repayment while suspended** was escalated here and is now **decided: D-14** (the lead, 8 December).
+2. **Named sign-offs:** privacy approval before any phone or identity detail is collected (D-6, D-7); custody confirmed in writing by Paystack and a lawyer before any real money (D-10).
+3. **Outward actions only the user's side can take:** asking Paystack to enable B2B naming (D-9) and manual payout (D-10), and asking which settlement mode applies today (a fact only Paystack and the account holder have).

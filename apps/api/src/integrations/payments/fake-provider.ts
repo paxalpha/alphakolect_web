@@ -1,4 +1,5 @@
 import { assertPositive, ngn, type Money } from '../../platform/money.js';
+import { depositFee } from './deposit-fee.js';
 import {
   ProviderError,
   type BankAccount,
@@ -31,6 +32,7 @@ export class FakeProvider implements PaymentProvider {
   private readonly vaByIdempotencyKey = new Map<string, { ownerKey: string; ref: VirtualAccountRef }>();
   private readonly txByIdempotencyKey = new Map<string, { fingerprint: string; ref: ProviderTxRef }>();
   private seq = 0;
+  private readonly statedFees = new Map<string, { raw: unknown }>();
   private readonly lookupDelays = new Map<string, number>();
   private readonly failures: {
     op: 'create' | 'transfer' | 'get' | 'find';
@@ -145,7 +147,7 @@ export class FakeProvider implements PaymentProvider {
     source.balance -= amount.amountMinor;
     if (destination) destination.balance += amount.amountMinor;
 
-    const tx = this.record({ reference, amount, from, to });
+    const tx = this.record({ reference, amount, from, to, feeMinor: 0n });
     const ref: ProviderTxRef = { providerTxId: tx.providerTxId, status: tx.status };
     this.txByIdempotencyKey.set(idempotencyKey, { fingerprint, ref });
     return ref;
@@ -156,7 +158,12 @@ export class FakeProvider implements PaymentProvider {
     if (failure) throw new ProviderError(failure.code, 'Injected failure');
     const tx = this.transactions.find((t) => t.providerTxId === providerTxId);
     if (!tx) throw new ProviderError('NOT_FOUND', 'Transaction not found');
-    return tx;
+    if (tx.from.kind !== 'external') return tx;
+    // The same rule as the real adapter: a deposit is answered only with a usable fee. The rule reads a provider's raw
+    // answer (a number or digits), so the fake states its own stored fee the way a provider writes it.
+    const stated = this.statedFees.get(providerTxId);
+    const raw = stated ? stated.raw : tx.feeMinor.toString();
+    return { ...tx, feeMinor: depositFee(raw, tx.amount.amountMinor) };
   }
 
   async listTransactions(account: VaRef, since: Date, cursor?: string): Promise<Page<ProviderTransaction>> {
@@ -244,21 +251,39 @@ export class FakeProvider implements PaymentProvider {
     return this.accounts.size;
   }
 
-  /** Simulate money arriving into a VA from outside the provider; returns the webhook payload. */
+  /** What the provider says about a deposit's fee from now on, as a raw answer: undefined is "said nothing". */
+  stateFee(providerTxId: string, raw: unknown): void {
+    this.statedFees.set(providerTxId, { raw });
+  }
+
+  /**
+   * Simulate money arriving into a VA from outside the provider; returns the webhook payload. `amount` is what the
+   * payer sent and `feeMinor` what the provider keeps: both are always stated, with no default. The account gains the
+   * difference.
+   */
   simulateInboundTransfer(
     to: VaRef,
     amount: Money,
     reference: string,
+    feeMinor: bigint,
   ): { type: string; providerTxId: string } {
     this.validateAmount(amount);
-    this.activeAccount(to.providerRef).balance += amount.amountMinor;
-    const tx = this.record({ reference, amount, from: { kind: 'external', description: 'inbound' }, to });
+    this.activeAccount(to.providerRef).balance += amount.amountMinor - feeMinor;
+    const tx = this.record({
+      reference,
+      amount,
+      feeMinor,
+      from: { kind: 'external', description: 'inbound' },
+      to,
+    });
     return { type: 'transfer.inbound', providerTxId: tx.providerTxId };
   }
 
   // ── internals ─────────────────────────────────────────────────────────────────────
 
-  private record(tx: Pick<ProviderTransaction, 'reference' | 'amount' | 'from' | 'to'>): ProviderTransaction {
+  private record(
+    tx: Pick<ProviderTransaction, 'reference' | 'amount' | 'from' | 'to' | 'feeMinor'>,
+  ): ProviderTransaction {
     const toAccountNumber =
       tx.to.kind === 'va' ? this.accounts.get(tx.to.providerRef)?.state.accountNumber : undefined;
     const full: ProviderTransaction = {

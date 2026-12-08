@@ -61,14 +61,10 @@ export async function paymentResources(owner: pg.Client, merchantId: string): Pr
     await owner.query('BEGIN');
     try {
       const id = (await one(`SELECT payments.store_event('fake', '{}', '{}', NULL) AS id`)).id;
-      await one(`SELECT payments.record_event($1, $2, true, $3, $4, $5, 'NGN', $6, now(), 5)`, [
-        id,
-        await leased('provider_events', id as string),
-        tx,
-        accountNumber,
-        amount,
-        status,
-      ]);
+      await one(
+        `SELECT payments.record_event($1, $2, true, $3, $4, $5::bigint + 10, 10, $5::bigint, 'NGN', $6, now(), 5)`,
+        [id, await leased('provider_events', id as string), tx, accountNumber, amount, status],
+      );
       await owner.query('COMMIT');
     } catch (err) {
       await owner.query('ROLLBACK');

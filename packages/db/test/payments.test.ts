@@ -168,20 +168,23 @@ const confirm = async (
   maxAttempts = 5,
 ) =>
   (
-    await work(`SELECT payments.record_event($1, $2, true, $3, $4, $5, 'NGN', $6, now(), $7) AS outcome`, [
-      eventId,
-      await lease('provider_events', eventId),
-      tx.id,
-      tx.account,
-      tx.amount,
-      tx.status ?? 'successful',
-      maxAttempts,
-    ])
+    await work(
+      `SELECT payments.record_event($1, $2, true, $3, $4, $5::bigint + 10, 10, $5::bigint, 'NGN', $6, now(), $7) AS outcome`,
+      [
+        eventId,
+        await lease('provider_events', eventId),
+        tx.id,
+        tx.account,
+        tx.amount,
+        tx.status ?? 'successful',
+        maxAttempts,
+      ],
+    )
   ).outcome as string;
 const notFound = async (eventId: string, maxAttempts = 5) =>
   (
     await work(
-      `SELECT payments.record_event($1, $2, false, NULL, NULL, NULL, NULL, NULL, NULL, $3) AS outcome`,
+      `SELECT payments.record_event($1, $2, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, $3) AS outcome`,
       [eventId, await lease('provider_events', eventId), maxAttempts],
     )
   ).outcome as string;
@@ -523,7 +526,7 @@ describe('provider events (TA-8; the forged and the replayed)', () => {
     expect(await claimed()).toEqual([]);
     await expectSqlState(
       worker.query(
-        `SELECT payments.record_event($1, $2, true, 'not a valid id', NULL, 10, 'NGN', 'successful', now(), 5)`,
+        `SELECT payments.record_event($1, $2, true, 'not a valid id', NULL, 11, 1, 10, 'NGN', 'successful', now(), 5)`,
         [id, first.lease_token],
       ),
       '22023',
@@ -928,7 +931,10 @@ describe('P9-R1: the API cannot act as the worker, nor the worker as the API', (
     [`SELECT payments.record_wallet_created($1, $1, 'r', '1', 'n', 'b')`, [U]],
     [`SELECT payments.record_wallet_failed($1, $1, 'e', 1)`, [U]],
     [`SELECT * FROM payments.claim_events(1, 1, 'fake')`, []],
-    [`SELECT payments.record_event($1, $1, true, 'tx', '1', 100, 'NGN', 'successful', now(), 5)`, [U]],
+    [
+      `SELECT payments.record_event($1, $1, true, 'tx', '1', 101, 1, 100, 'NGN', 'successful', now(), 5)`,
+      [U],
+    ],
     [`SELECT * FROM payments.claim_orders(1, 1, 'fake')`, []],
     [`SELECT payments.record_order($1, $1, 'succeeded', 'r', 't', NULL)`, [U]],
     [`SELECT * FROM payments.reconcile_wallets()`, []],
@@ -941,10 +947,10 @@ describe('P9-R1: the API cannot act as the worker, nor the worker as the API', (
       await expectSqlState(app.query(sql, params), SQLSTATE.insufficientPrivilege);
     const event = await storeEvent(); // what it may do: store what it received
     await expectSqlState(
-      app.query(`SELECT payments.record_event($1, $1, true, 'tx', $2, 100, 'NGN', 'successful', now(), 5)`, [
-        event,
-        accountNumber,
-      ]),
+      app.query(
+        `SELECT payments.record_event($1, $1, true, 'tx', $2, 101, 1, 100, 'NGN', 'successful', now(), 5)`,
+        [event, accountNumber],
+      ),
       SQLSTATE.insufficientPrivilege,
     );
     expect(await balance(b.merchantId, '1100')).toBe(0);
@@ -1063,12 +1069,10 @@ describe('P9-R3: an answer from an expired lease changes nothing', () => {
     const old = await claimedOf('provider_events', 'claim_events', id);
     const fresh = await claimedOf('provider_events', 'claim_events', id);
     const record = (token: string, tx: string) =>
-      work(`SELECT payments.record_event($1, $2, true, $3, $4, 100, 'NGN', 'successful', now(), 5) AS o`, [
-        id,
-        token,
-        tx,
-        accountNumber,
-      ]);
+      work(
+        `SELECT payments.record_event($1, $2, true, $3, $4, 101, 1, 100, 'NGN', 'successful', now(), 5) AS o`,
+        [id, token, tx, accountNumber],
+      );
     expect((await record(old.lease_token, txId())).o).toBe('stale');
     expect(await balance(b.merchantId, '1100')).toBe(0);
     expect((await record(fresh.lease_token, txId())).o).toBe('credited');

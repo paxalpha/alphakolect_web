@@ -32,8 +32,12 @@ export type ProviderTransaction = Readonly<{
   reference: string;
   status: ProviderTxStatus;
   amount: Money;
-  /** What the provider kept from it, when it says so: the books credit what arrived, amount less this (P9-14). */
-  feeMinor?: bigint;
+  /**
+   * The provider's fee, kobo. On a deposit it is always one the provider stated (see deposit-fee.ts): an answer without a
+   * usable fee is refused, never read as zero. The books credit the amount less this, a provisional policy (P9-14).
+   * Zero on a movement that is not a deposit into an account.
+   */
+  feeMinor: bigint;
   from: VaRef | ExternalSource;
   to: VaRef | BankAccount;
   /** The account the money arrived in, as the provider names it: what a credit is matched by (P9). */
@@ -70,6 +74,8 @@ export class ProviderError extends Error {
       /** A step before the request that moves money failed: nothing was sent, so the order is failed, not unknown. */
       | 'NOT_SENT',
     message: string,
+    /** Why a deposit's figures were refused (a short rule name, never a value from the provider). */
+    readonly reason?: string,
   ) {
     super(message);
     this.name = 'ProviderError';

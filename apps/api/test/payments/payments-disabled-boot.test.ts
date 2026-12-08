@@ -112,7 +112,8 @@ describe('production with payments disabled', () => {
   );
 
   it('the API refuses to start unless HOST is a loopback address (R1-15)', { timeout: 90_000 }, async () => {
-    for (const host of [{}, { HOST: '0.0.0.0' }]) {
+    const unsafe: Record<string, string>[] = [{}, { HOST: '0.0.0.0' }];
+    for (const host of unsafe) {
       const port = await freePort();
       const api = await start('src/server.ts', {
         DATABASE_URL: inject('apiDatabaseUrl'),

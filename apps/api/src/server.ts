@@ -48,9 +48,15 @@ const app = createApp({
   },
 });
 
-const server = app.listen(config.port, () => {
-  logger.info({ port: config.port, env: config.nodeEnv }, 'API listening');
-});
+const listening = () => {
+  logger.info(
+    { port: config.port, host: config.host ?? 'all interfaces', env: config.nodeEnv },
+    'API listening',
+  );
+};
+const server = config.host
+  ? app.listen(config.port, config.host, listening)
+  : app.listen(config.port, listening);
 
 function shutdown(signal: NodeJS.Signals): void {
   logger.info({ signal }, 'Shutting down');

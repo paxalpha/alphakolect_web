@@ -133,6 +133,43 @@ describe('setting up the second factor', () => {
     expect(window.location.href).not.toContain('synthetic-recovery');
   });
 
+  const WITH_PASSWORD = 'POST /v1/auth/mfa/totp/enrollment/password';
+
+  it('asks a fully signed-in person for the password, in a body, and only then shows the key', async () => {
+    server.routes[BEGIN] = refuse(403, 'PASSWORD_CONFIRMATION_REQUIRED');
+    server.routes[WITH_PASSWORD] = ok({ otpauthUri: `otpauth://totp/Synthetic?secret=${secret}`, secret });
+    render(<EnrolFactor go={vi.fn()} />);
+    press('Set up the second factor');
+    await screen.findByLabelText('Your password');
+    expect(bodies(BEGIN)).toEqual([undefined]);
+    expect(screen.queryByText(secret)).toBeNull();
+
+    type('Your password', 'synthetic long password');
+    press('Continue');
+    expect(await screen.findByText(secret)).toBeTruthy();
+    expect(bodies(WITH_PASSWORD)).toEqual([{ password: 'synthetic long password' }]);
+    expect(screen.queryByLabelText('Your password')).toBeNull();
+  });
+
+  it('stays at the password after a wrong one, and does not keep it', async () => {
+    server.routes[BEGIN] = refuse(403, 'PASSWORD_CONFIRMATION_REQUIRED');
+    server.routes[WITH_PASSWORD] = refuse(401, 'INVALID_CREDENTIALS');
+    render(<EnrolFactor go={vi.fn()} />);
+    press('Set up the second factor');
+    await screen.findByLabelText('Your password');
+    type('Your password', 'not it, not at all');
+    press('Continue');
+    expect((await screen.findByRole('alert')).textContent).toBe('The password is not right.');
+    expect((screen.getByLabelText('Your password') as HTMLInputElement).value).toBe('');
+  });
+
+  it('says so when a factor is already set up', async () => {
+    server.routes[BEGIN] = refuse(409, 'MFA_ALREADY_ENROLLED');
+    render(<EnrolFactor go={vi.fn()} />);
+    press('Set up the second factor');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/already set up/);
+  });
+
   it('stays on the key after a wrong code', async () => {
     server.routes[BEGIN] = ok({ otpauthUri: `otpauth://totp/Synthetic?secret=${secret}`, secret });
     server.routes[CONFIRM] = refuse(401, 'INVALID_MFA_CODE');

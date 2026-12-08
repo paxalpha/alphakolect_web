@@ -19,6 +19,8 @@ note. Round 3 verdicts below are as the lead recorded them on [PR #22](https://g
 
 **P-34, trade-off accepted with the fix.** The worker and the API now write their log synchronously, so a blocked stdout can stall the API. The reviewer accepts this for a low-volume pilot on a single machine. It must be looked at again if the volume or the deployment shape changes. P15 puts it in the operator runbook.
 
+**P-22, maintenance duty.** A migration that gives the worker a new function must add its signature to the allowlist in `packages/db/sql/checks/worker-role.sql` in the same change, and one that removes or re-signs a function must update the list too. Otherwise the check refuses the role and `worker-role.test.ts` fails.
+
 ## P-34: kept beside P-25 (intermittent test failure, root cause UNCONFIRMED)
 
 | Field | Value |

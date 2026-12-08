@@ -124,4 +124,56 @@ describe('the role bootstrap and the worker', () => {
     }
     await expect(inDatabase.query(check)).resolves.toBeDefined();
   });
+
+  it('the check also refuses EXECUTE on a function outside the worker’s list: granted to it, or left to PUBLIC', async () => {
+    const message = () =>
+      inDatabase.query(check).then(
+        () => null,
+        (err: Error) => err.message,
+      );
+    const order = 'payments.create_order(uuid, uuid, jsonb, bigint, text, text, uuid, text, jsonb)';
+    await inDatabase.query(`GRANT EXECUTE ON FUNCTION ${order} TO alphakolect_worker`);
+    try {
+      expect(await message()).toMatch(
+        /^alphakolect_worker can execute functions outside its list: payments\.create_order\(/,
+      );
+    } finally {
+      await inDatabase.query(`REVOKE EXECUTE ON FUNCTION ${order} FROM alphakolect_worker`);
+    }
+    await expect(inDatabase.query(check)).resolves.toBeDefined();
+
+    // A function made without revoking PUBLIC is executable by every role, the worker included.
+    await inDatabase.query(`CREATE SCHEMA zz_worker_exec`);
+    try {
+      await inDatabase.query(
+        `CREATE FUNCTION zz_worker_exec.forgotten() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
+      );
+      expect(await message()).toMatch(
+        /^alphakolect_worker can execute functions outside its list: zz_worker_exec\.forgotten\(\)/,
+      );
+    } finally {
+      await inDatabase.query(`DROP SCHEMA zz_worker_exec CASCADE`);
+    }
+    await expect(inDatabase.query(check)).resolves.toBeDefined();
+  });
+
+  it('the check also refuses a function the worker needs and cannot execute', async () => {
+    await inDatabase.query(
+      `REVOKE EXECUTE ON FUNCTION payments.request_wallets(text) FROM alphakolect_worker`,
+    );
+    try {
+      const message = await inDatabase.query(check).then(
+        () => null,
+        (err: Error) => err.message,
+      );
+      expect(message).toMatch(
+        /^alphakolect_worker cannot execute functions it needs: payments\.request_wallets\(text\)/,
+      );
+    } finally {
+      await inDatabase.query(
+        `GRANT EXECUTE ON FUNCTION payments.request_wallets(text) TO alphakolect_worker`,
+      );
+    }
+    await expect(inDatabase.query(check)).resolves.toBeDefined();
+  });
 });

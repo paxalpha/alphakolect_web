@@ -2025,3 +2025,83 @@ The signatures, return columns and grants of I5, I6 and I7 and the operator's li
 | Agents | blocked, as Q13 says |
 
 **So the split of §23 is adopted:** two operations, and the counts it states for "if the split is accepted" are the counts. Other restriction types (compliance, security and so on) are not covered by this ruling. **Tests (when built, in CI):** a restricted business records a cash repayment and it is posted and audited; the same call by an agent or a customer is refused; repaying from savings and reversing are refused with no entry and no wallet change. Nothing is built by this section.
+
+## 33. Revision 18 (R1-14): every open choice decided under the standing rule, and how the suspended-business cash repayment works
+
+§32 (the lead's ruling) stands as written; this section adds what it leaves to P11 and decides the rest. **Where the two differ (the shape of the cash operation, below), this section proposes and the lead may overturn it.**
+
+**The standing rule (the user, December 2026, relayed by the lead):** for each open question take the recommended option and record it with its
+reason; escalate only where there is no recommended option. **Everything in §33.2 is decided under that rule. None of it is the owner's answer**, and the
+owner may overturn any of it. Docs only; no code or migration until the plan is approved.
+
+**Already the owner's own answers, unchanged:** Q1 to Q3 and Q5 to Q14 (29 November 2026), and Q4 (30 November 2026: the loan charge is taken from the customer's Collection wallet).
+
+### 33.1 D-14 and §32: the one operation a suspended business needs
+
+Source: **D-14**, decided by the lead on 8 December 2026 under the standing rule (`P9_IMPLEMENTATION_PLAN.md` §16.15, last changed `0f892244ceb5bdea06877913277075e09671bc27`
+on `feat/p9-paystack`) and P10's classification (`SUSPENSION_SEMANTICS.md`, last changed `5c6737f521da97bb458f6587ea6ad95f32bdf295`: **S6b, no restriction lock**; both absent from this branch). Reason given there: the owner delegated it ("I go with what you recommend best", 30 November); it records cash already received; refusing would show a
+customer who has paid as owing, perhaps overdue. **Its conditions:** audited like any repayment, naming who recorded it; **it adds exactly this one action** to what the owner's Q13 allows; repaying from savings
+and reversing a repayment stay refused; agents stay blocked.
+
+**With §32 this replaces the strict refusal** of §24.1, §27.2, §29.5 and §30.2; the exact sentence of §27.2 is **not** sent.
+
+**The design that keeps "exactly one action".** A suspended business's staff may read no loan (S3 refused), so the one operation must work **without any lookup**:
+
+| | |
+|---|---|
+| Operation | `POST /v1/merchant/cash-repayments` with `{ loanNumber, amount, dateReceived }` and an `Idempotency-Key`. It is §32's "cash received and recorded" operation, **addressed by loan number instead of `…/loans/{loanId}/repayments`**, because a suspended business's staff cannot look a loan id up. One operation, suspended or not; the savings form stays `…/loans/{loanId}/repayments/from-savings` |
+| Finding the loan | by **`loanNumber`**, a new column `loans.loans.loan_number`: unique per business, assigned at approval, digits with a **check digit** (a mistyped number is refused, not applied to another loan), no personal data in it; shown on the loan reads and in the customer's app (customer reads stay allowed while suspended) |
+| Permission and scope | `merchant.loans.repay`, branch scope, the business from the session |
+| Answer | `{ repaymentId, loanNumber, amount, dateReceived }` only: **no balance, name or schedule**, so the answer reads nothing a suspended business may not read |
+| Posting | as §5.2 and §5.3: `loan.repaid_cash` and the interest recognised, dated when the cash was received (WAT cutoff, §21.1) |
+| Audit | `loans.repayment_recorded`, atomic, naming the actor, with a boolean **`whileSuspended`** |
+| Footprint | projections `14:NKU`, customer `16:S`, loan and instalments `20:NKU`, then `+20`, `+15`; **no restriction lock (23)**, as P10 classifies S6b; no 27. `whileSuspended` is a plain read of the restriction state, so it can miss a restriction committing at the same instant; the operation is allowed either way |
+| Class | **S6b** (business-side bookkeeping of money already received), as P10 now states; **for a billing restriction only** (P11-29) |
+| Requests to P13 | a way to enter this on the page a suspended business can reach |
+
+**Consequence to note:** a repayment entered wrongly while suspended **cannot be reversed until the business is restored** (D-14 keeps reversals refused). The check digit and the overpayment refusal are the guards.
+
+**Tests (CI), added to §32's:** D-1 a suspended business records a cash repayment: accepted, posted, audited with `whileSuspended = true`; D-2 the savings repayment, the reversal and every other loan write stay refused; D-3 an agent and a customer are refused, and so is the cash operation under a non-billing restriction; D-4 a wrong check digit and an unknown number write nothing; D-5 a retry records once; D-6 the answer has exactly the four fields.
+
+### 33.2 The other open choices, decided under the standing rule (not the owner's answers)
+
+| # | Question | Decided: the recommended option | Reason | Still needs |
+|---|---|---|---|---|
+| P11-18 | Cash repayment while suspended | **Allowed and audited** (D-14, §32, §33.1) | decided by the lead | — |
+| P11-19 | How staff name the loan when they can read nothing | a loan number with a check digit | keeps D-14's "exactly one action" | — |
+| P11-20 | The wording of the new permissions (§33.3), including `platform.loans.audit` | the wording below | the names were accepted in Q14; the text follows P8's plain style; replaces "the owner approves the wording first" (§6.1, §30.1) | — |
+| P11-21 | G-1: may a business lend from its bank cash? | **yes: add `cash.drawn_from_bank`** (S-4) | without it a business with money in the bank cannot lend | P6 accepts the submission |
+| P11-22 | G-7: do savings movements list loan repayments? | **no change to P8** | closed phase; the repayment shows in the loan and the wallet's statement | — |
+| P11-23 | G-8: platform staff reading loans | **none beyond the finding detail** (§29.9) | least access; BR 3 | — |
+| P11-24 | May record-keeping at maturity continue for a restricted business? | **no: the whole maturity defers** | one rule; it matures once after the lift at the stored amount | — |
+| P11-25 | Retention of the balance-check tables | **delete nothing** until P12 and P15 set a rule | deleting is the irreversible choice | a retention rule |
+| P11-26 | The write-off account's name | **`5400 Bad debts`** | accepted in Q10 | the accountant's review (OPEN-8); P6 |
+| P11-27 | Reversal order (R-3) | **newest first** | no rounding residue | — |
+| P11-28 | One repayments endpoint or two (CF-18) | **two**: cash and from-savings, S6b and S5 | adopted by the lead (§32) | — |
+| P11-29 | The cash repayment under a restriction that is **not** billing (compliance, security) | **refused** | D-14 covers billing only; the strict choice until ruled | a ruling if wanted |
+
+### 33.3 Permission wording (P11-20)
+
+| Permission | Wording |
+|---|---|
+| `merchant.loans.read` | See loans, applications, repayment schedules and repayments. |
+| `merchant.loans.manage` | Add, rename and archive loan packages. |
+| `merchant.loans.apply` | Record or cancel a loan application for a customer. |
+| `merchant.loans.approve` | Approve or reject loan applications, and mark a loan as defaulted. |
+| `merchant.loans.disburse` | Record that a loan was handed over in cash, and reverse that record. |
+| `merchant.loans.repay` | Record loan repayments, and reverse them. |
+| `merchant.loans.writeoff` | Write off what is still owed on a loan. |
+| `merchant.investments.read` | See investment packages, applications and investments. |
+| `merchant.investments.manage` | Add, rename and archive investment packages. |
+| `merchant.investments.approve` | Record, approve or reject investment applications, fund an investment from a customer's savings, mark a due investment matured, and reverse a funding. |
+| `merchant.investments.withdraw` | Move a matured investment back to the customer's savings. |
+| `platform.loans.audit` | See the details behind a loan balance check's finding: which business, customer and loan, and the amounts. |
+
+### 33.4 What this rule does **not** decide, and what is escalated
+
+**Not owner choices, so not decided here:** the reviewer's verdict on this plan; the lead's authorization to build; **P6's confirmation of the loan charge** (`P11_P6_CHARGE_CONFIRMATION_REQUEST.md`,
+C-1 to C-6: the lane's recommendation is yes to each, but a lane does not confirm another's objects or its own request); P6's shared arithmetic; the accountant's review; P10's WAT functions and
+suspension table; payouts and custody.
+
+**Escalated for lack of a recommended option: nothing.** For the lead to note: the loan number (P11-19) the no-reversal consequence of §33.1, and that P11-19 changes the address of §32's cash operation.
+

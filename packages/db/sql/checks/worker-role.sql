@@ -12,7 +12,8 @@
 --   5. it CAN connect to this database (a database made before the worker's role existed lacks the grant, and the worker then fails to
 --      start with a permission error: apply packages/db/sql/bootstrap/database.sql to it, which is safe to repeat);
 --   6. it can execute no function outside the list below, however it came by the right: a grant, PUBLIC (which a new function
---      has until it is revoked) or a membership. A migration that gives the worker a new function adds it to the list.
+--      has until it is revoked) or a membership. A migration that gives the worker a new function adds it to the list;
+--   7. every function in the list exists and the worker can execute it (a revoked or renamed one stops the worker).
 DO $$
 DECLARE
   bad text;
@@ -92,6 +93,16 @@ BEGIN
    WHERE has_function_privilege('alphakolect_worker', f.oid, 'EXECUTE') AND NOT f.fn = ANY (allowed);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'alphakolect_worker can execute functions outside its list: %', bad;
+  END IF;
+
+  SELECT string_agg(a.fn, ', ' ORDER BY a.fn) INTO bad
+    FROM unnest(allowed) AS a(fn)
+   WHERE NOT EXISTS (
+           SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname || '.' || p.proname || '(' || oidvectortypes(p.proargtypes) || ')' = a.fn
+              AND has_function_privilege('alphakolect_worker', p.oid, 'EXECUTE'));
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'alphakolect_worker cannot execute functions it needs: %', bad;
   END IF;
 
   RAISE NOTICE 'alphakolect_worker: attributes, memberships and privileges are as required';

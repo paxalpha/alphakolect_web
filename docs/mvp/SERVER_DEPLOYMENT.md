@@ -271,3 +271,19 @@ The recommended option, chosen and recorded (standing rule of 7 December 2026). 
 | Backups are pulled off the server by the lead's side | No key or password for the other place is ever stored on the server |
 | The API's listen address is PR 27's `HOST`, not a setting of this pack's own | Two settings for one thing would conflict; `HOST=127.0.0.1` is set in the template and checked |
 | Direct database connection, checked before every start | Isolation was proven only on direct connections (P-24); refusing at start is stronger than a sentence in a runbook |
+
+## 14. Operator items on the real machine (not evidence)
+
+**Nothing in this repository or its CI shows that any line below is done.** Each is done and checked by a person on the real server (or the pilot machine), who writes their name and the date. Until a line is filled in, treat it as not done.
+
+| Item | What the person does | By, date |
+|---|---|---|
+| Disk encryption | Finds out whether the disks holding the database, `/etc/alphakolect-pilot` and the backups are encrypted (the host or provider's own statement, or `lsblk -f`), and records the answer. If they are not, the project lead decides before any real record | |
+| OS accounts | Every person has their own account and key; no shared login; `sudo` and the `docker` group list only those who run the system (either gives access to the whole database); leavers are removed | |
+| Secret and backup-key storage | Files in `/etc/alphakolect-pilot` are mode 640, `root:akpilot`; copies of `api.env` secrets and `backup.key` are in the lead's password manager, never beside the backups | |
+| Daily encrypted backup | Sees the timer run and today's file exist, every working day | |
+| Off-machine copy | Pulls the new backup to the agreed place and checks it against its `.sha256` | |
+| Real restore rehearsal | Restores a copy taken from the off-machine place, compares fingerprints (`OPERATIONS_RUNBOOK.md` 1.5), and records the result; before the first real record, then monthly | |
+| Firewall | Reads the server's rules with whoever runs it and records that only what the older application and the proxy need is open. The pack adds no rule | |
+| Listening interfaces | Runs the check of section 4 with everything running, after every install, upgrade and restart of the server, and from another machine tries ports 13000, 14000 and 15436 on the server's address: none may answer | |
+

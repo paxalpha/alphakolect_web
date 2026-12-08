@@ -23,9 +23,8 @@ already taken the same way and are not repeated.
 | Q5 | Expected volumes | **A PLANNING ASSUMPTION, not a fact.** Pilot: 1 to 3 businesses, 1,000 customers, 20 agents, 2,000 collections a day. Performance target, ten times the pilot: 30 businesses, 10,000 customers, 200 agents, 20,000 collections a day, with peaks in the 2-hour end-of-day remittance window. **To be replaced by the user's real figures when they are known** | **Decided by the lead** under the standing rule (8 December 2026): there are no real figures yet, and performance testing needs a stated target to proceed | The real figures are the user's |
 | Q7 | Notices of change, and where promises are written | Material changes are told to each business owner **by email and an in-app notice at least 30 days ahead** (security fixes may apply at once, with notice after). Promises to businesses are written in **one versioned document**, `docs/business/SERVICE_TERMS_AND_CHANGES.md`, each change dated | **Decided by the lead** under the standing rule (8 December 2026) | No. The in-app notice needs P12 |
 
-## Not taken: for the lead
+## Escalated, and since decided
 
-| # | Question | Why it is not decided here |
-|---|---|---|
-| Q5 | Expected volumes: businesses, customers and agents per business, collections per day | A fact only the user has. Performance testing stays unscheduled until it is known (plan §7); no numbers are invented |
-| Q7 | How businesses are told of changes, and where promises to them are written (rules 12.2 and 12.3) | There is no recommended option: these are the owner's own practices. Rows 12.2 and 12.3 stay PROCESS with no evidence |
+Q5 and Q7 were escalated because the rule did not let this lane decide them (Q5 is a fact only the user has; Q7 had no
+recommended option). **The lead decided both on 8 December 2026**; they are in the table above. Q5 remains an assumption until the
+user gives real figures.

@@ -6,6 +6,8 @@
 
 As before, **"Not sure" is a fine answer**.
 
+> **Not answered by the owner.** On 7 December 2026 the narrow option below (only the suspension notice) was **decided under the user's standing rule** to take the recommended option (D-13, P9 plan §16.15). It is not the owner's answer or signature, and the answer line stays blank.
+
 **Answered by:** ______________________ **Date:** ______________________
 
 ---

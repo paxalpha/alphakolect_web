@@ -28,6 +28,11 @@ const next = (page: Page) => page.getByRole('button', { name: 'Continue', exact:
 export async function setUpFactor(page: Page): Promise<Factor> {
   await expect(page).toHaveURL(/\/login\/enrol$/);
   await page.getByRole('button', { name: 'Set up the second factor' }).click();
+  return confirmFactor(page);
+}
+
+/** From the key on screen to the recovery codes kept: the part forced and chosen set-up share. */
+export async function confirmFactor(page: Page): Promise<Factor> {
   const secret = await page.getByText('Key:').locator('code').innerText();
   await page.getByLabel('Code the app shows').fill(totpCode(secret));
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
@@ -42,10 +47,15 @@ export async function setUpFactor(page: Page): Promise<Factor> {
 
 /** The second step with a recovery code, each of which works once. */
 export async function enterRecoveryCode(page: Page, factor: Factor) {
+  await offerRecoveryCode(page, factor.recoveryCodes.shift()!);
+}
+
+/** Types one recovery code at the second step, whether or not the server will take it. */
+export async function offerRecoveryCode(page: Page, code: string) {
   await expect(page).toHaveURL(/\/login\/code$/);
   await expect(next(page)).toBeEnabled();
   await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
-  await page.getByLabel('Recovery code', { exact: true }).fill(factor.recoveryCodes.shift()!);
+  await page.getByLabel('Recovery code', { exact: true }).fill(code);
   await next(page).click();
 }
 

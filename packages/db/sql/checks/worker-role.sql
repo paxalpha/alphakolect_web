@@ -10,10 +10,26 @@
 --   3. it has no privilege on any table, view or sequence outside the system schemas (it acts only through its functions);
 --   4. it cannot create objects in any schema, nor in the database;
 --   5. it CAN connect to this database (a database made before the worker's role existed lacks the grant, and the worker then fails to
---      start with a permission error: apply packages/db/sql/bootstrap/database.sql to it, which is safe to repeat).
+--      start with a permission error: apply packages/db/sql/bootstrap/database.sql to it, which is safe to repeat);
+--   6. it can execute no function outside the list below, however it came by the right: a grant, PUBLIC (which a new function
+--      has until it is revoked) or a membership. A migration that gives the worker a new function adds it to the list.
 DO $$
 DECLARE
   bad text;
+  -- What the worker may execute (P9-R1): schema.name(argument types), as oidvectortypes prints them.
+  allowed constant text[] := ARRAY[
+    'payments.claim_events(integer, integer, text)',
+    'payments.claim_orders(integer, integer, text)',
+    'payments.claim_wallets(integer, integer, text)',
+    'payments.reconcile_wallets()',
+    'payments.record_event(uuid, uuid, boolean, text, text, bigint, bigint, bigint, text, text, timestamp with time zone, integer)',
+    'payments.record_finding(text, uuid, bigint, bigint, uuid, text)',
+    'payments.record_order(uuid, uuid, text, text, text, text)',
+    'payments.record_wallet_created(uuid, uuid, text, text, text, text)',
+    'payments.record_wallet_failed(uuid, uuid, text, integer)',
+    'payments.refuse_event(uuid, uuid, text)',
+    'payments.request_wallets(text)'
+  ];
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alphakolect_worker') THEN
     RAISE EXCEPTION 'alphakolect_worker does not exist: run the role bootstrap first';
@@ -66,6 +82,16 @@ BEGIN
 
   IF NOT has_database_privilege('alphakolect_worker', current_database(), 'CONNECT') THEN
     RAISE EXCEPTION 'alphakolect_worker cannot connect to this database: apply packages/db/sql/bootstrap/database.sql to it';
+  END IF;
+
+  SELECT string_agg(f.fn, ', ' ORDER BY f.fn) INTO bad
+    FROM (SELECT p.oid, n.nspname || '.' || p.proname || '(' || oidvectortypes(p.proargtypes) || ')' AS fn
+            FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+             AND n.nspname NOT LIKE 'pg\_temp\_%') f
+   WHERE has_function_privilege('alphakolect_worker', f.oid, 'EXECUTE') AND NOT f.fn = ANY (allowed);
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'alphakolect_worker can execute functions outside its list: %', bad;
   END IF;
 
   RAISE NOTICE 'alphakolect_worker: attributes, memberships and privileges are as required';

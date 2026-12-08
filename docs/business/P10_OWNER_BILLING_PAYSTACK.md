@@ -6,6 +6,8 @@
 
 As before, **"Not sure" is a fine answer**.
 
+> **Not answered by the owner.** On 8 December 2026 the recommended option of H1 to H6 was **decided under the user's standing rule** (P10-47 to P10-52, plan revision 9 §23.27). These are not the owner's answers or signature, and the answer lines stay blank. **H7 is not decided:** it changes the signed rules and needs the owner's own approval.
+
 **Answered by:** ______________________ **Date:** ______________________
 
 ---

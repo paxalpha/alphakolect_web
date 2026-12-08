@@ -11,7 +11,7 @@ const MESSAGES: Record<string, string> = {
   CSRF_FAILED: 'The request could not be verified. Reload the page and try again.',
   INVALID_OR_EXPIRED_TOKEN: 'This step is no longer available. Sign in again.',
   INVALID_MFA_CODE: 'That code is not right. Wait for a new one and try again.',
-  MFA_ALREADY_ENROLLED: 'A second factor is already set up for this account. Sign in again.',
+  MFA_ALREADY_ENROLLED: 'A second factor is already set up for this account.',
   NETWORK: 'The server could not be reached. Check that it is running and try again.',
   UNAUTHENTICATED: 'Your session has ended. Sign in again.',
   FORBIDDEN: 'Your account is not allowed to do this.',

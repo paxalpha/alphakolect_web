@@ -39,7 +39,7 @@
 
 ## 3. What a suspended business may read
 
-Owner and staff: their session and sign-in/out; the subscription (state, price, billing date, amount owed, held months shown apart); the invoices and their attempts; the Live wallet's details for loading it; "pay now". **Nothing else** (owner Q13, 11 November 2026): not customers, collections, books or reports. Agents: sign in/out and the session only. Platform: unaffected. (D-05 lists history, statements, support and identity review as things a restricted business may be allowed; for a **billing** restriction the owner's Q13 answer limits it to the above plus the suspension notice, and anything more waits for his answer to form J1, `docs/business/P10_OWNER_SUSPENSION_ACCESS.md`.)
+Owner and staff: their session and sign-in/out; the subscription (state, price, billing date, amount owed, held months shown apart); the invoices and their attempts; the Live wallet's details for loading it; "pay now". **And one action** (8 December 2026): staff recording a loan repayment in cash the customer has already handed over, audited like any repayment. **Nothing else** (owner Q13, 11 November 2026): not customers, collections, books or reports. Agents: sign in/out and the session only. Platform: unaffected. (D-05 lists history, statements, support and identity review as things a restricted business may be allowed; for a **billing** restriction the owner's Q13 answer limits it to the above plus the suspension notice, and anything more waits for his answer to form J1, `docs/business/P10_OWNER_SUSPENSION_ACCESS.md`.)
 
 ## 4. Operation-category classification (the table other lanes use)
 

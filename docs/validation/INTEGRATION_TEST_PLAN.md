@@ -78,6 +78,28 @@ moves or records money ends by calling the check; omitting it is a defect in the
 | **Contract** | The existing spec drift, breaking-change and round-trip checks; add a check that every journey step used a documented operation | Now |
 | **Provider sandbox** | The on-demand provider suite; the D2 gates (P9 §16.13) are the reviewer's, not P14's | Held by P9; P14 only consumes the evidence |
 
+## 5a. The performance profile (a planning assumption, not a fact)
+
+From decision Q5 (the lead, 8 December 2026). **To be replaced by the user's real figures when they are known.**
+
+| Load | Businesses | Customers | Agents | Collections a day |
+|---|---|---|---|---|
+| Pilot | 1 to 3 | 1,000 | 20 | 2,000 |
+| **Target** (ten times the pilot) | 30 | 10,000 | 200 | 20,000 |
+
+The decision places the peaks in the **2-hour end-of-day remittance window** and does not say what share of the day falls in it.
+**P14's test-design choice, taken as the cautious one:** the whole day's target volume arrives in the window. Derived by
+arithmetic, not given: about 2.8 collections a second on average over the window; 200 remittances of about 100 collections each if
+every agent hands in once.
+
+Two things to keep in view:
+
+1. The pilot figures mean two collections per customer a day. A daily contribution is usually one, so this errs high.
+2. **No pass or fail threshold is given.** Recommended and taken: the first run **measures** (throughput, latency at the 50th,
+   95th and 99th percentiles, lock waits, errors), and thresholds are set from it by the lead before it is used as a gate. A run
+   on a CI runner is implementation evidence about the software; **it is not capacity evidence for production**, which needs the
+   deployed environment (P15).
+
 ## 6. Where the code would live (decision D-2)
 
 The map's three-package rule forbids a new package for tests. **Recommendation:** `apps/api/test/journeys/`, importing the

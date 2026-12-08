@@ -39,7 +39,7 @@
 
 ## 3. What a suspended business may read
 
-Owner and staff: their session and sign-in/out; the subscription (state, price, billing date, amount owed, held months shown apart); the invoices and their attempts; the Live wallet's details for loading it; "pay now". **And one action** (8 December 2026): staff recording a loan repayment in cash the customer has already handed over, audited like any repayment. **Nothing else** (owner Q13, 11 November 2026): not customers, collections, books or reports. Agents: sign in/out and the session only. Platform: unaffected. (D-05 lists history, statements, support and identity review as things a restricted business may be allowed; for a **billing** restriction the owner's Q13 answer limits it to the above plus the suspension notice, and anything more waits for his answer to form J1, `docs/business/P10_OWNER_SUSPENSION_ACCESS.md`.)
+Owner and staff: their session and sign-in/out; the subscription (state, price, billing date, amount owed, held months shown apart); the invoices and their attempts; the Live wallet's details for loading it; "pay now". **And one action** (8 December 2026): staff recording a loan repayment in cash the customer has already handed over, audited like any repayment. **Nothing else** (owner Q13, 11 November 2026): not customers, collections, books or reports. Agents: sign in/out and the session only. Platform: unaffected. (D-05 lists history, statements, support and identity review as things a restricted business may be allowed; for a **billing** restriction the owner's Q13 answer limits it to the above plus the suspension notice, and anything more is refused, D-13; the one added action is D-14's.)
 
 ## 4. Operation-category classification (the table other lanes use)
 
@@ -59,7 +59,7 @@ Each operation, in the API or a job, belongs to exactly one category. A lane cla
 | **S9 Platform operations** | platform staff and Super Admin routes | not affected | not affected |
 | **S10 Customer reads and writes** (when customer sign-in exists) | a customer's balances, actions | reads allowed, writes refused (`423`, "Please contact the company.") | n/a |
 | **S11a Suspension and restore notices** | reading the notice that says the business is suspended and why, and the restore notice | allowed (**in force**: it follows the owner's Q13 answer) | n/a |
-| **S11b Support, announcements, invoice documents, identity review** | opening and reading a support ticket, announcements and FAQs, reading invoice documents, reading a KYC tier and submitting an identity request | **refused until the owner answers form J1** (`docs/business/P10_OWNER_SUSPENSION_ACCESS.md`); then allowed or refused as he chooses | n/a |
+| **S11b Support, announcements, invoice documents, identity review** | opening and reading a support ticket, announcements and FAQs, reading invoice documents, reading a KYC tier and submitting an identity request | **refused** (decided, D-13, P9 plan §16.15, under the user's standing rule: the form's own suggestion) | n/a |
 
 **How lanes use it.** P11 classifies loan and investment operations and maturity jobs; P12 classifies its operations (below); P13 maps UI states to responses; P9 confirms S6. **Until this table is approved and published, no lane adds the extension**, and an unclassified operation is refused or deferred at runtime.
 
@@ -74,23 +74,23 @@ Each operation, in the API or a job, belongs to exactly one category. A lane cla
 
 | P12 operation | Category and value |
 |---|---|
-| Notification list and mark read | S11a for the suspension and restore notices, **allowed (in force)**; any other notice: S11b, refused until J1 |
+| Notification list and mark read | S11a for the suspension and restore notices, **allowed (in force)**; any other notice: S11b, refused (D-13) |
 | Delivery of a suspension notice by the relay | A job, S7, **continue**: notices about suspension and restore are exempt from deferral; a job queued before suspension is re-checked when it runs, and these continue |
-| Support: open a ticket, reply, read | S11b, **refused until the owner answers J1** |
-| Documents: upload | S4, **refused**. Signed read of its own invoices: S11b, **refused until J1** |
-| KYC: read tier; submit a request | S11b, **refused until J1** |
-| Announcements and FAQs, read | S11b, **refused until J1** |
+| Support: open a ticket, reply, read | S11b, **refused (D-13)** |
+| Documents: upload | S4, **refused**. Signed read of its own invoices: S11b, **refused (D-13)** |
+| KYC: read tier; submit a request | S11b, **refused (D-13)** |
+| Announcements and FAQs, read | S11b, **refused (D-13)** |
 | Limit calls (P12 §18) | Not a business operation; they follow the classification of the payment operation that calls them |
 | Platform-staff operations | S9, **not affected** |
 
-**S11b is NOT in force beyond the suspension notice until the owner answers form J1** (`docs/business/P10_OWNER_SUSPENSION_ACCESS.md`). It would widen the owner's Q13 answer (subscription page, amount owed, invoices, wallet details), so nothing is inferred; the narrow option is the default. The reviewer is also asked to confirm the category. Rows above that say "until J1" become allowed or refused exactly as he chooses.
+**S11b is refused (D-13).** A billing-suspended business may use, beyond the Q13 list, only the notice that says it is suspended and why (and the restore notice), plus the one action of D-14 (staff recording a cash loan repayment already received). D-13 is a decision under the user's standing rule of 7 December 2026, **not the owner's answer or signature**; form J1's answer line stays blank. The reviewer is still asked to confirm the category.
 
 ## 7. Register §15: the permit point for money, and cash repayment
 
 - **The permit point for an S5 operation is a lock, not a check.** The admission check (`assert_authority`, `is_category_blocked`) reads the restriction **without a lock** and turns a restricted business away early. An **S5 money-moving operation** additionally takes **`FOR SHARE` on the merchant's `tenancy.restriction_state` row** (category 23), after its own domain locks and before any outbox enqueue (27), reads `blocked_categories`, refuses if S5 is blocked, and **holds the share lock until commit**. `apply_restriction` and `lift_restriction` take the row `FOR NO KEY UPDATE` (the same conflict with `FOR SHARE` as `FOR UPDATE`; P5's L1). A suspension therefore **waits for that business's in-flight S5 operations**, and an S5 operation that starts after it sees the restriction. This replaces §2's "in-flight transactions complete" for S5 operations only: for every other operation it stands. Detail, cost and tests: plan rev 9 §23.17.
 - **The state row** exists from the moment the merchant exists (created with it, backfilled for existing merchants) so there is always a row to lock.
 - **Staff-recorded cash repayment while suspended** (P11's question): **allowed for a billing restriction.** Ruled by the lead on 8 December 2026 under the user's standing rule (P9 plan §16.15, D-14, on `feat/p9-paystack`): the owner had delegated it ("I go with what you recommend best", 30 November). It is **S6b** (business-side bookkeeping of money already received): audited like any repayment, naming who recorded it; no restriction lock, since no spendable share moves. Repaying from a customer's savings stays **S5** (refused), reversing a repayment stays **S4** (refused), and agents stay blocked. Other restriction types are not covered by this ruling.
-- **S11b stays refused** until the owner answers form J1; the original Q13 scope is in force.
+- **S11b is refused (D-13);** the original Q13 scope is in force, plus D-14's one action.
 
 ## 8. Register §16: named job classifications
 

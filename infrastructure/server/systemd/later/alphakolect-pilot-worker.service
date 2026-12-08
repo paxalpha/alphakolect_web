@@ -13,6 +13,8 @@ User=akpilot
 Group=akpilot
 WorkingDirectory=/opt/alphakolect-pilot/current/apps/api
 EnvironmentFile=/etc/alphakolect-pilot/worker.env
+# Refuses to start with HOST open to the network or a database behind a connection pooler.
+ExecStartPre=/opt/alphakolect-pilot/tools/node/bin/node /opt/alphakolect-pilot/current/infrastructure/server/check-env.mjs
 ExecStart=/opt/alphakolect-pilot/tools/node/bin/node dist/worker.js
 Restart=on-failure
 RestartSec=10

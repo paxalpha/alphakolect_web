@@ -37,7 +37,7 @@ Companion to `MVP_SPRINT.md`. Security rules: those of the P13 plan (`docs/archi
 | Tailwind and the legacy look (owner: keep today's look) | A small plain stylesheet | One week. The owner has not been shown anything; this is not the accepted look |
 | Chromium, Firefox, WebKit over HTTPS | Chromium on `http://localhost` | One machine without certificates. Use Chrome or Edge for the pilot |
 | Component library, accessibility checks | Plain elements with labels and roles; no automated accessibility check yet | One week |
-| Merchant second factor | Forced set-up and the code at sign-in; no optional set-up from a full session | MERCHANT_MFA.md (PR #23, whose commits this branch carries until it merges) |
+| Merchant second factor | Forced set-up, the code at sign-in, and set-up by choice after the password | MERCHANT_MFA.md (PR #23, whose commits this branch carries until it merges) |
 
 ## 4. Found about the one-machine set-up (for pilot gate G3)
 

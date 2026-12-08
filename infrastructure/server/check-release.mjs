@@ -50,8 +50,8 @@ const option = (name) => {
 };
 if (!option('--api-env')) problems.push('--api-env is required: the configuration is part of the release');
 else {
-  const { env, directPort } = readEnvironment(option('--api-env'), option('--database-env'));
-  problems.push(...environmentProblems(env, directPort));
+  const { env, databaseFilePort } = readEnvironment(option('--api-env'), option('--database-env'));
+  problems.push(...environmentProblems(env, databaseFilePort));
 }
 
 if (problems.length > 0) {

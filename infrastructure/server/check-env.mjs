@@ -6,6 +6,7 @@
 // 1. HOST must be this machine's loopback: unset, the API listens on EVERY interface.
 // 2. The database is reached DIRECTLY, never through a connection pooler. Tenant isolation was proven on direct
 //    connections only (finding P-24); a pooler that shares sessions could carry one business's context to another.
+//    PILOT_DB_PORT names the pilot database's own port, and every database address must use it.
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -40,8 +41,13 @@ function databaseProblems(name, value, directPort) {
 }
 
 /** What is wrong with this environment, as sentences; empty when nothing is. `directPort` is the database's own port. */
-export function environmentProblems(env, directPort) {
+export function environmentProblems(env, databaseFilePort) {
   const problems = [];
+  const directPort = env.PILOT_DB_PORT;
+  if (!/^\d{2,5}$/.test(directPort ?? ''))
+    problems.push("PILOT_DB_PORT must be set to the database's own port");
+  else if (databaseFilePort && directPort !== databaseFilePort)
+    problems.push('PILOT_DB_PORT differs from the one in the database file');
   if (env.NODE_ENV !== 'production') problems.push('NODE_ENV must be production');
   if (!env.HOST)
     problems.push('HOST is not set: the API would listen on every interface. Set HOST=127.0.0.1');
@@ -53,11 +59,13 @@ export function environmentProblems(env, directPort) {
   return problems;
 }
 
-/** The environment and the database's own port, from the files named. */
+/** The environment, and the database file's port to compare it with, from the files named. */
 export function readEnvironment(apiEnv, databaseEnv) {
   const env = parseEnv(readFileSync(apiEnv, 'utf8'));
-  const directPort = databaseEnv ? parseEnv(readFileSync(databaseEnv, 'utf8')).PILOT_DB_PORT : undefined;
-  return { env, directPort };
+  const databaseFilePort = databaseEnv
+    ? parseEnv(readFileSync(databaseEnv, 'utf8')).PILOT_DB_PORT
+    : undefined;
+  return { env, databaseFilePort };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -66,8 +74,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     return i > 0 ? process.argv[i + 1] : undefined;
   };
   const file = option('--env');
-  const { env, directPort } = file ? readEnvironment(file, option('--database-env')) : { env: process.env };
-  const problems = environmentProblems(env, directPort);
+  const { env, databaseFilePort } = file
+    ? readEnvironment(file, option('--database-env'))
+    : { env: process.env };
+  const problems = environmentProblems(env, databaseFilePort);
   if (problems.length > 0) {
     process.stderr.write(`FAILED: this configuration must not run.\n${problems.join('\n')}\n`);
     process.exit(1);

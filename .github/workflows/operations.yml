@@ -265,10 +265,16 @@ jobs:
           sed 's/^HOST=.*/HOST=0.0.0.0/' "$PILOT_ETC/api.env" > "$BAD"; refused "an open HOST" 'HOST is not a loopback address'
           sed 's/@127\.0\.0\.1:15436/@127.0.0.1:6432/' "$PILOT_ETC/api.env" > "$BAD"; refused "a pooler port" "pooler's port"
           sed 's/@127\.0\.0\.1:15436/@pgbouncer:15436/' "$PILOT_ETC/api.env" > "$BAD"; refused "a pooler host" 'pooler host'
+          sed 's/@127\.0\.0\.1:15436/@127.0.0.1:5433/' "$PILOT_ETC/api.env" > "$BAD"; refused "another local database" "database's own port"
           # The unit's own check before start reads the process's environment.
           node --env-file="$PILOT_ETC/api.env" infrastructure/server/check-env.mjs
           grep -v '^HOST=' "$PILOT_ETC/api.env" > "$BAD"
           if node --env-file="$BAD" infrastructure/server/check-env.mjs; then echo "::error::started without HOST"; exit 1; fi
+          # Before a start there is no database file: api.env's own PILOT_DB_PORT decides.
+          sed 's/@127\.0\.0\.1:15436/@127.0.0.1:5433/' "$PILOT_ETC/api.env" > "$BAD"
+          if node --env-file="$BAD" infrastructure/server/check-env.mjs; then echo "::error::started on another database port"; exit 1; fi
+          grep -v '^PILOT_DB_PORT=' "$PILOT_ETC/api.env" > "$BAD"
+          if node --env-file="$BAD" infrastructure/server/check-env.mjs; then echo "::error::started without PILOT_DB_PORT"; exit 1; fi
 
       - name: With payments disabled the worker ends with 78, so it is not restarted
         run: |

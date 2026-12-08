@@ -1,12 +1,24 @@
 // node --test infrastructure/server/check-env.test.mjs   (run in the Operations workflow)
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { environmentProblems } from './check-env.mjs';
 
 const PASSWORD = 'x'.repeat(8);
 const address = (host, port, query = '') =>
   `postgresql://role:${PASSWORD}@${host}:${port}/alphakolect${query}`;
-const good = { NODE_ENV: 'production', HOST: '127.0.0.1', DATABASE_URL: address('127.0.0.1', 15436) };
+const good = {
+  NODE_ENV: 'production',
+  HOST: '127.0.0.1',
+  PILOT_DB_PORT: '15436',
+  DATABASE_URL: address('127.0.0.1', 15436),
+};
 
 test('the pack as written passes', () => {
   assert.deepEqual(environmentProblems(good, '15436'), []);
@@ -43,10 +55,15 @@ test('a pooler by port, host or parameter is refused, and no password is repeate
   }
 });
 
-test("with the database file, only the database's own port is direct", () => {
+test("only the database's own port is direct, and the port must be stated", () => {
   const other = { ...good, DATABASE_URL: address('127.0.0.1', 15999) };
-  assert.deepEqual(environmentProblems(other), []);
-  assert.match(environmentProblems(other, '15436').join(), /does not use the database's own port 15436/);
+  assert.match(environmentProblems(other).join(), /does not use the database's own port 15436/);
+  for (const PILOT_DB_PORT of [undefined, '', 'none'])
+    assert.match(environmentProblems({ ...good, PILOT_DB_PORT }).join(), /PILOT_DB_PORT must be set/);
+});
+
+test("the release check refuses a port that differs from the database file's", () => {
+  assert.match(environmentProblems(good, '15437').join(), /differs from the one in the database file/);
 });
 
 test('a missing database address or a development configuration is refused', () => {
@@ -55,4 +72,44 @@ test('a missing database address or a development configuration is refused', () 
     environmentProblems({ ...good, NODE_ENV: 'development' }).join(),
     /NODE_ENV must be production/,
   );
+});
+
+const script = (name) => fileURLToPath(new URL(name, import.meta.url));
+
+/** What systemd does before a start: `node check-env.mjs`, with api.env as the environment and nothing else. */
+const preStart = (env) => spawnSync(process.execPath, [script('check-env.mjs')], { env, encoding: 'utf8' });
+
+/** The api.env the secrets generator writes beside a database.env on the pilot's port. */
+function generatedApiEnv() {
+  const folder = mkdtempSync(join(tmpdir(), 'check-env-'));
+  try {
+    const database = join(folder, 'database.env');
+    const api = join(folder, 'api.env');
+    for (const args of [
+      ['database', '--out', database],
+      ['api', '--database-env', database, '--out', api, '--public-url', 'https://pilot.example.test'],
+    ]) {
+      const made = spawnSync(process.execPath, [script('make-secrets.mjs'), ...args], { encoding: 'utf8' });
+      assert.equal(made.status, 0, made.stderr);
+    }
+    return parseEnv(readFileSync(api, 'utf8'));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+test('before a start, only the port of the pilot database is accepted', () => {
+  const env = generatedApiEnv();
+  const started = preStart(env);
+  assert.equal(started.status, 0, started.stderr);
+
+  // Another PostgreSQL on this machine, on a port that no pooler uses.
+  const elsewhere = env.DATABASE_URL.replace(':15436/', ':5433/');
+  assert.notEqual(elsewhere, env.DATABASE_URL);
+  for (const name of ['DATABASE_URL', 'WORKER_DATABASE_URL']) {
+    const refused = preStart({ ...env, [name]: elsewhere });
+    assert.equal(refused.status, 1, `${name} on port 5433 was accepted`);
+    assert.match(refused.stderr, new RegExp(`${name} does not use the database's own port 15436`));
+    assert.ok(!refused.stderr.includes(new URL(elsewhere).password), 'a password was repeated');
+  }
 });

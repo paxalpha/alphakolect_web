@@ -2016,11 +2016,13 @@ The signatures, return columns and grants of I5, I6 and I7 and the operator's li
 
 ## 32. The lead's ruling on a cash repayment while suspended (8 December 2026)
 
+**Amended by the lead, 8 December 2026, under the standing rule:** (1) **§33.1 supersedes the loan-id wording below**: the cash repayment is `POST /v1/merchant/cash-repayments`, addressed by loan number with a check digit, because suspended staff cannot look a loan up. (2) The line "Reversing a cash repayment: S4, refused" is **amended by §34**: one narrow reversal is allowed.
+
 **Allowed for a billing restriction.** Ruled by the lead under the user's standing rule (P9 plan §16.15, D-14, on `feat/p9-paystack`): the owner had delegated it ("I go with what you recommend best", 30 November). **This supersedes the strict S5 default for cash** wherever this plan states it (the S5 table of the earlier revisions and §23's "if the reviewer rules the other way").
 
 | Operation | Class now |
 |---|---|
-| `POST …/loans/{loanId}/repayments`, **cash received and recorded** (staff only) | **S6** (P10's S6b): continues while the business is suspended; **audited like any repayment**, naming who recorded it; it is the one action added to the owner's Q13 list |
+| ~~`POST …/loans/{loanId}/repayments`~~ `POST /v1/merchant/cash-repayments` (§33.1), **cash received and recorded** (staff only) | **S6** (P10's S6b): continues while the business is suspended; **audited like any repayment**, naming who recorded it; it is the one action added to the owner's Q13 list |
 | `POST …/repayments/from-savings` | **S5**: refused while suspended |
 | Reversing a cash repayment | **S4**: refused while suspended |
 | Agents | blocked, as Q13 says |

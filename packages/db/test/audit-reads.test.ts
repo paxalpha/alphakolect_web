@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The activity-record reads (P5.8; ADR-16 §3.5 "Addendum — the activity-record reads", confirmed 2026-10-19; P5 plan
 // §8.5): audit.read_merchant_events (#33) and audit.read_platform_events (#34), called as the API calls them
@@ -22,13 +23,14 @@ const hash = () => createHash('sha256').update(randomBytes(32)).digest('hex');
 const email = (tag: string) => `${tag}-${randomBytes(4).toString('hex')}@example.test`;
 const rid = () => `ar-${randomBytes(6).toString('hex')}`;
 const one = async (sql: string, params: unknown[] = []) => (await owner.query(sql, params)).rows[0];
-const session = async (identityId: string, audience: string, membershipId: string) =>
-  (
-    await app.query(
-      `SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, 3600, 43200, NULL, NULL)`,
-      [identityId, audience, membershipId, hash()],
-    )
-  ).rows[0].session_id as string;
+const session = async (identityId: string, audience: string, membershipId: string) => {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
+  const { rows } = await app.query(
+    `SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, 3600, 43200, NULL, NULL)`,
+    [identityId, audience, membershipId, hash()],
+  );
+  return rows[0].session_id as string;
+};
 
 /** A verified owner's business, with its owner's session and a staff member (no grants) with theirs. */
 async function business() {

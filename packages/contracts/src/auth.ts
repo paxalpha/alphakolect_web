@@ -24,8 +24,9 @@ export const AUTH_ERROR_CODES = [
   'UNAUTHENTICATED', // no or invalid session/token
   'INVALID_CREDENTIALS', // wrong identifier or password — identical for unknown and known accounts
   'EMAIL_VERIFICATION_REQUIRED', // only after correct credentials on an unverified account (D12)
-  'MFA_REQUIRED', // platform login needs a TOTP step (D8)
-  'MFA_ENROLLMENT_REQUIRED', // platform identity has not enrolled TOTP yet (D8)
+  'MFA_REQUIRED', // the sign-in needs a second-factor step (D8; merchant business selection)
+  'MFA_ENROLLMENT_REQUIRED', // the identity must set up TOTP first (D8; merchant owners and administrators)
+  'PASSWORD_CONFIRMATION_REQUIRED', // a full session enrols a second factor only with the password again
   'INVALID_MFA_CODE',
   'MFA_ALREADY_ENROLLED', // TOTP is already confirmed for this identity
   'MEMBERSHIP_SELECTION_REQUIRED', // correct credentials, several eligible memberships: choose one (ADR-15 T4)

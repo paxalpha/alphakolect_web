@@ -629,7 +629,8 @@ model MembershipSelectionChallenge {
 model MfaChallenge {
   id                   String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
   identityId           String    @map("identity_id") @db.Uuid
-  platformMembershipId String    @map("platform_membership_id") @db.Uuid
+  platformMembershipId String?   @map("platform_membership_id") @db.Uuid
+  merchantMembershipId String?   @map("merchant_membership_id") @db.Uuid
   tokenHash            String    @unique @map("token_hash") @db.Char(64)
   expiresAt            DateTime  @map("expires_at") @db.Timestamptz(6)
   attempts             Int       @default(0)
@@ -637,7 +638,8 @@ model MfaChallenge {
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   identity           Identity           @relation(fields: [identityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  platformMembership PlatformMembership @relation(fields: [platformMembershipId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  platformMembership PlatformMembership? @relation(fields: [platformMembershipId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  merchantMembership MerchantMembership? @relation(fields: [merchantMembershipId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("mfa_challenges")
   @@schema("identity")
@@ -765,6 +767,7 @@ model MerchantMembership {
   savingsMovementsMade SavingsMovement[]
   targetGoalsSet      TargetGoal[]
   receiptsClassified  PaymentReceipt[]     @relation("ReceiptClassifiedBy")
+  mfaChallenges       MfaChallenge[]
 
   @@unique([merchantId, id])
   @@unique([merchantId, identityId])
@@ -1108,6 +1111,8 @@ model ProviderEvent {
   outcome     String?
   processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
 
+  findings ReconciliationFinding[]
+
   @@map("provider_events")
   @@schema("payments")
 }
@@ -1120,6 +1125,9 @@ model ProviderTransaction {
   walletId       String?   @map("wallet_id") @db.Uuid
   accountNumber  String?   @map("account_number")
   amountMinor    BigInt    @map("amount_minor")
+  /// What the provider received and kept (Option B). Both null on rows made before they were kept.
+  grossAmountMinor BigInt? @map("gross_amount_minor")
+  providerFeeMinor BigInt? @map("provider_fee_minor")
   currency       String
   providerStatus String    @map("provider_status")
   matched        String
@@ -1217,7 +1225,12 @@ model ReconciliationFinding {
   resolutionNote       String?   @map("resolution_note")
   resolvedBy           String?   @map("resolved_by") @db.Uuid
   resolvedAt           DateTime? @map("resolved_at") @db.Timestamptz(6)
+  /// An event finding names its event and why (F-5).
+  providerEventId      String?   @map("provider_event_id") @db.Uuid
+  eventKey             String?   @map("event_key")
+  reason               String?
 
+  event    ProviderEvent? @relation(fields: [providerEventId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_event_fkey")
   wallet   LiveWallet? @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_wallet_fkey")
   resolver Identity?   @relation("FindingResolvedBy", fields: [resolvedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_resolved_by_fkey")
 

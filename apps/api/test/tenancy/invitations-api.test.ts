@@ -3,6 +3,7 @@ import { AUTH_COOKIES, Invitation, InvitationList } from '@alphakolect/contracts
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { createTestApp, TEST_WEB_APP_URL } from '../support/app.js';
+import { completeSecondStep } from '../support/second-factor.js';
 import { expectError, TEST_PASSWORD, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
 
 // P4.6 through the real app and database (ADR-15 T10, T11, T16; D12): an owner invites; a new person joins by
@@ -205,9 +206,12 @@ describe('a password reset is not an acceptance (T11)', () => {
     expect(reset.status).toBe(204);
 
     // One membership only (the account's own business): no selection step, and not a member of the inviter.
+    // The account is an owner, so it has a second factor: the password step, then the code.
     const signin = await login(person.email, NEW_PASSWORD);
     expect(signin.status).toBe(200);
-    expect(signin.body.session.merchantId).not.toBe(b.merchantId);
+    const second = await completeSecondStep(app, person.identityId, signin);
+    expect(second.status, JSON.stringify(second.body)).toBe(200);
+    expect(second.body.session.merchantId).not.toBe(b.merchantId);
 
     const accepted = await acceptRequest({
       token: await acceptLink(person.email),

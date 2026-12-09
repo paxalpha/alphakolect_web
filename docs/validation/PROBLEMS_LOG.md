@@ -21,6 +21,8 @@ note. Round 3 verdicts below are the final reviewer's (the user confirmed this t
 
 **P-22, maintenance duty.** A migration that gives the worker a new function must add its signature to the allowlist in `packages/db/sql/checks/worker-role.sql` in the same change, and one that removes or re-signs a function must update the list too. Otherwise the check refuses the role and `worker-role.test.ts` fails.
 
+**R2-4, closed 9 December.** The temporary CI helper `ci-open-branches.sh` is removed (#30, `e399983`). On that commit CI (run `48213407904`), Web end to end (`48213407938`) and Operations (`48213407872`) passed on the first attempt.
+
 ## P-34: kept beside P-25 (intermittent test failure, root cause UNCONFIRMED)
 
 | Field | Value |

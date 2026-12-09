@@ -118,7 +118,7 @@ The existing UI is the most valuable carried-over asset. Screens are ported **as
 | `backend/utils/doubleEntry.js` default accounts, `utils/transactionMapping.js` | Starting point for COA + posting rules (OPEN-8) | `docs/architecture/ledger-posting-rules.md` |
 | `backend/services/billingService.js` `PLAN_TIERS`, `local_edit/billingService*.js` | Pricing history & alternative designs | `docs/business/billing-notes.md` |
 | `collectionController.isFirstSaving`, cycle/counter logic | Fee/cycle semantics to test against BR-5/6 | tests in `savings` |
-| `backend/utils/transactPay.js` (payload encryption, endpoints) | TransactPay API knowledge | `apps/api/src/integrations/transactpay` (rewritten) + `docs/architecture/transactpay.md` |
+| `backend/utils/transactPay.js` (payload encryption, endpoints) | TransactPay API knowledge | `apps/api/src/integrations/payments` (built for TransactPay in P9, replaced by the Paystack adapter in P9 revision 8) |
 | `backend/swagger.js` + controller JSDoc | Endpoint catalogue for parity checking | parity checklist (§7, Phase 12) |
 | `interface/type.tsx` | Field names/labels used by UI | superseded by `packages/contracts` |
 | `nginx*.conf` variants, `ecosystem.config.js` | Record of old runtime | `docs/operations/legacy-runtime.md` |
@@ -273,7 +273,7 @@ Security track §6 runs **in parallel from now**. **P0 and P0-Q ship together as
 | **P6** | Ledger: post/reverse, projections, statements, trial balance/BS/P&L | Property tests: balanced entries, projection = Σ lines, reversal nets to zero; BR-11.1 test |
 | **P7** | Customers: onboarding, agent assignment, one enrolment, anonymisation | BR-5.1, BR-11.3 tests; agent-to-customer assignment recorded so P8 can enforce the rule moved from P5 (D1) |
 | **P8** | Savings: packages + single fee rule, cycles, cash collection, remittance approve/reject, fee postings with narrative, withdrawals (cash / to loan) | BR-5.2, 5.3, 5.5, 5.6, 6.1, 6.2, 7.1–7.4 tests; no double credit possible (test); **agents: only record collections for assigned customers — BR-3** (moved from P5, owner decision D1, 2026-10-11) |
-| **P9** | Payments: provider port, TransactPay adapter (sandbox), VA provisioning after verification, payment orders, verified event ingestion, reconciler | BR-2.3 test; replayed/forged event cannot credit (test); reconciler detects drift (test) |
+| **P9** | Payments: provider port, ~~TransactPay~~ **Paystack** adapter (P9 revision 8, 19 Nov 2026; test mode), VA provisioning after verification, payment orders, verified event ingestion, reconciler | BR-2.3 test; replayed/forged event cannot credit (test); reconciler detects drift (test) |
 | **P8b** | Live-wallet collections & repayments | BR-5.4, 8.2 tests on sandbox; **production flag off until OPEN-12** |
 | **P10** | Billing: editable versioned tiers, 90-day trial, billable-agent roll-up (15-day inactivity), invoices, charge VA→platform, suspension per audience, auto-restore | BR-1.3 (global pause flag), 10.1–10.6 tests incl. suspension behaviour per audience |
 | **P11** | Loans; investments | BR-8.1–8.3 tests; OPEN-9 decisions applied |

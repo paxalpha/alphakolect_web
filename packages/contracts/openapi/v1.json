@@ -8707,6 +8707,16 @@
               }
             }
           },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {
@@ -8770,6 +8780,16 @@
               }
             }
           },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {
@@ -8822,6 +8842,16 @@
               }
             }
           },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {
@@ -8838,7 +8868,7 @@
     "/v1/platform/payments/findings": {
       "get": {
         "operationId": "listPlatformFindings",
-        "summary": "Differences between the books and TransactPay (each page is recorded)",
+        "summary": "Differences between the books and Paystack (each page is recorded)",
         "tags": [
           "platform"
         ],
@@ -8909,6 +8939,16 @@
           },
           "403": {
             "description": "FORBIDDEN — the caller does not hold platform.payments.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
             "content": {
               "application/json": {
                 "schema": {
@@ -9000,6 +9040,16 @@
               }
             }
           },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {
@@ -9075,6 +9125,16 @@
           },
           "403": {
             "description": "FORBIDDEN — the caller does not hold platform.payments.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
             "content": {
               "application/json": {
                 "schema": {
@@ -9177,6 +9237,16 @@
               }
             }
           },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {
@@ -9190,10 +9260,10 @@
         }
       }
     },
-    "/v1/webhooks/transactpay": {
+    "/v1/webhooks/paystack": {
       "post": {
-        "operationId": "receiveTransactPayEvent",
-        "summary": "TransactPay’s notifications: stored, then confirmed with TransactPay before anything is done",
+        "operationId": "receivePaystackEvent",
+        "summary": "Paystack’s notifications: stored, then confirmed with Paystack before anything is done",
         "tags": [
           "public"
         ],
@@ -9242,6 +9312,16 @@
               }
             }
           },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "413": {
             "description": "PAYLOAD_TOO_LARGE",
             "content": {
@@ -9264,6 +9344,16 @@
                 }
               }
             },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
             "content": {
               "application/json": {
                 "schema": {
@@ -9368,6 +9458,16 @@
           },
           "409": {
             "description": "INVALID_LIFECYCLE_TRANSITION — already resolved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
             "content": {
               "application/json": {
                 "schema": {
@@ -9482,6 +9582,16 @@
           },
           "422": {
             "description": "INVALID_WALLET — not an active business wallet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PAYMENTS_UNAVAILABLE — payments are switched off on this installation",
             "content": {
               "application/json": {
                 "schema": {
@@ -13746,7 +13856,7 @@
           "createdAt"
         ],
         "additionalProperties": false,
-        "description": "The worker creates the account at TransactPay"
+        "description": "The worker creates the account at Paystack"
       },
       "LiveWallet": {
         "type": "object",
@@ -13915,7 +14025,7 @@
           "resolvedAt"
         ],
         "additionalProperties": false,
-        "description": "A difference between the books and TransactPay"
+        "description": "A difference between the books and Paystack"
       },
       "UnmatchedTransactionList": {
         "type": "object",

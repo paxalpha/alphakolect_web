@@ -19,6 +19,9 @@ const POOLER_PORTS = new Set(['6432', '6543']);
 const REDIRECTS = ['host', 'hostaddr', 'port', 'pgbouncer'];
 const DIRECT = 'the database must be reached directly, with no connection pooler';
 
+/** A TCP port, written plainly: 1 to 65535. */
+export const isPort = (value) => /^[1-9]\d{0,4}$/.test(value ?? '') && Number(value) <= 65535;
+
 function databaseProblems(name, value, directPort) {
   let url;
   try {
@@ -44,8 +47,7 @@ function databaseProblems(name, value, directPort) {
 export function environmentProblems(env, databaseFilePort) {
   const problems = [];
   const directPort = env.PILOT_DB_PORT;
-  if (!/^\d{2,5}$/.test(directPort ?? ''))
-    problems.push("PILOT_DB_PORT must be set to the database's own port");
+  if (!isPort(directPort)) problems.push("PILOT_DB_PORT must be set to the database's own port");
   else if (databaseFilePort && directPort !== databaseFilePort)
     problems.push('PILOT_DB_PORT differs from the one in the database file');
   if (env.NODE_ENV !== 'production') problems.push('NODE_ENV must be production');

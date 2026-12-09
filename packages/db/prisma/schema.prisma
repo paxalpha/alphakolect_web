@@ -1111,6 +1111,8 @@ model ProviderEvent {
   outcome     String?
   processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
 
+  findings ReconciliationFinding[]
+
   @@map("provider_events")
   @@schema("payments")
 }
@@ -1123,6 +1125,9 @@ model ProviderTransaction {
   walletId       String?   @map("wallet_id") @db.Uuid
   accountNumber  String?   @map("account_number")
   amountMinor    BigInt    @map("amount_minor")
+  /// What the provider received and kept (Option B). Both null on rows made before they were kept.
+  grossAmountMinor BigInt? @map("gross_amount_minor")
+  providerFeeMinor BigInt? @map("provider_fee_minor")
   currency       String
   providerStatus String    @map("provider_status")
   matched        String
@@ -1220,7 +1225,12 @@ model ReconciliationFinding {
   resolutionNote       String?   @map("resolution_note")
   resolvedBy           String?   @map("resolved_by") @db.Uuid
   resolvedAt           DateTime? @map("resolved_at") @db.Timestamptz(6)
+  /// An event finding names its event and why (F-5).
+  providerEventId      String?   @map("provider_event_id") @db.Uuid
+  eventKey             String?   @map("event_key")
+  reason               String?
 
+  event    ProviderEvent? @relation(fields: [providerEventId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_event_fkey")
   wallet   LiveWallet? @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_wallet_fkey")
   resolver Identity?   @relation("FindingResolvedBy", fields: [resolvedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_resolved_by_fkey")
 

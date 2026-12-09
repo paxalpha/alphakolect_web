@@ -163,7 +163,7 @@ const confirm =
   async (c: pg.Client) =>
     c
       .query(
-        `SELECT payments.record_event($1, $2, true, $3, $4, $5, 'NGN', 'successful', now(), 5) AS outcome`,
+        `SELECT payments.record_event($1, $2, true, $3, $4, $5::bigint + 10, 10, $5::bigint, 'NGN', 'successful', now(), 5) AS outcome`,
         [eventId, await tokenOf('provider_events', eventId), tx, acct, amount],
       )
       .then((r) => r.rows[0].outcome as string);

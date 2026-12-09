@@ -404,6 +404,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'audit.audit_events',
     ],
   },
+  // Option B: an event whose answer cannot be recorded, backed off with its finding (written by record_finding).
+  'payments.refuse_event': {
+    class: 'operation',
+    planned: ['18:NKU', '18:W', '+18'],
+    writes: ['payments.provider_events', 'payments.reconciliation_findings', 'audit.audit_events'],
+  },
   'payments.record_finding': {
     class: 'operation',
     planned: ['18:W', '+18'],

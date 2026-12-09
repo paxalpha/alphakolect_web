@@ -29,7 +29,7 @@ export type ResponseContract = {
   headers?: z.ZodObject;
 };
 
-export type ResponseStatus = 200 | 201 | 202 | 204 | 400 | 401 | 403 | 404 | 409 | 422 | 423 | 429;
+export type ResponseStatus = 200 | 201 | 202 | 204 | 400 | 401 | 403 | 404 | 409 | 422 | 423 | 429 | 503;
 
 /** The narrow credential of a `capability` endpoint — something other than a session (P5 plan §5). */
 export const CAPABILITIES = [

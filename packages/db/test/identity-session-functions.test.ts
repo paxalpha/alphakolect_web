@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, inTenantTx, SQLSTATE } from './support/db.js';
 import { FIXTURE } from './support/fixtures.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // P3 session functions (§3.2, ADR-14 D5, D6, D8), called as alphakolect_app with refresh-token HASHES only.
 
@@ -33,6 +34,9 @@ async function createSession(
   }> = {},
 ) {
   const refresh = hash();
+  if ((args.audience ?? 'merchant') === 'merchant' && (args.scope ?? 'full') === 'full') {
+    await giveSecondFactor(args.identity ?? A.ownerIdentityId);
+  }
   const { rows } = await app.query(
     `SELECT * FROM identity.create_session($1, $2, $3, $4, $5, $6, $7, '127.0.0.1', 'vitest')`,
     [

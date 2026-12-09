@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // P4.1 merchant lifecycle (ADR-15 T5, T6, T9), called as the API calls it: as alphakolect_app. Every test uses
 // fresh merchants (signup + verification), never the shared A/B fixtures, so a deactivation cannot leak into other
@@ -62,6 +63,7 @@ async function newMerchant({ verified = true } = {}) {
 
 /** A live session; returns its id and its current refresh-token hash. */
 async function openSession(identity: string, audience: string, membership: string, scope = 'full') {
+  if (audience === 'merchant' && scope === 'full') await giveSecondFactor(identity);
   const refresh = hash();
   const [idle, absolute] = audience === 'platform' ? PLATFORM_LIFETIME : MERCHANT_LIFETIME;
   const lifetime = scope === 'mfa_enrollment' ? [900, 900] : [idle, absolute];

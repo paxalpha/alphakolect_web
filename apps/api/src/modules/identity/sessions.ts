@@ -48,6 +48,13 @@ const invalidCredentials = () =>
 export const invalidRefresh = () =>
   new AppError(401, 'INVALID_OR_EXPIRED_TOKEN', 'Your session has ended. Please sign in again.');
 
+/** The chosen business needs the second step: the route sets the challenge cookie and answers 403 (D8). */
+export class SecondFactorRequired extends AppError {
+  constructor(readonly challengeToken: string) {
+    super(403, 'MFA_REQUIRED', 'Enter your authentication code to continue');
+  }
+}
+
 export const toSession = (v: ValidSession): Session => ({
   identityId: v.identity_id,
   audience: v.audience,
@@ -166,23 +173,37 @@ export class SessionService {
       return { kind: 'mfa_challenge', status: 'mfa_required', challengeToken: challenge.raw };
     }
 
-    const enrolmentOnly = input.audience === 'platform';
-    const status = enrolmentOnly ? 'mfa_enrollment_required' : 'authenticated';
-    const issued = await db.transaction(async (tx) => {
-      const started = await this.startSession(
+    // Merchant (web): the database decides — a challenge, an enrolment-only session or a full one — and that decision,
+    // what it writes and the event commit together. Platform without a factor enrols; agents and customers are as before.
+    const challenge = newOpaqueToken();
+    const outcome = await db.transaction(async (tx) => {
+      const repo = identity.within(tx);
+      const step =
+        input.audience === 'merchant'
+          ? await repo.beginMerchantSecondFactor(candidate.identity_id, membershipId, challenge.hash)
+          : input.audience === 'platform'
+            ? 'enrol'
+            : 'none';
+      if (step === 'challenge') {
+        await audit.mutateAudited(tx, succeeded('mfa_required', null));
+        return null;
+      }
+      const status = step === 'enrol' ? ('mfa_enrollment_required' as const) : ('authenticated' as const);
+      const issued = await this.startSession(
         {
           identityId: candidate.identity_id,
           audience: input.audience,
           membershipId,
-          scope: enrolmentOnly ? 'mfa_enrollment' : 'full',
+          scope: step === 'enrol' ? 'mfa_enrollment' : 'full',
           ctx,
         },
-        identity.within(tx),
+        repo,
       );
-      await audit.mutateAudited(tx, succeeded(status, started.session.merchantId));
-      return started;
+      await audit.mutateAudited(tx, succeeded(status, issued.session.merchantId));
+      return { status, issued };
     });
-    return { kind: 'session', status, issued };
+    if (!outcome) return { kind: 'mfa_challenge', status: 'mfa_required', challengeToken: challenge.raw };
+    return { kind: 'session', ...outcome };
   }
 
   /**
@@ -199,34 +220,47 @@ export class SessionService {
   ): Promise<IssuedSession> {
     const { db, identity, audit } = this.deps;
     const request = { ip: ctx.ip, userAgent: ctx.userAgent, requestId: ctx.requestId };
-    // #4: the challenge's consumption, the session and the event commit together.
+    const secondFactor = newOpaqueToken();
+    // #4: the challenge's consumption, the session (or the second-factor challenge) and the event commit together.
     const result = challengeHash
       ? await db.transaction(async (tx) => {
           const repo = identity.within(tx);
           const taken = await repo.takeSelection(challengeHash, selectionId);
-          if (!taken || taken.audience !== audience) return { taken, issued: null };
-          const issued = await this.startSession(
-            {
-              identityId: taken.identity_id,
-              audience,
-              membershipId: taken.membership_id,
-              scope: 'full',
-              ctx,
-            },
-            repo,
-          );
+          if (!taken || taken.audience !== audience) return { taken, issued: null, challenged: false };
+          const step =
+            audience === 'merchant'
+              ? await repo.beginMerchantSecondFactor(
+                  taken.identity_id,
+                  taken.membership_id,
+                  secondFactor.hash,
+                )
+              : 'none';
+          const issued =
+            step === 'challenge'
+              ? null
+              : await this.startSession(
+                  {
+                    identityId: taken.identity_id,
+                    audience,
+                    membershipId: taken.membership_id,
+                    scope: step === 'enrol' ? 'mfa_enrollment' : 'full',
+                    ctx,
+                  },
+                  repo,
+                );
           await audit.mutateAudited(tx, {
             action: 'auth.login_select',
             outcome: 'success',
-            merchantId: issued.session.merchantId,
+            merchantId: issued?.session.merchantId ?? null,
             actorIdentityId: taken.identity_id,
             actorAudience: audience,
             actorMembershipId: taken.membership_id,
             ...request,
           });
-          return { taken, issued };
+          return { taken, issued, challenged: step === 'challenge' };
         })
-      : { taken: null, issued: null };
+      : { taken: null, issued: null, challenged: false };
+    if (result.challenged) throw new SecondFactorRequired(secondFactor.raw);
     if (!result.issued) {
       await audit.recordBestEffort({
         action: 'auth.login_select',

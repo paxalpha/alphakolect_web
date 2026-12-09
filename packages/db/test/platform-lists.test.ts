@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The platform team's view of the businesses (P5.7; P5 plan §10 P5.7; §7.2 rows #35, #36 and the read-consistency
 // guarantees, R25; §8.1; §8.2a rule 7): tenancy.platform_list_merchants and tenancy.platform_list_merchant_members,
@@ -74,6 +75,7 @@ async function merchantOwnerSession() {
   const membershipId = (
     await one(`SELECT id FROM tenancy.merchant_memberships WHERE identity_id = $1`, [s.identity_id])
   ).id as string;
+  await giveSecondFactor(s.identity_id);
   const {
     rows: [m],
   } = await app.query(

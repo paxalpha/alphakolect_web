@@ -8,6 +8,7 @@ import { randomBytes, generateKeyPairSync } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { isPort } from './check-env.mjs';
 
 const PASSWORDS = [
   'POSTGRES_PASSWORD',
@@ -61,7 +62,7 @@ const [kind, ...rest] = process.argv.slice(2);
 const found = options(rest);
 if (!found.out) fail('--out <file> is required');
 const dbPort = found['db-port'] ?? '15436';
-if (!/^\d{2,5}$/.test(dbPort)) fail('--db-port must be a port number');
+if (!isPort(dbPort)) fail('--db-port must be a port number, 1 to 65535');
 
 if (kind === 'database') {
   const values = { ...Object.fromEntries(PASSWORDS.map((name) => [name, secret()])), PILOT_DB_PORT: dbPort };
@@ -77,7 +78,7 @@ if (kind === 'database') {
       .map((m) => [m[1], m[2]]),
   );
   if (!database.DB_APP_PASSWORD) fail('the database file has no DB_APP_PASSWORD');
-  if (!/^\d{2,5}$/.test(database.PILOT_DB_PORT ?? '')) fail('the database file has no PILOT_DB_PORT');
+  if (!isPort(database.PILOT_DB_PORT)) fail('the database file has no PILOT_DB_PORT between 1 and 65535');
   let origin;
   try {
     origin = new URL(found['public-url']);

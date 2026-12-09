@@ -1,4 +1,4 @@
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 import { z } from 'zod';
 
 // All configuration comes from the environment and is validated at startup (TARGET_ARCHITECTURE §22).
@@ -129,9 +129,23 @@ function hasRealTopLevelDomain(domain: string): boolean {
   return /^[a-z]{2,}$/.test(ending) && !RESERVED_TOP_LEVEL_DOMAINS.has(ending);
 }
 
+const LOOPBACK = new BlockList();
+LOOPBACK.addSubnet('127.0.0.0', 8, 'ipv4');
+LOOPBACK.addAddress('::1', 'ipv6');
+const isLoopback = (host: string): boolean => {
+  if (host === 'localhost') return true;
+  const family = isIP(host);
+  return family !== 0 && LOOPBACK.check(host, family === 4 ? 'ipv4' : 'ipv6');
+};
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  // The address the API listens on. Production requires a loopback address; elsewhere unset means every interface.
+  HOST: z
+    .string()
+    .refine((v) => v === 'localhost' || isIP(v) !== 0, 'must be an IP address or "localhost"')
+    .optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   // Required now so every environment is wired to its own database before P1 lands.
   DATABASE_URL: postgresUrl,
@@ -169,7 +183,9 @@ const EnvSchema = z.object({
   // How often the worker runs its passes and reconciles, in seconds. The defaults are for running; a test sets them small.
   WORKER_PASS_SECONDS: z.coerce.number().int().min(1).max(3600).default(30),
   WORKER_RECONCILE_SECONDS: z.coerce.number().int().min(1).max(86_400).default(900),
-  PAYMENT_PROVIDER: z.enum(['fake', 'paystack']).default('fake'),
+  // 'disabled' is payments switched off: no provider exists, every payment route answers unavailable, and the worker does
+  // not start.
+  PAYMENT_PROVIDER: z.enum(['fake', 'paystack', 'disabled']).default('fake'),
   PAYSTACK_SECRET_KEY: z
     .string()
     .regex(/^sk_(test|live)_[A-Za-z0-9]{8,}$/, 'must be a Paystack secret key (sk_test_… or sk_live_…)')
@@ -239,17 +255,26 @@ const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
     ctx.addIssue({
       code: 'custom',
       path: ['PAYMENT_PROVIDER'],
-      message: 'must be paystack in production',
+      message: 'must be paystack or disabled in production',
     });
   for (const name of Object.keys(LOCAL_DEFAULTS) as Array<keyof typeof LOCAL_DEFAULTS>) {
     if (e[name] === undefined)
       ctx.addIssue({ code: 'custom', path: [name], message: 'is required in production' });
   }
+  // R1-15: fail closed. Only a proxy on this host reaches a production API, whatever starts it.
+  if (e.HOST === undefined || !isLoopback(e.HOST))
+    ctx.addIssue({
+      code: 'custom',
+      path: ['HOST'],
+      message: 'must be a loopback address (127.0.0.0/8, ::1 or localhost) in production',
+    });
 });
 
 export type Config = Readonly<{
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
+  /** The address to listen on; undefined (never in production) listens on every interface. */
+  host: string | undefined;
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
   databaseUrl: string;
   workerDatabaseUrl: string | undefined;
@@ -262,7 +287,7 @@ export type Config = Readonly<{
   /** Origin of the web app, for links in emails. */
   webAppUrl: string;
   payments: Readonly<{
-    provider: 'fake' | 'paystack';
+    provider: 'fake' | 'paystack' | 'disabled';
     paystack?: Readonly<{
       secretKey: string;
       webhookSigningSecret?: string;
@@ -319,6 +344,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
+    host: e.HOST,
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.DATABASE_URL,
     workerDatabaseUrl: e.WORKER_DATABASE_URL,

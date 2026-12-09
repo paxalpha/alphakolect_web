@@ -31,6 +31,50 @@ const problemsOf = (env: Record<string, string | undefined>) => {
 };
 
 describe('loadConfig', () => {
+  const production = () => ({
+    ...valid,
+    NODE_ENV: 'production',
+    HOST: '127.0.0.1',
+    SMTP_URL: 'smtp://127.0.0.1:1025',
+    MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
+    WEB_APP_URL: 'https://app.example.test',
+  });
+
+  it('payments can be switched off in production, with no provider keys; the fake stays refused', () => {
+    const off = loadConfig({ ...production(), PAYMENT_PROVIDER: 'disabled' });
+    expect(off.payments).toEqual({ provider: 'disabled' });
+    expect(problemsOf({ ...production(), PAYMENT_PROVIDER: 'fake' }).problems).toEqual([
+      'PAYMENT_PROVIDER must be paystack or disabled in production',
+    ]);
+    // Nothing is assumed: leaving the setting out is still the fake, and still refused.
+    expect(problemsOf(production()).problems).toEqual([
+      'PAYMENT_PROVIDER must be paystack or disabled in production',
+    ]);
+  });
+
+  it('listens on every interface unless HOST names an address; a name that is no address is refused', () => {
+    expect(loadConfig(valid).host).toBeUndefined();
+    for (const host of ['127.0.0.1', '::1', '0.0.0.0', 'localhost'])
+      expect(loadConfig({ ...valid, HOST: host }).host).toBe(host);
+    for (const host of ['', 'example.test', '127.0.0.1:4000', 'http://127.0.0.1']) {
+      const { problems, message } = problemsOf({ ...valid, HOST: host });
+      expect(problems).toEqual(['HOST must be an IP address or "localhost"']);
+      if (host) expect(message).not.toContain(host);
+    }
+  });
+
+  it('R1-15: production refuses to load unless HOST is a loopback address, so nothing listens on every interface', () => {
+    const off = () => ({ ...production(), PAYMENT_PROVIDER: 'disabled' });
+    const refusal = 'HOST must be a loopback address (127.0.0.0/8, ::1 or localhost) in production';
+    for (const host of [undefined, '0.0.0.0', '::', '10.0.0.5', '128.0.0.1', 'fd00::1']) {
+      const { problems, message } = problemsOf({ ...off(), HOST: host });
+      expect(problems, String(host)).toEqual([refusal]);
+      if (host && host !== '::') expect(message).not.toContain(host);
+    }
+    for (const host of ['127.0.0.1', '127.200.3.4', '::1', 'localhost'])
+      expect(loadConfig({ ...off(), HOST: host }).host).toBe(host);
+  });
+
   it('applies safe defaults for non-secret settings', () => {
     const config = loadConfig(valid);
     expect(config).toMatchObject({ nodeEnv: 'development', port: 4000, logLevel: 'info' });
@@ -109,11 +153,14 @@ describe('loadConfig', () => {
     const live = {
       ...valid,
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SMTP_URL: 'smtp://mail.example.test:25',
       MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
       WEB_APP_URL: 'https://app.example.test',
     };
-    expect(problemsOf(live).problems).toEqual(['PAYMENT_PROVIDER must be paystack in production']);
+    expect(problemsOf(live).problems).toEqual([
+      'PAYMENT_PROVIDER must be paystack or disabled in production',
+    ]);
     const config = loadConfig({
       ...live,
       PAYMENT_PROVIDER: 'paystack',
@@ -226,6 +273,7 @@ describe('loadConfig', () => {
     const production = {
       ...paystack,
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SMTP_URL: 'smtp://mail.example.test:25',
       MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
       WEB_APP_URL: 'https://app.example.test',
@@ -252,6 +300,7 @@ describe('loadConfig', () => {
     const production = problemsOf({
       ...paystack,
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SMTP_URL: 'smtp://mail.example.test:25',
       MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
       WEB_APP_URL: 'https://app.example.test',
@@ -282,6 +331,7 @@ describe('loadConfig', () => {
     const production = {
       ...valid,
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SMTP_URL: 'smtp://mail.example.test:25',
       MAIL_FROM: 'AlphaKolect <no-reply@example.test>',
       WEB_APP_URL: 'https://app.example.test',
@@ -311,14 +361,16 @@ describe('loadConfig', () => {
 
   it('requires the email settings and the web app URL in production', () => {
     expect(problemsOf({ ...valid, NODE_ENV: 'production' }).problems).toEqual([
-      'PAYMENT_PROVIDER must be paystack in production',
+      'PAYMENT_PROVIDER must be paystack or disabled in production',
       'SMTP_URL is required in production',
       'MAIL_FROM is required in production',
       'WEB_APP_URL is required in production',
+      'HOST must be a loopback address (127.0.0.0/8, ::1 or localhost) in production',
     ]);
     const config = loadConfig({
       ...valid,
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SMTP_URL: 'smtps://mailer:pw@smtp.example.com:465', // gitleaks:allow
       MAIL_FROM: 'AlphaKolect <no-reply@alphakolect.com>',
       WEB_APP_URL: 'https://app.alphakolect.com/',

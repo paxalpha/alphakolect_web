@@ -321,3 +321,22 @@ way to settle the mechanism.
 | Enough | **At least 50 qualifying runs with no failure.** If the rate were unchanged at 6 in 100, 50 clean runs in a row would happen about 1 time in 22; 75 clean runs about 1 time in 100. Fewer than 50 is reported as a count, not as closure |
 | Record | The date, the number of qualifying runs, the branches they came from, and the failures, in this log; P-25 is then put to the independent reviewer |
 
+### P-25: the clean-run count (started 9 December 2026)
+
+**Start.** PR #24 was merged into `main` on 9 December 2026 at 04:37 UTC as `bc6d2f96b94083497c33be42c5c5f44946b6b829`. The push runs on that exact commit all passed on the first attempt: CI `48229931138`, Web end to end `48229931128` and Operations `48229931134`. I read the CI run's log: `transaction-classes.test.ts` 16 of 16, `lock-analysis-concurrent-ddl.test.ts` 2 of 2, API 2244 passed and 3 skipped.
+
+**Threshold.** It is the one written above, not a new one: **at least 50 qualifying runs with no failure**. Fewer than 50 is reported as a count, not as closure. P-25 is then put to the independent reviewer, who closes it.
+
+**What is counted and how it is recorded.**
+
+- Every qualifying run (definition in the table above) is listed below with its commit, date and result. A run is not left off because it passed or because it failed.
+- A failure at `lock-analysis` is never ignored. It is added at once with its run, head and excerpt, and it is investigated: the function it names tests the classification of the cause.
+- **What a failure does to the count.** The rule of 7 December says the count restarts. This section leaves that rule as it was. The list keeps every earlier run and every failure either way, so nothing is lost by a restart. The lead's message of 9 December says failures are "never reset or ignored"; if that means the count must not restart, the lead and the project lead have to change the rule, and P14 has not.
+- Closure is not decided here: it needs the count above, the check of the lock-order guard, and the independent reviewer.
+
+**Count: 1 of 50.** Runs read so far (a run on another branch is added when it is read; none has been read yet):
+
+| # | Date (UTC) | Run | Commit | Branch | Result |
+|---|---|---|---|---|---|
+| 1 | 2026-12-09 04:37 | CI `48229931138` | `bc6d2f9` | `main` (push) | passed, first attempt; reached the API tests |
+

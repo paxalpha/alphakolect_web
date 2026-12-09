@@ -9,14 +9,22 @@ import { Timestamp } from './merchant.js';
 //   /v1/platform/payments, /v1/platform/wallet — AlphaKolect's team: every wallet, money we have no record of (Q4),
 //     differences found by reconciliation (Q5), and the Platform Live wallet (Q6). Each page of a platform list is
 //     recorded in the activity record.
-//   /v1/webhooks/transactpay — TransactPay's notifications: stored, answered, and acted on only after the worker has
-//     confirmed the transaction with TransactPay. Nothing in a notification is trusted.
+//   /v1/webhooks/paystack — Paystack's notifications: stored, answered, and acted on only after the worker has
+//     confirmed the transaction with Paystack. A notification whose signature does not check is refused and not stored; a genuine one is still only a lead.
 
 const error = (description: string) => ({ description, schema: ErrorResponse });
 const rateLimited = {
   ...error('RATE_LIMITED'),
   headers: z.object({ 'retry-after': z.string().meta({ description: 'Seconds to wait' }) }),
 };
+
+/** The payments error codes (§17 envelope `error.code`). */
+export const PAYMENTS_UNAVAILABLE = 'PAYMENTS_UNAVAILABLE';
+export const PAYMENT_ERROR_CODES = [PAYMENTS_UNAVAILABLE] as const;
+export type PaymentErrorCode = (typeof PAYMENT_ERROR_CODES)[number];
+
+/** Every payment operation can answer this: payments are switched off on the installation (nothing was done). */
+const paymentsUnavailable = error('PAYMENTS_UNAVAILABLE — payments are switched off on this installation');
 
 export const LiveWallet = z
   .object({
@@ -96,7 +104,7 @@ export const UnmatchedTransaction = z
     accountNumber: z.string().nullable(),
     amount: Money,
     providerStatus: z.enum(['successful', 'failed', 'reversed']),
-    /** 'unmatched': nobody's books hold it. 'review': TransactPay later said something that contradicts the record. */
+    /** 'unmatched': nobody's books hold it. 'review': Paystack later said something that contradicts the record. */
     matched: z.enum(['unmatched', 'review']),
     merchantId: Id.nullable(),
     occurredAt: Timestamp.nullable(),
@@ -147,7 +155,7 @@ export const ReconciliationFinding = z
     resolutionNote: z.string().nullable(),
     resolvedAt: Timestamp.nullable(),
   })
-  .meta({ id: 'ReconciliationFinding', description: 'A difference between the books and TransactPay' });
+  .meta({ id: 'ReconciliationFinding', description: 'A difference between the books and Paystack' });
 export type ReconciliationFinding = z.infer<typeof ReconciliationFinding>;
 export const ReconciliationFindingList = z
   .object({ items: z.array(ReconciliationFinding), nextCursor: z.string().nullable() })
@@ -176,7 +184,7 @@ export const PlatformWalletRequested = z
     status: z.enum(['provisioning', 'active', 'failed', 'closed']),
     createdAt: Timestamp,
   })
-  .meta({ id: 'PlatformWalletRequested', description: 'The worker creates the account at TransactPay' });
+  .meta({ id: 'PlatformWalletRequested', description: 'The worker creates the account at Paystack' });
 export type PlatformWalletRequested = z.infer<typeof PlatformWalletRequested>;
 
 const merchantPermission = (permission: 'merchant.wallet.read' | 'merchant.wallet.classify') =>
@@ -200,7 +208,11 @@ export const getMerchantWallet = defineEndpoint({
   audience: 'merchant',
   security: ['cookieSession'],
   summary: 'The business’s Live wallet: its account number, balance and the money still to classify',
-  responses: { 200: { description: 'The wallet', schema: LiveWallet }, ...forbidden('merchant.wallet.read') },
+  responses: {
+    503: paymentsUnavailable,
+    200: { description: 'The wallet', schema: LiveWallet },
+    ...forbidden('merchant.wallet.read'),
+  },
 });
 
 export const listWalletReceipts = defineEndpoint({
@@ -213,6 +225,7 @@ export const listWalletReceipts = defineEndpoint({
   summary: 'The money received in the Live wallet',
   request: { query: WalletReceiptQuery },
   responses: {
+    503: paymentsUnavailable,
     200: { description: 'One page of receipts', schema: WalletReceiptList },
     400: error('VALIDATION_ERROR; INVALID_CURSOR'),
     ...forbidden('merchant.wallet.read'),
@@ -229,6 +242,7 @@ export const classifyWalletReceipt = defineEndpoint({
   summary: 'Record what money received was for (moved from "to classify" to the account chosen)',
   request: { params: z.object({ receiptId: Id }), body: ClassifyReceiptRequest },
   responses: {
+    503: paymentsUnavailable,
     200: { description: 'The receipt', schema: WalletReceipt },
     400: error('VALIDATION_ERROR'),
     ...forbidden('merchant.wallet.classify'),
@@ -247,7 +261,11 @@ export const listPlatformWallets = defineEndpoint({
   security: ['cookieSession'],
   summary: 'Every Live wallet, newest first (each page is recorded in the activity record)',
   request: { query: PageQuery },
-  responses: { 200: { description: 'One page of wallets', schema: PlatformWalletList }, ...pageRefused },
+  responses: {
+    503: paymentsUnavailable,
+    200: { description: 'One page of wallets', schema: PlatformWalletList },
+    ...pageRefused,
+  },
 });
 
 export const listPlatformUnmatched = defineEndpoint({
@@ -259,7 +277,11 @@ export const listPlatformUnmatched = defineEndpoint({
   security: ['cookieSession'],
   summary: 'Money we have no record of, and transactions under review (each page is recorded)',
   request: { query: PageQuery },
-  responses: { 200: { description: 'One page', schema: UnmatchedTransactionList }, ...pageRefused },
+  responses: {
+    503: paymentsUnavailable,
+    200: { description: 'One page', schema: UnmatchedTransactionList },
+    ...pageRefused,
+  },
 });
 
 export const listPlatformFindings = defineEndpoint({
@@ -269,9 +291,13 @@ export const listPlatformFindings = defineEndpoint({
   authorization: platformPermission('platform.payments.read'),
   audience: 'platform',
   security: ['cookieSession'],
-  summary: 'Differences between the books and TransactPay (each page is recorded)',
+  summary: 'Differences between the books and Paystack (each page is recorded)',
   request: { query: FindingListQuery },
-  responses: { 200: { description: 'One page', schema: ReconciliationFindingList }, ...pageRefused },
+  responses: {
+    503: paymentsUnavailable,
+    200: { description: 'One page', schema: ReconciliationFindingList },
+    ...pageRefused,
+  },
 });
 
 export const resolveUnmatchedTransaction = defineEndpoint({
@@ -284,6 +310,7 @@ export const resolveUnmatchedTransaction = defineEndpoint({
   summary: 'Credit money we had no record of to a business, or note that it was returned or dismissed',
   request: { params: z.object({ transactionId: Id }), body: ResolveUnmatchedRequest },
   responses: {
+    503: paymentsUnavailable,
     200: { description: 'Resolved', schema: ResolvedTransaction },
     400: error('VALIDATION_ERROR'),
     ...forbidden('platform.payments.resolve'),
@@ -303,6 +330,7 @@ export const resolveReconciliationFinding = defineEndpoint({
   summary: 'Close a difference that has been understood, with a note',
   request: { params: z.object({ findingId: Id }), body: ResolveFindingRequest },
   responses: {
+    503: paymentsUnavailable,
     200: { description: 'Resolved', schema: ResolvedFinding },
     400: error('VALIDATION_ERROR'),
     ...forbidden('platform.payments.resolve'),
@@ -320,23 +348,26 @@ export const createPlatformWallet = defineEndpoint({
   security: ['cookieSession'],
   summary: 'Request AlphaKolect’s Platform Live wallet, once (the super admin only)',
   responses: {
+    503: paymentsUnavailable,
     201: { description: 'Requested', schema: PlatformWalletRequested },
     ...forbidden('platform.wallet.create'),
     409: error('ALREADY_EXISTS'),
   },
 });
 
-export const receiveTransactPayEvent = defineEndpoint({
-  id: 'receiveTransactPayEvent',
+export const receivePaystackEvent = defineEndpoint({
+  id: 'receivePaystackEvent',
   method: 'post',
-  path: '/v1/webhooks/transactpay',
+  path: '/v1/webhooks/paystack',
   authorization: { class: 'public' },
   audience: 'public',
-  summary: 'TransactPay’s notifications: stored, then confirmed with TransactPay before anything is done',
+  summary: 'Paystack’s notifications: stored, then confirmed with Paystack before anything is done',
   request: { body: z.looseObject({}).meta({ id: 'ProviderEventBody' }) },
   responses: {
+    503: paymentsUnavailable,
     200: { description: 'Stored', schema: z.object({ received: z.literal(true) }) },
     400: error('VALIDATION_ERROR'),
+    401: error('UNAUTHENTICATED'),
     413: error('PAYLOAD_TOO_LARGE'),
     429: rateLimited,
   },

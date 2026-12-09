@@ -89,9 +89,9 @@ const EXPECTED: Record<string, Grantee[]> = {
   // payments — P9: the worker's functions are the worker's alone (P9-R1: they trust their caller for what a provider
   // confirmed); the API has the webhook's store and the session reads. The order's creation and the template lookup are
   // called by definer functions and tests only (Q2), and customer wallets are requested by no running process (OPEN-12).
-  'payments.claim_events(integer, integer)': WORKER,
-  'payments.claim_orders(integer, integer)': WORKER,
-  'payments.claim_wallets(integer, integer)': WORKER,
+  'payments.claim_events(integer, integer, text)': WORKER,
+  'payments.claim_orders(integer, integer, text)': WORKER,
+  'payments.claim_wallets(integer, integer, text)': WORKER,
   'payments.classify_receipt(uuid, uuid, uuid, text, text, text, text)': APP,
   'payments.create_order(uuid, uuid, jsonb, bigint, text, text, uuid, text, jsonb)': OWNER_ONLY,
   'payments.list_receipts(uuid, boolean, integer, timestamp with time zone, uuid)': APP,
@@ -101,9 +101,10 @@ const EXPECTED: Record<string, Grantee[]> = {
   'payments.platform_list_unmatched(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
   'payments.platform_list_wallets(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
   'payments.reconcile_wallets()': WORKER,
-  'payments.record_event(uuid, uuid, boolean, text, text, bigint, text, text, timestamp with time zone, integer)':
+  'payments.record_event(uuid, uuid, boolean, text, text, bigint, bigint, bigint, text, text, timestamp with time zone, integer)':
     WORKER,
-  'payments.record_finding(text, uuid, bigint, bigint)': WORKER,
+  'payments.record_finding(text, uuid, bigint, bigint, uuid, text)': WORKER,
+  'payments.refuse_event(uuid, uuid, text)': WORKER,
   'payments.record_order(uuid, uuid, text, text, text, text)': WORKER,
   'payments.record_wallet_created(uuid, uuid, text, text, text, text)': WORKER,
   'payments.record_wallet_failed(uuid, uuid, text, integer)': WORKER,

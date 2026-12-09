@@ -8,7 +8,7 @@ import {
   type VaOwner,
   type VaRef,
 } from '../../integrations/payments/provider.js';
-import type { Db } from '../../platform/db.js';
+import type { Db, Queryable } from '../../platform/db.js';
 import { ngn } from '../../platform/money.js';
 
 // The payments worker's tasks (P9 §3; TA-8, TA-11). Each claims one row in a short transaction, calls the provider with
@@ -34,6 +34,49 @@ const EVENT_STUCK_ATTEMPTS = 8;
 const errorText = (err: unknown) =>
   err instanceof ProviderError ? `${err.code}: ${err.message}` : 'Unexpected error';
 
+type ClaimedEvent = { id: string; lease_token: string };
+
+/**
+ * Records what the provider said of one event, or that it said nothing usable (`unavailable`). The books are to credit
+ * the payment less the fee the provider stated: a provisional policy (how the fee is collected and who bears it are not
+ * confirmed, plan Option B), so the gross and the fee are recorded beside the credit, as stated.
+ */
+async function recordEvent(
+  tx: Queryable,
+  event: ClaimedEvent,
+  money: ProviderTransaction | null,
+  unavailable: boolean,
+): Promise<string> {
+  const [row] = await tx.query<{ outcome: string }>(
+    `SELECT payments.record_event($1, $2, $3, $4, $5, $6::bigint, $7::bigint, $8::bigint, $9, $10, $11, $12) AS outcome`,
+    [
+      event.id,
+      event.lease_token,
+      unavailable || money !== null,
+      money?.providerTxId ?? null,
+      money?.toAccountNumber ?? null,
+      money?.amount.amountMinor.toString() ?? null,
+      money?.feeMinor.toString() ?? null,
+      money ? (money.amount.amountMinor - money.feeMinor).toString() : null,
+      money?.amount.currency ?? null,
+      unavailable ? 'pending' : (money?.status ?? null),
+      money?.createdAt ?? null,
+      EVENT_MAX_ATTEMPTS,
+    ],
+  );
+  return row!.outcome;
+}
+
+/** An event whose answer cannot be recorded: it stays pending and backs off, and its own finding names the rule. */
+async function refuseEvent(tx: Queryable, event: ClaimedEvent, reason: string): Promise<void> {
+  await tx.query(`SELECT payments.refuse_event($1, $2, $3)`, [event.id, event.lease_token, reason]);
+}
+
+/** The one open finding of an event, naming it: seen again, it is refreshed, never doubled (the amounts are a marker). */
+async function eventFinding(tx: Queryable, eventId: string, reason: string): Promise<void> {
+  await tx.query(`SELECT payments.record_finding('event', NULL, 1, 0, $1, $2)`, [eventId, reason]);
+}
+
 export type PaymentsWorkerDeps = {
   db: Db;
   provider: PaymentProvider;
@@ -46,23 +89,34 @@ export class PaymentsWorker {
 
   constructor(private readonly deps: PaymentsWorkerDeps) {
     this.leaseMs = (deps.leaseSeconds ?? LEASE_SECONDS) * 1000;
-    // A lookup, the creation and the lookup after it all end inside the lease, with a tenth of it to spare.
-    if (3 * deps.provider.requestTimeoutMs >= this.leaseMs * 0.9)
+    // A lookup, the creation (up to three calls: customer lookup, customer, account) and the lookup after it all end
+    // inside the lease, with a tenth of it to spare.
+    if (5 * deps.provider.requestTimeoutMs >= this.leaseMs * 0.9)
       throw new Error('The worker’s lease must outlast the provider’s timeouts');
   }
 
-  /** Whether a call started now ends, at its timeout, inside a lease asked for at `claimedAt`. */
-  private inLease(claimedAt: number): boolean {
+  /** Whether `calls` calls in a row, started now, end at their timeouts inside a lease asked for at `claimedAt`. */
+  private inLease(claimedAt: number, calls = 1): boolean {
     const elapsed = performance.now() - claimedAt;
-    return elapsed + this.deps.provider.requestTimeoutMs < this.leaseMs * 0.9;
+    return elapsed + calls * this.deps.provider.requestTimeoutMs < this.leaseMs * 0.9;
   }
 
   /** Request a wallet for each business whose email is confirmed (BR-2.3), then create those due. */
   async provisionWallets(): Promise<void> {
-    const { db, provider, logger } = this.deps;
+    const { db, provider } = this.deps;
+    // Switched off (the provider's own rules for who may be given an account are not met yet): nothing is requested, so
+    // nothing waits claimed or counts attempts; switching on picks every business up.
+    if (!provider.capabilities.createWallets) return;
     await db.transaction(async (tx) => {
       await tx.query(`SELECT payments.request_wallets($1)`, [provider.name]);
     });
+    await this.createWallets();
+  }
+
+  /** Create the wallets already requested and due: the second half of provisionWallets. */
+  async createWallets(): Promise<void> {
+    const { db, provider, logger } = this.deps;
+    if (!provider.capabilities.createWallets) return;
     for (let n = 0; n < BATCH; n++) {
       const claimedAt = performance.now();
       const [w] = await db.transaction((tx) =>
@@ -76,8 +130,8 @@ export class PaymentsWorker {
           display_name: string;
         }>(
           `SELECT id, lease_token, owner_kind, merchant_id, customer_id, alias, display_name
-             FROM payments.claim_wallets(1, $1)`,
-          [this.leaseMs / 1000],
+             FROM payments.claim_wallets(1, $1, $2)`,
+          [this.leaseMs / 1000, provider.name],
         ),
       );
       if (!w) return;
@@ -86,7 +140,8 @@ export class PaymentsWorker {
         // definite "no such account" goes on to create one (P9-R2); anything else throws, and is tried again later.
         let account = await provider.findVirtualAccountByAlias(w.alias);
         if (!account) {
-          if (!this.inLease(claimedAt)) {
+          // The creation may take three calls (the customer is looked up, made, and given an account), then one lookup.
+          if (!this.inLease(claimedAt, 4)) {
             logger.warn(
               { walletId: w.id },
               'Too late in the lease to create a wallet: left for the next claim',
@@ -136,13 +191,15 @@ export class PaymentsWorker {
     for (let n = 0; n < BATCH; n++) {
       const [e] = await db.transaction((tx) =>
         tx.query<{ id: string; lease_token: string; reference: string | null; attempts: number }>(
-          `SELECT id, lease_token, reference, attempts FROM payments.claim_events(1, $1)`,
-          [this.leaseMs / 1000],
+          `SELECT id, lease_token, reference, attempts FROM payments.claim_events(1, $1, $2)`,
+          [this.leaseMs / 1000, provider.name],
         ),
       );
       if (!e) return;
       let tx: ProviderTransaction | null = null;
       let unavailable = false;
+      // Why the provider's figures could not be used, when it answered with figures that cannot be recorded.
+      let refused: string | undefined;
       if (e.reference) {
         try {
           tx = await provider.getTransaction(e.reference);
@@ -150,6 +207,8 @@ export class PaymentsWorker {
           // NOT_FOUND: the provider does not know it. Anything else tells nothing, an amount we cannot record included:
           // look again later.
           unavailable = !(err instanceof ProviderError && err.code === 'NOT_FOUND');
+          if (err instanceof ProviderError && err.code === 'INVALID_EVENT')
+            refused = err.reason ?? 'invalid_answer';
           if (unavailable)
             logger.warn(
               { eventId: e.id, code: (err as ProviderError).code },
@@ -160,27 +219,29 @@ export class PaymentsWorker {
       // Could not ask: found, still pending. Unknown to the provider, or not money arriving (an order is settled by its
       // own lookup): not found. Otherwise what the provider said.
       const money = !unavailable && tx?.to.kind === 'va' ? tx : null;
-      await db.transaction(async (t) => {
-        await t.query(`SELECT payments.record_event($1, $2, $3, $4, $5, $6::bigint, $7, $8, $9, $10)`, [
-          e.id,
-          e.lease_token,
-          unavailable || money !== null,
-          money?.providerTxId ?? null,
-          money?.toAccountNumber ?? null,
-          money?.amount.amountMinor.toString() ?? null,
-          money?.amount.currency ?? null,
-          unavailable ? 'pending' : (money?.status ?? null),
-          money?.createdAt ?? null,
-          EVENT_MAX_ATTEMPTS,
-        ]);
-      });
-      if (unavailable && e.attempts >= EVENT_STUCK_ATTEMPTS) {
-        // Money may be behind it, and the books will not show it: one open finding says so (the amounts are a marker, not
-        // money: this is not a balance). The log names the event.
+      if (!refused) {
+        try {
+          const outcome = await db.transaction((t) => recordEvent(t, e, money, unavailable));
+          // The books refuse figures too, and say by which rule.
+          if (outcome.startsWith('invalid:')) refused = outcome.slice('invalid:'.length);
+        } catch (err) {
+          // One event the books cannot take must not stop the pass or go unseen (F-4).
+          logger.error(
+            { eventId: e.id, code: (err as { code?: string }).code },
+            'An event could not be recorded',
+          );
+          refused = 'record_failed';
+        }
+      }
+      if (refused) {
+        // Told at once, not after the looks: the money may be real and the books will not show it.
+        const reason = refused;
+        logger.error({ eventId: e.id, reason }, 'An event’s answer was refused');
+        await db.transaction((t) => refuseEvent(t, e, reason));
+      } else if (unavailable && e.attempts >= EVENT_STUCK_ATTEMPTS) {
+        // Money may be behind it, and the books will not show it: the event's own finding says so.
         logger.error({ eventId: e.id }, 'An event has had no usable answer from the provider');
-        await db.transaction(async (t) => {
-          await t.query(`SELECT payments.record_finding('event', NULL, 1, 0)`);
-        });
+        await db.transaction((t) => eventFinding(t, e.id, 'no_usable_answer'));
       }
     }
   }
@@ -205,8 +266,8 @@ export class PaymentsWorker {
           to_bank: { accountNumber: string; bankCode: string } | null;
         }>(
           `SELECT id, lease_token, prior_state, reference, amount_minor, from_provider_ref, to_provider_ref, to_bank
-             FROM payments.claim_orders(1, $1)`,
-          [this.leaseMs / 1000],
+             FROM payments.claim_orders(1, $1, $2)`,
+          [this.leaseMs / 1000, provider.name],
         ),
       );
       if (!o) return;
@@ -214,7 +275,8 @@ export class PaymentsWorker {
       let ref: ProviderTxRef | null = null;
       let error: string | null = null;
       try {
-        if (o.prior_state === 'created' && this.inLease(claimedAt)) {
+        // A payout takes up to three calls: the name enquiry, the recipient and the transfer.
+        if (o.prior_state === 'created' && this.inLease(claimedAt, 3)) {
           const to: VaRef | BankAccount = o.to_bank
             ? { kind: 'bank', bankCode: o.to_bank.bankCode, accountNumber: o.to_bank.accountNumber }
             : { kind: 'va', providerRef: o.to_provider_ref! };
@@ -240,9 +302,15 @@ export class PaymentsWorker {
         // Only a refusal the provider stated is a failure; everything else may have taken effect.
         state =
           err instanceof ProviderError &&
-          ['INSUFFICIENT_FUNDS', 'ACCOUNT_CLOSED', 'INVALID_REQUEST', 'UNSUPPORTED', 'NOT_FOUND'].includes(
-            err.code,
-          ) &&
+          [
+            'INSUFFICIENT_FUNDS',
+            'ACCOUNT_CLOSED',
+            'INVALID_REQUEST',
+            'UNSUPPORTED',
+            'NOT_FOUND',
+            // A step before the transfer failed: nothing was sent (the Paystack adapter's name enquiry and recipient).
+            'NOT_SENT',
+          ].includes(err.code) &&
           o.prior_state === 'created'
             ? 'failed'
             : 'unknown';

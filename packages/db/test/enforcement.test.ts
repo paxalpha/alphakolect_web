@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The enforcement boundary (P5.5 step 4; TARGET_ARCHITECTURE ADR-16 "Direct writes move behind functions" and owner
 // decision B1; P5 plan §7.2 "Enforcement boundary = one migration"). The app has no direct access to the business,
@@ -33,6 +34,7 @@ const LOCK_TIMEOUT = '55P03';
 const UNKNOWN_SESSION = '01900000-0000-7000-8000-0000000000e1';
 
 async function session(identityId: string, audience: string, membershipId: string) {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
   const [idle, absolute] = audience === 'platform' ? [3600, 43200] : [86400, 1209600];
   const {
     rows: [s],

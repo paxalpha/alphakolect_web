@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The customers' two-connection races (P7 plan §5), staged and repeated 50 times each, as lock-races.test.ts stages
 // P5's: the first transaction holds its footprint, the second is shown to wait for it (pg_locks) before the first
@@ -72,13 +73,15 @@ async function race<T>(
   return pending;
 }
 
-const session = async (identityId: string, audience: string, membershipId: string) =>
-  (
+const session = async (identityId: string, audience: string, membershipId: string) => {
+  await giveSecondFactor(identityId);
+  return (
     await a1.query(
       `SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, 86400, 1209600, NULL, NULL)`,
       [identityId, audience, membershipId, hash()],
     )
   ).rows[0].session_id as string;
+};
 
 /** A business with its owner's session, a manager (staff with every grantable customer permission) and a branch. */
 async function business() {

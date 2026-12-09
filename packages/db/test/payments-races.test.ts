@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The payments races (P9 plan §5; TA-8), staged and repeated 50 times each, as lock-races.test.ts stages P5's: the first
 // transaction holds its footprint, the second is shown to wait for it (pg_locks) before the first commits, and the
@@ -73,8 +74,9 @@ async function race<T>(
   return pending;
 }
 
-const session = async (identityId: string, audience: string, membershipId: string) =>
-  (
+const session = async (identityId: string, audience: string, membershipId: string) => {
+  await giveSecondFactor(identityId);
+  return (
     await a1.query(`SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, $5, $6, NULL, NULL)`, [
       identityId,
       audience,
@@ -84,6 +86,7 @@ const session = async (identityId: string, audience: string, membershipId: strin
       audience === 'platform' ? 43200 : 1209600,
     ])
   ).rows[0].session_id as string;
+};
 
 /** A verified business with its owner's session and an active wallet. */
 async function business() {
@@ -160,7 +163,7 @@ const confirm =
   async (c: pg.Client) =>
     c
       .query(
-        `SELECT payments.record_event($1, $2, true, $3, $4, $5, 'NGN', 'successful', now(), 5) AS outcome`,
+        `SELECT payments.record_event($1, $2, true, $3, $4, $5::bigint + 10, 10, $5::bigint, 'NGN', 'successful', now(), 5) AS outcome`,
         [eventId, await tokenOf('provider_events', eventId), tx, acct, amount],
       )
       .then((r) => r.rows[0].outcome as string);

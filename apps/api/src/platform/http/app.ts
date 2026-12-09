@@ -12,7 +12,7 @@ import { customerHandlers } from '../../modules/customers/routes.js';
 import { SavingsService } from '../../modules/savings/service.js';
 import { savingsHandlers } from '../../modules/savings/routes.js';
 import { PaymentsService } from '../../modules/payments/service.js';
-import { paymentHandlers } from '../../modules/payments/routes.js';
+import { paymentHandlers, unavailablePaymentHandlers } from '../../modules/payments/routes.js';
 import type { PaymentProvider } from '../../integrations/payments/provider.js';
 import { RateLimiter } from '../../modules/identity/rate-limits.js';
 import { MfaService } from '../../modules/identity/mfa.js';
@@ -59,7 +59,7 @@ export type AppDeps = {
   logger: Logger;
   db: Db;
   /** The payment provider the webhook and the Platform Live wallet name (P9). */
-  paymentProvider: PaymentProvider;
+  paymentProvider: PaymentProvider | null;
   auth: AuthDeps;
   /** Session cookie Domain (production: .alphakolect.com); host-only when undefined (ADR-14 D7). */
   cookieDomain?: string | undefined;
@@ -158,7 +158,10 @@ export function createApp({
   const settings = new MerchantSettingsService({ db, audit });
   const customers = new CustomerService({ db, identity: auth.identity, audit, limiter, mailer, webAppUrl });
   const savings = new SavingsService({ db, audit });
-  const payments = new PaymentsService({ db, audit, limiter, provider: paymentProvider });
+  // None when payments are disabled: every payment route then answers unavailable.
+  const paymentRoutes = paymentProvider
+    ? paymentHandlers({ payments: new PaymentsService({ db, audit, limiter, provider: paymentProvider }) })
+    : unavailablePaymentHandlers();
   const handlers = {
     ...healthHandlers,
     ...authHandlers({ sessions, cookies, webOrigins: auth.webOrigins }),
@@ -180,7 +183,7 @@ export function createApp({
     ...customerAuthHandlers({ identity: auth.identity, sessions, limiter }),
     ...customerHandlers({ customers }),
     ...savingsHandlers({ savings }),
-    ...paymentHandlers({ payments }),
+    ...paymentRoutes,
     ...ledgerHandlers({ books: new LedgerService({ db, audit, idempotency: new IdempotencyStore(db) }) }),
   };
 

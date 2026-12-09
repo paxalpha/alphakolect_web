@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // O9 (decided by the owner, 2026-10-11; P5 plan §10 P5.8): cursor pagination of the members and invitations lists.
 // tenancy.list_members (oldest first) and tenancy.list_invitations (newest first; open — pending and unexpired — or
@@ -42,6 +43,7 @@ async function business() {
   const ownerMembership = (
     await one(`SELECT id FROM tenancy.merchant_memberships WHERE identity_id = $1`, [s.identity_id])
   ).id as string;
+  await giveSecondFactor(s.identity_id);
   const {
     rows: [m],
   } = await app.query(

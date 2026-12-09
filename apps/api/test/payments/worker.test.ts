@@ -6,7 +6,7 @@ import request from 'supertest';
 import { afterAll, describe, expect, inject, it, vi } from 'vitest';
 import { FakeProvider } from '../../src/integrations/payments/fake-provider.js';
 import { ProviderError } from '../../src/integrations/payments/provider.js';
-import { TransactPayProvider } from '../../src/integrations/payments/transactpay-provider.js';
+import { PaystackProvider } from '../../src/integrations/payments/paystack-provider.js';
 import { PaymentsWorker } from '../../src/modules/payments/worker-tasks.js';
 import { createDb } from '../../src/platform/db.js';
 import { ngn } from '../../src/platform/money.js';
@@ -61,7 +61,7 @@ const balance = async (merchantId: string, code: string) =>
       )
     ).b,
   );
-const notify = (body: object) => request(app).post('/v1/webhooks/transactpay').send(body);
+const notify = (body: object) => request(app).post('/v1/webhooks/paystack').send(body);
 const eventOf = (reference: string) =>
   one(
     `SELECT id, status, outcome FROM payments.provider_events WHERE reference = $1 ORDER BY id DESC LIMIT 1`,
@@ -93,6 +93,12 @@ const postingsOf = async (internalId: string) =>
 const entriesOf = async (merchantId: string) =>
   (await one(`SELECT count(*)::int AS n FROM ledger.journal_entries WHERE merchant_id = $1`, [merchantId]))
     .n as number;
+
+/** A deposit of which `net` arrives: the payer sends that and the fee, both stated (register §19.1). */
+const FEE = 100n;
+function deposited(to: Parameters<FakeProvider['simulateInboundTransfer']>[0], net: bigint) {
+  return fake.simulateInboundTransfer(to, ngn(net + FEE), 'deposit', FEE);
+}
 
 describe('wallets (BR-2.3)', () => {
   it('a business gets a wallet at the provider once its email is confirmed, and an unconfirmed one gets nothing', async () => {
@@ -145,16 +151,15 @@ describe('wallets (BR-2.3)', () => {
     expect(await fake.findVirtualAccountByAlias(alias)).toBeNull();
   });
 
-  it('P9-R2: TransactPay’s answers, through the worker: only a stated no creates', async () => {
+  it('P9-R2: Paystack’s answers, through the worker: only a stated no creates', async () => {
     const answer = async (response: () => Response) => {
       const b = await business();
       await queued(b.merchantId);
       const { alias } = await walletOf(b.merchantId);
-      const lookups = new TransactPayProvider({
-        baseUrl: 'https://tp.test',
-        publicKey: 'p',
-        secretKey: 's',
-        encryptionKey: 'e',
+      const lookups = new PaystackProvider({
+        secretKey: 'sk_test_0123456789abcdef', // gitleaks:allow
+        preferredBank: 'test-bank',
+        walletEmailDomain: 'wallets.example.test',
         fetch: (async () => response()) as typeof fetch,
       });
       const other = new FakeProvider();
@@ -179,7 +184,13 @@ describe('wallets (BR-2.3)', () => {
     expect(await answer(() => new Response('<html>', { status: 404 }))).toBe(false);
     expect(await answer(() => new Response('<html>', { status: 200 }))).toBe(false);
     expect(await answer(json({ status: false }, 200))).toBe(false);
-    expect(await answer(json({ message: 'Account not found', code: '04', status: false }, 200))).toBe(true);
+    expect(await answer(json({ status: false, message: 'Customer not found' }, 200))).toBe(false); // not a 404
+    expect(await answer(json({ status: false, message: 'Something else' }, 404))).toBe(false);
+    expect(await answer(json({ status: true, data: { email: 'a@b.test', customer_code: 'C' } }, 200))).toBe(
+      false,
+    );
+    // No customer, as Paystack documents it: the one answer that lets the worker create.
+    expect(await answer(json({ status: false, message: 'Customer not found' }, 404))).toBe(true);
   });
 
   it('B1: the wallet holds the account the lookup names, not the one a repeated creation returned', async () => {
@@ -265,7 +276,7 @@ describe('wallets (BR-2.3)', () => {
 describe('events (TA-8; the exit’s forged and replayed)', () => {
   it('money arriving is credited from the provider’s answer, whatever the notification says', async () => {
     const { b, va, wallet } = await activeWallet();
-    const inbound = fake.simulateInboundTransfer(va, ngn(150_000n), 'deposit');
+    const inbound = deposited(va, 150_000n);
     const res = await notify({ ...inbound, amount: '999999999', accountNumber: 'someone else' });
     expect(res.status).toBe(200);
     expect((await eventOf(inbound.providerTxId)).status).toBe('received');
@@ -304,7 +315,7 @@ describe('events (TA-8; the exit’s forged and replayed)', () => {
 
   it('a replayed notification credits once', async () => {
     const { b, va } = await activeWallet();
-    const inbound = fake.simulateInboundTransfer(va, ngn(70_000n), 'deposit');
+    const inbound = deposited(va, 70_000n);
     for (let i = 0; i < 3; i++) await notify(inbound);
     await worker.confirmEvents();
     await notify(inbound);
@@ -316,7 +327,7 @@ describe('events (TA-8; the exit’s forged and replayed)', () => {
 
   it('a provider that cannot answer leaves the event to be looked at again, however often', async () => {
     const { b, va } = await activeWallet();
-    const inbound = fake.simulateInboundTransfer(va, ngn(1_000n), 'deposit');
+    const inbound = deposited(va, 1_000n);
     await notify(inbound);
     const { id } = await eventOf(inbound.providerTxId);
     await owner.query(`UPDATE payments.provider_events SET attempts = 50 WHERE id = $1`, [id]);
@@ -333,7 +344,7 @@ describe('events (TA-8; the exit’s forged and replayed)', () => {
 
   it('P9-R4: an answer we cannot record credits nothing, is looked at again, and reaches the platform team', async () => {
     const { b, va } = await activeWallet();
-    const inbound = fake.simulateInboundTransfer(va, ngn(1_000n), 'deposit');
+    const inbound = deposited(va, 1_000n);
     await notify(inbound);
     const { id } = await eventOf(inbound.providerTxId);
     await owner.query(`UPDATE payments.provider_events SET attempts = 7 WHERE id = $1`, [id]);
@@ -358,13 +369,80 @@ describe('events (TA-8; the exit’s forged and replayed)', () => {
     expect(await balance(b.merchantId, '1100')).toBe(1_000);
   });
 
+  // F-1, F-4, F-5 (register §19.1): figures that cannot be used credit nothing and are told at once, once per payment.
+  it.each([
+    ['missing', undefined, 'fee_absent'],
+    ['null', null, 'fee_absent'],
+    ['zero', 0, 'fee_zero_unconfirmed'],
+    ['negative', -1, 'fee_invalid'],
+    ['fractional', 1.5, 'fee_invalid'],
+    ['of the wrong type', {}, 'fee_invalid'],
+    ['unsafe', 2 ** 53, 'fee_invalid'],
+    ['above the payment', 1_101, 'fee_above_gross'],
+    ['the whole payment', 1_100, 'net_below_one'],
+  ])(
+    'a deposit whose fee is %s credits nothing, makes no receipt, and has one finding',
+    async (_name, raw, reason) => {
+      const { b, va } = await activeWallet();
+      const inbound = deposited(va, 1_000n);
+      fake.stateFee(inbound.providerTxId, raw);
+      const findings = async () =>
+        (
+          await owner.query(
+            `SELECT f.reason FROM payments.reconciliation_findings f
+               JOIN payments.provider_events e ON e.id = f.provider_event_id
+              WHERE f.status = 'open' AND e.reference = $1`,
+            [inbound.providerTxId],
+          )
+        ).rows;
+      await notify(inbound);
+      await worker.confirmEvents();
+      // Delivered again, and looked at again: still one finding.
+      await notify(inbound);
+      await owner.query(
+        `UPDATE payments.provider_events SET next_check_at = now(), lease_until = NULL WHERE reference = $1`,
+        [inbound.providerTxId],
+      );
+      await worker.confirmEvents();
+      expect(await findings()).toEqual([{ reason }]);
+      expect(await balance(b.merchantId, '1100')).toBe(0);
+      expect(await receiptsOf(b.merchantId)).toBe(0);
+      expect(
+        (
+          await owner.query(`SELECT DISTINCT status FROM payments.provider_events WHERE reference = $1`, [
+            inbound.providerTxId,
+          ])
+        ).rows,
+      ).toEqual([{ status: 'pending' }]);
+
+      // The provider states a usable fee: the payment is credited once, for both stored notifications.
+      fake.stateFee(inbound.providerTxId, 100);
+      await owner.query(
+        `UPDATE payments.provider_events SET next_check_at = now(), lease_until = NULL WHERE reference = $1`,
+        [inbound.providerTxId],
+      );
+      await worker.confirmEvents();
+      expect(await balance(b.merchantId, '1100')).toBe(1_000);
+      expect(await receiptsOf(b.merchantId)).toBe(1);
+      expect(
+        (
+          await owner.query(
+            `SELECT gross_amount_minor::text AS gross, provider_fee_minor::text AS fee, amount_minor::text AS credit
+               FROM payments.provider_transactions WHERE provider_tx_id = $1`,
+            [inbound.providerTxId],
+          )
+        ).rows,
+      ).toEqual([{ gross: '1100', fee: '100', credit: '1000' }]);
+    },
+  );
+
   it('P9-R1: through the API’s own connection, a provider’s confirmation cannot be fabricated', async () => {
     const { b, wallet } = await activeWallet();
     await notify({ type: 'transfer.inbound', providerTxId: `web-${randomBytes(6).toString('hex')}` });
     await expect(
       webDb.transaction((tx) =>
         tx.query(
-          `SELECT payments.record_event(gen_random_uuid(), gen_random_uuid(), true, 'tx', $1, 100, 'NGN', 'successful', now(), 5)`,
+          `SELECT payments.record_event(gen_random_uuid(), gen_random_uuid(), true, 'tx', $1, 101, 1, 100, 'NGN', 'successful', now(), 5)`,
           [wallet.account_number],
         ),
       ),
@@ -377,7 +455,7 @@ describe('events (TA-8; the exit’s forged and replayed)', () => {
 
   it('a reversal the provider reports later goes to a person; nothing is debited', async () => {
     const { b, va } = await activeWallet();
-    const inbound = fake.simulateInboundTransfer(va, ngn(4_000n), 'deposit');
+    const inbound = deposited(va, 4_000n);
     await notify(inbound);
     await worker.confirmEvents();
     fake.setTransactionStatus(inbound.providerTxId, 'reversed');
@@ -389,7 +467,7 @@ describe('events (TA-8; the exit’s forged and replayed)', () => {
 
   it('TA-11: a credit touches only the business whose wallet it is', async () => {
     const [a, other] = [await activeWallet(), await activeWallet()];
-    const inbound = fake.simulateInboundTransfer(a.va, ngn(2_500n), 'deposit');
+    const inbound = deposited(a.va, 2_500n);
     await notify(inbound);
     await worker.confirmEvents();
     expect(await balance(a.b.merchantId, '1100')).toBe(2_500);
@@ -402,7 +480,7 @@ describe('payment orders (TA-8): never sent twice', () => {
   const BANK = '{"accountNumber":"0123456789","bankCode":"058"}';
   async function funded(amount = 100_000n) {
     const w = await activeWallet();
-    const inbound = fake.simulateInboundTransfer(w.va, ngn(amount), 'deposit');
+    const inbound = deposited(w.va, amount);
     await notify(inbound);
     await worker.confirmEvents();
     return w;
@@ -459,7 +537,7 @@ describe('payment orders (TA-8): never sent twice', () => {
     const w = await funded();
     const { id } = await order(w);
     // Claimed by a worker that then died: nothing reached the provider.
-    await owner.query(`SELECT * FROM payments.claim_orders(100, 300)`);
+    await owner.query(`SELECT * FROM payments.claim_orders(100, 300, 'fake')`);
     const sent = fake.transferCount;
     for (let i = 0; i < 3; i++) {
       await due(id);
@@ -489,7 +567,7 @@ describe('the reconciler (Q5; the exit’s drift)', () => {
 
   it('finds a difference between a wallet’s books and the provider, and changes nothing', async () => {
     const w = await activeWallet();
-    const inbound = fake.simulateInboundTransfer(w.va, ngn(60_000n), 'deposit');
+    const inbound = deposited(w.va, 60_000n);
     await notify(inbound);
     await worker.confirmEvents();
     await worker.reconcile();
@@ -510,7 +588,7 @@ describe('the reconciler (Q5; the exit’s drift)', () => {
 
   it('a missed notification shows up as a difference', async () => {
     const w = await activeWallet();
-    fake.simulateInboundTransfer(w.va, ngn(8_000n), 'deposit');
+    deposited(w.va, 8_000n);
     await worker.reconcile();
     expect(await openFinding(w.wallet.id)).toEqual({ provider: '8000', books: '0' });
   });
@@ -565,7 +643,7 @@ describe('two workers at once (P9 money-flow matrix)', () => {
 
   it('D6: one order, two workers: sent once, posted once', async () => {
     const w = await activeWallet();
-    await notify(fake.simulateInboundTransfer(w.va, ngn(100_000n), 'deposit'));
+    await notify(deposited(w.va, 100_000n));
     await worker.confirmEvents();
     const ledger = (await one(`SELECT id FROM ledger.ledgers WHERE merchant_id = $1`, [w.b.merchantId])).id;
     const reference = `AKO-${randomBytes(8).toString('hex')}`;
@@ -585,7 +663,7 @@ describe('payment orders, each state the provider can leave them in (P9 money-fl
   /** A funded wallet with an order whose answer was lost after the money moved: 'unknown'. */
   async function inDoubt() {
     const w = await activeWallet();
-    await notify(fake.simulateInboundTransfer(w.va, ngn(100_000n), 'deposit'));
+    await notify(deposited(w.va, 100_000n));
     await worker.confirmEvents();
     const ledger = (await one(`SELECT id FROM ledger.ledgers WHERE merchant_id = $1`, [w.b.merchantId])).id;
     const reference = `AKO-${randomBytes(8).toString('hex')}`;
@@ -657,7 +735,7 @@ describe('payment orders, each state the provider can leave them in (P9 money-fl
 describe('deposits the provider has not finished, or that are not ours (P9 money-flow matrix)', () => {
   it('B5, B6: pending credits nothing and is looked at again; failed credits nothing', async () => {
     const { b, va } = await activeWallet();
-    const inbound = fake.simulateInboundTransfer(va, ngn(5_000n), 'deposit');
+    const inbound = deposited(va, 5_000n);
     fake.setTransactionStatus(inbound.providerTxId, 'pending');
     await notify(inbound);
     await worker.confirmEvents();
@@ -681,11 +759,7 @@ describe('deposits the provider has not finished, or that are not ours (P9 money
       { kind: 'merchant', ownerId: 'nobody', name: 'Nobody' },
       `orphan-${randomBytes(6).toString('hex')}`,
     );
-    const inbound = fake.simulateInboundTransfer(
-      { kind: 'va', providerRef: orphan.providerRef },
-      ngn(9_000n),
-      'deposit',
-    );
+    const inbound = deposited({ kind: 'va', providerRef: orphan.providerRef }, 9_000n);
     await notify(inbound);
     await worker.confirmEvents();
     expect(await eventOf(inbound.providerTxId)).toMatchObject({ status: 'done', outcome: 'unmatched' });
@@ -699,7 +773,7 @@ describe('the ledger, line by line (P9 money-flow matrix)', () => {
   it('C1–C7: ₦10,000 is Dr 1100, Cr 2290 in that business’s ledger, once, traceable, whatever the notification names', async () => {
     const a = await activeWallet();
     const other = await activeWallet();
-    const inbound = fake.simulateInboundTransfer(a.va, ngn(1_000_000n), 'deposit');
+    const inbound = deposited(a.va, 1_000_000n);
     const before = { a: await entriesOf(a.b.merchantId), other: await entriesOf(other.b.merchantId) };
     // The notification names the other business: only the provider's answer counts.
     await notify({ ...inbound, accountNumber: other.wallet.account_number, merchantId: other.b.merchantId });
@@ -746,7 +820,7 @@ describe('the ledger, line by line (P9 money-flow matrix)', () => {
 describe('the reconciler, the other way (P9 money-flow matrix)', () => {
   it('E3: books above the provider are a difference too, and change nothing', async () => {
     const w = await activeWallet();
-    await notify(fake.simulateInboundTransfer(w.va, ngn(60_000n), 'deposit'));
+    await notify(deposited(w.va, 60_000n));
     await worker.confirmEvents();
     fake.adjustBalance(w.va, -10_000n);
     const entries = await entriesOf(w.b.merchantId);
@@ -799,7 +873,7 @@ describe('the journeys, end to end (P9 money-flow matrix)', () => {
     });
     // 3. A customer deposits; 4. the webhook is received and stored, and believed by nobody yet.
     const va = { kind: 'va', providerRef: wallet.provider_ref as string } as const;
-    const inbound = fake.simulateInboundTransfer(va, ngn(1_000_000n), 'deposit');
+    const inbound = deposited(va, 1_000_000n);
     expect((await notify(inbound)).status).toBe(200);
     expect((await eventOf(inbound.providerTxId)).status).toBe('received');
     expect(await balance(who.merchant_id, '1100')).toBe(0);
@@ -841,7 +915,7 @@ describe('the journeys, end to end (P9 money-flow matrix)', () => {
       amount: 5_000_000,
     });
     // 2, 3. Valid, delivered twice before anything runs, then two workers at once.
-    const inbound = fake.simulateInboundTransfer(va, ngn(70_000n), 'deposit');
+    const inbound = deposited(va, 70_000n);
     await Promise.all([notify(inbound), notify(inbound), notify(inbound)]);
     await Promise.all([worker.confirmEvents(), otherWorker.confirmEvents()]);
     // A lost race is looked at again at once.
@@ -895,7 +969,7 @@ describe('the journeys, end to end (P9 money-flow matrix)', () => {
     create.mockRestore();
     // 2, 3. A deposit whose confirmation fails over and over, past the point a forged one would be rejected.
     const va = { kind: 'va', providerRef: wallet.provider_ref as string } as const;
-    const inbound = fake.simulateInboundTransfer(va, ngn(25_000n), 'deposit');
+    const inbound = deposited(va, 25_000n);
     await notify(inbound);
     const { id } = await eventOf(inbound.providerTxId);
     const again = () =>
@@ -960,7 +1034,7 @@ describe('a worker process killed with its provider call in flight (P9 money-flo
 
   it('G2: a deposit’s event is confirmed by the next worker: one credit', { timeout: 120_000 }, async () => {
     const { b, va } = await activeWallet();
-    const inbound = fake.simulateInboundTransfer(va, ngn(40_000n), 'deposit');
+    const inbound = deposited(va, 40_000n);
     await notify(inbound);
     const { id } = await eventOf(inbound.providerTxId);
     await owner.query(`UPDATE payments.provider_events SET next_check_at = '2000-01-01' WHERE id = $1`, [id]);
@@ -977,7 +1051,7 @@ describe('a worker process killed with its provider call in flight (P9 money-flo
     { timeout: 120_000 },
     async () => {
       const w = await activeWallet();
-      await notify(fake.simulateInboundTransfer(w.va, ngn(100_000n), 'deposit'));
+      await notify(deposited(w.va, 100_000n));
       await worker.confirmEvents();
       const ledger = (await one(`SELECT id FROM ledger.ledgers WHERE merchant_id = $1`, [w.b.merchantId])).id;
       const id = (

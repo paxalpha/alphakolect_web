@@ -5,7 +5,7 @@ effect on validation, and what this plan does about it. **Status** is `open` unl
 contradiction between documents; G gap; S stale assumption; R risk. New problems are appended; none is deleted (a closed one
 keeps its row and says how it closed).
 
-## Open blockers, kept visible (P-22, P-24, P-25, P-34; updated 8 December 2026, review round 3)
+## Open blockers, kept visible (P-22, P-24, P-25, P-34; updated 9 December 2026, after the merges)
 
 Four problems stay at the top of this log until each has a recorded closure; the review register on PR #22 names them R1-9, R1-8, R1-11 and R1-10. None is closed by a re-run, a weaker test or a
 note. Round 3 verdicts below are the final reviewer's (the user confirmed this to the lead, who told P14), as recorded on [PR #22](https://github.com/paxalpha/alphakolect_web/pull/22#issuecomment-7532345484). "Owner" is the phase that must act; P14 fixes none of them.

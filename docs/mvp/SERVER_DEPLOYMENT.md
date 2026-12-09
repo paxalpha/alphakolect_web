@@ -286,4 +286,5 @@ The recommended option, chosen and recorded (standing rule of 7 December 2026). 
 | Real restore rehearsal | Restores a copy taken from the off-machine place, compares fingerprints (`OPERATIONS_RUNBOOK.md` 1.5), and records the result; before the first real record, then monthly | |
 | Firewall | Reads the server's rules with whoever runs it and records that only what the older application and the proxy need is open. The pack adds no rule | |
 | Listening interfaces | Runs the check of section 4 with everything running, after every install, upgrade and restart of the server, and from another machine tries ports 13000, 14000 and 15436 on the server's address: none may answer | |
+| Journal and disk | Each working day, checks free disk space, the journal and the API health check (`OPERATIONS_RUNBOOK.md` section 7: logging is synchronous, so a blocked journal can stall the API) | |
 

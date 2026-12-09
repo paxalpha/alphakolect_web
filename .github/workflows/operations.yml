@@ -24,8 +24,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Bring in what is still on branches (temporary)
-        run: bash infrastructure/ops/ci-open-branches.sh
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -189,8 +187,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Bring in what is still on branches (temporary)
-        run: bash infrastructure/ops/ci-open-branches.sh
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -202,7 +198,7 @@ jobs:
         run: node --test infrastructure/server/check-env.test.mjs
 
       - name: The shell scripts are well formed
-        run: shellcheck -S error infrastructure/server/inspect.sh infrastructure/ops/ci-open-branches.sh
+        run: shellcheck -S error infrastructure/server/inspect.sh
 
       - name: Secret files are written with no value shown, mode 600, never over another file
         run: |

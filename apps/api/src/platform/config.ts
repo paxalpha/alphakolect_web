@@ -1,4 +1,4 @@
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 import { z } from 'zod';
 
 // All configuration comes from the environment and is validated at startup (TARGET_ARCHITECTURE §22).
@@ -106,9 +106,46 @@ const trustedProxies = z
     return Object.freeze(entries);
   });
 
+/** Labels of letters, digits and inner hyphens, at least two of them: the shape of a domain, before its ending is judged. */
+const WALLET_EMAIL_DOMAIN_FORM = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+/** Endings reserved for tests, documentation and private networks (RFC 2606, 6761, 6762): no payer or provider treats them as mail. */
+const RESERVED_TOP_LEVEL_DOMAINS = new Set([
+  'test',
+  'invalid',
+  'example',
+  'localhost',
+  'local',
+  'internal',
+  'lan',
+  'home',
+  'corp',
+  'onion',
+  'arpa',
+]);
+/** A domain that has a real ending. One that is not shaped like a domain passes here: the form check reports it, once. */
+function hasRealTopLevelDomain(domain: string): boolean {
+  if (!WALLET_EMAIL_DOMAIN_FORM.test(domain)) return true;
+  const ending = domain.slice(domain.lastIndexOf('.') + 1);
+  return /^[a-z]{2,}$/.test(ending) && !RESERVED_TOP_LEVEL_DOMAINS.has(ending);
+}
+
+const LOOPBACK = new BlockList();
+LOOPBACK.addSubnet('127.0.0.0', 8, 'ipv4');
+LOOPBACK.addAddress('::1', 'ipv6');
+const isLoopback = (host: string): boolean => {
+  if (host === 'localhost') return true;
+  const family = isIP(host);
+  return family !== 0 && LOOPBACK.check(host, family === 4 ? 'ipv4' : 'ipv6');
+};
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  // The address the API listens on. Production requires a loopback address; elsewhere unset means every interface.
+  HOST: z
+    .string()
+    .refine((v) => v === 'localhost' || isIP(v) !== 0, 'must be an IP address or "localhost"')
+    .optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   // Required now so every environment is wired to its own database before P1 lands.
   DATABASE_URL: postgresUrl,
@@ -140,13 +177,39 @@ const EnvSchema = z.object({
       message: 'must be an origin such as https://app.alphakolect.com, without a path',
     })
     .optional(),
-  // Payments (P9). The provider the worker and the webhook use; its keys are required when it is TransactPay. The fake
-  // is refused in production.
-  PAYMENT_PROVIDER: z.enum(['fake', 'transactpay']).default('fake'),
-  TRANSACTPAY_BASE_URL: z.url({ protocol: /^https$/, error: 'must be an https:// URL' }).optional(),
-  TRANSACTPAY_PUBLIC_KEY: z.string().min(1).optional(),
-  TRANSACTPAY_SECRET_KEY: z.string().min(1).optional(),
-  TRANSACTPAY_ENCRYPTION_KEY_BASE64: z.string().min(1).optional(),
+  // Payments (P9). The provider the worker and the webhook use; Paystack's settings are required when it is Paystack. The
+  // fake is refused in production. A test key (sk_test_) is the only kind outside production, and a live key (sk_live_) the
+  // only kind in it: a developer's machine can never move real money.
+  // How often the worker runs its passes and reconciles, in seconds. The defaults are for running; a test sets them small.
+  WORKER_PASS_SECONDS: z.coerce.number().int().min(1).max(3600).default(30),
+  WORKER_RECONCILE_SECONDS: z.coerce.number().int().min(1).max(86_400).default(900),
+  // 'disabled' is payments switched off: no provider exists, every payment route answers unavailable, and the worker does
+  // not start.
+  PAYMENT_PROVIDER: z.enum(['fake', 'paystack', 'disabled']).default('fake'),
+  PAYSTACK_SECRET_KEY: z
+    .string()
+    .regex(/^sk_(test|live)_[A-Za-z0-9]{8,}$/, 'must be a Paystack secret key (sk_test_… or sk_live_…)')
+    .optional(),
+  PAYSTACK_WEBHOOK_SIGNING_SECRET: z
+    .string()
+    .regex(/^whsec_[A-Za-z0-9_-]{8,}$/, 'must be a Paystack signing secret (whsec_…)')
+    .optional(),
+  PAYSTACK_PREFERRED_BANK: z
+    .string()
+    .regex(/^[a-z0-9-]{2,40}$/, 'must be a bank slug such as test-bank')
+    .optional(),
+  // Both off unless said: wallets wait for Paystack's customer requirements to be met (plan §16.4 condition 3), and payouts
+  // for their fees to be in the books (§16.5 P9-22; refused in production).
+  PAYSTACK_WALLET_CREATION: z.enum(['on', 'off']).default('off'),
+  PAYSTACK_PAYOUTS: z.enum(['on', 'off']).default('off'),
+  PAYSTACK_WALLET_EMAIL_DOMAIN: z
+    .string()
+    .regex(WALLET_EMAIL_DOMAIN_FORM, 'must be a domain name in lower case, such as wallets.example.com')
+    .refine(hasRealTopLevelDomain, {
+      error:
+        'must end in a real top-level domain: Paystack refuses the email of a customer on .test, .invalid, .example, .localhost, .local and the like',
+    })
+    .optional(),
 });
 
 /** Settings that have a convenient local default but must be set explicitly in production. */
@@ -157,40 +220,66 @@ const LOCAL_DEFAULTS = {
 } as const;
 
 const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
-  if (e.PAYMENT_PROVIDER === 'transactpay') {
+  if (e.PAYMENT_PROVIDER === 'paystack') {
     for (const name of [
-      'TRANSACTPAY_BASE_URL',
-      'TRANSACTPAY_PUBLIC_KEY',
-      'TRANSACTPAY_SECRET_KEY',
-      'TRANSACTPAY_ENCRYPTION_KEY_BASE64',
+      'PAYSTACK_SECRET_KEY',
+      'PAYSTACK_PREFERRED_BANK',
+      'PAYSTACK_WALLET_EMAIL_DOMAIN',
     ] as const) {
       if (e[name] === undefined)
         ctx.addIssue({
           code: 'custom',
           path: [name],
-          message: 'is required when PAYMENT_PROVIDER is transactpay',
+          message: 'is required when PAYMENT_PROVIDER is paystack',
         });
     }
+    if (e.NODE_ENV === 'production' && e.PAYSTACK_PAYOUTS === 'on')
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYSTACK_PAYOUTS'],
+        message: 'must be off in production: payout fees and stamp duty are not in the books yet',
+      });
+    const key = e.PAYSTACK_SECRET_KEY;
+    if (key !== undefined && key.startsWith('sk_live_') !== (e.NODE_ENV === 'production'))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYSTACK_SECRET_KEY'],
+        message:
+          e.NODE_ENV === 'production'
+            ? 'must be a live key (sk_live_…) in production'
+            : 'must be a test key (sk_test_…) outside production',
+      });
   }
   if (e.NODE_ENV !== 'production') return;
   if (e.PAYMENT_PROVIDER === 'fake')
     ctx.addIssue({
       code: 'custom',
       path: ['PAYMENT_PROVIDER'],
-      message: 'must be transactpay in production',
+      message: 'must be paystack or disabled in production',
     });
   for (const name of Object.keys(LOCAL_DEFAULTS) as Array<keyof typeof LOCAL_DEFAULTS>) {
     if (e[name] === undefined)
       ctx.addIssue({ code: 'custom', path: [name], message: 'is required in production' });
   }
+  // R1-15: fail closed. Only a proxy on this host reaches a production API, whatever starts it.
+  if (e.HOST === undefined || !isLoopback(e.HOST))
+    ctx.addIssue({
+      code: 'custom',
+      path: ['HOST'],
+      message: 'must be a loopback address (127.0.0.0/8, ::1 or localhost) in production',
+    });
 });
 
 export type Config = Readonly<{
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
+  /** The address to listen on; undefined (never in production) listens on every interface. */
+  host: string | undefined;
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
   databaseUrl: string;
   workerDatabaseUrl: string | undefined;
+  /** The worker's rhythm (P9 §3.7), in milliseconds. */
+  worker: Readonly<{ passMs: number; reconcileMs: number }>;
   webOrigins: ReadonlySet<string>;
   cookieDomain: string | undefined;
   trustProxy: TrustedProxies;
@@ -198,8 +287,15 @@ export type Config = Readonly<{
   /** Origin of the web app, for links in emails. */
   webAppUrl: string;
   payments: Readonly<{
-    provider: 'fake' | 'transactpay';
-    transactPay?: Readonly<{ baseUrl: string; publicKey: string; secretKey: string; encryptionKey: string }>;
+    provider: 'fake' | 'paystack' | 'disabled';
+    paystack?: Readonly<{
+      secretKey: string;
+      webhookSigningSecret?: string;
+      preferredBank: string;
+      walletEmailDomain: string;
+      walletsEnabled: boolean;
+      payoutsEnabled: boolean;
+    }>;
   }>;
   auth: Readonly<{
     issuer: string;
@@ -248,9 +344,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
+    host: e.HOST,
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.DATABASE_URL,
     workerDatabaseUrl: e.WORKER_DATABASE_URL,
+    worker: Object.freeze({
+      passMs: e.WORKER_PASS_SECONDS * 1000,
+      reconcileMs: e.WORKER_RECONCILE_SECONDS * 1000,
+    }),
     webOrigins: e.WEB_ORIGINS,
     cookieDomain: e.COOKIE_DOMAIN,
     trustProxy: e.TRUST_PROXY,
@@ -261,13 +362,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webAppUrl: new URL(e.WEB_APP_URL ?? LOCAL_DEFAULTS.WEB_APP_URL).origin,
     payments: Object.freeze({
       provider: e.PAYMENT_PROVIDER,
-      ...(e.PAYMENT_PROVIDER === 'transactpay'
+      ...(e.PAYMENT_PROVIDER === 'paystack'
         ? {
-            transactPay: Object.freeze({
-              baseUrl: e.TRANSACTPAY_BASE_URL!,
-              publicKey: e.TRANSACTPAY_PUBLIC_KEY!,
-              secretKey: e.TRANSACTPAY_SECRET_KEY!,
-              encryptionKey: e.TRANSACTPAY_ENCRYPTION_KEY_BASE64!,
+            paystack: Object.freeze({
+              secretKey: e.PAYSTACK_SECRET_KEY!,
+              ...(e.PAYSTACK_WEBHOOK_SIGNING_SECRET
+                ? { webhookSigningSecret: e.PAYSTACK_WEBHOOK_SIGNING_SECRET }
+                : {}),
+              preferredBank: e.PAYSTACK_PREFERRED_BANK!,
+              walletEmailDomain: e.PAYSTACK_WALLET_EMAIL_DOMAIN!,
+              walletsEnabled: e.PAYSTACK_WALLET_CREATION === 'on',
+              payoutsEnabled: e.PAYSTACK_PAYOUTS === 'on',
             }),
           }
         : {}),

@@ -3,8 +3,10 @@
 **For the independent reviewer's P9 coverage check (requested 2026-10-31). P9 stays open until that check is done.**
 
 This matrix maps each money-in scenario to the test that proves it, using the existing suites first. Tests were added only
-where the audit found a gap (§2). Every scenario here runs against the FakeProvider and a real test database. None has run
-against TransactPay (§5).
+where the audit found a gap (§2). Every scenario here runs against the FakeProvider and a real test database. **Revision 8 (19 November
+2026): the provider is Paystack.** The scenarios were written for the port, not for a provider, and still hold; the adapter's own
+behaviour, and what differs for Paystack, is in §8. Rows that name TransactPay (A4, A5, B9, §5) describe the adapter that was
+removed; §8 gives their Paystack equivalents. Nothing has run against Paystack's test mode yet (§5).
 
 Test locations:
 
@@ -13,7 +15,8 @@ Test locations:
 | W | `apps/api/test/payments/worker.test.ts`: the real worker, webhook and database |
 | D | `packages/db/test/payments.test.ts`: the database functions, as each role calls them |
 | R | `packages/db/test/payments-races.test.ts`: staged races, 50 runs each |
-| T | `apps/api/test/payments/transactpay-provider.test.ts`: the adapter against a stubbed server |
+| T | `apps/api/test/payments/paystack-provider.test.ts`: the adapter against a stubbed server (was `transactpay-provider.test.ts`) |
+| P | `apps/api/test/payments/paystack-flow.test.ts`: the worker, webhook and ledger against a stand-in for Paystack |
 | A | `apps/api/test/payments/payments-api.test.ts`: the HTTP API |
 
 ## 1. Differences from the expected results, for the reviewer's ruling
@@ -156,9 +159,9 @@ All three are in W, under "the journeys, end to end".
 | **2. Forged and replayed** | A forged event; a valid one delivered three times at once; two workers at once; the forged one aged out | One credit, one receipt, one entry; one event `credited` and two `duplicate`; the forged one `rejected`; balance is the confirmed amount |
 | **3. Uncertain outcome** | Lookup rate limited; creation times out after taking effect; recovery by lookup; a deposit whose confirmation fails three times, past the point a forged one is rejected; recovery | One creation; wallet `active`; the event never rejected; one posting of two lines; correct balance |
 
-## 5. TransactPay's sandbox
+## 5. TransactPay's sandbox (history; superseded by §8)
 
-Run on 31 October 2026 with test keys only (plan §14). Run again with `TRANSACTPAY_SANDBOX=run`, using the test file T.
+Run on 31 October 2026 with test keys only (plan §14). The adapter it ran against was removed in revision 8. The Paystack equivalent is `PAYSTACK_SANDBOX=run` on the test file T, not yet run.
 
 **Proven against the sandbox:** creating an account, the response fields, finding it by alias at once, the not-found answers for
 an alias, a session and a payout, reading the balance's shape, and that repeating a creation makes a second account.
@@ -197,3 +200,76 @@ Given on draft PR #11 at `d16bba3`.
 | 2 | `review` for a reversal, in place of a reconciliation finding | **Accepted** | The platform team must monitor the review list: a reversal must not disappear because the aggregate balance happens to reconcile |
 | 3 | The `submitted` order state | **Accepted** | An order is never sent again because no answer came back |
 | 4 | The worker as a system-wide trust boundary | **Accepted, with a deployment condition** | The worker's credentials must reach the worker's runtime alone. In production the API now refuses to start if it is given `WORKER_DATABASE_URL`. P15 must prove the rest: a separate process and service identity, no worker credentials in the API's container, the worker's database access limited to its endpoint, and its secrets rotated independently (plan §10, condition 10) |
+
+## 8. Revision 8: Paystack (19 November 2026)
+
+What the change of provider alters in the scenarios above, and the tests that prove it. The scenarios themselves, and every
+test marked W, D, R and A, run as before against the FakeProvider.
+
+| ID | Scenario | Expected with Paystack | Test |
+|---|---|---|---|
+| A4 | A wallet is due; the customer is not found | The documented not-found only (HTTP 404, `status: false`, "not found"): the customer and its account are made, `active` | T "P9-R2"; P "a business's wallet"; W "Paystack's answers" |
+| A5 | A wallet is due; any other answer | 400, 401, 403, 429, 5xx, a 404 with another message or no JSON, a customer that is not the one asked for, a timeout: `provisioning`, nothing made, retried | T "P9-R2"; W "Paystack's answers" |
+| A6 | Creation made the account, the answer was lost | The customer's account is found by the alias on the next pass, and no second is made | P "a creation whose answer was lost" |
+| B9 | The provider cannot answer | 401, 429, 5xx, a 400 that is not "not found", no body: the event stays `pending`, never rejected | T "only the documented not-found" |
+| B13 | A payment that is not into a dedicated account (a card) | Not money arriving in a wallet: not found, rejected after the looks, nothing credited | P "a payment that is no dedicated-account deposit" |
+| B14 | A fee | The wallet is credited the amount less the fee; the one balance gains the same. **Correction (F-1): this holds only when Paystack states a fee. With no fee stated the code credits the gross; the test "no fee is no fee" encodes that (`P9_FEE_CORRECTION_PLAN.md`)** | T "reads the reference, the amount and fee"; P "a signed notification…", P "what Paystack's one balance gains" |
+| B15 | A notification with no signature, a wrong one, or an old one | Refused (401), nothing stored. A signed one is stored as it arrived, and is a lead only | T "notifications are signed"; P "a signed notification…" |
+| B16 | A signed notification for a reference Paystack does not know | Stored, then rejected after the looks; nothing credited | P "a reference Paystack does not know" |
+| D1 | A payout | Named by the name enquiry, made a recipient, sent once under our reference (a digest when it does not fit Paystack's form), posted once | T "payouts"; P "is named, sent under a reference Paystack accepts" |
+| D10 | A step before the transfer fails (the name, the recipient) | `NOT_SENT`: `failed`, nothing posted, nothing sent | T "a step before the transfer"; P "a step before the transfer that fails" |
+| D11 | The transfer was made and the answer lost | `unknown`, then `succeeded` by the lookup on the same reference; never sent twice | P "an answer lost after the money moved" |
+| D12 | A repeated reference, or a transfer waiting for an OTP | `unknown`: looked up, never read as a failure | T "only a 400 or 422 is a refusal" |
+| A9 | An account that is not stated to be assigned, active and in naira, or a creation naming another customer | Not a wallet: `UNKNOWN_OUTCOME`, the wallet stays `provisioning` and is retried; a closed account is reported closed | T "an account that is not stated to be a wallet" |
+| A10 | Wallet creation switched off | No wallet is requested or claimed, nothing is called at Paystack, nothing counts attempts | P "switched off"; T "what is switched off" |
+| D13 | A payout with payouts switched off (the default; never on in production) | `UNSUPPORTED`: the order fails unsent, nothing is posted, nothing is called | P "with payouts off"; T "what is switched off"; `config.test.ts` |
+| D14 | Every documented transfer status | success, reversed, failed, abandoned, blocked, rejected conclusive (the last three fail the order); pending, received, otp not; an unknown status is not final | T "reads every status Paystack documents" |
+| E7 | Paystack has one balance | Compared against the sum of every wallet's books (`perAccountBalance` false) | W "pooled balance"; P "what Paystack's one balance gains" |
+| H1 | A worker of another provider's rows (a deployment whose provider was changed) | Not claimed: wallets, events and orders are claimed by their own provider only | D "P9 revision 8" |
+| H2 | A live key outside production, or a test key in it | Refused at startup | `config.test.ts` "P9 rev 8" |
+| H3 | A wallet email domain with a reserved ending (`.test` and ten others) or not shaped like a domain | Refused at startup, one message, the value never echoed. Paystack refused `.test` | `config.test.ts` "the wallet email domain is a real domain" |
+| H4 | A tunnel to the API | The tunnel points at the webhook-only door: only `POST /v1/webhooks/paystack` passes, with only the headers the signature needs; 15 other methods and paths are 404 and never reach the API; a body over 64 KiB is refused | `webhook-proxy.test.ts` |
+| H5 | The worker's role gains a membership (a built-in role, or a login role made a member) | Revoked by the bootstrap on re-run; the operator's check names it, a table privilege and a schema CREATE right | `worker-role.test.ts` (db) |
+
+**Unproven against Paystack.** Every row that depends on Paystack's own answers rests on its documentation: plan §16.4 lists the twelve conditions,
+and the first two (a test deposit through Paystack's demo bank app, and the sandbox suite) are the first to run.
+
+
+## 9. Three separate operations (30 November 2026)
+
+Added at the reviewer's request. The scenarios above treat money arriving in a wallet and money leaving it; the reviewer asks for three **separate** operations, not one generic transfer. The full tables, the fee fields and the journal entries are in `P9_DEPENDENCY_CONTRACT.md` §12; the scenarios and what proves them are here. **No provider-level transfer between dedicated accounts is claimed to exist or to be free**, and the owner's confirmation of this reading (`docs/business/P9_OWNER_WALLET_FLOW_CONFIRMATION.md`) is unanswered.
+
+| ID | Operation | Expected | Calls Paystack | Paystack fee | Proved by |
+|---|---|---|---|---|---|
+| O1 | **(a)** a customer's external funding through the customer's dedicated account | Notification stored (signed), confirmed through Paystack's API, credited **once**, net of the fee Paystack states, in the amount Paystack states; settlement shown as pending until settled (unbuilt, P9-35) | **Yes, the only one** | **Yes, read from the response, never assumed** | For a **business's** wallet: the rows B14 to B16, E7 (§8). For a **customer's** wallet: **not built, not proven** (`not-authorized`, OPEN-12) |
+| O2 | **(b)** an internal customer wallet to an Ajo or merchant destination | Entries by the destination domain through P6's core; balanced; one transaction | **No** | **None** | **Not built; no test.** Needs customer wallets (OPEN-12) and P8b/P11; the reconciler's sum must then include customer wallets |
+| O3 | **(c)** an internal business wallet to the platform (subscription) | Dr 5100 / Cr 1100 (business) and Dr 1100 / Cr 4100 (platform), one transaction, two ledgers | **No** | **None** | P10's tests, when built; P9 owns none of it (O-2). The pooled sum is unchanged by it (contract §7) |
+| O4 | A request that treats (b) or (c) as a provider transfer | Refused: no provider call is made for an internal movement; `vaTransfer` is false and the adapter refuses a transfer between accounts | **No** | **None** | `vaTransfer` is false (plan §16.3). **I found no test cited for this refusal and did not read one: a gap [R: a test that an internal movement makes no provider call]** |
+| O5 | A funding whose fee field is missing or inconsistent | Not credited; reviewed, never credited from an assumed fee | Yes (the confirmation) | not assumed | **Verified now (F-1): it IS credited, at the gross, with an assumed zero fee** (`paystack-provider.ts:291`, `:305`; `worker-tasks.ts:183`); the test at `paystack-provider.test.ts:223-225` encodes it. Correction planned in `P9_FEE_CORRECTION_PLAN.md`, not authorized |
+
+**Unproven against Paystack (unchanged):** whether the fee is deducted from, or added to, the gross; whether a direct transfer between dedicated accounts exists or is free; whether the customer can bear the fee in this flow. All three wait for Paystack's written reply and a real test deposit (D2c).
+
+
+## 10. The project lead's stated money model (6 December 2026)
+
+**Stated in chat by the project lead; NOT an owner confirmation.** The owner's form `docs/business/P9_OWNER_WALLET_FLOW_CONFIRMATION.md` is still unanswered, and this section is recorded as **stated intent**, not as a decision of the owner. **The model:** a customer pays Paystack's fee **only** when funding their wallet from an outside bank; the daily contribution from the customer to the merchant is a movement **between accounts inside AlphaKolect's own books** and costs nothing. "Virtual accounts inside the system" are shares in the ledger, **not** Paystack dedicated accounts: no provider-level transfer between dedicated accounts is claimed to exist or to be free (section 9; the question to Paystack stays unsent and unneeded).
+
+| # | Check | State |
+|---|---|---|
+| 1 | **Internal movements are ledger-only entries: no Paystack call, no fee.** Test O4 (an internal ledger movement never invokes the adapter) | **O4 is planned, not written** (`P9_DEPENDENCY_CONTRACT.md` §15.1). No internal movement exists in code yet: customer wallets are not authorized (OPEN-12) and the destination domains are P8b, P10 and P11's. The test is written with the first such operation |
+| 2 | **The funding customer bears the fee: the wallet is credited the net, shown as gross, fee and net** | Built for a **business's** wallet (the business bears it, owner Q2): the adapter reads Paystack's gross and fee, the books credit the net, the table records gross and fee. **Crediting the net is a provisional policy** (how Paystack collects the fee is unanswered). The **customer's** wallet and a statement showing the three figures are **not built**; the owner's form Q5 asks whether the customer bears it |
+| 3 | **Moving money OUT is not free.** A payout to a bank costs Paystack's transfer fee **and** the stamp duty, which the business bears (owner Q9); **withdrawals also depend on the settlement mode** | Payouts are **off** and refused in production. P10 must post the amount, the fee and the stamp duty before they can be switched on (`P9_PAYOUT_DEPENDENCY_RECORD.md`). **Mode matters** (`P9_DEPENDENCY_CONTRACT.md` §24.1): with manual payout the money is in the Paystack Balance and a payout is a Paystack transfer; in the default mode it has already been swept to AlphaKolect's own bank account, and a payment out is a bank payment outside this system. The owner's form `P9_OWNER_SETTLEMENT_MODE.md` is unanswered |
+| 4 | **The fee in naira** | see below |
+
+**What 1% capped at ₦300 does, by size of funding (Paystack support, 6 December; no minimum or flat charge was stated):**
+
+| Funding | Fee at 1% | Credited | Fee as a share |
+|---|---|---|---|
+| ₦200 | ₦2 | ₦198 | 1% |
+| ₦2,000 | ₦20 | ₦1,980 | 1% |
+| ₦10,000 | ₦100 | ₦9,900 | 1% |
+| ₦30,000 | ₦300 | ₦29,700 | 1% |
+| ₦100,000 | ₦300 | ₦99,700 | 0.3% |
+| ₦500,000 | ₦300 | ₦499,700 | 0.06% |
+
+**A note on the premise.** As stated by support the fee is a flat 1% up to ₦300, so ₦20 on ₦2,000 is **1%, the same share as on any funding up to ₦30,000**; a small funding does not cost a higher percentage unless a **minimum, a flat charge or VAT** applies, which support did not state and the written answers (fee, VAT, a worked example on ₦100,000) have not given. **Product consideration for the owner:** a customer who funds in small amounts pays 1% of everything funded up to ₦30,000, while the cap only helps larger fundings; fewer, larger fundings cost less in total. Whether the customer is told the fee before they fund, and whether AlphaKolect or the customer bears it, is the owner's decision (form Q5). **Unproven against Paystack:** all of this until the fee is confirmed in writing and a real test deposit shows it.

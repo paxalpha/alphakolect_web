@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // Payments (P9; docs/architecture/P9_IMPLEMENTATION_PLAN.md; the owner's answers of 2026-10-26,
 // docs/business/P9_OWNER_PAYMENTS.md): Live wallets only after a business confirms its email (BR-2.3), provider events
@@ -43,6 +44,7 @@ const lease = async (table: 'live_wallets' | 'provider_events' | 'payment_orders
   ).lease_token as string;
 
 async function session(identityId: string, audience: string, membershipId: string) {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
   const { rows } = await app.query(
     `SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, $5, $6, NULL, NULL)`,
     audience === 'platform'

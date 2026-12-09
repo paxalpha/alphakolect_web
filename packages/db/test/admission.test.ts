@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // Admission after P5.5 step 5 (P5 plan §8.1 pattern A, §7.4 CF3). tenancy.admit_invitation_locked records each
 // acceptance itself (auth.invitation_accepted, #14) on both paths — the invitation link (accept_invitation) and
@@ -30,6 +31,7 @@ const ctx = () => ({
 });
 
 async function session(identityId: string, membershipId: string) {
+  await giveSecondFactor(identityId);
   const {
     rows: [s],
   } = await app.query(

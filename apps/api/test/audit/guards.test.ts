@@ -53,7 +53,7 @@ const INVENTORY: Record<
   'auth.mfa_enrollment_started/success': {
     class: 'atomic',
     pattern: 'B',
-    writer: 'MfaService.beginEnrollment',
+    writer: 'MfaService.newSecret',
   },
   'auth.mfa_enrollment_confirmed/success': {
     class: 'atomic',
@@ -70,6 +70,11 @@ const INVENTORY: Record<
     class: 'atomic',
     pattern: 'A',
     writer: 'identity.bootstrap_super_admin',
+  },
+  'platform.second_factor_reset/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'identity.reset_second_factor',
   },
   'platform.authorization_containment_set/success': {
     class: 'atomic',
@@ -278,6 +283,7 @@ const INVENTORY: Record<
       ...[
         'auth.password_reset',
         'auth.account_setup',
+        'auth.mfa_enrollment_started',
         'auth.mfa_enrollment_confirmed',
         'auth.mfa_verify',
         'auth.invitation_accepted',

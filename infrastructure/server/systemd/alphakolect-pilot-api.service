@@ -1,0 +1,38 @@
+# The pilot API. Installed as /etc/systemd/system/alphakolect-pilot-api.service (docs/mvp/SERVER_DEPLOYMENT.md).
+# Its own user, directory and limits; it touches nothing that belongs to the older application.
+[Unit]
+Description=AlphaKolect pilot API
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=akpilot
+Group=akpilot
+WorkingDirectory=/opt/alphakolect-pilot/current/apps/api
+EnvironmentFile=/etc/alphakolect-pilot/api.env
+# Node 24 is kept under the pilot's own folder, so the server's own Node (if any) is never touched.
+# Refuses to start with HOST open to the network or a database behind a connection pooler.
+ExecStartPre=/opt/alphakolect-pilot/tools/node/bin/node /opt/alphakolect-pilot/current/infrastructure/server/check-env.mjs
+ExecStart=/opt/alphakolect-pilot/tools/node/bin/node dist/server.js
+Restart=on-failure
+RestartSec=5
+# Limits, so a fault here cannot starve the older application.
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=200
+LimitNOFILE=4096
+# Hardening: read-only system, no home, no new privileges, a private /tmp.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SyslogIdentifier=alphakolect-pilot-api
+
+[Install]
+WantedBy=multi-user.target

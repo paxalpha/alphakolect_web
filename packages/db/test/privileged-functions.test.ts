@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The privileged functions after P5.5 step 3 (P5 plan §7.2 the authority rule, §7.3 D5′, §8.1 pattern A, §8.2a, §8.5):
 // authority comes from the resolver under the footprint's locks — never from a literal — and each success writes its
@@ -29,6 +30,7 @@ const ctx = () => ({
 const LOCK_TIMEOUT = '55P03';
 
 async function session(identityId: string, audience: string, membershipId: string) {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
   const [idle, absolute] = audience === 'platform' ? [3600, 43200] : [86400, 1209600];
   const {
     rows: [s],

@@ -1,7 +1,7 @@
 // node --test infrastructure/server/check-env.test.mjs   (run in the Operations workflow)
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -111,5 +111,39 @@ test('before a start, only the port of the pilot database is accepted', () => {
     assert.equal(refused.status, 1, `${name} on port 5433 was accepted`);
     assert.match(refused.stderr, new RegExp(`${name} does not use the database's own port 15436`));
     assert.ok(!refused.stderr.includes(new URL(elsewhere).password), 'a password was repeated');
+  }
+});
+
+// The ends of the TCP port range: what is a port, and what only looks like one.
+const PORTS = ['1', '65535'];
+const NOT_PORTS = ['0', '65536', '99999'];
+
+test('PILOT_DB_PORT is a TCP port, 1 to 65535', () => {
+  const stated = (port) => ({ ...good, PILOT_DB_PORT: port, DATABASE_URL: address('127.0.0.1', port) });
+  for (const port of PORTS) assert.deepEqual(environmentProblems(stated(port)), [], port);
+  for (const port of NOT_PORTS)
+    assert.match(environmentProblems(stated(port)).join(), /PILOT_DB_PORT must be set/, port);
+});
+
+test('the secrets generator accepts a port from 1 to 65535 and no other', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'make-secrets-'));
+  const run = (...args) =>
+    spawnSync(process.execPath, [script('make-secrets.mjs'), ...args], { encoding: 'utf8' });
+  try {
+    for (const port of [...PORTS, ...NOT_PORTS]) {
+      const made = run('database', '--out', join(folder, `${port}.env`), '--db-port', port);
+      assert.equal(made.status, PORTS.includes(port) ? 0 : 1, `--db-port ${port}: ${made.stderr}`);
+    }
+    // The port copied into api.env is held to the same range, however the database file came to say it.
+    for (const port of NOT_PORTS) {
+      const database = join(folder, `edited-${port}.env`);
+      const text = readFileSync(join(folder, '1.env'), 'utf8');
+      writeFileSync(database, text.replace(/^PILOT_DB_PORT=.*$/m, `PILOT_DB_PORT=${port}`));
+      const api = ['api', '--database-env', database, '--out', join(folder, `api-${port}.env`)];
+      const made = run(...api, '--public-url', 'https://pilot.example.test');
+      assert.equal(made.status, 1, `a database file with port ${port} was accepted`);
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });

@@ -217,3 +217,19 @@ Every line of `MVP_SPRINT.md` section 6 must be met and the project lead must sa
 | Keep 35 backups | Five weeks, so a mistake found late can still be traced, at little disk cost |
 | Restore only into an empty database | A restore can then never destroy records |
 | Export leaves out sign-in data and the activity record | The export is for the pilot's business records; the full record stays in the encrypted backup |
+
+## 7. Logs are written synchronously: an operator item (P-34)
+
+The API and the payments worker write each log line to standard output **and wait for it to be written**, so that the last lines are not lost when they stop (finding P-34). The cost: if standard output is slow or blocked (the journal stalled, the disk full), the API waits too and can stop answering while its process still looks alive.
+
+Operator work, not evidence. Each working day, with the backup check:
+
+```bash
+df -h /var/log                              # free space where the journal is kept
+journalctl --disk-usage                     # how much the journal holds
+curl -fsS -m 5 http://127.0.0.1:14000/v1/health
+```
+
+If the health check hangs or fails while `systemctl status alphakolect-pilot-api` says active, look at the disk and the journal first, free space, then restart the API. The server's older application shares this disk: do not delete its files or logs to make room.
+
+**Revisit before scaling:** more users, more processes or busier logging make this wait matter more.

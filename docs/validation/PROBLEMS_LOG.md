@@ -25,6 +25,8 @@ note. Round 3 verdicts below are the final reviewer's (the user confirmed this t
 
 ## P-34: kept beside P-25 (intermittent test failure, root cause UNCONFIRMED)
 
+**CLOSED 9 December 2026** (see the open blockers above). The record below is kept as written.
+
 | Field | Value |
 |---|---|
 | ID and status | **P-34. INTERMITTENT TEST FAILURE, ROOT CAUSE UNCONFIRMED.** **Three occurrences of the existing test** (see "update 2" below; the fields in this table describe the first). Reported by the parent; I read the failed log and the test |

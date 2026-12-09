@@ -313,7 +313,7 @@ way to settle the mechanism.
 
 | Item | Rule |
 |---|---|
-| Starts | When PR #24 is merged into `main`. **Not merged at the time of writing, so the count is 0** |
+| Starts | When PR #24 is merged into `main`. **Merged on 9 December 2026 as `bc6d2f9`** (it was not merged when this rule was written) |
 | A qualifying run | A completed "Format, lint, typecheck, test, build" job that **reached the API tests**, on a tree that **contains the fix**. Count every attempt once. Cancelled jobs, and jobs that failed before the tests, are excluded |
 | Which branches have the fix | Pull requests based on `main` (their CI tests the merge with `main`) and `main` itself, from the merge on; a branch based elsewhere (for example on `feat/p9-paystack`) only once its tree contains the fix. A run without the fix counts neither way |
 | A failure | Any job failing at `lock-analysis` (the old `TypeError`, or the new "no definition for … listed function(s)"). Added here at once with its run, head and excerpt; the count restarts, and the named function tests the classification |

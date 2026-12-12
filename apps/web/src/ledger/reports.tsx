@@ -17,14 +17,16 @@ export function LedgerReports() {
     <>
       <a href="/ledger">Chart of accounts</a>
       <h1>Ledger reports</h1>
-      <label>
-        Report
-        <select value={report} onChange={(event) => setReport(event.target.value as Report)}>
-          <option value="trial-balance">Trial balance</option>
-          <option value="balance-sheet">Balance sheet</option>
-          <option value="profit-and-loss">Profit and loss</option>
-        </select>
-      </label>
+      <label htmlFor="ledger-report-kind">Report</label>
+      <select
+        id="ledger-report-kind"
+        value={report}
+        onChange={(event) => setReport(event.target.value as Report)}
+      >
+        <option value="trial-balance">Trial balance</option>
+        <option value="balance-sheet">Balance sheet</option>
+        <option value="profit-and-loss">Profit and loss</option>
+      </select>
       {report === 'profit-and-loss' ? <ProfitAndLossForm /> : <DatedReport key={report} report={report} />}
     </>
   );

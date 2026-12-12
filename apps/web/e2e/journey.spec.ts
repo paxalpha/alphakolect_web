@@ -96,14 +96,14 @@ test('from a new customer to an approved collection on their balance', async ({ 
     section(page, 'Trial balance').getByRole('row').filter({ hasText: 'Customer savings' }),
   ).toContainText('NGN 990.00');
 
-  await page.getByLabel('Report', { exact: true }).selectOption('balance-sheet');
+  await page.getByRole('combobox', { name: 'Report', exact: true }).selectOption('balance-sheet');
   await page.getByLabel('As of').fill(to);
   await page.getByRole('button', { name: 'View report' }).click();
   await expect(section(page, 'Balance sheet').getByRole('table', { name: 'Liabilities' })).toContainText(
     'NGN 990.00',
   );
 
-  await page.getByLabel('Report', { exact: true }).selectOption('profit-and-loss');
+  await page.getByRole('combobox', { name: 'Report', exact: true }).selectOption('profit-and-loss');
   await page.getByLabel('From', { exact: true }).fill(from);
   await page.getByLabel('To', { exact: true }).fill(to);
   await page.getByRole('button', { name: 'View report' }).click();

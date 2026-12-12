@@ -216,7 +216,7 @@ Apply these steps if certificate issuance, nginx validation or reload fails, or 
    ```
 
 2. Repeat the pre-install HTTP and HTTPS checks against the server address and the older site's configured hostname. Confirm they match the pre-install responses. A successful reload also withdraws an HTTP-only pilot site that was still active in memory.
-3. Keep the saved full configuration and any certificate files. Before retrying, use `certbot certificates` to check whether issuance succeeded. If a matching valid certificate exists, verify its paths, restore the full pilot site from the saved copy, restore the two pilot TLS symlinks to those paths, and enable the pilot site under its original name. Validate nginx before reloading, then repeat the HTTPS checks in step 4. If issuance did not complete, correct the reported cause and retry from the HTTP-only setup in step 2 with the pilot site disabled.
+3. Keep the saved full configuration and any certificate files. Before retrying, use `certbot certificates` to check whether issuance succeeded. If a matching valid certificate exists, verify its paths, restore the full pilot site from the saved copy, restore the two pilot TLS symlinks to those paths, and enable the pilot site under its original name. Validate nginx before reloading, then repeat the HTTPS checks in step 4. If issuance did not complete, correct the reported cause and restore the disabled site file from the saved full configuration before repeating step 2. This gives step 2 the full configuration to save again.
 
 ## 6. Smoke test of the pilot
 

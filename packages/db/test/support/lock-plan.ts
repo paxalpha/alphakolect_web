@@ -870,6 +870,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'savings.collection_branch': { class: 'reader' },
   'util.current_merchant_id': { class: 'reader' },
   'util.uuid_v7': { class: 'reader' },
+  'util.wat_date': { class: 'reader' },
+  'util.wat_midnight': { class: 'reader' },
 
   // ── trigger functions (L4) ──
   'audit.protect_event_catalog': { class: 'trigger' },

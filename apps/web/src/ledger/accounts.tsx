@@ -22,6 +22,7 @@ export function LedgerAccounts() {
   return (
     <>
       <h1>Ledger</h1>
+      <a href="/ledger/reports">Ledger reports</a>
       <h2>Chart of accounts</h2>
       <label>
         <input

@@ -21,6 +21,7 @@ export const OPERATIONS = [
   ['get', '/v1/merchant/membership', 'getCurrentMembership'],
   ['get', '/v1/merchant/ledger/accounts', 'listLedgerAccounts'],
   ['get', '/v1/merchant/ledger/accounts/{accountId}/statement', 'getAccountStatement'],
+  ['get', '/v1/merchant/ledger/entries/{entryId}', 'getJournalEntry'],
   ['get', '/v1/merchant/branches', 'listBranches'],
   ['post', '/v1/merchant/branches', 'createBranch'],
   ['get', '/v1/merchant/roles', 'listRoles'],

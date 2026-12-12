@@ -70,7 +70,9 @@ function StatementResults({ accountId, period }: { accountId: string; period: Pe
               {lines.map((line) => (
                 <tr key={line.lineId}>
                   <td>{line.effectiveDate}</td>
-                  <td>{line.narrative}</td>
+                  <td>
+                    <a href={`/ledger/entries/${line.entryId}`}>{line.narrative || 'View journal entry'}</a>
+                  </td>
                   <td>{line.side}</td>
                   <td>{formatMoney(line.amount)}</td>
                   <td>{formatMoney(line.balance)}</td>

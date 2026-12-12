@@ -271,6 +271,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'util.rate_limit_hit(text, integer, integer)': APP,
   'util.uuid_v7()': APP,
   'util.reject_modification()': OWNER_ONLY,
+  'util.wat_date(timestamp with time zone)': OWNER_ONLY,
+  'util.wat_midnight(date)': OWNER_ONLY,
   'util.set_authorization_containment(boolean, boolean, text)': OWNER_ONLY, // P5.5 step 6: operator only (§11.1)
 };
 

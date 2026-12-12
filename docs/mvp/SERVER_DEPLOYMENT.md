@@ -223,7 +223,16 @@ It must print the commit and "API and web built" (and, from PR 23 on, "second-fa
 
 ## 8. Backups: off this server, with no credential here
 
-`alphakolect-pilot-backup.timer` makes one encrypted backup a day at 19:00 into `/var/backups/alphakolect-pilot/` (the newest 35 are kept). **Copy them off the server by pulling them from the lead's side**, so that no key or password for the other place is ever stored on the server:
+Run the first encrypted backup and verify the daily schedule before the pilot begins.
+
+```sh
+systemctl start alphakolect-pilot-backup.service
+ls -lh /var/backups/alphakolect-pilot/
+systemctl enable --now alphakolect-pilot-backup.timer
+systemctl list-timers alphakolect-pilot-backup.timer
+```
+
+The timer schedules an encrypted backup daily at 19:00 server time, with up to five minutes of delay. It keeps the newest 35 backups in `/var/backups/alphakolect-pilot/`. **Copy the backups off the server by pulling them from the lead's side**, so that no key or password for the other place is ever stored on the server:
 
 ```sh
 scp -p <you>@<server>:/var/backups/alphakolect-pilot/*.enc* /path/on/your/own/storage/

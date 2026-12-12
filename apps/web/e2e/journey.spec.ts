@@ -64,7 +64,52 @@ test('from a new customer to an approved collection on their balance', async ({ 
     section(page, 'Collections').getByRole('row').filter({ hasText: 'NGN 1,000.00' }),
   ).toContainText('Approved');
 
-  // Another business: the same address shows nothing of this customer.
+  await page.getByRole('link', { name: 'Ledger', exact: true }).click();
+  const chart = page.getByRole('table', { name: 'Chart of accounts' });
+  const customerSavingsAccount = chart
+    .getByRole('row')
+    .filter({ has: page.getByRole('link', { name: 'Customer savings', exact: true }) });
+  await expect(customerSavingsAccount).toContainText('NGN 990.00');
+  await customerSavingsAccount.getByRole('link').click();
+
+  // The read APIs support future reporting dates. Use a period that includes this test's posting date in every timezone.
+  const from = '2020-01-01';
+  const to = '2099-12-31';
+  await page.getByLabel('From', { exact: true }).fill(from);
+  await page.getByLabel('To', { exact: true }).fill(to);
+  await page.getByRole('button', { name: 'View statement' }).click();
+  const statement = section(page, 'Statement results');
+  await expect(statement).toContainText('Closing balanceNGN 990.00');
+  const approvedLine = statement
+    .getByRole('row')
+    .filter({ hasText: 'credit' })
+    .filter({ hasText: 'NGN 1,000.00' });
+  await approvedLine.getByRole('link').click();
+  await expect(section(page, 'Journal entry details')).toContainText('collection.cash_confirmed');
+  const journalUrl = page.url();
+
+  await page.getByRole('link', { name: 'Chart of accounts' }).click();
+  await page.getByRole('link', { name: 'Ledger reports' }).click();
+  await page.getByLabel('As of').fill(to);
+  await page.getByRole('button', { name: 'View report' }).click();
+  await expect(
+    section(page, 'Trial balance').getByRole('row').filter({ hasText: 'Customer savings' }),
+  ).toContainText('NGN 990.00');
+
+  await page.getByRole('combobox', { name: 'Report', exact: true }).selectOption('balance-sheet');
+  await page.getByLabel('As of').fill(to);
+  await page.getByRole('button', { name: 'View report' }).click();
+  await expect(section(page, 'Balance sheet').getByRole('table', { name: 'Liabilities' })).toContainText(
+    'NGN 990.00',
+  );
+
+  await page.getByRole('combobox', { name: 'Report', exact: true }).selectOption('profit-and-loss');
+  await page.getByLabel('From', { exact: true }).fill(from);
+  await page.getByLabel('To', { exact: true }).fill(to);
+  await page.getByRole('button', { name: 'View report' }).click();
+  await expect(section(page, 'Profit and loss')).toContainText('Net profitNGN 10.00');
+
+  // Another business cannot open this customer or the journal entry.
   const stranger: Person = await newBusiness(request, 'stranger');
   const other = await browser.newContext();
   const theirs = await other.newPage();
@@ -72,5 +117,8 @@ test('from a new customer to an approved collection on their balance', async ({ 
   await theirs.goto(customerUrl);
   await expect(theirs.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
   await expect(theirs.getByText(name)).toHaveCount(0);
+  await theirs.goto(journalUrl);
+  await expect(theirs.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await expect(section(theirs, 'Journal entry details')).toHaveCount(0);
   await other.close();
 });

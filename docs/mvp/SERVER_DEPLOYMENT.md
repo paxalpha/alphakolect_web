@@ -174,27 +174,49 @@ The compose file itself publishes only on `127.0.0.1`; run `ALPHAKOLECT_COMPOSE_
    sed 's/PILOT_HOST/the.pilot.host/g' infrastructure/server/nginx/alphakolect-pilot.conf > /etc/nginx/sites-available/alphakolect-pilot
    ```
 
-2. Issue the certificate using the pilot's HTTP site. Save the rendered site as `/etc/nginx/sites-available/alphakolect-pilot.full`, then remove the entire second `server` block from `/etc/nginx/sites-available/alphakolect-pilot` temporarily. Record the existing site's responses to `curl -sI http://<server address>/` and `curl -skI https://<server address>/` before enabling the HTTP site.
+2. Issue the certificate using the pilot's HTTP site. Save the rendered site as `/etc/nginx/sites-available/alphakolect-pilot.full`, then remove the entire second `server` block from `/etc/nginx/sites-available/alphakolect-pilot` temporarily. Before enabling the HTTP site, record the existing site's HTTP and HTTPS responses by server address and by its configured hostname. Stop at the first failed command and follow the [recovery steps](#recover-an-interrupted-nginx-certificate-setup) before proceeding.
    ```sh
-   install -d /var/www/alphakolect-pilot-acme
-   ln -s /etc/nginx/sites-available/alphakolect-pilot /etc/nginx/sites-enabled/zz-alphakolect-pilot
-   nginx -t && systemctl reload nginx
-   certbot certonly --webroot -w /var/www/alphakolect-pilot-acme -d the.pilot.host
-   ln -sfn /etc/letsencrypt/live/the.pilot.host/fullchain.pem /etc/alphakolect-pilot/tls/fullchain.pem
+   install -d /var/www/alphakolect-pilot-acme &&
+   ln -s /etc/nginx/sites-available/alphakolect-pilot /etc/nginx/sites-enabled/zz-alphakolect-pilot &&
+   nginx -t && systemctl reload nginx &&
+   certbot certonly --webroot -w /var/www/alphakolect-pilot-acme -d the.pilot.host &&
+   ln -sfn /etc/letsencrypt/live/the.pilot.host/fullchain.pem /etc/alphakolect-pilot/tls/fullchain.pem &&
    ln -sfn /etc/letsencrypt/live/the.pilot.host/privkey.pem /etc/alphakolect-pilot/tls/privkey.pem
    ```
    Use `certonly`, **not** `certbot --nginx`: that command rewrites nginx configuration, including the older application's.
 3. Restore the full site and test it before reloading:
    ```sh
-   cp /etc/nginx/sites-available/alphakolect-pilot.full /etc/nginx/sites-available/alphakolect-pilot
+   cp /etc/nginx/sites-available/alphakolect-pilot.full /etc/nginx/sites-available/alphakolect-pilot &&
    nginx -t && systemctl reload nginx
    ```
    **The name must sort last.** Where the existing sites declare no `default_server`, nginx gives requests for unknown names (and by IP address) to the first site it reads; a pilot file read first would take them from the older application. On a layout with only `conf.d`, call the file `zz-alphakolect-pilot.conf`. Before and after, `curl -sI http://<server address>/` and `curl -skI https://<server address>/` must answer the same. The site does not turn on HTTP/2, which on a shared port would change the older sites too. If nothing else serves port 443, the pilot's site is its only answer there.
 
-   If the full site fails `nginx -t`, remove the pilot symlink, rerun `nginx -t`, and reload nginx to withdraw the temporary HTTP site. Use `reload` for each change.
+   If the full site fails validation or reload, follow the [recovery steps](#recover-an-interrupted-nginx-certificate-setup).
 4. Check from your own machine: `curl -fsSI https://the.pilot.host/` and `curl -fsS https://the.pilot.host/v1/health`. Then, once the certificate is seen to work in a browser, turn on the `Strict-Transport-Security` line.
 
 **If nothing owns ports 80 and 443:** install Caddy and use `infrastructure/server/caddy/Caddyfile.example`. Never start Caddy on a server where something else owns those ports.
+
+### Recover an interrupted nginx certificate setup
+
+Apply these steps if certificate issuance, nginx validation or reload fails, or if the shell is interrupted before the HTTPS checks pass.
+
+1. Withdraw the pilot site. On Debian or Ubuntu, run the block below. On a `conf.d` layout, inspect and remove only the pilot's `zz-alphakolect-pilot.conf` include, then run the same validation and reload. If validation or reload fails, stop and inspect the nginx error before changing anything else.
+
+   ```sh
+   pilot_link=/etc/nginx/sites-enabled/zz-alphakolect-pilot
+   pilot_site=/etc/nginx/sites-available/alphakolect-pilot
+   if [ -L "$pilot_link" ] && [ "$(readlink "$pilot_link")" = "$pilot_site" ]; then
+     unlink "$pilot_link" && nginx -t && systemctl reload nginx
+   elif [ ! -e "$pilot_link" ] && [ ! -L "$pilot_link" ]; then
+     nginx -t && systemctl reload nginx
+   else
+     printf '%s\n' 'Unexpected pilot site entry. Stop and inspect it before reloading nginx.' >&2
+     false
+   fi
+   ```
+
+2. Repeat the pre-install HTTP and HTTPS checks against the server address and the older site's configured hostname. Confirm they match the pre-install responses. A successful reload also withdraws an HTTP-only pilot site that was still active in memory.
+3. Keep the saved full configuration and any certificate files. Before retrying, use `certbot certificates` to check whether issuance succeeded. If a matching valid certificate exists, verify its paths, restore the full pilot site from the saved copy, restore the two pilot TLS symlinks to those paths, and enable the pilot site under its original name. Validate nginx before reloading, then repeat the HTTPS checks in step 4. If issuance did not complete, correct the reported cause and retry from the HTTP-only setup in step 2 with the pilot site disabled.
 
 ## 6. Smoke test of the pilot
 

@@ -118,7 +118,7 @@ test('from a new customer to an approved collection on their balance', async ({ 
   await expect(theirs.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
   await expect(theirs.getByText(name)).toHaveCount(0);
   await theirs.goto(journalUrl);
-  await expect(theirs.getByRole('alert')).toContainText(/not found/i);
+  await expect(theirs.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
   await expect(section(theirs, 'Journal entry details')).toHaveCount(0);
   await other.close();
 });

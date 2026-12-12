@@ -50,7 +50,9 @@ export function LedgerAccounts() {
               {accounts.data.items.map((account) => (
                 <tr key={account.accountId}>
                   <td>{account.code}</td>
-                  <th scope="row">{account.name}</th>
+                  <th scope="row">
+                    <a href={`/ledger/accounts/${account.accountId}`}>{account.name}</a>
+                  </th>
                   <td>{account.type}</td>
                   <td>{account.status}</td>
                   <td>{formatMoney(account.balance)}</td>

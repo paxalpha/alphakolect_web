@@ -145,7 +145,7 @@ curl -fsS http://127.0.0.1:14000/v1/health
 curl -fsSI http://127.0.0.1:13000/ | head -n 1
 ```
 
-The first administrator is created with the API's own script (`pnpm --filter @alphakolect/api admin:bootstrap`, read the head of `apps/api/scripts/bootstrap-super-admin.ts` for what it asks); do it the same way, from the shell that holds `api.env`.
+Use the API's `pnpm --filter @alphakolect/api admin:bootstrap` command from the shell that holds `api.env` to provision a platform super admin. See `apps/api/scripts/bootstrap-super-admin.ts` for the required inputs. For the merchant web journey, create the business and its owner through the browser in section 6.
 
 ### 3.1 No payments worker, no webhook
 
@@ -198,7 +198,7 @@ The compose file itself publishes only on `127.0.0.1`; run `ALPHAKOLECT_COMPOSE_
 
 ## 6. Smoke test of the pilot
 
-From a browser at `https://PILOT_HOST/`: the sign-in page loads; signing in as the first administrator works; the confirmation email arrives; a customer can be created and listed. Payments are **off**: the product answers "payments unavailable" for anything involving a provider, by design.
+At `https://PILOT_HOST/`, choose **Create a business account**. Use a synthetic business name and an email address controlled by the operator. Follow the confirmation link, sign in as the business owner, and enrol a second factor. Use **Set up** to create a branch and a savings package and invite a test agent. Complete the collection, remittance and balance checks in the [demonstration runbook](DEMO_RUNBOOK.md#5-the-journey) with synthetic records. Payments stay disabled throughout.
 
 ## 7. Upgrade and rollback of the application
 

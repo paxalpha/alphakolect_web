@@ -6,15 +6,14 @@
 
 All commands are for a root shell on the server (`sudo -i`) unless they say otherwise. Replace `PILOT_HOST` with the pilot's new sub-domain.
 
-## 0. What must land first (the pack depends on other branches)
+## 0. Repository baseline
 
 | Needed | Why | Where |
 |---|---|---|
-| `PAYMENT_PROVIDER=disabled` and a `HOST` setting for the API | A production API refuses to start on `main` without payment keys, and listens on every interface | PR 27, branch `feat/p9-payments-off` (it comes with the Paystack code) |
-| The web app | It is the only thing the proxy talks to | `feat/mvp-sprint` (PR 22) |
-| `WEB_PORT` and `WEB_TRUSTED_PROXIES` for the web app | The port, and believing the proxy's forwarded address (the pilot sets `13000` and `loopback`) | P13 lane, on `feat/mvp-sprint` (PR 22) |
-
-Until the web app has those two settings it listens on fixed port 3000, and replaces the caller's address with the proxy's, so the API's rate limits and audit see one address for everybody.
+| `PAYMENT_PROVIDER=disabled` and `HOST=127.0.0.1` | The pilot API starts without payment keys and binds to loopback | Merged PR 27 |
+| The web app | Serves the pilot journey and forwards requests to the API | Merged PR 22 |
+| `WEB_PORT` and `WEB_TRUSTED_PROXIES` | Set to `13000` and `loopback` so the API receives the caller address observed by the proxy | Merged PR 22 |
+| Merchant second factor | The API and web screens must ship together | Merged PRs 22 and 23 |
 
 ## 1. Pre-flight: before touching the server
 
@@ -146,7 +145,7 @@ curl -fsS http://127.0.0.1:14000/v1/health
 curl -fsSI http://127.0.0.1:13000/ | head -n 1
 ```
 
-The first administrator is created with the API's own script (`pnpm --filter @alphakolect/api admin:bootstrap`, read the head of `apps/api/scripts/bootstrap-super-admin.ts` for what it asks); do it the same way, from the shell that holds `api.env`.
+Use the API's `pnpm --filter @alphakolect/api admin:bootstrap` command from the shell that holds `api.env` to provision a platform super admin. See `apps/api/scripts/bootstrap-super-admin.ts` for the required inputs. For the merchant web journey, create the business and its owner through the browser in section 6.
 
 ### 3.1 No payments worker, no webhook
 
@@ -175,30 +174,53 @@ The compose file itself publishes only on `127.0.0.1`; run `ALPHAKOLECT_COMPOSE_
    sed 's/PILOT_HOST/the.pilot.host/g' infrastructure/server/nginx/alphakolect-pilot.conf > /etc/nginx/sites-available/alphakolect-pilot
    ```
 
-2. A certificate, without touching the other sites: first serve only port 80 (comment out the `listen 443` block, or temporarily use only the first `server` block), then
+2. Issue the certificate using the pilot's HTTP site. Save the rendered site as `/etc/nginx/sites-available/alphakolect-pilot.full`, then remove the entire second `server` block from `/etc/nginx/sites-available/alphakolect-pilot` temporarily. Before enabling the HTTP site, record the existing site's HTTP and HTTPS responses by server address and by its configured hostname. Stop at the first failed command and follow the [recovery steps](#recover-an-interrupted-nginx-certificate-setup) before proceeding.
    ```sh
-   install -d /var/www/alphakolect-pilot-acme
-   nginx -t && systemctl reload nginx
-   certbot certonly --webroot -w /var/www/alphakolect-pilot-acme -d the.pilot.host
-   ln -sfn /etc/letsencrypt/live/the.pilot.host/fullchain.pem /etc/alphakolect-pilot/tls/fullchain.pem
+   install -d /var/www/alphakolect-pilot-acme &&
+   ln -s /etc/nginx/sites-available/alphakolect-pilot /etc/nginx/sites-enabled/zz-alphakolect-pilot &&
+   nginx -t && systemctl reload nginx &&
+   certbot certonly --webroot -w /var/www/alphakolect-pilot-acme -d the.pilot.host &&
+   ln -sfn /etc/letsencrypt/live/the.pilot.host/fullchain.pem /etc/alphakolect-pilot/tls/fullchain.pem &&
    ln -sfn /etc/letsencrypt/live/the.pilot.host/privkey.pem /etc/alphakolect-pilot/tls/privkey.pem
    ```
    Use `certonly`, **not** `certbot --nginx`: that command rewrites nginx configuration, including the older application's.
-3. Enable and test **before** loading:
+3. Restore the full site and test it before reloading:
    ```sh
-   ln -s /etc/nginx/sites-available/alphakolect-pilot /etc/nginx/sites-enabled/zz-alphakolect-pilot
+   cp /etc/nginx/sites-available/alphakolect-pilot.full /etc/nginx/sites-available/alphakolect-pilot &&
    nginx -t && systemctl reload nginx
    ```
    **The name must sort last.** Where the existing sites declare no `default_server`, nginx gives requests for unknown names (and by IP address) to the first site it reads; a pilot file read first would take them from the older application. On a layout with only `conf.d`, call the file `zz-alphakolect-pilot.conf`. Before and after, `curl -sI http://<server address>/` and `curl -skI https://<server address>/` must answer the same. The site does not turn on HTTP/2, which on a shared port would change the older sites too. If nothing else serves port 443, the pilot's site is its only answer there.
 
-   If `nginx -t` fails, remove the symlink; nothing was loaded and the older application never noticed. Use `reload`, never `restart`.
+   If the full site fails validation or reload, follow the [recovery steps](#recover-an-interrupted-nginx-certificate-setup).
 4. Check from your own machine: `curl -fsSI https://the.pilot.host/` and `curl -fsS https://the.pilot.host/v1/health`. Then, once the certificate is seen to work in a browser, turn on the `Strict-Transport-Security` line.
 
 **If nothing owns ports 80 and 443:** install Caddy and use `infrastructure/server/caddy/Caddyfile.example`. Never start Caddy on a server where something else owns those ports.
 
+### Recover an interrupted nginx certificate setup
+
+Apply these steps if certificate issuance, nginx validation or reload fails, or if the shell is interrupted before the HTTPS checks pass.
+
+1. Withdraw the pilot site. On Debian or Ubuntu, run the block below. On a `conf.d` layout, inspect and remove only the pilot's `zz-alphakolect-pilot.conf` include, then run the same validation and reload. If validation or reload fails, stop and inspect the nginx error before changing anything else.
+
+   ```sh
+   pilot_link=/etc/nginx/sites-enabled/zz-alphakolect-pilot
+   pilot_site=/etc/nginx/sites-available/alphakolect-pilot
+   if [ -L "$pilot_link" ] && [ "$(readlink "$pilot_link")" = "$pilot_site" ]; then
+     unlink "$pilot_link" && nginx -t && systemctl reload nginx
+   elif [ ! -e "$pilot_link" ] && [ ! -L "$pilot_link" ]; then
+     nginx -t && systemctl reload nginx
+   else
+     printf '%s\n' 'Unexpected pilot site entry. Stop and inspect it before reloading nginx.' >&2
+     false
+   fi
+   ```
+
+2. Repeat the pre-install HTTP and HTTPS checks against the server address and the older site's configured hostname. Confirm they match the pre-install responses. A successful reload also withdraws an HTTP-only pilot site that was still active in memory.
+3. Keep the saved full configuration and any certificate files. Before retrying, use `certbot certificates` to check whether issuance succeeded. If a matching valid certificate exists, verify its paths, restore the full pilot site from the saved copy, restore the two pilot TLS symlinks to those paths, and enable the pilot site under its original name. Validate nginx before reloading, then repeat the HTTPS checks in step 4. If issuance did not complete, correct the reported cause and restore the disabled site file from the saved full configuration before repeating step 2. This gives step 2 the full configuration to save again.
+
 ## 6. Smoke test of the pilot
 
-From a browser at `https://PILOT_HOST/`: the sign-in page loads; signing in as the first administrator works; the confirmation email arrives; a customer can be created and listed. Payments are **off**: the product answers "payments unavailable" for anything involving a provider, by design.
+At `https://PILOT_HOST/`, choose **Create a business account**. Use a synthetic business name and an email address controlled by the operator. Follow the confirmation link, sign in as the business owner, and enrol a second factor. Use **Set up** to create a branch and a savings package and invite a test agent. Complete the collection, remittance and balance checks in the [demonstration runbook](DEMO_RUNBOOK.md#5-the-journey) with synthetic records. Payments stay disabled throughout.
 
 ## 7. Upgrade and rollback of the application
 
@@ -223,7 +245,16 @@ It must print the commit and "API and web built" (and, from PR 23 on, "second-fa
 
 ## 8. Backups: off this server, with no credential here
 
-`alphakolect-pilot-backup.timer` makes one encrypted backup a day at 19:00 into `/var/backups/alphakolect-pilot/` (the newest 35 are kept). **Copy them off the server by pulling them from the lead's side**, so that no key or password for the other place is ever stored on the server:
+Run the first encrypted backup and verify the daily schedule before the pilot begins.
+
+```sh
+systemctl start alphakolect-pilot-backup.service
+ls -lh /var/backups/alphakolect-pilot/
+systemctl enable --now alphakolect-pilot-backup.timer
+systemctl list-timers alphakolect-pilot-backup.timer
+```
+
+The timer schedules an encrypted backup daily at 19:00 server time, with up to five minutes of delay. It keeps the newest 35 backups in `/var/backups/alphakolect-pilot/`. **Copy the backups off the server by pulling them from the lead's side**, so that no key or password for the other place is ever stored on the server:
 
 ```sh
 scp -p <you>@<server>:/var/backups/alphakolect-pilot/*.enc* /path/on/your/own/storage/
@@ -251,7 +282,7 @@ The three units write to journald (`journalctl -u alphakolect-pilot-api`), which
 
 ## 12. What the Operations workflow proves for this pack, and what it cannot
 
-Proved in GitHub Actions on every push (synthetic data, a self-signed certificate, never a real server): the inspection script prints no planted secret and changes nothing; the nginx site and proxy snippet pass `nginx -t` beside an existing site, and, added last, leave requests for other names with the older site on ports 80 and 443; the systemd units pass `systemd-analyze verify` (they are **not** started under systemd there, so their hardening and limits are untried until the first install); the secret-making script writes mode-600 files with no value on screen and never overwrites; and a production-mode boot of the API and web app on a fresh migrated database answers over HTTPS through the proxy, with their ports and the database's reachable on loopback only. Until the branches of section 0 are on `main`, the workflow merges them into its own working copy, which proves them as they are on that day, not as they will merge.
+Proved in GitHub Actions on every push (synthetic data, a self-signed certificate, never a real server): the inspection script prints no planted secret and changes nothing; the nginx site and proxy snippet pass `nginx -t` beside an existing site, and, added last, leave requests for other names with the older site on ports 80 and 443; the systemd units pass `systemd-analyze verify` (they are **not** started under systemd there, so their hardening and limits are untried until the first install); the secret-making script writes mode-600 files with no value on screen and never overwrites; and a production-mode boot of the API and web app on a fresh migrated database answers over HTTPS through the proxy, with their ports and the database's reachable on loopback only. The Operations workflow checks the exact commit it checks out.
 
 Not provable there: that this server has what the inspection shows; DNS; the real certificate; the firewall; Docker's behaviour on this server; the real email account; and the older application's own configuration. Each is a line of the pre-flight in section 1.
 

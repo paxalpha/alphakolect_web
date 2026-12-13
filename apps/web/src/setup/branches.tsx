@@ -59,8 +59,8 @@ export function Branches() {
         <ul>
           {branches.data.items.map((branch) => (
             <li key={branch.branchId}>
-              {branch.name}
-              {branch.status === 'archived' ? ' (closed)' : ''}
+              <a href={`/branches/${branch.branchId}`}>{branch.name}</a>
+              {branch.status === 'archived' ? ' (archived)' : ''}
             </li>
           ))}
         </ul>

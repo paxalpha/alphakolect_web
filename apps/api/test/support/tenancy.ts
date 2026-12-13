@@ -22,8 +22,9 @@ export const uniqueEmail = (tag: string) => `${tag}-${randomBytes(5).toString('h
 export function tenancyFixtures(
   app: Express,
   auth: { identity: IdentityRepository; accessTokens: AccessTokens },
+  ownerDatabaseUrl = inject('ownerDatabaseUrl'),
 ) {
-  const owner = new pg.Client({ connectionString: inject('ownerDatabaseUrl') });
+  const owner = new pg.Client({ connectionString: ownerDatabaseUrl });
   beforeAll(() => owner.connect());
   afterAll(() => owner.end());
 

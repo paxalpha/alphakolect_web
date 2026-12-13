@@ -1,7 +1,8 @@
 import { createHmac, randomBytes } from 'node:crypto';
+import { connectionUrl, createTestDatabase, dropTestDatabase, migrateDeploy } from '@alphakolect/db/testing';
 import pino from 'pino';
 import request from 'supertest';
-import { afterAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { PaystackProvider } from '../../src/integrations/payments/paystack-provider.js';
 import { PaymentsWorker } from '../../src/modules/payments/worker-tasks.js';
 import { createDb } from '../../src/platform/db.js';
@@ -12,8 +13,8 @@ import { expectError, tenancyFixtures } from '../support/tenancy.js';
 // answers as its documentation says (plan §16). It proves what the adapter's own tests cannot: a signed notification
 // is stored and an unsigned one is not; a payment is credited from Paystack's answer less its fee; a payment that is no
 // dedicated-account deposit credits nothing; Paystack's one balance equals the books' total; a payout is named, sent
-// once, and posted once, and one that fails before it is sent is failed, not unknown. Every provider-scoped claim keeps
-// this file's rows apart from the other files', which use the fake provider.
+// once, and posted once, and one that fails before it is sent is failed, not unknown. Run the stand-in on
+// its own database because pooled findings are global to a deployment, including the fake-provider test deployment.
 
 const SECRET = 'sk_test_0123456789abcdef'; // gitleaks:allow
 const SIGNING = 'whsec_0123456789abcdef'; // gitleaks:allow
@@ -180,10 +181,21 @@ const switchedOff = new PaystackProvider({
   walletEmailDomain: DOMAIN,
   fetch: paystackApi.fetch,
 });
-const { app, auth } = await createTestApp({ paymentProvider: provider });
-const db = createDb(inject('workerDatabaseUrl'));
+const database = await createTestDatabase();
+try {
+  migrateDeploy(database);
+} catch (err) {
+  await dropTestDatabase(database);
+  throw err;
+}
+afterAll(() => dropTestDatabase(database));
+const { app, auth } = await createTestApp({
+  paymentProvider: provider,
+  databaseUrl: connectionUrl('app', database),
+});
+const db = createDb(connectionUrl('worker', database));
 afterAll(() => db.close());
-const { owner, business } = tenancyFixtures(app, auth);
+const { owner, business } = tenancyFixtures(app, auth, connectionUrl('migrator', database));
 const worker = new PaymentsWorker({ db, provider, logger: pino({ level: 'silent' }) });
 
 const one = async (sql: string, params: unknown[] = []) => (await owner.query(sql, params)).rows[0];
@@ -214,11 +226,7 @@ const balance = async (merchantId: string, code: string) =>
   );
 
 /**
- * A business with a wallet at Paystack. The wallet is requested for this business alone: the sweep (`request_wallets`) is
- * for every business, and files beside this one use the fake provider on theirs. A sweep of theirs may have given this
- * business a wallet of theirs in the instant since it was made: that one, not yet touched, is taken over. Only the
- * creation runs (`createWallets`), never the sweep that `provisionWallets` starts with: that would give every business
- * in this shared database to Paystack, those of the files beside this one included.
+ * A business with a wallet at Paystack. Only claim the fixture wallet rather than sweeping all businesses.
  */
 async function activeWallet() {
   const b = await business();

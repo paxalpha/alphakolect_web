@@ -24,6 +24,7 @@ export const OPERATIONS = [
   ['patch', '/v1/merchant/ledger/accounts/{accountId}', 'updateLedgerAccount'],
   ['get', '/v1/merchant/ledger/accounts/{accountId}/statement', 'getAccountStatement'],
   ['get', '/v1/merchant/ledger/entries/{entryId}', 'getJournalEntry'],
+  ['post', '/v1/merchant/ledger/entries', 'postJournalEntry'],
   ['get', '/v1/merchant/reports/trial-balance', 'getTrialBalance'],
   ['get', '/v1/merchant/reports/balance-sheet', 'getBalanceSheet'],
   ['get', '/v1/merchant/reports/profit-and-loss', 'getProfitAndLoss'],

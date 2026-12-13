@@ -12,13 +12,21 @@ export function LedgerAccounts() {
   const [includeSubaccounts, setIncludeSubaccounts] = useState(false);
   const accounts = useLedgerAccounts(includeSubaccounts);
   const mayManage = useCan('merchant.ledger.manage');
+  const mayPost = useCan('merchant.ledger.post');
   const [editing, setEditing] = useState<Schemas['LedgerAccount'] | 'new'>();
   const [saved, setSaved] = useState<string>();
 
   return (
     <>
       <h1>Ledger</h1>
-      <a href="/ledger/reports">Ledger reports</a>
+      <nav aria-label="Ledger actions">
+        <a href="/ledger/reports">Ledger reports</a>
+        {mayPost ? (
+          <p>
+            <a href="/ledger/entries/new">Post journal entry</a>
+          </p>
+        ) : null}
+      </nav>
       <h2>Chart of accounts</h2>
       {mayManage ? (
         editing ? (

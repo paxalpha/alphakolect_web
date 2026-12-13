@@ -38,15 +38,20 @@ function BranchRecord({ branchId }: { branchId: string }) {
     queryFn: () => unwrap(api().GET('/v1/merchant/branches/{branchId}', { params: { path: { branchId } } })),
   });
   const submitting = useRef(false);
-  const [renaming, setRenaming] = useState(false);
+  const [edit, setEdit] = useState<'rename' | 'archive' | 'restore'>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [saved, setSaved] = useState<string>();
 
-  function startRename() {
+  function startEdit(action: NonNullable<typeof edit>) {
     setFailure(undefined);
     setSaved(undefined);
-    setRenaming(true);
+    setEdit(action);
+  }
+
+  function cancel() {
+    setFailure(undefined);
+    setEdit(undefined);
   }
 
   async function save(change: Schemas['UpdateCatalogItemRequest'], verb: string) {
@@ -60,7 +65,7 @@ function BranchRecord({ branchId }: { branchId: string }) {
       );
       cache.setQueryData(queryKey, updated);
       void cache.invalidateQueries({ queryKey: ['branches'] });
-      setRenaming(false);
+      setEdit(undefined);
       setSaved(`Branch ${updated.name} ${verb}.`);
     } catch (error) {
       setFailure(changeFailure(error));
@@ -88,32 +93,62 @@ function BranchRecord({ branchId }: { branchId: string }) {
         <dt>Status</dt>
         <dd>{branch.data.status === 'archived' ? 'Archived' : 'Active'}</dd>
       </dl>
-      {mayManage ? (
-        renaming ? (
-          <form method="post" onSubmit={rename}>
-            <fieldset disabled={!ready || busy}>
-              <legend>Rename branch</legend>
-              <label>
-                Branch name
-                <input name="name" defaultValue={branch.data.name} maxLength={120} required />
-              </label>
-              <button type="submit">{busy ? 'Saving…' : 'Save branch name'}</button>{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setFailure(undefined);
-                  setRenaming(false);
-                }}
-              >
-                Cancel
-              </button>
-            </fieldset>
-          </form>
-        ) : (
-          <button type="button" disabled={!ready} onClick={startRename}>
+      {mayManage && !edit ? (
+        <>
+          <button type="button" disabled={!ready} onClick={() => startEdit('rename')}>
             Rename branch
+          </button>{' '}
+          {branch.data.status === 'archived' ? (
+            <button type="button" disabled={!ready} onClick={() => startEdit('restore')}>
+              Restore branch
+            </button>
+          ) : (
+            <button type="button" disabled={!ready} onClick={() => startEdit('archive')}>
+              Archive branch
+            </button>
+          )}
+        </>
+      ) : null}
+      {mayManage && edit === 'rename' ? (
+        <form method="post" onSubmit={rename}>
+          <fieldset disabled={!ready || busy}>
+            <legend>Rename branch</legend>
+            <label>
+              Branch name
+              <input name="name" defaultValue={branch.data.name} maxLength={120} required />
+            </label>
+            <button type="submit">{busy ? 'Saving…' : 'Save branch name'}</button>{' '}
+            <button type="button" onClick={cancel}>
+              Cancel
+            </button>
+          </fieldset>
+        </form>
+      ) : null}
+      {mayManage && (edit === 'archive' || edit === 'restore') ? (
+        <div role="group" aria-label={edit === 'archive' ? 'Archive branch' : 'Restore branch'}>
+          {edit === 'archive' ? (
+            <p>
+              Archive {branch.data.name}? While it is archived, staff restricted to this branch cannot access
+              its branch-scoped records.
+            </p>
+          ) : (
+            <p>Restore {branch.data.name} to the active branch list?</p>
+          )}
+          <button
+            type="button"
+            disabled={!ready || busy}
+            onClick={() =>
+              void (edit === 'archive'
+                ? save({ status: 'archived' }, 'archived')
+                : save({ status: 'active' }, 'restored'))
+            }
+          >
+            {busy ? 'Saving…' : edit === 'archive' ? 'Confirm archive' : 'Confirm restore'}
+          </button>{' '}
+          <button type="button" disabled={busy} onClick={cancel}>
+            Cancel
           </button>
-        )
+        </div>
       ) : null}
       {failure ? (
         <p className="state-error" role="alert">

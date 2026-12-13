@@ -197,6 +197,15 @@ const db = createDb(connectionUrl('worker', database));
 afterAll(() => db.close());
 const { owner, business } = tenancyFixtures(app, auth, connectionUrl('migrator', database));
 const worker = new PaymentsWorker({ db, provider, logger: pino({ level: 'silent' }) });
+const reconciliationProvider = new PaystackProvider({
+  secretKey: SECRET,
+  preferredBank: 'test-bank',
+  walletEmailDomain: DOMAIN,
+  settlementReconciliation: true,
+  fetch: paystackApi.fetch,
+});
+const settlementWorker = () =>
+  new PaymentsWorker({ db, provider: reconciliationProvider, logger: pino({ level: 'silent' }) });
 
 const one = async (sql: string, params: unknown[] = []) => (await owner.query(sql, params)).rows[0];
 const mac = (secret: string, text: string) => createHmac('sha512', secret).update(text).digest('hex');
@@ -409,19 +418,8 @@ describe('money arriving', () => {
 
   it('uses paginated settlement evidence to reconcile a duplicate-signed deposit just once', async () => {
     const { b, wallet } = await activeWallet();
-    const settlementProvider = new PaystackProvider({
-      secretKey: SECRET,
-      preferredBank: 'test-bank',
-      walletEmailDomain: DOMAIN,
-      settlementReconciliation: true,
-      fetch: paystackApi.fetch,
-    });
-    expect(settlementProvider.capabilities.payouts).toBe(false);
-    const reconciler = new PaymentsWorker({
-      db,
-      provider: settlementProvider,
-      logger: pino({ level: 'silent' }),
-    });
+    expect(reconciliationProvider.capabilities.payouts).toBe(false);
+    const reconciler = settlementWorker();
     const total = async () =>
       Number(
         (
@@ -507,6 +505,84 @@ describe('money arriving', () => {
       paystackApi.settlement = undefined;
       await reconciler.reconcile();
       expect(await credit()).toEqual({ count: 1, batch: '100' });
+      expect(await balance(b.merchantId, '1100')).toBe(net);
+    } finally {
+      paystackApi.settlement = undefined;
+      paystackApi.balance = oldAvailable + net;
+    }
+  });
+
+  it('keeps successful settlement evidence when the pooled balance catches up on a later pass', async () => {
+    const { b, wallet } = await activeWallet();
+    const baseline = Number(
+      (
+        await one(
+          "SELECT sum(books_minor) AS total FROM payments.reconcile_wallets() WHERE provider = 'paystack'",
+        )
+      ).total,
+    );
+    const oldAvailable = paystackApi.balance;
+    const net = 197_000;
+    const reference = paystackApi.deposit(wallet.account_number, 200_000, 3_000);
+    const transaction = paystackApi.transactions.get(reference)!;
+    const credit = async () =>
+      (
+        await owner.query(
+          `SELECT entry_id, settlement_batch_id, settlement_confirmed_at
+           FROM payments.provider_transactions WHERE provider = 'paystack' AND provider_tx_id = $1`,
+          [reference],
+        )
+      ).rows;
+    const pooled = async () =>
+      (
+        await owner.query(
+          `SELECT id, provider_balance_minor, books_balance_minor, last_seen_at
+           FROM payments.reconciliation_findings
+          WHERE scope = 'pooled' AND status = 'open' AND books_balance_minor = $1`,
+          [baseline + net],
+        )
+      ).rows;
+
+    try {
+      paystackApi.balance = baseline;
+      paystackApi.settlement = { state: 'pending', transaction };
+      expect((await signed(event(reference))).status).toBe(200);
+      await worker.confirmEvents();
+      const [original] = await credit();
+      expect(original).toMatchObject({ entry_id: expect.any(String), settlement_batch_id: null });
+
+      const firstWorker = settlementWorker();
+      await firstWorker.reconcile();
+      expect(await pooled()).toEqual([]);
+      expect(await credit()).toEqual([original]);
+
+      // Paystack confirms the batch, but both balance samples still show the amount before settlement.
+      paystackApi.settlement.state = 'success';
+      await firstWorker.reconcile();
+      const [matched] = await credit();
+      expect(matched).toMatchObject({
+        entry_id: original.entry_id,
+        settlement_batch_id: '100',
+        settlement_confirmed_at: expect.any(Date),
+      });
+      const [finding] = await pooled();
+      expect(finding).toMatchObject({
+        provider_balance_minor: String(baseline),
+        books_balance_minor: String(baseline + net),
+      });
+
+      const restartedWorker = settlementWorker();
+      await restartedWorker.reconcile();
+      const [repeatedFinding] = await pooled();
+      expect(repeatedFinding).toMatchObject({ id: finding.id });
+      expect(await pooled()).toEqual([repeatedFinding]);
+      expect(await credit()).toEqual([matched]);
+
+      paystackApi.balance = baseline + net;
+      paystackApi.settlement = undefined;
+      await restartedWorker.reconcile();
+      expect(await pooled()).toEqual([repeatedFinding]);
+      expect(await credit()).toEqual([matched]);
       expect(await balance(b.merchantId, '1100')).toBe(net);
     } finally {
       paystackApi.settlement = undefined;

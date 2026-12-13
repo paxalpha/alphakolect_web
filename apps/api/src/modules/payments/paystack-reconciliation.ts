@@ -87,39 +87,44 @@ export async function reconcilePaystackSettlements(
   }
   const books = before.wallets.reduce((sum, wallet) => sum + BigInt(wallet.books_minor), 0n);
   const comparable = available + pending;
-  await db.transaction(async (tx) => {
-    for (const { candidate, batchId } of settled) {
-      await tx.query('SELECT payments.record_paystack_settlement($1, $2, $3, $4, $5)', [
+  // Each write is its own planned operation. A partial pass can safely retry both evidence and findings.
+  for (const { candidate, batchId } of settled) {
+    await db.transaction((tx) =>
+      tx.query('SELECT payments.record_paystack_settlement($1, $2, $3, $4, $5)', [
         candidate.id,
         batchId,
         candidate.gross_minor,
         candidate.fee_minor,
         candidate.net_minor,
-      ]);
+      ]),
+    );
+  }
+  for (const { candidate, reason } of findings) {
+    if (!candidate.event_id) {
+      logger.warn({ transactionId: candidate.id, reason }, 'Paystack settlement needs review');
+      continue;
     }
-    for (const { candidate, reason } of findings) {
-      if (!candidate.event_id) {
-        logger.warn({ transactionId: candidate.id, reason }, 'Paystack settlement needs review');
-        continue;
-      }
-      const [row] = await tx.query<{ outcome: string }>(
+    const [row] = await db.transaction((tx) =>
+      tx.query<{ outcome: string }>(
         "SELECT payments.record_finding('event', NULL, 0, $1, $2, $3) AS outcome",
         [candidate.net_minor, candidate.event_id, reason],
+      ),
+    );
+    if (row?.outcome === 'recorded')
+      logger.error({ transactionId: candidate.id, reason }, 'Paystack settlement needs review');
+  }
+  if (comparable !== books) {
+    const [row] = await db.transaction((tx) =>
+      tx.query<{ outcome: string }>("SELECT payments.record_finding('pooled', NULL, $1, $2) AS outcome", [
+        comparable.toString(),
+        books.toString(),
+      ]),
+    );
+    if (row?.outcome === 'recorded')
+      logger.error(
+        { scope: 'pooled' },
+        'Paystack reconciliation found a difference after pending settlements',
       );
-      if (row?.outcome === 'recorded')
-        logger.error({ transactionId: candidate.id, reason }, 'Paystack settlement needs review');
-    }
-    if (comparable !== books) {
-      const [row] = await tx.query<{ outcome: string }>(
-        "SELECT payments.record_finding('pooled', NULL, $1, $2) AS outcome",
-        [comparable.toString(), books.toString()],
-      );
-      if (row?.outcome === 'recorded')
-        logger.error(
-          { scope: 'pooled' },
-          'Paystack reconciliation found a difference after pending settlements',
-        );
-    }
-  });
+  }
   if (pending > 0n) logger.info({ pendingMinor: pending.toString() }, 'Paystack settlement pending');
 }

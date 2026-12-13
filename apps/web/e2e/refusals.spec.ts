@@ -188,6 +188,47 @@ test('an approval pressed twice, from two tabs or sent twice at once happens onc
   expect(await savingsOf(saver.customerId)).toEqual({ savings: '396000', awaiting: '0' });
 });
 
+test('creates, renames, archives and restores a branch', async () => {
+  const originalName = 'Synthetic South branch';
+  const name = 'Synthetic South office';
+  await owner.getByRole('link', { name: 'Branches', exact: true }).click();
+  await expect(heading(owner, 'Branches')).toBeVisible();
+  await owner.getByLabel('Name of a new branch').fill(originalName);
+  await owner.getByRole('button', { name: 'Add the branch' }).click();
+  await expect(owner.getByRole('status').filter({ hasText: `Branch ${originalName} added.` })).toBeVisible();
+  await owner.getByRole('link', { name: originalName, exact: true }).click();
+  await expect(heading(owner, originalName)).toBeVisible();
+  await owner.getByRole('button', { name: 'Rename branch' }).click();
+  await owner.getByLabel('Branch name', { exact: true }).fill(name);
+  await owner.getByRole('button', { name: 'Save branch name' }).click();
+  await expect(heading(owner, name)).toBeVisible();
+
+  await owner.getByRole('button', { name: 'Archive branch', exact: true }).click();
+  const archive = owner.getByRole('group', { name: 'Archive branch', exact: true });
+  await expect(archive).toContainText('staff restricted to this branch');
+  await archive.getByRole('button', { name: 'Cancel' }).click();
+  await expect(owner.getByText('Active', { exact: true })).toBeVisible();
+  await owner.getByRole('button', { name: 'Archive branch', exact: true }).click();
+  await archive.getByRole('button', { name: 'Confirm archive' }).click();
+  await expect(owner.getByText('Archived', { exact: true })).toBeVisible();
+  await owner.getByRole('link', { name: 'All branches', exact: true }).click();
+  await expect(owner.getByRole('listitem').filter({ hasText: name })).toContainText('(archived)');
+
+  await owner.goto('/customers/new');
+  const activeBranches = owner.getByLabel('Branch');
+  await expect(activeBranches.getByRole('option').first()).toBeAttached();
+  await expect(activeBranches.getByRole('option', { name, exact: true })).toHaveCount(0);
+
+  await owner.getByRole('link', { name: 'Branches', exact: true }).click();
+  await owner.getByRole('link', { name, exact: true }).click();
+  await owner.getByRole('button', { name: 'Restore branch', exact: true }).click();
+  await owner.getByRole('button', { name: 'Confirm restore' }).click();
+  await expect(owner.getByText('Active', { exact: true })).toBeVisible();
+
+  await owner.goto('/customers/new');
+  await expect(owner.getByLabel('Branch').getByRole('option', { name, exact: true })).toBeAttached();
+});
+
 test('a staff member is offered, shown and allowed only what their role permits', async ({
   browser,
   request,
@@ -238,7 +279,7 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await expect(page.getByRole('row')).toHaveCount(0);
 
   // May also read savings: sees them, and still can change nothing.
-  await allow('merchant.customers.read', 'merchant.savings.read');
+  await allow('merchant.customers.read', 'merchant.savings.read', 'merchant.branches.read');
   await page.goto(`/customers/${saver.customerId}`);
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 3,960.00');
   await expect(section(page, 'Enrolment')).toHaveCount(0);
@@ -250,8 +291,17 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await expect(section(page, 'Past remittances').getByRole('row').first()).toBeVisible();
   await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
 
+  await page.goto('/branches');
+  await expect(heading(page, 'Branches')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add the branch' })).toHaveCount(0);
+  await page.goto(`/branches/${ids.branchId}`);
+  await expect(page.getByText('Active', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rename branch' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Archive branch' })).toHaveCount(0);
+
   // Whatever the screens offer, the server refuses.
   const attempts = [
+    ['PATCH', `/v1/merchant/branches/${ids.branchId}`, { status: 'archived' }],
     [
       'POST',
       '/v1/merchant/customers',
@@ -300,6 +350,13 @@ test('another business reaches none of this one’s records, whatever ids it use
   await page.goto('/remittances');
   await expect(page.getByText('No collections are awaiting approval.')).toBeVisible();
   await expect(page.getByText('No remittances yet.')).toBeVisible();
+
+  await page.goto(`/branches/${ids.branchId}`);
+  await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rename branch' })).toHaveCount(0);
+  expect(
+    (await call(page, 'PATCH', `/v1/merchant/branches/${ids.branchId}`, { status: 'archived' })).status,
+  ).toBe(404);
 
   // The same ids sent to the server.
   const customer = `/v1/merchant/customers/${saver.customerId}`;

@@ -33,6 +33,7 @@ class StandInPaystack {
   transactions = new Map<string, Tx>();
   transfers = new Map<string, { code: string; amount: number }>();
   balance = 0;
+  settlement: { state: 'pending' | 'success' | 'failed'; transaction: Tx; interrupt?: boolean } | undefined;
   accounts = 0;
   failRecipient = false;
   /** The next transfer is made, and the answer lost on its way back. */
@@ -92,6 +93,39 @@ class StandInPaystack {
           paid_at: new Date().toISOString(),
           authorization: { receiver_bank_account_number: t.account },
         },
+      });
+    }
+    if (path === '/settlement') {
+      const batch = this.settlement;
+      if (!batch) return this.reply({ status: true, data: [], meta: { total: 0, page: 1, pageCount: 0 } });
+      const net = batch.transaction.amount - batch.transaction.fees;
+      return this.reply({
+        status: true,
+        data: [
+          {
+            id: 100,
+            currency: 'NGN',
+            status: batch.state,
+            deductions: null,
+            total_processed: batch.transaction.amount + 10,
+            total_fees: batch.transaction.fees,
+            total_amount: net + 10,
+            effective_amount: net + 10,
+          },
+        ],
+        meta: { total: 1, page: 1, pageCount: 1 },
+      });
+    }
+    if (path === '/settlement/100/transactions' && this.settlement) {
+      const page = Number(u.searchParams.get('page'));
+      if (page === 2 && this.settlement.interrupt) return this.reply({}, 503);
+      // The relevant payment is on the second page.
+      const transaction =
+        page === 1 ? { reference: 'unrelated', amount: 10, fees: 0 } : this.settlement.transaction;
+      return this.reply({
+        status: true,
+        data: [{ ...transaction, status: 'success', currency: 'NGN' }],
+        meta: { total: 2, page, pageCount: 2 },
       });
     }
     if (path === '/balance')
@@ -363,6 +397,113 @@ describe('money arriving', () => {
     ];
     expect(booksGain).toBe(285_650n);
     expect(providerGain).toBe(booksGain);
+  });
+
+  it('uses paginated settlement evidence to reconcile a duplicate-signed deposit just once', async () => {
+    const { b, wallet } = await activeWallet();
+    const settlementProvider = new PaystackProvider({
+      secretKey: SECRET,
+      preferredBank: 'test-bank',
+      walletEmailDomain: DOMAIN,
+      settlementReconciliation: true,
+      fetch: paystackApi.fetch,
+    });
+    expect(settlementProvider.capabilities.payouts).toBe(false);
+    const reconciler = new PaymentsWorker({
+      db,
+      provider: settlementProvider,
+      logger: pino({ level: 'silent' }),
+    });
+    const total = async () =>
+      Number(
+        (
+          await one(
+            "SELECT sum(books_minor) AS books FROM payments.reconcile_wallets() WHERE provider = 'paystack'",
+          )
+        ).books,
+      );
+    const booksBefore = await total();
+    const oldAvailable = paystackApi.balance;
+    const reference = paystackApi.deposit(wallet.account_number, 100_000, 1_500);
+    const net = 98_500;
+    paystackApi.balance = booksBefore;
+    for (let i = 0; i < 2; i++) {
+      expect((await signed(event(reference))).status).toBe(200);
+    }
+    await worker.confirmEvents();
+    await worker.confirmEvents();
+
+    const credit = () =>
+      one(
+        'SELECT count(*)::int AS count, max(settlement_batch_id) AS batch FROM payments.provider_transactions WHERE provider = $1 AND provider_tx_id = $2',
+        ['paystack', reference],
+      );
+    const findings = async () =>
+      (
+        await owner.query(
+          "SELECT reason FROM payments.reconciliation_findings WHERE event_key = $1 AND status = 'open'",
+          ['paystack:' + reference],
+        )
+      ).rows;
+    const pooled = async (available: number) =>
+      (
+        await owner.query(
+          "SELECT 1 FROM payments.reconciliation_findings WHERE scope = 'pooled' AND status = 'open' AND provider_balance_minor = $1 AND books_balance_minor = $2",
+          [available, booksBefore + net],
+        )
+      ).rowCount;
+    const transaction = paystackApi.transactions.get(reference)!;
+    try {
+      expect((await stored(reference)).map((row) => row.outcome).sort()).toEqual(['credited', 'duplicate']);
+      expect(await balance(b.merchantId, '1100')).toBe(net);
+      expect(await credit()).toEqual({ count: 1, batch: null });
+
+      paystackApi.settlement = { state: 'pending', transaction };
+      await reconciler.reconcile();
+      expect(await credit()).toEqual({ count: 1, batch: null });
+      expect(await pooled(booksBefore)).toBe(0);
+      expect(await findings()).toEqual([]);
+
+      paystackApi.balance--;
+      await reconciler.reconcile();
+      expect(await pooled(booksBefore + net - 1)).toBe(1);
+      paystackApi.balance++;
+
+      paystackApi.settlement.interrupt = true;
+      await reconciler.reconcile();
+      expect(await pooled(booksBefore)).toBe(0);
+      expect(await credit()).toEqual({ count: 1, batch: null });
+
+      paystackApi.settlement = { state: 'success', transaction: { ...transaction, fees: 1_499 } };
+      await reconciler.reconcile();
+      expect(await findings()).toEqual([{ reason: 'settlement_mismatch' }]);
+      expect(await credit()).toEqual({ count: 1, batch: null });
+
+      paystackApi.settlement = { state: 'failed', transaction };
+      await reconciler.reconcile();
+      expect(await findings()).toEqual([{ reason: 'settlement_failed' }]);
+      expect(await credit()).toEqual({ count: 1, batch: null });
+
+      await owner.query(
+        "UPDATE payments.provider_transactions SET confirmed_at = now() - interval '8 days' WHERE provider = 'paystack' AND provider_tx_id = $1",
+        [reference],
+      );
+      paystackApi.settlement.state = 'pending';
+      await reconciler.reconcile();
+      expect(await findings()).toEqual([{ reason: 'settlement_overdue' }]);
+
+      paystackApi.settlement.state = 'success';
+      paystackApi.balance = booksBefore + net;
+      await reconciler.reconcile();
+      expect(await credit()).toEqual({ count: 1, batch: '100' });
+      paystackApi.settlement = undefined;
+      await reconciler.reconcile();
+      expect(await credit()).toEqual({ count: 1, batch: '100' });
+      expect(await balance(b.merchantId, '1100')).toBe(net);
+    } finally {
+      paystackApi.settlement = undefined;
+      paystackApi.balance = oldAvailable + net;
+    }
   });
 });
 

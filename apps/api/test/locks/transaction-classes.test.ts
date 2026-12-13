@@ -217,6 +217,10 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'SavingsService.record',
       'SavingsService.setGoal',
       'SavingsService.updatePackage',
+      // P9-35: one operation each for settlement evidence, event findings and pooled findings.
+      'reconcilePaystackSettlements #2',
+      'reconcilePaystackSettlements #3',
+      'reconcilePaystackSettlements #4',
     ]);
   });
 

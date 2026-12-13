@@ -101,6 +101,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'payments.platform_list_unmatched(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
   'payments.platform_list_wallets(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
   'payments.reconcile_wallets()': WORKER,
+  'payments.paystack_open_settlements()': WORKER,
+  'payments.record_paystack_settlement(uuid, text, bigint, bigint, bigint)': WORKER,
   'payments.record_event(uuid, uuid, boolean, text, text, bigint, bigint, bigint, text, text, timestamp with time zone, integer)':
     WORKER,
   'payments.record_finding(text, uuid, bigint, bigint, uuid, text)': WORKER,

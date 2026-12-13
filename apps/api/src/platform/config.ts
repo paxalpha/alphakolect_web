@@ -202,6 +202,7 @@ const EnvSchema = z.object({
   // for their fees to be in the books (§16.5 P9-22; refused in production).
   PAYSTACK_WALLET_CREATION: z.enum(['on', 'off']).default('off'),
   PAYSTACK_PAYOUTS: z.enum(['on', 'off']).default('off'),
+  PAYSTACK_SETTLEMENT_RECONCILIATION: z.enum(['on', 'off']).default('off'),
   PAYSTACK_WALLET_EMAIL_DOMAIN: z
     .string()
     .regex(WALLET_EMAIL_DOMAIN_FORM, 'must be a domain name in lower case, such as wallets.example.com')
@@ -295,6 +296,7 @@ export type Config = Readonly<{
       walletEmailDomain: string;
       walletsEnabled: boolean;
       payoutsEnabled: boolean;
+      settlementReconciliation: boolean;
     }>;
   }>;
   auth: Readonly<{
@@ -373,6 +375,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
               walletEmailDomain: e.PAYSTACK_WALLET_EMAIL_DOMAIN!,
               walletsEnabled: e.PAYSTACK_WALLET_CREATION === 'on',
               payoutsEnabled: e.PAYSTACK_PAYOUTS === 'on',
+              settlementReconciliation: e.PAYSTACK_SETTLEMENT_RECONCILIATION === 'on',
             }),
           }
         : {}),

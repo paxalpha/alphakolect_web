@@ -980,8 +980,6 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
     'a platform read, cross-tenant by design: platform.payments.read under the reader’s lock, and recorded (P9)',
   'payments.paystack_open_settlements':
     'the worker reconciles the main Paystack integration across active wallets using transaction references and amounts',
-  'payments.record_paystack_settlement':
-    'the worker records provider settlement evidence by transaction ID; it has no merchant session or ledger write',
   'payments.reconcile_wallets':
     'the worker’s reconciliation (TA-11, P9): every active wallet with its books balance, cross-tenant by design; it takes no session and returns no personal detail',
 };

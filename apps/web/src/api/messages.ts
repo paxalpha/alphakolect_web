@@ -30,6 +30,8 @@ const MESSAGES: Record<string, string> = {
   SYSTEM_ACCOUNT: 'The system manages this account.',
   BALANCE_NOT_ZERO: 'The account must have a zero balance before it can be archived.',
   UNBALANCED_ENTRY: 'The journal entry must have equal debits and credits.',
+  ALREADY_REVERSED: 'This entry was already reversed. Reload it to view the reversal.',
+  NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',
   ACCOUNT_NOT_POSTABLE:
     'A journal line uses an account that cannot accept postings. Choose an active posting account.',
   INSUFFICIENT_BALANCE: 'This entry would take an account below its allowed balance.',

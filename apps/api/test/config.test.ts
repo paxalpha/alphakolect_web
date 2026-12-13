@@ -173,9 +173,10 @@ describe('loadConfig', () => {
     expect(config.payments.paystack).toMatchObject({
       preferredBank: 'wema-bank',
       webhookSigningSecret: SIGNING_SECRET,
-      // Off unless said (P9-22, P9-23).
+      // Off unless said (P9-22, P9-23, P9-35).
       walletsEnabled: false,
       payoutsEnabled: false,
+      settlementReconciliation: false,
     });
   });
 
@@ -270,6 +271,13 @@ describe('loadConfig', () => {
       loadConfig({ ...paystack, PAYSTACK_WALLET_CREATION: 'on', PAYSTACK_PAYOUTS: 'on' }).payments.paystack,
     ).toMatchObject({ walletsEnabled: true, payoutsEnabled: true });
     expect(problemsOf({ ...paystack, PAYSTACK_PAYOUTS: 'yes' }).problems).toHaveLength(1);
+    expect(
+      loadConfig({ ...paystack, PAYSTACK_SETTLEMENT_RECONCILIATION: 'on' }).payments.paystack,
+    ).toMatchObject({
+      settlementReconciliation: true,
+      walletsEnabled: false,
+      payoutsEnabled: false,
+    });
     const production = {
       ...paystack,
       NODE_ENV: 'production',

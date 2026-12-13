@@ -20,7 +20,14 @@ export function JournalPost() {
     <>
       <a href="/ledger">Chart of accounts</a>
       <h1>Post journal entry</h1>
-      {allowed ? <PostingForm /> : <p role="status">Your role does not allow posting journal entries.</p>}
+      {allowed ? (
+        <PostingForm />
+      ) : (
+        <p role="status">
+          Your role does not allow posting journal entries. Ask a business owner for journal posting
+          permission.
+        </p>
+      )}
     </>
   );
 }

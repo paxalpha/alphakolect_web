@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { call, heading, section, signIn } from './support/browser';
+import { call, enterSignIn, heading, section, setUpFactor, signIn } from './support/browser';
 import { enrolledCustomer, listed, setUp } from './support/business';
 import { agentSession, seed, type Seeded } from './support/demo';
 import { API, mailedToken, person } from './support/synthetic';
@@ -238,7 +238,7 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await expect(page.getByRole('row')).toHaveCount(0);
 
   // May also read savings: sees them, and still can change nothing.
-  await allow('merchant.customers.read', 'merchant.savings.read');
+  await allow('merchant.customers.read', 'merchant.savings.read', 'merchant.ledger.read');
   await page.goto(`/customers/${saver.customerId}`);
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 3,960.00');
   await expect(section(page, 'Enrolment')).toHaveCount(0);
@@ -249,6 +249,15 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await page.goto('/remittances');
   await expect(section(page, 'Past remittances').getByRole('row').first()).toBeVisible();
   await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
+
+  await page.goto('/ledger');
+  await expect(page.getByRole('table', { name: 'Chart of accounts' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add account', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Post journal entry', exact: true })).toHaveCount(0);
+  await page.goto('/ledger/entries/new');
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Your role does not allow posting' }),
+  ).toBeVisible();
 
   // Whatever the screens offer, the server refuses.
   const attempts = [
@@ -265,6 +274,7 @@ test('a staff member is offered, shown and allowed only what their role permits'
       { agentMembershipId: ids.agentMembershipId, collectionIds: [waiting], cashMinor: '50000' },
     ],
     ['POST', '/v1/merchant/roles', { name: 'Synthetic refused' }],
+    ['POST', '/v1/merchant/ledger/accounts', { code: '6912', name: 'Synthetic refused', type: 'expense' }],
   ] as const;
   for (const [method, path, body] of attempts) {
     const answer = await call(page, method, path, body);
@@ -272,6 +282,118 @@ test('a staff member is offered, shown and allowed only what their role permits'
   }
   await theirs.close();
   expect(await statusOf(waiting)).toBe('recorded');
+});
+
+test('composes the ledger read, manage, and post permissions in the browser', async ({ page, request }) => {
+  const read = 'merchant.ledger.read';
+  const manage = 'merchant.ledger.manage';
+  const post = 'merchant.ledger.post';
+  const clerk = person('ledger-clerk');
+  const role = await call(owner, 'POST', '/v1/merchant/roles', { name: 'Ledger clerk' });
+  expect(role.status).toBe(201);
+  const roleId = (role.body as { roleId: string }).roleId;
+  const grantsPath = `/v1/merchant/roles/${roleId}/permissions`;
+  const grant = async (permissions: string[]) =>
+    expect((await call(owner, 'PUT', grantsPath, { permissions })).status).toBe(200);
+
+  await grant([manage]);
+  const invited = await call(owner, 'POST', '/v1/merchant/invitations', {
+    email: clerk.email,
+    kind: 'staff',
+    roleId,
+  });
+  expect(invited.status).toBe(201);
+  const joined = await request.post(`${API}/v1/auth/password/setup`, {
+    data: { token: await mailedToken(request, clerk.email, 'set-password'), password: clerk.password },
+  });
+  expect(joined.status()).toBe(204);
+  await enterSignIn(page, clerk);
+  await setUpFactor(page);
+  await expect(heading(page, seeded.business)).toBeVisible();
+
+  const chart = await listed<{ accountId: string; code: string }>(owner, '/v1/merchant/ledger/accounts');
+  const cash = chart.find((account) => account.code === '1200')!;
+  const equity = chart.find((account) => account.code === '3100')!;
+  const manual = await call(
+    owner,
+    'POST',
+    '/v1/merchant/ledger/entries',
+    {
+      effectiveDate: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+      narrative: 'Synthetic permission fixture',
+      lines: [
+        { accountId: cash.accountId, side: 'debit', amountMinor: '100' },
+        { accountId: equity.accountId, side: 'credit', amountMinor: '100' },
+      ],
+    },
+    { idempotencyKey: randomUUID() },
+  );
+  expect(manual.status).toBe(201);
+  const journal = `/ledger/entries/${(manual.body as { entryId: string }).entryId}`;
+
+  const cases: Array<[string, string[]]> = [
+    ['Read only', [read]],
+    ['Manage only', [manage]],
+    ['Read and manage', [read, manage]],
+    ['Post only', [post]],
+    ['Read and post', [read, post]],
+  ];
+  const ledgerReads: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path.startsWith('/v1/merchant/ledger/')) ledgerReads.push(path);
+  });
+
+  for (const [name, permissions] of cases) {
+    await test.step(name, async () => {
+      await grant(permissions);
+      const canRead = permissions.includes(read);
+      const canManage = permissions.includes(manage);
+      const canPost = permissions.includes(post);
+      const add = page.getByRole('button', { name: 'Add account', exact: true });
+      const postEntry = page.getByRole('link', { name: 'Post journal entry', exact: true });
+      const missingRead = page
+        .getByRole('status')
+        .filter({ hasText: 'Ask a business owner for ledger read permission' });
+      ledgerReads.length = 0;
+      await page.getByRole('link', { name: 'Ledger', exact: true }).click();
+      if (!canRead) {
+        await expect(missingRead).toBeVisible();
+        await expect(page.getByRole('table', { name: 'Chart of accounts' })).toHaveCount(0);
+        await expect(add).toHaveCount(0);
+        await expect(postEntry).toHaveCount(0);
+        for (const url of ['/ledger/entries/new', journal]) {
+          await page.goto(url);
+          await expect(missingRead).toBeVisible();
+        }
+        expect(ledgerReads).toEqual([]);
+        return;
+      }
+
+      await expect(page.getByRole('table', { name: 'Chart of accounts' })).toBeVisible();
+      await expect(add).toHaveCount(canManage ? 1 : 0);
+      await expect(postEntry).toHaveCount(canPost ? 1 : 0);
+      if (canManage) {
+        await add.click();
+        await expect(page.getByLabel('Code', { exact: true })).toBeEnabled();
+      }
+
+      await page.goto('/ledger/entries/new');
+      if (canPost) {
+        const firstLine = page.getByRole('group', { name: 'Line 1', exact: true });
+        await expect(firstLine.getByRole('combobox', { name: 'Account', exact: true })).toBeEnabled();
+      } else {
+        await expect(
+          page.getByRole('status').filter({ hasText: 'journal posting permission' }),
+        ).toBeVisible();
+      }
+      await page.goto(journal);
+      await expect(section(page, 'Journal entry details')).toContainText('Synthetic permission fixture');
+      const reversal = page.getByRole('button', { name: 'Review reversal', exact: true });
+      if (canPost) await expect(reversal).toBeEnabled();
+      else await expect(reversal).toHaveCount(0);
+    });
+  }
 });
 
 test('another business reaches none of this one’s records, whatever ids it uses', async ({ browser }) => {

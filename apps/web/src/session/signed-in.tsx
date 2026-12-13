@@ -18,6 +18,8 @@ const SETUP_PERMISSIONS = [
   'merchant.invitations.manage',
 ];
 
+const LEDGER_PERMISSIONS = ['merchant.ledger.read', 'merchant.ledger.manage', 'merchant.ledger.post'];
+
 const MembershipContext = createContext<Membership | undefined>(undefined);
 
 export function useMembership(): Membership {
@@ -73,6 +75,9 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   if (membership.isError) return <Failure error={membership.error} retry={() => void membership.refetch()} />;
   // Offered to whoever may change any of what it sets up; the API decides each change again.
   const setUp = membership.data.permissions.some((permission) => SETUP_PERMISSIONS.includes(permission));
+  const showLedger = membership.data.permissions.some((permission) =>
+    LEDGER_PERMISSIONS.includes(permission),
+  );
 
   return (
     <MembershipContext.Provider value={membership.data}>
@@ -83,7 +88,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
           <a href="/customers">Customers</a>
           <a href="/collections">Collections</a>
           <a href="/remittances">Remittances</a>
-          {membership.data.permissions.includes('merchant.ledger.read') ? <a href="/ledger">Ledger</a> : null}
+          {showLedger ? <a href="/ledger">Ledger</a> : null}
           {setUp ? <a href="/setup">Set up</a> : null}
           <a href="/login/enrol">Second factor</a>
         </nav>

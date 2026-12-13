@@ -30,13 +30,14 @@ export function AccountForm({
     const fields = new FormData(event.currentTarget);
     const name = String(fields.get('name') ?? '').trim();
     if (!name) return setFailure('Enter an account name.');
-    const status = fields.get('status') === 'archived' ? 'archived' : 'active';
+    const status: Schemas['LedgerAccount']['status'] =
+      fields.get('status') === 'archived' ? 'archived' : 'active';
     const code = String(fields.get('code') ?? '');
     const type = TYPES.find((value) => value === fields.get('type'));
     if (!account && (!type || !/^[0-9]{4,6}$/.test(code))) {
       return setFailure('Enter a code of four to six digits and choose an account type.');
     }
-    const changes = {
+    const changes: Schemas['UpdateLedgerAccountRequest'] = {
       ...(name !== account?.name ? { name } : {}),
       ...(status !== account?.status ? { status } : {}),
     };

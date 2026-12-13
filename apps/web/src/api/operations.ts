@@ -20,6 +20,8 @@ export const OPERATIONS = [
   ['post', '/v1/auth/mfa/totp/confirm', 'confirmTotpEnrollment'],
   ['get', '/v1/merchant/membership', 'getCurrentMembership'],
   ['get', '/v1/merchant/ledger/accounts', 'listLedgerAccounts'],
+  ['post', '/v1/merchant/ledger/accounts', 'createLedgerAccount'],
+  ['patch', '/v1/merchant/ledger/accounts/{accountId}', 'updateLedgerAccount'],
   ['get', '/v1/merchant/ledger/accounts/{accountId}/statement', 'getAccountStatement'],
   ['get', '/v1/merchant/ledger/entries/{entryId}', 'getJournalEntry'],
   ['get', '/v1/merchant/reports/trial-balance', 'getTrialBalance'],

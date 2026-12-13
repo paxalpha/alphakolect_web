@@ -26,6 +26,9 @@ const MESSAGES: Record<string, string> = {
   NOT_ENROLLED: 'The customer is not on a savings package.',
   INACTIVE_CUSTOMER: 'The customer is deactivated.',
   INVALID_AMOUNT: 'The amount is not acceptable.',
+  CODE_TAKEN: 'An account already uses this code.',
+  SYSTEM_ACCOUNT: 'The system manages this account.',
+  BALANCE_NOT_ZERO: 'The account must have a zero balance before it can be archived.',
   CASH_MISMATCH:
     'The cash entered does not match the chosen collections. Nothing was approved. Count the cash again and check the selection.',
   INVALID_LIFECYCLE_TRANSITION: 'The record changed in the meantime. Reload the page and look again.',

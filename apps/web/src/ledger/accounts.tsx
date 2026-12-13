@@ -1,29 +1,49 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import type { Schemas } from '../api/client';
+import { useCan } from '../session/signed-in';
+import { AccountForm } from './account-form';
+import { useLedgerAccounts } from './account-query';
 import { formatMoney } from '../money';
 import { Empty, Failure, Loading } from '../ui/states';
 
 export function LedgerAccounts() {
   const [includeSubaccounts, setIncludeSubaccounts] = useState(false);
-  const accounts = useQuery({
-    queryKey: ['ledger-accounts', includeSubaccounts],
-    queryFn: () =>
-      unwrap(
-        api().GET('/v1/merchant/ledger/accounts', {
-          params: { query: { includeSubaccounts: includeSubaccounts ? 'true' : 'false' } },
-        }),
-      ),
-  });
+  const accounts = useLedgerAccounts(includeSubaccounts);
+  const mayManage = useCan('merchant.ledger.manage');
+  const [editing, setEditing] = useState<Schemas['LedgerAccount'] | 'new'>();
+  const [saved, setSaved] = useState<string>();
 
   return (
     <>
       <h1>Ledger</h1>
       <a href="/ledger/reports">Ledger reports</a>
       <h2>Chart of accounts</h2>
+      {mayManage ? (
+        editing ? (
+          <AccountForm
+            key={editing === 'new' ? editing : editing.accountId}
+            {...(editing === 'new' ? {} : { account: editing })}
+            onCancel={() => setEditing(undefined)}
+            onSaved={(account) => {
+              setEditing(undefined);
+              setSaved(`Saved ${account.code} ${account.name} (${account.status}).`);
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setSaved(undefined);
+              setEditing('new');
+            }}
+          >
+            Add account
+          </button>
+        )
+      ) : null}
+      {saved ? <p role="status">{saved}</p> : null}
       <label>
         <input
           type="checkbox"
@@ -45,6 +65,7 @@ export function LedgerAccounts() {
                 <th scope="col">Type</th>
                 <th scope="col">Status</th>
                 <th scope="col">Balance</th>
+                {mayManage ? <th scope="col">Actions</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -57,6 +78,23 @@ export function LedgerAccounts() {
                   <td>{account.type}</td>
                   <td>{account.status}</td>
                   <td>{formatMoney(account.balance)}</td>
+                  {mayManage ? (
+                    <td>
+                      {!account.isSystem ? (
+                        <button
+                          type="button"
+                          disabled={editing !== undefined}
+                          aria-label={`Edit ${account.code} ${account.name}`}
+                          onClick={() => {
+                            setSaved(undefined);
+                            setEditing(account);
+                          }}
+                        >
+                          Edit
+                        </button>
+                      ) : null}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

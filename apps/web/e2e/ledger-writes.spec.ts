@@ -11,7 +11,29 @@ async function createAccount(page: Page, code: string, name: string, type: strin
   await expect(page.getByRole('status').filter({ hasText: `Saved ${code} ${name} (active)` })).toBeVisible();
 }
 
-test('manages accounts, safely retries a journal post, and reverses it', async ({ page, request }) => {
+async function dropFirstSuccess(page: Page, path: string) {
+  const attempts: Array<{ key: string | undefined; body: unknown }> = [];
+  await page.route(path, async (route) => {
+    const request = route.request();
+    attempts.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+    if (attempts.length === 1) {
+      const committed = await route.fetch();
+      expect(committed.status()).toBe(201);
+      await route.abort(); // The server committed, but the browser did not receive the response.
+    } else {
+      await route.continue();
+    }
+  });
+  return attempts;
+}
+
+function expectSameRetry(attempts: Awaited<ReturnType<typeof dropFirstSuccess>>) {
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0]?.key).toBeTruthy();
+  expect(attempts[1]).toEqual(attempts[0]);
+}
+
+test('manages accounts and safely retries a journal post and reversal', async ({ page, request }) => {
   test.setTimeout(90_000);
   const owner = await newBusiness(request, 'books');
   await signIn(page, owner, owner.business);
@@ -49,27 +71,14 @@ test('manages accounts, safely retries a journal post, and reverses it', async (
   await credit.getByLabel('Amount (NGN)').fill('25.00');
   await page.getByRole('button', { name: 'Review journal entry' }).click();
 
-  const attempts: Array<{ key: string | undefined; body: unknown }> = [];
-  await page.route('**/v1/merchant/ledger/entries', async (route) => {
-    const request = route.request();
-    attempts.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
-    if (attempts.length === 1) {
-      const committed = await route.fetch();
-      expect(committed.status()).toBe(201);
-      await route.abort(); // The server committed, but the browser did not receive the response.
-    } else {
-      await route.continue();
-    }
-  });
+  const attempts = await dropFirstSuccess(page, '**/v1/merchant/ledger/entries');
 
   await page.getByRole('button', { name: 'Confirm posting' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'The outcome is unknown' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Retry the same request' }).click();
   await page.getByRole('link', { name: 'View posted entry' }).click();
-  expect(attempts).toHaveLength(2);
-  expect(attempts[0]?.key).toBeTruthy();
-  expect(attempts[1]).toEqual(attempts[0]);
+  expectSameRetry(attempts);
   await expect(section(page, 'Journal entry details')).toContainText('Synthetic ledger entry');
   const original = page.url();
 
@@ -84,8 +93,13 @@ test('manages accounts, safely retries a journal post, and reverses it', async (
   await page.goto(original);
   await page.getByLabel('Reversal narrative (optional)').fill('Synthetic correction');
   await page.getByRole('button', { name: 'Review reversal' }).click();
+  const reversals = await dropFirstSuccess(page, '**/v1/merchant/ledger/entries/*/reversal');
   await page.getByRole('button', { name: 'Confirm reversal' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'The outcome is unknown' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry the same request' }).click();
   await page.getByRole('link', { name: 'Reversal entry', exact: true }).click();
+  expectSameRetry(reversals);
   await expect(heading(page, 'Journal entry')).toBeVisible();
   const reversal = section(page, 'Journal entry details');
   await expect(reversal).toContainText('Synthetic correction');

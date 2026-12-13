@@ -19,7 +19,7 @@ export async function reconcilePaystackSettlements(
   db: Db,
   readEvidence: NonNullable<PaymentProvider['getSettlementEvidence']>,
   balanceOf: () => Promise<bigint | null>,
-  logger: Logger,
+  logger: Pick<Logger, 'error' | 'warn' | 'info'>,
 ): Promise<void> {
   // One database snapshot per read, with no transaction held across the Paystack requests.
   const snapshot = () =>

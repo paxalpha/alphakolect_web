@@ -238,7 +238,7 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await expect(page.getByRole('row')).toHaveCount(0);
 
   // May also read savings: sees them, and still can change nothing.
-  await allow('merchant.customers.read', 'merchant.savings.read');
+  await allow('merchant.customers.read', 'merchant.savings.read', 'merchant.ledger.read');
   await page.goto(`/customers/${saver.customerId}`);
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 3,960.00');
   await expect(section(page, 'Enrolment')).toHaveCount(0);
@@ -249,6 +249,15 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await page.goto('/remittances');
   await expect(section(page, 'Past remittances').getByRole('row').first()).toBeVisible();
   await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
+
+  await page.goto('/ledger');
+  await expect(page.getByRole('table', { name: 'Chart of accounts' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add account', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Post journal entry', exact: true })).toHaveCount(0);
+  await page.goto('/ledger/entries/new');
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Your role does not allow posting' }),
+  ).toBeVisible();
 
   // Whatever the screens offer, the server refuses.
   const attempts = [
@@ -265,6 +274,7 @@ test('a staff member is offered, shown and allowed only what their role permits'
       { agentMembershipId: ids.agentMembershipId, collectionIds: [waiting], cashMinor: '50000' },
     ],
     ['POST', '/v1/merchant/roles', { name: 'Synthetic refused' }],
+    ['POST', '/v1/merchant/ledger/accounts', { code: '6912', name: 'Synthetic refused', type: 'expense' }],
   ] as const;
   for (const [method, path, body] of attempts) {
     const answer = await call(page, method, path, body);

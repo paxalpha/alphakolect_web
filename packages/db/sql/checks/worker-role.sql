@@ -23,6 +23,8 @@ DECLARE
     'payments.claim_orders(integer, integer, text)',
     'payments.claim_wallets(integer, integer, text)',
     'payments.reconcile_wallets()',
+    'payments.paystack_open_settlements()',
+    'payments.record_paystack_settlement(uuid, text, bigint, bigint, bigint)',
     'payments.record_event(uuid, uuid, boolean, text, text, bigint, bigint, bigint, text, text, timestamp with time zone, integer)',
     'payments.record_finding(text, uuid, bigint, bigint, uuid, text)',
     'payments.record_order(uuid, uuid, text, text, text, text)',

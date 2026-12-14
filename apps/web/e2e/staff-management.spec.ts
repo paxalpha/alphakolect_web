@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, heading, section, signIn } from './support/browser';
+import { call, enterSignIn, heading, section, signIn } from './support/browser';
 import { listed } from './support/business';
 import { API, mailedToken, newBusiness, person } from './support/synthetic';
 
@@ -63,17 +63,44 @@ test('an owner manages invitations, staff assignments and access while staff can
   await invite(withdrawn.email);
   const withdrawalToken = await mailedToken(request, withdrawn.email, 'set-password');
   const withdrawnRow = invitations.getByRole('row').filter({ hasText: withdrawn.email });
+  await expect(withdrawnRow).toContainText('Clerk');
+  await expect(withdrawnRow).toContainText('Central office');
   await withdrawnRow.getByRole('button', { name: 'Withdraw invitation' }).click();
   await withdrawnRow.getByRole('button', { name: 'Confirm withdrawal' }).click();
   await expect(withdrawnRow).toHaveCount(0);
   await invitations.getByRole('combobox', { name: 'Show invitations', exact: true }).selectOption('all');
   await expect(withdrawnRow).toContainText('Withdrawn');
-  const setupAfterWithdrawal = await request.post(`${API}/v1/auth/password/setup`, {
-    data: { token: withdrawalToken, password: withdrawn.password },
-  });
-  expect(setupAfterWithdrawal.status()).toBe(204);
+  // Account setup may establish the identity. The withdrawn invitation must grant no business access.
+  const setup = () =>
+    request.post(`${API}/v1/auth/password/setup`, {
+      data: { token: withdrawalToken, password: withdrawn.password },
+    });
+  expect((await setup()).status()).toBe(204);
+  const replay = await setup();
+  expect(replay.status()).toBe(400);
+  expect(await replay.json()).toMatchObject({ error: { code: 'INVALID_OR_EXPIRED_TOKEN' } });
+
   const roster = await listed<Member>(page, '/v1/merchant/members');
-  expect(roster.some((member) => member.email === withdrawn.email)).toBe(false);
+  expect(roster.find((member) => member.email === withdrawn.email)).toBeUndefined();
+
+  const withdrawnContext = await browser.newContext();
+  try {
+    const invitee = await withdrawnContext.newPage();
+    const login = invitee.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/v1/auth/login',
+    );
+    await enterSignIn(invitee, withdrawn);
+    const refused = await login;
+    expect(refused.status()).toBe(401);
+    expect(await refused.json()).toMatchObject({ error: { code: 'INVALID_CREDENTIALS' } });
+    await expect(invitee.getByRole('alert')).toContainText('The email or password is not right.');
+    expect((await call(invitee, 'GET', '/v1/auth/session')).status).toBe(401);
+    expect((await call(invitee, 'GET', '/v1/merchant/membership')).status).toBe(401);
+    await invitee.goto('/staff');
+    await expect(invitee).toHaveURL(/\/login(?:\?|$)/);
+  } finally {
+    await withdrawnContext.close();
+  }
 
   await invite(clerk.email);
   const clerkInvite = invitations.getByRole('row').filter({ hasText: clerk.email });

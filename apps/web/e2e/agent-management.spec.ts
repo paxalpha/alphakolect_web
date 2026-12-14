@@ -96,6 +96,7 @@ test('the agent directory pages memberships, isolates activity and manages agent
     'Deactivated',
   );
   expect((await agent.membership()).status()).toBe(401);
+  expect((await other.membership()).status()).toBe(200);
   await expect(remittances.getByText('NGN 1,000.00', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Reactivate', exact: true }).click();
@@ -104,6 +105,15 @@ test('the agent directory pages memberships, isolates activity and manages agent
   expect((await agent.membership()).status()).toBe(401);
   const newAgentSession = await agentSession(request, seeded.agent);
   expect((await newAgentSession.membership()).status()).toBe(200);
+  await expect(remittances.getByText('NGN 1,000.00', { exact: true })).toBeVisible();
+
+  await page.goto(`/agents/${next.membershipId}`);
+  await expect(heading(page, nextAgent.email)).toBeVisible();
+  await expect(collections.getByRole('link', { name: secondCustomer.name, exact: true })).toHaveCount(1);
+  await expect(collections.getByText('NGN 2,750.00', { exact: true })).toBeVisible();
+  await expect(collections.getByRole('link', { name: firstCustomer.name, exact: true })).toHaveCount(0);
+  await expect(remittances.getByText('NGN 2,750.00', { exact: true })).toBeVisible();
+  await expect(remittances.getByText('NGN 1,000.00', { exact: true })).toHaveCount(0);
 
   await page.goto(`/agents/${owner.membershipId}`);
   await expect(page.getByText('Agent not found.', { exact: true })).toBeVisible();

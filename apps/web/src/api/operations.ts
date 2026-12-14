@@ -29,6 +29,7 @@ export const OPERATIONS = [
   ['post', '/v1/merchant/invitations', 'createInvitation'],
   ['post', '/v1/merchant/invitations/{invitationId}/revoke', 'revokeInvitation'],
   ['get', '/v1/merchant/members', 'listMembers'],
+  ['get', '/v1/merchant/members/{membershipId}', 'getMember'],
   ['post', '/v1/merchant/members/{membershipId}/assignment', 'assignMember'],
   ['post', '/v1/merchant/members/{membershipId}/deactivate', 'deactivateMember'],
   ['post', '/v1/merchant/members/{membershipId}/reactivate', 'reactivateMember'],

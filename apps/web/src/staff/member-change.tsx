@@ -16,23 +16,21 @@ const TITLES = {
   reactivate: 'Reactivate membership',
 } as const;
 
-export function MemberChange({
-  action,
-  member,
-  options,
-  onClose,
-}: {
-  action: MemberAction;
+type MemberChangeProps = {
   member: Schemas['Member'];
-  options: ReturnType<typeof useAssignmentOptions>;
   onClose: (notice?: string) => void;
-}) {
+} & (
+  | { action: 'assignment'; options: ReturnType<typeof useAssignmentOptions> }
+  | { action: 'deactivate' | 'reactivate'; options?: never }
+);
+
+export function MemberChange({ action, member, options, onClose }: MemberChangeProps) {
   const cache = useQueryClient();
   const heading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const assignment = action === 'assignment';
   const canAssign =
+    options &&
     options.mayReadBranches &&
     options.mayReadRoles &&
     options.roles.isSuccess &&
@@ -43,14 +41,14 @@ export function MemberChange({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || (assignment && !canAssign)) return;
+    if (busy || (options && !canAssign)) return;
     setError(undefined);
     const params = { path: { membershipId: member.membershipId } };
     const data = new FormData(event.currentTarget);
     const roleId = String(data.get('roleId') ?? '');
     const branchId = String(data.get('branchId') ?? '');
     if (
-      assignment &&
+      options &&
       (!data.has('branchId') ||
         !options.activeRoles.some((role) => role.roleId === roleId) ||
         (branchId && !options.activeBranches.some((branch) => branch.branchId === branchId)))
@@ -85,9 +83,9 @@ export function MemberChange({
     if (notice) onClose(notice);
   }
 
-  const roleId = options.activeRoles.some((role) => role.roleId === member.roleId) ? member.roleId! : '';
+  const roleId = options?.activeRoles.some((role) => role.roleId === member.roleId) ? member.roleId! : '';
   const branchId =
-    member.branchId && !options.activeBranches.some((branch) => branch.branchId === member.branchId)
+    member.branchId && !options?.activeBranches.some((branch) => branch.branchId === member.branchId)
       ? 'unavailable'
       : (member.branchId ?? '');
 
@@ -97,19 +95,19 @@ export function MemberChange({
         {TITLES[action]}
       </h3>
       <p>{member.email}</p>
-      {assignment && (options.roles.isPending || options.branches.isPending) ? (
+      {options && (options.roles.isPending || options.branches.isPending) ? (
         <Loading what="assignment options" />
       ) : null}
-      {assignment && options.roles.isError ? (
+      {options && options.roles.isError ? (
         <Failure error={options.roles.error} retry={() => void options.roles.refetch()} />
       ) : null}
-      {assignment && options.branches.isError ? (
+      {options && options.branches.isError ? (
         <Failure error={options.branches.error} retry={() => void options.branches.refetch()} />
       ) : null}
-      {assignment && options.roles.isSuccess && options.activeRoles.length === 0 ? (
+      {options && options.roles.isSuccess && options.activeRoles.length === 0 ? (
         <p>Create an active role in Set up before assigning staff.</p>
       ) : null}
-      {!assignment ? (
+      {!options ? (
         <p>
           {action === 'deactivate'
             ? 'This person will be signed out and lose access to this business.'
@@ -117,7 +115,7 @@ export function MemberChange({
         </p>
       ) : null}
       <form method="post" onSubmit={save}>
-        {assignment && canAssign ? (
+        {options && canAssign ? (
           <fieldset disabled={busy}>
             <label>
               Role
@@ -155,10 +153,10 @@ export function MemberChange({
             {error}
           </p>
         ) : null}
-        <button type="submit" disabled={busy || (assignment && !canAssign)}>
+        <button type="submit" disabled={busy || (!!options && !canAssign)}>
           {busy
             ? 'Saving…'
-            : assignment
+            : options
               ? 'Save assignment'
               : action === 'deactivate'
                 ? 'Confirm deactivation'

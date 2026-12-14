@@ -107,7 +107,11 @@ export function Members() {
         <p>Editing assignments requires permission to view roles and branches.</p>
       ) : null}
       {change && mayChangeMembers ? (
-        <MemberChange action={change.action} member={change.member} options={options} onClose={close} />
+        change.action === 'assignment' ? (
+          <MemberChange action="assignment" member={change.member} options={options} onClose={close} />
+        ) : (
+          <MemberChange action={change.action} member={change.member} onClose={close} />
+        )
       ) : null}
     </>
   );

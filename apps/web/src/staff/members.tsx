@@ -18,7 +18,7 @@ export function Members() {
   const options = useAssignmentOptions();
   const ready = useHydrated();
   const actionOrigin = useRef<HTMLTableRowElement>(null);
-  const { query, items } = useCursorPages(['members'], (cursor) =>
+  const { query, items } = useCursorPages(['members', 'pages'], (cursor) =>
     unwrap(api().GET('/v1/merchant/members', { params: { query: { cursor } } })),
   );
   const [change, setChange] = useState<{ member: Member; action: MemberAction }>();

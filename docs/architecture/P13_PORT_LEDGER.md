@@ -42,3 +42,78 @@ These checks passed for the recorded heads. Recheck on the actual integration ba
 | [#41](https://github.com/paxalpha/alphakolect_web/pull/41) | Collections and agent desk | `62b77af48e89dbdd9cc51e8fd59f8e8cb21f1bbd` | main | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49192299179) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49192299233) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49192299260) |
 
 Review #33 before #34 and #37 before #38. Reconcile each stacked candidate after its base is accepted and rerun all checks. Review #35, #39, #40 and #41 against the intended combined base, including any conflicts in the shell, navigation, operation manifest, setup and customer views. Acceptance of P9–P12 consumer modules requires reviewed contract versions on that base. An integration candidate requires separate approval to merge or deploy.
+
+## Legacy page disposition
+
+The inventory contains all 67 `src/app/**/page.tsx` files plus one stale local snapshot, under `legacy/current-system/`. **Implemented**, **Replaced**, **Partial** and **Draft** describe the available route or candidate. Each requires parity review, exact-head previews and recorded owner feedback where applicable. **Pending**, **Gated** and **Excluded** record why a page has no accepted port. The module table identifies the corresponding API dependency and evidence.
+
+| Legacy file | State | Route or disposition |
+|---|---|---|
+| `local_edit/page.tsx` | Excluded | Stale local edit snapshot under plan §2.2. |
+| `src/app/(auth)/change-password/page.tsx` | Pending | Merchant settings password change. Use the authenticated password-change contract. |
+| `src/app/(auth)/collaborator/change-password/page.tsx` | Pending | Shared password-change flow for merchant staff. |
+| `src/app/(auth)/collaborator/forgot-password/page.tsx` | Replaced | Shared `/forgot-password`. |
+| `src/app/(auth)/collaborator/login/page.tsx` | Replaced | Shared `/login` and `/login/select`. |
+| `src/app/(auth)/collaborator/verify-otp/page.tsx` | Replaced | Merchant MFA at `/login/code` and `/login/enrol`. Check audience parity. |
+| `src/app/(auth)/forgot-password/page.tsx` | Replaced | `/forgot-password` and `/reset-password`. |
+| `src/app/(auth)/login/page.tsx` | Replaced | `/login` and `/login/select`. |
+| `src/app/(auth)/signup/page.tsx` | Replaced | `/signup` and `/verify-email`. |
+| `src/app/(auth)/verify-otp/page.tsx` | Replaced | `/login/code` for MFA and `/verify-email` for email verification. Confirm legacy outcome parity. |
+| `src/app/admin/dashboard/(pages)/auditlogs/page.tsx` | Pending | Platform audit events. |
+| `src/app/admin/dashboard/(pages)/billings/page.tsx` | Gated | P10 platform billing. |
+| `src/app/admin/dashboard/(pages)/merchants/[id]/page.tsx` | Pending | Platform merchant detail. Verify merchant identity, membership and lifecycle operations. |
+| `src/app/admin/dashboard/(pages)/merchants/page.tsx` | Pending | Platform merchants listing. |
+| `src/app/admin/dashboard/(pages)/settings/page.tsx` | Pending | Platform account settings, password change and MFA. |
+| `src/app/admin/dashboard/(pages)/staffs/page.tsx` | Pending | Platform staff directory, lifecycle and permissions. |
+| `src/app/admin/dashboard/(pages)/support/page.tsx` | Gated | P12 support queue. |
+| `src/app/admin/dashboard/(pages)/transactions/page.tsx` | Gated | P9 platform payments, findings and unmatched evidence views. |
+| `src/app/admin/dashboard/(pages)/verifications/page.tsx` | Gated | P12 verification administration. |
+| `src/app/admin/dashboard/(pages)/wallet-parameters/page.tsx` | Gated | P12 parameters and limits. P9 gates any provider-specific execution. |
+| `src/app/admin/dashboard/page.tsx` | Pending | Platform shell and home. G2 gates aggregate cards. |
+| `src/app/admin/forgot-password/page.tsx` | Pending | Platform forgot-password flow and audience test. |
+| `src/app/admin/page.tsx` | Pending | Platform sign-in and MFA. |
+| `src/app/admin/reset-password/page.tsx` | Pending | Platform reset flow and audience test. |
+| `src/app/agents/page.tsx` | Pending | Public agent information. |
+| `src/app/contact/page.tsx` | Pending | Public contact information. Verify any submission workflow against an approved contract. |
+| `src/app/customers/page.tsx` | Pending | Public customer information. |
+| `src/app/dashboard/(pages)/accounting/(pages)/accounting/page.tsx` | Draft #33/#34 | `/ledger` accounts and management. Reconcile legacy accounting navigation. |
+| `src/app/dashboard/(pages)/accounting/analytics/[id]/page.tsx` | Draft #33 | `/ledger/accounts/[accountId]` for account detail. Verify legacy analytics parity against supported reports. |
+| `src/app/dashboard/(pages)/accounting/analytics/page.tsx` | Draft #33 | `/ledger/reports` and account statements. Review which analytics need new aggregates. |
+| `src/app/dashboard/(pages)/accounting/journals/page.tsx` | Draft #33/#34 | `/ledger/entries/[entryId]` and `/ledger/entries/new`. Check journal history discovery and parity separately. |
+| `src/app/dashboard/(pages)/accounting/ledgers/page.tsx` | Draft #33 | `/ledger` charts and account statements. |
+| `src/app/dashboard/(pages)/accounting/page.tsx` | Draft #33/#34 | `/ledger` area shell and accounts; verify legacy landing state. |
+| `src/app/dashboard/(pages)/accounting/reports/page.tsx` | Draft #33 | `/ledger/reports` for trial balance, balance sheet and P&L. |
+| `src/app/dashboard/(pages)/accounting/setup/page.tsx` | Draft #34 | `/ledger` account setup. Reconcile any remaining legacy setup controls. |
+| `src/app/dashboard/(pages)/agents/page.tsx` | Draft #38 | `/agents` directory and lifecycle. #37 covers invitations. |
+| `src/app/dashboard/(pages)/branchManagement/page.tsx` | Draft #35 | `/branches` and `/branches/[branchId]`. |
+| `src/app/dashboard/(pages)/charges/page.tsx` | Excluded | Charges is retired under OD-1. Savings package fees cover the rule. |
+| `src/app/dashboard/(pages)/collection/(pages)/collections/page.tsx` | Draft #41 | `/collections` list, filter and eligible cancellation. Merchant recording forms are excluded under OD-2. |
+| `src/app/dashboard/(pages)/collection/(pages)/remittance/page.tsx` | Implemented | `/remittances` list and approval. Complete partial/rejection parity check. |
+| `src/app/dashboard/(pages)/collection/page.tsx` | Replaced | Separate `/collections` and `/remittances` views. |
+| `src/app/dashboard/(pages)/customer/page.tsx` | Draft #39 | `/customers` and `/customers/new`, with lifecycle details in #39. |
+| `src/app/dashboard/(pages)/investment/(pages)/applications/page.tsx` | Gated | P11 investment applications. |
+| `src/app/dashboard/(pages)/investment/(pages)/investments/create/page.tsx` | Gated | P11 investment setup using approved synthetic/non-executing behaviour. |
+| `src/app/dashboard/(pages)/investment/(pages)/investments/page.tsx` | Gated | P11 investment inventory. |
+| `src/app/dashboard/(pages)/investment/(pages)/transactions/page.tsx` | Gated | P11 investment transaction history and maturity evidence. |
+| `src/app/dashboard/(pages)/investment/page.tsx` | Gated | P11 investment shell. |
+| `src/app/dashboard/(pages)/loan/(pages)/applications/page.tsx` | Gated | P11 loan applications. |
+| `src/app/dashboard/(pages)/loan/(pages)/loans/page.tsx` | Gated | P11 loan inventory, decisions and schedules. |
+| `src/app/dashboard/(pages)/loan/(pages)/repayments/page.tsx` | Gated | P11 repayment history and schedules. |
+| `src/app/dashboard/(pages)/loan/page.tsx` | Gated | P11 loan shell. |
+| `src/app/dashboard/(pages)/package/(pages)/collection/page.tsx` | Draft #40 | Savings packages at `/setup`. |
+| `src/app/dashboard/(pages)/package/(pages)/investment/page.tsx` | Gated | P11 investment products. |
+| `src/app/dashboard/(pages)/package/(pages)/loan/page.tsx` | Gated | P11 loan products. |
+| `src/app/dashboard/(pages)/package/page.tsx` | Partial | Savings configuration at `/setup`. Reconcile product navigation when P11 contracts land. |
+| `src/app/dashboard/(pages)/settings/page.tsx` | Pending | Merchant profile and identity settings. |
+| `src/app/dashboard/(pages)/staffManagement/page.tsx` | Draft #37 | `/staff` memberships and invitations. Reconcile role management at `/setup`. |
+| `src/app/dashboard/(pages)/subscription/page.tsx` | Gated | P10 merchant subscription, invoice and suspension states. |
+| `src/app/dashboard/(pages)/view-agent/[id]/page.tsx` | Draft #38 | `/agents/[membershipId]` operational history. |
+| `src/app/dashboard/(pages)/view-agent/page.tsx` | Draft #38 | `/agents` directory. |
+| `src/app/dashboard/(pages)/wallet/page.tsx` | Gated | P9 wallet/receipt evidence. Live wallet operations are deferred. |
+| `src/app/dashboard/customer/[id]/page.tsx` | Draft #39 | `/customers/[customerId]` profile and lifecycle. Savings history exists, target/withdrawal parity remains open. |
+| `src/app/dashboard/page.tsx` | Partial | `/` shows business identity; summary cards wait for G2. |
+| `src/app/financial/page.tsx` | Pending | Public financial information. Avoid unsupported product claims. |
+| `src/app/help/[id]/page.tsx` | Gated | P12 FAQ/help detail contract. |
+| `src/app/help/page.tsx` | Gated | P12 FAQ/help listing contract. |
+| `src/app/page.tsx` | Pending | Public landing page. `/` presently serves the merchant home. |
+| `src/app/pricing/page.tsx` | Gated | P10 G3 pricing contract. |

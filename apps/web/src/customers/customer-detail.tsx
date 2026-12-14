@@ -4,14 +4,18 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { unwrap } from '../api/errors';
 import { CollectionList } from '../collections/collection-list';
-import { useAgents } from '../people/agents';
+
 import { Enrolment } from '../savings/enrolment';
 import { Movements, SavingsSummary } from '../savings/savings-view';
 import { useCan } from '../session/signed-in';
 import { Failure, Loading } from '../ui/states';
+import { CustomerProfile } from './customer-profile';
+import { useAgents } from '../people/agents';
 
 export function CustomerDetail({ customerId }: { customerId: string }) {
+  const mayReadCustomer = useCan('merchant.customers.read');
   const customer = useQuery({
+    enabled: mayReadCustomer,
     queryKey: ['customer', customerId],
     queryFn: () =>
       unwrap(api().GET('/v1/merchant/customers/{customerId}', { params: { path: { customerId } } })),
@@ -20,20 +24,19 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
   const mayEnrol = useCan('merchant.packages.manage');
   const { nameOf } = useAgents();
 
+  if (!mayReadCustomer) return <p role="alert">Your account is not allowed to view this customer.</p>;
   if (customer.isPending) return <Loading what="the customer" />;
   if (customer.isError) return <Failure error={customer.error} retry={() => void customer.refetch()} />;
   const { data } = customer;
 
   return (
     <>
+      <p>
+        <a href="/customers">All customers</a>
+      </p>
       <h1>{data.fullName}</h1>
+      <CustomerProfile key={customerId} customer={data} />
       <dl>
-        <dt>Phone</dt>
-        <dd>{data.phone ?? '—'}</dd>
-        <dt>Address</dt>
-        <dd>{data.address ?? '—'}</dd>
-        <dt>Status</dt>
-        <dd>{data.status}</dd>
         <dt>Agent</dt>
         <dd>{data.agentMembershipId ? nameOf(data.agentMembershipId) : 'No agent'}</dd>
       </dl>

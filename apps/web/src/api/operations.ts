@@ -31,6 +31,7 @@ export const OPERATIONS = [
   ['get', '/v1/merchant/customers', 'listCustomers'],
   ['post', '/v1/merchant/customers', 'createCustomer'],
   ['get', '/v1/merchant/customers/{customerId}', 'getCustomer'],
+  ['patch', '/v1/merchant/customers/{customerId}', 'updateCustomer'],
   ['put', '/v1/merchant/customers/{customerId}/enrolment', 'enrolCustomer'],
   ['get', '/v1/merchant/customers/{customerId}/savings', 'getCustomerSavings'],
   ['get', '/v1/merchant/customers/{customerId}/savings/movements', 'listSavingsMovements'],

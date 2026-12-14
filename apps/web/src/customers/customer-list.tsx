@@ -7,6 +7,7 @@ import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
+import { CUSTOMER_STATUS } from './customer-labels';
 
 export function CustomerList() {
   const ready = useHydrated();
@@ -63,7 +64,7 @@ export function CustomerList() {
                     <a href={`/customers/${customer.customerId}`}>{customer.fullName}</a>
                   </td>
                   <td>{customer.phone ?? '—'}</td>
-                  <td>{customer.status}</td>
+                  <td>{CUSTOMER_STATUS[customer.status]}</td>
                 </tr>
               ))}
             </tbody>

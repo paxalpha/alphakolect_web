@@ -10,6 +10,7 @@ test('anonymisation requires a zero balance and removes personal data from custo
   request,
 }) => {
   test.setTimeout(90_000);
+  const auditFrom = new Date(Date.now() - 60_000).toISOString();
   const seeded = seed();
   await signIn(page, seeded.owner, seeded.business);
   const { branchId, packageId, agentMembershipId } = await setUp(page, seeded.agent.email);
@@ -127,4 +128,22 @@ test('anonymisation requires a zero balance and removes personal data from custo
     href,
   );
   await expect(original).toHaveCount(0);
+
+  const auditWindow = new URLSearchParams({
+    from: auditFrom,
+    to: new Date(Date.now() + 60_000).toISOString(),
+    limit: '100',
+  });
+  const audit = await call(page, 'GET', `/v1/merchant/audit-events?${auditWindow}`);
+  expect(audit.status).toBe(200);
+  const target = { type: 'customer', id: customerId };
+  expect(audit.body).toMatchObject({
+    nextCursor: null,
+    items: expect.arrayContaining([
+      expect.objectContaining({ event: 'customer.created', outcome: 'success', target }),
+      expect.objectContaining({ event: 'customer.anonymised', outcome: 'success', target, summary: {} }),
+    ]),
+  });
+  const auditJson = JSON.stringify(audit.body);
+  for (const value of Object.values(personalDetails)) expect(auditJson).not.toContain(value);
 });

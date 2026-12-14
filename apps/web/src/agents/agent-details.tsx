@@ -8,6 +8,7 @@ import { useCan, useMembership } from '../session/signed-in';
 import { MemberChange } from '../staff/member-change';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
+import { AgentActivity } from './agent-activity';
 
 const watDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Africa/Lagos' });
 
@@ -105,6 +106,7 @@ function AgentProfile({ member }: { member: Schemas['Member'] }) {
           )
         ) : null}
       </section>
+      <AgentActivity membershipId={member.membershipId} />
     </>
   );
 }

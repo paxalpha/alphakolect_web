@@ -140,7 +140,9 @@ test('anonymisation requires a zero balance, removes personal data and preserves
   const detail = await call(page, 'GET', endpoint);
   expect(detail.status).toBe(200);
   expect(detail.body).toMatchObject(redacted);
-  await expect(section(page, 'Collections').getByText('Approved', { exact: true })).toBeVisible();
+  await expect(
+    section(page, 'Collections').getByRole('cell', { name: 'Approved', exact: true }),
+  ).toBeVisible();
   await expect(
     section(page, 'Withdrawals and moves').getByRole('row').filter({ hasText: 'Withdrawal from savings' }),
   ).toContainText('NGN 990.00');

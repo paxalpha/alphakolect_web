@@ -9,14 +9,19 @@ import { useCan } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 
+export function useBranches(enabled = true) {
+  return useQuery({
+    queryKey: ['branches'],
+    queryFn: () => unwrap(api().GET('/v1/merchant/branches')),
+    enabled,
+  });
+}
+
 export function Branches() {
   const ready = useHydrated();
   const cache = useQueryClient();
   const mayManage = useCan('merchant.branches.manage');
-  const branches = useQuery({
-    queryKey: ['branches'],
-    queryFn: () => unwrap(api().GET('/v1/merchant/branches')),
-  });
+  const branches = useBranches();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [done, setDone] = useState<string>();

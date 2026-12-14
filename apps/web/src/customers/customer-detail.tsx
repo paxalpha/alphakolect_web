@@ -10,7 +10,7 @@ import { Movements, SavingsSummary } from '../savings/savings-view';
 import { useCan } from '../session/signed-in';
 import { Failure, Loading } from '../ui/states';
 import { CustomerProfile } from './customer-profile';
-import { useAgents } from '../people/agents';
+import { CustomerAssignments } from './customer-assignments';
 
 export function CustomerDetail({ customerId }: { customerId: string }) {
   const mayReadCustomer = useCan('merchant.customers.read');
@@ -22,7 +22,6 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
   });
   const mayReadSavings = useCan('merchant.savings.read');
   const mayEnrol = useCan('merchant.packages.manage');
-  const { nameOf } = useAgents();
 
   if (!mayReadCustomer) return <p role="alert">Your account is not allowed to view this customer.</p>;
   if (customer.isPending) return <Loading what="the customer" />;
@@ -36,10 +35,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
       </p>
       <h1>{data.fullName}</h1>
       <CustomerProfile key={customerId} customer={data} />
-      <dl>
-        <dt>Agent</dt>
-        <dd>{data.agentMembershipId ? nameOf(data.agentMembershipId) : 'No agent'}</dd>
-      </dl>
+      <CustomerAssignments key={customerId} customer={data} />
       {mayReadSavings ? (
         <>
           <section aria-label="Savings">

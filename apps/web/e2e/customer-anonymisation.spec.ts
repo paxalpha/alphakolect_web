@@ -5,7 +5,10 @@ import { setUp } from './support/business';
 import { agentSession, seed } from './support/demo';
 import { person } from './support/synthetic';
 
-test('a customer can be anonymised only after settling their balance', async ({ page, request }) => {
+test('anonymisation requires a zero balance and removes personal data from customer views', async ({
+  page,
+  request,
+}) => {
   test.setTimeout(90_000);
   const seeded = seed();
   await signIn(page, seeded.owner, seeded.business);
@@ -65,4 +68,63 @@ test('a customer can be anonymised only after settling their balance', async ({ 
   const savings = await call(page, 'GET', `${endpoint}/savings`);
   expect(savings.status).toBe(200);
   expect(savings.body).toMatchObject({ savings: { amountMinor: '99000', currency: 'NGN' } });
+
+  // Settle this synthetic customer's savings through the cash-recording API. No payment provider is used.
+  const withdrawal = await call(
+    page,
+    'POST',
+    `${endpoint}/withdrawals`,
+    { wallet: 'savings', amountMinor: '99000' },
+    { idempotencyKey: randomUUID() },
+  );
+  expect(withdrawal.status).toBe(201);
+
+  await page.goto('/customers');
+  const original = page.getByRole('link', { name: personalDetails.fullName, exact: true });
+  await expect(original).toBeVisible();
+  await expect(page.getByRole('row').filter({ has: original })).toContainText(personalDetails.phone);
+  await original.click();
+  const profile = section(page, 'Customer details');
+  await expect(profile).toContainText(personalDetails.email);
+  await expect(profile).toContainText(personalDetails.address);
+  await expect(profile).toContainText(personalDetails.nickname);
+
+  expect((await confirmRemoval()).status()).toBe(200);
+  await expect(heading(page, 'Removed customer')).toBeVisible();
+  await expect(lifecycle.getByRole('status')).toContainText('Personal details removed.');
+  const redacted = {
+    customerId,
+    status: 'anonymised',
+    fullName: 'Removed customer',
+    phone: null,
+    email: null,
+    address: null,
+    nickname: null,
+  };
+  await page.reload();
+  await expect(heading(page, 'Removed customer')).toBeVisible();
+  for (const value of Object.values(personalDetails))
+    await expect(page.getByRole('main')).not.toContainText(value);
+  const detail = await call(page, 'GET', endpoint);
+  expect(detail.status).toBe(200);
+  expect(detail.body).toMatchObject(redacted);
+
+  await page.getByRole('link', { name: 'All customers', exact: true }).click();
+  const removed = page.getByRole('link', { name: 'Removed customer', exact: true });
+  await expect(removed).toHaveAttribute('href', href);
+  await expect(page.getByRole('row').filter({ has: removed })).toContainText('Details removed');
+  await expect(page.getByRole('main')).not.toContainText(personalDetails.phone);
+  await expect(original).toHaveCount(0);
+  const customers = await call(page, 'GET', '/v1/merchant/customers');
+  expect(customers.status).toBe(200);
+  expect(customers.body).toMatchObject({
+    items: expect.arrayContaining([expect.objectContaining(redacted)]),
+  });
+
+  await page.getByRole('link', { name: 'Collections', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Removed customer', exact: true })).toHaveAttribute(
+    'href',
+    href,
+  );
+  await expect(original).toHaveCount(0);
 });

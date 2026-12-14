@@ -73,6 +73,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   if (membership.isError) return <Failure error={membership.error} retry={() => void membership.refetch()} />;
   // Offered to whoever may change any of what it sets up; the API decides each change again.
   const setUp = membership.data.permissions.some((permission) => SETUP_PERMISSIONS.includes(permission));
+  const agents = membership.data.permissions.includes('merchant.members.read');
   const staff = membership.data.permissions.some(
     (permission) => permission === 'merchant.members.read' || permission === 'merchant.invitations.read',
   );
@@ -87,6 +88,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
           <a href="/collections">Collections</a>
           <a href="/remittances">Remittances</a>
           {staff ? <a href="/staff">Staff</a> : null}
+          {agents ? <a href="/agents">Agents</a> : null}
           {setUp ? <a href="/setup">Set up</a> : null}
           <a href="/login/enrol">Second factor</a>
         </nav>

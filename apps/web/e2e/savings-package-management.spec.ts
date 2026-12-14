@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { call, section, signIn } from './support/browser';
 import { enrolledCustomer, listed, setUp } from './support/business';
-import { seed } from './support/demo';
+import { agentSession, seed } from './support/demo';
 import { API, mailedToken, person } from './support/synthetic';
 
 type Package = {
@@ -128,13 +129,41 @@ test('package managers configure new terms, rename, archive and restore while pr
   await expect(add.getByRole('combobox', { name: 'Fee rate', exact: true })).toHaveCount(0);
   await add.getByRole('button', { name: 'Add the package' }).click();
   await expect(packages.getByRole('status')).toContainText(`Package ${renamed} added`);
-  expect(
-    (await allPackages()).find((item) => item.name === renamed && item.status === 'active'),
-  ).toMatchObject({
+  const replacement = (await allPackages()).find((item) => item.name === renamed && item.status === 'active');
+  expect(replacement).toMatchObject({
     amount: { amountMinor: '60000' },
     feeRule: 'first_contribution',
     feeRateBp: null,
   });
+  expect(replacement?.packageId).not.toBe(ids.packageId);
+
+  // This amount is below the replacement's minimum. The archived original still governs the existing enrolment.
+  const agent = await agentSession(request, business.agent);
+  const recorded = await agent.collect(enrolled.customerId, '50000', randomUUID());
+  expect(recorded.status).toBe(201);
+  const remittance = await call(page, 'POST', '/v1/merchant/remittances', {
+    agentMembershipId: ids.agentMembershipId,
+    collectionIds: [recorded.collectionId],
+    cashMinor: '50000',
+  });
+  expect(remittance.status).toBe(201);
+  expect(remittance.body).toMatchObject({ cash: { amountMinor: '50000' }, feeTotal: { amountMinor: '500' } });
+  const savings = await call(page, 'GET', `/v1/merchant/customers/${enrolled.customerId}/savings`);
+  expect(savings.status).toBe(200);
+  expect(savings.body).toMatchObject({
+    packageId: ids.packageId,
+    nextPackageId: null,
+    savings: { amountMinor: '49500' },
+  });
+  const history = await listed(page, `/v1/merchant/collections?customerId=${enrolled.customerId}`);
+  expect(history).toMatchObject([
+    {
+      collectionId: recorded.collectionId,
+      packageId: ids.packageId,
+      status: 'approved',
+      fee: { amountMinor: '500' },
+    },
+  ]);
 
   await show.selectOption('archived');
   await row(renamed).getByRole('button', { name: 'Restore', exact: true }).click();

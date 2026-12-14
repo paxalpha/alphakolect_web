@@ -196,7 +196,11 @@ function PastRemittances() {
                 <td>{remittance.createdAt.slice(0, 10)}</td>
                 <td>{nameOf(remittance.agentMembershipId)}</td>
                 <td>{formatMoney(remittance.cash)}</td>
-                <td>{remittance.collectionCount}</td>
+                <td>
+                  <a href={`/collections?remittanceId=${remittance.remittanceId}`}>
+                    {remittance.collectionCount} collection(s)
+                  </a>
+                </td>
                 <td>{formatMoney(remittance.feeTotal)}</td>
               </tr>
             ))}

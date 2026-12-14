@@ -79,6 +79,31 @@ test('package managers configure new terms, rename, archive and restore while pr
     (await call(page, 'PATCH', `/v1/merchant/packages/${ids.packageId}`, { feeRateBp: 237 })).status,
   ).toBe(400);
 
+  const capForm = section(page, 'Add a savings package');
+  const atCap = 'Savings fee at the cap';
+  await capForm.getByLabel('Name of a new package').fill(atCap);
+  await capForm.getByLabel('Amount, or minimum (NGN)').fill('500');
+  await capForm.getByRole('combobox', { name: 'The fee is', exact: true }).selectOption('percentage');
+  await capForm.getByRole('combobox', { name: 'Fee rate', exact: true }).selectOption('custom');
+  await capForm.getByLabel('Custom fee (%)').fill('100.00');
+  await capForm.getByRole('button', { name: 'Add the package' }).click();
+  await expect(row(atCap)).toContainText('100% of each collection');
+  expect((await allPackages()).find((item) => item.name === atCap)).toMatchObject({
+    feeRule: 'percentage',
+    feeRateBp: 10_000,
+  });
+  const aboveCap = 'Savings fee above the cap';
+  const refusedRate = await call(page, 'POST', '/v1/merchant/packages', {
+    name: aboveCap,
+    kind: 'flexible',
+    amountMinor: '50000',
+    feeRule: 'percentage',
+    feeRateBp: 10_001,
+  });
+  expect(refusedRate.status).toBe(400);
+  expect(refusedRate.body).toMatchObject({ error: { code: 'VALIDATION_ERROR' } });
+  expect((await allPackages()).some((item) => item.name === aboveCap)).toBe(false);
+
   await row(renamed).getByRole('button', { name: 'Archive', exact: true }).click();
   await section(page, 'Archive package').getByRole('button', { name: 'Confirm archive' }).click();
   await expect(row(renamed).getByRole('cell', { name: 'Archived', exact: true })).toBeVisible();

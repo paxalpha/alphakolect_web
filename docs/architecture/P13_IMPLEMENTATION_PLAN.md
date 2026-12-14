@@ -1,6 +1,6 @@
 # P13 implementation plan — frontend
 
-**Status: revision 8, draft for independent review (2026-12-14).** PR #17 tracks the plan. The implementation candidates have separate review histories. P13 is open and combined acceptance is outstanding.
+**Status: revision 8, draft for independent review (2026-12-14).** PR #17 tracks the plan. The [P13 completion and port register](P13_PORT_LEDGER.md) tracks module status, legacy dispositions, exact-head evidence and outstanding acceptance. P13 is open and combined acceptance is outstanding.
 
 ## Release scope and audience decisions (revision 8)
 

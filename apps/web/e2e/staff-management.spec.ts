@@ -11,6 +11,8 @@ type Member = {
   status: string;
 };
 
+test.use({ actionTimeout: 10_000 });
+
 test('an owner manages invitations, staff assignments and access while staff can only read', async ({
   page,
   request,
@@ -53,8 +55,8 @@ test('an owner manages invitations, staff assignments and access while staff can
 
   const invite = async (email: string) => {
     await invitations.getByLabel('Email address of the person to invite').fill(email);
-    await invitations.getByLabel('Role', { exact: true }).selectOption(firstRoleId);
-    await invitations.getByLabel('Branch', { exact: true }).selectOption(firstBranchId);
+    await invitations.getByRole('combobox', { name: 'Role', exact: true }).selectOption(firstRoleId);
+    await invitations.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(firstBranchId);
     await invitations.getByRole('button', { name: 'Send the invitation' }).click();
     await expect(invitations.getByRole('status')).toContainText(`An invitation was emailed to ${email}`);
   };
@@ -64,7 +66,7 @@ test('an owner manages invitations, staff assignments and access while staff can
   await withdrawnRow.getByRole('button', { name: 'Withdraw invitation' }).click();
   await withdrawnRow.getByRole('button', { name: 'Confirm withdrawal' }).click();
   await expect(withdrawnRow).toHaveCount(0);
-  await invitations.getByLabel('Show invitations').selectOption('all');
+  await invitations.getByRole('combobox', { name: 'Show invitations', exact: true }).selectOption('all');
   await expect(withdrawnRow).toContainText('Withdrawn');
   const setupAfterWithdrawal = await request.post(`${API}/v1/auth/password/setup`, {
     data: { token: withdrawalToken, password: withdrawn.password },
@@ -82,7 +84,7 @@ test('an owner manages invitations, staff assignments and access while staff can
   });
   expect(joined.status()).toBe(204);
   await page.reload();
-  await invitations.getByLabel('Show invitations').selectOption('all');
+  await invitations.getByRole('combobox', { name: 'Show invitations', exact: true }).selectOption('all');
   await expect(clerkInvite).toContainText('Joined');
   await expect(row).toContainText('Clerk');
   await expect(row).toContainText('Central office');
@@ -98,7 +100,9 @@ test('an owner manages invitations, staff assignments and access while staff can
     const theirMembers = section(theirs, 'Memberships');
     const theirInvitations = section(theirs, 'Invitations');
     await expect(theirMembers.getByText(clerk.email, { exact: true })).toBeVisible();
-    await expect(theirInvitations.getByLabel('Show invitations')).toBeVisible();
+    await expect(
+      theirInvitations.getByRole('combobox', { name: 'Show invitations', exact: true }),
+    ).toBeVisible();
     await expect(
       theirs.getByRole('button', {
         name: /Edit assignment|Deactivate|Send the invitation|Withdraw invitation/,
@@ -116,10 +120,10 @@ test('an owner manages invitations, staff assignments and access while staff can
 
     await row.getByRole('button', { name: 'Edit assignment' }).click();
     const editor = section(page, 'Edit staff assignment');
-    await expect(editor.getByLabel('Role')).toHaveValue(firstRoleId);
-    await expect(editor.getByLabel('Branch')).toHaveValue(firstBranchId);
-    await editor.getByLabel('Role').selectOption(nextRoleId);
-    await editor.getByLabel('Branch').selectOption(nextBranchId);
+    await expect(editor.getByRole('combobox', { name: 'Role', exact: true })).toHaveValue(firstRoleId);
+    await expect(editor.getByRole('combobox', { name: 'Branch', exact: true })).toHaveValue(firstBranchId);
+    await editor.getByRole('combobox', { name: 'Role', exact: true }).selectOption(nextRoleId);
+    await editor.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(nextBranchId);
     await editor.getByRole('button', { name: 'Save assignment' }).click();
     await expect(row).toContainText('North office');
     expect(await getMember()).toMatchObject({ roleId: nextRoleId, branchId: nextBranchId });
@@ -128,7 +132,7 @@ test('an owner manages invitations, staff assignments and access while staff can
     await expect(theirInvitations).toHaveCount(0);
 
     await row.getByRole('button', { name: 'Edit assignment' }).click();
-    await editor.getByLabel('Branch').selectOption('');
+    await editor.getByRole('combobox', { name: 'Branch', exact: true }).selectOption('');
     await editor.getByRole('button', { name: 'Save assignment' }).click();
     await expect(row).toContainText('All branches');
     expect(await getMember()).toMatchObject({ roleId: nextRoleId, branchId: null });

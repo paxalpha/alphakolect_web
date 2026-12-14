@@ -117,3 +117,28 @@ The inventory contains all 67 `src/app/**/page.tsx` files plus one stale local s
 | `src/app/help/page.tsx` | Gated | P12 FAQ/help listing contract. |
 | `src/app/page.tsx` | Pending | Public landing page. `/` presently serves the merchant home. |
 | `src/app/pricing/page.tsx` | Gated | P10 G3 pricing contract. |
+
+## Open review items and acceptance evidence
+
+Evidence is pending wherever a row calls for a new check or decision. Preserve the test name, head SHA, tested checkout/tree, base, workflow run, artifact and outcome for each accepted module.
+
+| Area | Existing evidence | Evidence required for acceptance |
+|---|---|---|
+| Staff invitations (#37) | `staff-management.spec.ts` covers withdrawal, permissions and session revocation. | Establish whether identity setup is independent of business admission. Replay a withdrawn invitation before and after password setup and verify no merchant session, membership, role or branch is granted or restored. Record any backend defect with P3/P4. |
+| Staff/agent integration (#37 → #38) | `agent-management.spec.ts` runs atop staff lifecycle. | On the reviewed base, retest agent history attribution, cross-agent and cross-tenant refusals, shared lifecycle and session behaviour. |
+| Customer privacy (#39) | `customer-management.spec.ts` covers assignment history, permissions and lifecycle. | Prove balance-blocked anonymisation, removal of personal data in refreshed and cached views, privacy-safe audit and retained historical ledger linkage. |
+| Package economics (#40) | `savings-package-management.spec.ts` covers immutability and archive/enrolment behaviour. | Record owner-approved percentage bounds and first-contribution terms for fixed/flexible packages. Compare server-calculated postings with displayed fee and net values. |
+| Collections (#41) | `collections-management.spec.ts` checks lost-response retry and ordinary cancellation. `journey.spec.ts` checks approval and savings posting. | Record the agent mobile web scope decision. Test allowed states, post-approval refusal, repeat cancellation, reason and history, concurrent approval/cancellation and the savings/ledger invariants. |
+| Branches, roles and ledger (#33–#35) | Branch lifecycle in `refusals.spec.ts`. Ledger composition and `ledger-writes.spec.ts` on the stacked tree. | Rerun role and branch restrictions, direct navigation, API refusal and revocation in an existing session. Confirm journal and reversal retries use the original request identity and ledger history remains intact. |
+| Dashboard, savings and platform core | Existing merchant setup and synthetic journey. | Reconcile pending routes against approved operations. Sign off each workflow with named tests and owner screenshots. |
+| P9 settlement (#36) | Duplicate webhook and success with delayed balance, matching and interruption coverage in branch CI. | Record provider eligibility and batch/transaction/balance lifecycle for eventual live activation. P9 still owns limits, settled-share and payout accounting. |
+| P10–P12 approval | Draft lane plans and pinned sources. | Record approved contract/migration SHAs on the integration base, run contract/manifest checks and record any accepted deferrals. |
+
+## Integrated acceptance and production handoff
+
+1. **Parity and preview (P13).** Complete each disposition, including deliberate differences from legacy and approved deferrals. Attach exact-head phone and desktop screenshots for each port and record owner feedback. Cover merchant at phone width and platform at tablet width.
+2. **Browsers and accessibility (P13).** The current Playwright config runs Chromium. Add Firefox and WebKit core journeys and the designated Edge sign-in. Confirm current Chrome, Edge, Safari and Firefox behaviour. Record keyboard/focus behaviour and zero serious or critical axe violations on covered pages.
+3. **Security and recovery (P13/P14).** Complete the web-client ASVS Level 2 self-review. Attach named tests for role, branch, tenant and audience isolation, session revocation, archived/deactivated/suspended states and sensitive data exposure. Exercise stale views, conflicting updates, duplicate submissions, lost responses, retries, concurrency and refresh after uncertain outcomes.
+4. **Combined application (P13/P14).** After integration approval, pin the tested tree, run fresh installation and upgrade and exercise integrated merchant and platform journeys with payment execution disabled. Attach exact-tree CI, Browser E2E and Operations results. Record independent verdict and project lead closure.
+5. **Validation (P14).** [PR #18](https://github.com/paxalpha/alphakolect_web/pull/18) records [15 of 50 qualifying P-25 attempts](https://github.com/paxalpha/alphakolect_web/blob/079766aa084ab541326e2a7aef4da736268b3492/docs/validation/PROBLEMS_LOG.md) at this snapshot. Use that authoritative register to add qualifying runs without duplication or changed criteria. Preserve the deterministic nonrecurrence failure. P-25 stays open. Validate deployed-role privileges, tenant isolation on the intended connection path and the remaining P14 problems.
+6. **Operations (P15).** Exercise runtime isolation, network boundaries, monitoring and rollback on the intended host. Rehearse an off-machine restore and document recovery evidence. Obtain an authorized release decision on the tested integrated product with payment execution disabled.

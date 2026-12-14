@@ -11,41 +11,89 @@ import { useCan } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { PackageCreate } from './package-create';
+import { PackageEdit, type PackageEditAction } from './package-edit';
 import { PACKAGE_KIND, packageFee } from './package-terms';
+
+type Package = Schemas['SavingsPackage'];
+type Change =
+  { create: Schemas['CreatePackageRequest'] } | { id: string; patch: Schemas['UpdatePackageRequest'] };
 
 export function Packages() {
   const ready = useHydrated();
   const cache = useQueryClient();
   const mayManage = useCan('merchant.packages.manage');
   const packages = usePackages();
-  const [version, setVersion] = useState(0);
+  const [filter, setFilter] = useState<'all' | Package['status']>('all');
+  const [editing, setEditing] = useState<{ item: Package; action: PackageEditAction | 'copy' }>();
+  const [createVersion, setCreateVersion] = useState(0);
   const [notice, setNotice] = useState<string>();
   const mutation = useMutation({
-    mutationFn: (body: Schemas['CreatePackageRequest']) =>
-      unwrap(api().POST('/v1/merchant/packages', { body })),
+    mutationFn: (change: Change) =>
+      'create' in change
+        ? unwrap(api().POST('/v1/merchant/packages', { body: change.create }))
+        : unwrap(
+            api().PATCH('/v1/merchant/packages/{packageId}', {
+              params: { path: { packageId: change.id } },
+              body: change.patch,
+            }),
+          ),
     retry: false,
     onSettled: () => cache.invalidateQueries({ queryKey: ['packages'] }),
   });
 
-  async function create(body: Schemas['CreatePackageRequest']) {
+  const items = (packages.data?.items ?? []).filter((item) => filter === 'all' || item.status === filter);
+  const locked = !ready || mutation.isPending || !!editing;
+
+  function open(item: Package, action: PackageEditAction | 'copy') {
+    mutation.reset();
+    setNotice(undefined);
+    setEditing({ item, action });
+  }
+
+  function close() {
+    mutation.reset();
+    setEditing(undefined);
+  }
+
+  async function save(change: Change) {
     setNotice(undefined);
     try {
-      const result = await mutation.mutateAsync(body);
-      setNotice(`Package ${result.name} added. Customers can be put on it now.`);
-      setVersion((current) => current + 1);
+      const result = await mutation.mutateAsync(change);
+      if ('create' in change) {
+        setNotice(`Package ${result.name} added. Customers can be put on it now.`);
+        setCreateVersion((version) => version + 1);
+      } else {
+        const verb = change.patch.name ? 'renamed' : result.status === 'archived' ? 'archived' : 'restored';
+        setNotice(`Package ${result.name} ${verb}.`);
+      }
+      setEditing(undefined);
     } catch {
-      // The form keeps the submitted values and shows the API's refusal.
+      // The form stays open with the server's refusal and the entered values.
     }
   }
 
   return (
     <>
+      <label>
+        Show savings packages
+        <select
+          value={filter}
+          onChange={(event) => {
+            const value = event.target.value;
+            setFilter(value === 'active' || value === 'archived' ? value : 'all');
+          }}
+        >
+          <option value="all">All packages</option>
+          <option value="active">Active</option>
+          <option value="archived">Archived</option>
+        </select>
+      </label>
       {packages.isPending ? (
         <Loading what="savings packages" />
       ) : packages.isError ? (
         <Failure error={packages.error} retry={() => void packages.refetch()} />
-      ) : packages.data.items.length === 0 ? (
-        <Empty>No savings packages yet.</Empty>
+      ) : items.length === 0 ? (
+        <Empty>{filter === 'all' ? 'No savings packages yet.' : `No ${filter} savings packages.`}</Empty>
       ) : (
         <div className="table">
           <table>
@@ -55,10 +103,11 @@ export function Packages() {
                 <th>Amount</th>
                 <th>Fee</th>
                 <th>Status</th>
+                {mayManage ? <th>Actions</th> : null}
               </tr>
             </thead>
             <tbody>
-              {packages.data.items.map((item) => (
+              {items.map((item) => (
                 <tr key={item.packageId}>
                   <td>{item.name}</td>
                   <td>
@@ -66,6 +115,23 @@ export function Packages() {
                   </td>
                   <td>{packageFee(item)}</td>
                   <td>{item.status === 'active' ? 'Active' : 'Archived'}</td>
+                  {mayManage ? (
+                    <td>
+                      <button type="button" disabled={locked} onClick={() => open(item, 'rename')}>
+                        Rename
+                      </button>{' '}
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => open(item, item.status === 'active' ? 'archive' : 'restore')}
+                      >
+                        {item.status === 'active' ? 'Archive' : 'Restore'}
+                      </button>{' '}
+                      <button type="button" disabled={locked} onClick={() => open(item, 'copy')}>
+                        Create from package
+                      </button>
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -79,13 +145,25 @@ export function Packages() {
         </p>
       ) : null}
       {mayManage ? (
-        <PackageCreate
-          key={version}
-          ready={ready}
-          busy={mutation.isPending}
-          onCreate={(body) => void create(body)}
-          onCancel={() => undefined}
-        />
+        editing && editing.action !== 'copy' ? (
+          <PackageEdit
+            key={editing.item.packageId}
+            item={editing.item}
+            action={editing.action}
+            busy={mutation.isPending}
+            onSave={(patch) => void save({ id: editing.item.packageId, patch })}
+            onCancel={close}
+          />
+        ) : (
+          <PackageCreate
+            key={editing?.item.packageId ?? createVersion}
+            source={editing?.item}
+            ready={ready}
+            busy={mutation.isPending}
+            onCreate={(create) => void save({ create })}
+            onCancel={close}
+          />
+        )
       ) : null}
     </>
   );

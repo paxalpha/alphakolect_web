@@ -66,10 +66,12 @@ test('an owner manages invitations, staff assignments and access while staff can
   await expect(withdrawnRow).toHaveCount(0);
   await invitations.getByLabel('Show invitations').selectOption('all');
   await expect(withdrawnRow).toContainText('Withdrawn');
-  const expiredLink = await request.post(`${API}/v1/auth/password/setup`, {
+  const setupAfterWithdrawal = await request.post(`${API}/v1/auth/password/setup`, {
     data: { token: withdrawalToken, password: withdrawn.password },
   });
-  expect(expiredLink.ok()).toBe(false);
+  expect(setupAfterWithdrawal.status()).toBe(204);
+  const roster = await listed<Member>(page, '/v1/merchant/members');
+  expect(roster.some((member) => member.email === withdrawn.email)).toBe(false);
 
   await invite(clerk.email);
   const clerkInvite = invitations.getByRole('row').filter({ hasText: clerk.email });

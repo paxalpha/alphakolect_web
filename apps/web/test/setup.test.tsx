@@ -137,13 +137,20 @@ describe('branches', () => {
 
 describe('savings packages', () => {
   const made = ok(
-    { packageId: 'p-1', name: 'Daily', kind: 'flexible', amount: naira('50000'), feeRule: 'percentage' },
+    {
+      packageId: 'p-1',
+      name: 'Daily',
+      kind: 'flexible',
+      amount: naira('50000'),
+      feeRule: 'percentage',
+      feeRateBp: 150,
+    },
     201,
   );
 
   it('adds one with a percentage fee chosen from the list', async () => {
     show(OWNER, { 'POST /v1/merchant/packages': made });
-    await screen.findByText(/No savings package yet/);
+    await screen.findByText('No savings packages yet.');
     type('Name of a new package', 'Daily');
     type(/Amount, or minimum/, '500');
     type('The fee is', 'percentage');
@@ -156,8 +163,20 @@ describe('savings packages', () => {
   });
 
   it('adds one whose fee is the first contribution, with no rate', async () => {
-    show(OWNER, { 'POST /v1/merchant/packages': made });
-    await screen.findByText(/No savings package yet/);
+    show(OWNER, {
+      'POST /v1/merchant/packages': ok(
+        {
+          packageId: 'p-2',
+          name: 'Weekly',
+          kind: 'fixed',
+          amount: naira('150050'),
+          feeRule: 'first_contribution',
+          feeRateBp: null,
+        },
+        201,
+      ),
+    });
+    await screen.findByText('No savings packages yet.');
     type('Name of a new package', 'Weekly');
     type('Kind', 'fixed');
     type(/Amount, or minimum/, '1,500.50');
@@ -170,11 +189,11 @@ describe('savings packages', () => {
 
   it('sends nothing for an amount it cannot read exactly', async () => {
     show(OWNER, { 'POST /v1/merchant/packages': made });
-    await screen.findByText(/No savings package yet/);
+    await screen.findByText('No savings packages yet.');
     type('Name of a new package', 'Daily');
     type(/Amount, or minimum/, '1.500,50');
     press('Add the package');
-    expect((await screen.findByRole('alert')).textContent).toMatch(/Enter the amount/);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Enter an amount/);
     expect(calls('POST /v1/merchant/packages')).toHaveLength(0);
   });
 
@@ -202,7 +221,7 @@ describe('savings packages', () => {
       ]),
     });
     expect(await screen.findByText('1% of each collection')).toBeTruthy();
-    expect(screen.getByText('the first contribution')).toBeTruthy();
+    expect(screen.getByText('First contribution of each cycle')).toBeTruthy();
     expect(screen.getByText('NGN 500.00 (any amount from the minimum)')).toBeTruthy();
   });
 });

@@ -158,7 +158,8 @@ test('an owner manages invitations, staff assignments and access while staff can
       ).status,
     ).toBe(200);
     await theirs.goto('/staff');
-    await expect(theirs.getByRole('alert')).toContainText('not allowed to view memberships or invitations');
+    const denied = theirs.getByRole('main').getByRole('alert');
+    await expect(denied).toContainText('not allowed to view memberships or invitations');
     await expect(theirMembers).toHaveCount(0);
     await expect(theirInvitations).toHaveCount(0);
     await expect(theirs.getByRole('link', { name: 'Staff', exact: true })).toHaveCount(0);

@@ -18,6 +18,7 @@ const MESSAGES: Record<string, string> = {
   NOT_FOUND: 'This record was not found.',
   PHONE_TAKEN: 'Another customer already has this phone number.',
   EMAIL_IN_USE: 'This email address is already used.',
+  BALANCE_NOT_ZERO: 'The balance must be zero before this change can be made.',
   NAME_TAKEN: 'This name is already used. Choose another.',
   INVALID_BRANCH: 'That branch cannot be used. Choose another.',
   INVALID_AGENT: 'That agent cannot be used. Choose another.',

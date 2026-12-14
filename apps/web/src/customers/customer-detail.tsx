@@ -11,6 +11,7 @@ import { useCan } from '../session/signed-in';
 import { Failure, Loading } from '../ui/states';
 import { CustomerProfile } from './customer-profile';
 import { CustomerAssignments } from './customer-assignments';
+import { CustomerLifecycle } from './customer-lifecycle';
 
 export function CustomerDetail({ customerId }: { customerId: string }) {
   const mayReadCustomer = useCan('merchant.customers.read');
@@ -36,6 +37,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
       <h1>{data.fullName}</h1>
       <CustomerProfile key={customerId} customer={data} />
       <CustomerAssignments key={customerId} customer={data} />
+      <CustomerLifecycle key={`lifecycle-${customerId}`} customer={data} />
       {mayReadSavings ? (
         <>
           <section aria-label="Savings">

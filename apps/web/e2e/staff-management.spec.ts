@@ -109,7 +109,9 @@ test('an owner manages invitations, staff assignments and access while staff can
     const invalidInvitation = { error: { code: 'INVALID_INVITATION' } };
     expect(acceptance.status()).toBe(400);
     expect(await acceptance.json()).toMatchObject(invalidInvitation);
-    await expect(invitee.getByRole('alert')).toContainText('This invitation cannot be accepted.');
+    await expect(invitee.locator('form').getByRole('alert')).toContainText(
+      'This invitation cannot be accepted.',
+    );
     const acceptanceReplay = await call(invitee, 'POST', '/v1/auth/invitations/accept', {
       token: acceptanceToken,
       email: withdrawn.email,
@@ -125,7 +127,9 @@ test('an owner manages invitations, staff assignments and access while staff can
     const refused = await login;
     expect(refused.status()).toBe(401);
     expect(await refused.json()).toMatchObject({ error: { code: 'INVALID_CREDENTIALS' } });
-    await expect(invitee.getByRole('alert')).toContainText('The email or password is not right.');
+    await expect(invitee.locator('form').getByRole('alert')).toContainText(
+      'The email or password is not right.',
+    );
     expect((await call(invitee, 'GET', '/v1/auth/session')).status).toBe(401);
     expect((await call(invitee, 'GET', '/v1/merchant/membership')).status).toBe(401);
     await invitee.goto('/staff');

@@ -1,6 +1,20 @@
 # P13 implementation plan — frontend
 
-**Status: revision 7, DRAFT for the independent reviewer (rev 1: 2026-11-28; rev 2: cross-phase decisions D-05 and D-09 applied, §17 and §18 added; rev 3: 2026-11-30, pins re-made by path and last-change commit, §19; rev 4: 2026-11-30, path-level pins; rev 5: 2026-11-30, §20 replaced by references to the pin register, §17.6 states and amounts, fixes from a full re-read; rev 6: 2026-11-30, the owner's answers recorded and applied, §21 decision log; rev 7: 2026-12-04, pins re-read, P9 Option B checked, Q6 sentence, §22 first slice and CI plan). No code has been written and none may be until this plan is approved and implementation is authorised.** Branch `feat/p13-frontend`, pull request #17 (draft, base `main`).
+**Status: revision 8, draft for independent review (2026-12-14).** PR #17 tracks the plan. The implementation candidates have separate review histories. P13 is open and combined acceptance is outstanding.
+
+## Release scope and audience decisions (revision 8)
+
+The release target is the full AlphaKolect application with real-money execution disabled. The savings demo remains a synthetic regression journey. Completion requires accepted merchant and platform workflows, approved treatment of any deferred scope, integrated validation in P14, and operational readiness in P15.
+
+- **Merchant and platform.** Include the public site, authentication, settings, business and staff administration, audit, customers, accounting, savings administration and operational history. Exercise internal accounting and cash workflows with synthetic records during acceptance. Use server-calculated balances and aggregates.
+- **P9.** Include contract-approved read-only reconciliation and exception views for synthetic evidence. Defer real payment collection, wallet provisioning, live exception resolution and payouts. Keep the payment provider disabled and settlement reconciliation off in release acceptance. The isolated synthetic settlement suite may opt in to test the worker. Provider evidence, custody, settled-share controls and payout accounting remain P9 gates.
+- **P10.** Include contract-approved pricing, plan and subscription status, invoice history, and server-enforced grace/suspension behaviour. Payment execution remains outside this release. P10 owns the states, transitions and entitlement rules.
+- **P11.** Include contract-approved applications, products, decisions, schedules, repayment and maturity views. Real disbursement, repayment collection, investment funding and redemption execution are deferred. Synthetic workflows require the reviewed P11 accounting and custody contracts.
+- **P12.** Include contract-approved verification, limits, support, documents, FAQ, announcements and notifications under P12 privacy and access rules.
+- **Collection recording.** OD-2 continues to govern the merchant workspace. Merchant staff review and approve agent-recorded cash through the remittance flow. The repository already has a separate `/agent` browser desk for the synthetic journey, and PR #41 extends it as requested using bearer-only agent operations. Agent credentials and business selection remain separate from merchant cookies and permissions. The owner must confirm whether this desk is a supported mobile-web release audience or serves only synthetic acceptance while an external app owns production recording. PWA support is a separate scope decision. The customer mobile application remains an external API consumer.
+- **Existing owner decisions.** The Charges page is excluded under OD-1. Phone-width merchant and tablet-width platform support, the legacy-look owner preview, and the exclusion of export/print/copy controls remain acceptance requirements under OD-3 through OD-5.
+
+Revision 7 below preserves the original plan, pins and pre-implementation findings. Read its first-slice statements, CI/provider assumptions and audience restrictions in that historical context. Use revision 8 for release scope, the collection audience decision status and the evidence requirements in §§8–9 and 16 for closure. Implementation dependencies must be reviewed, available on the intended integration base and pinned before a gated screen is accepted.
 
 | | |
 |---|---|

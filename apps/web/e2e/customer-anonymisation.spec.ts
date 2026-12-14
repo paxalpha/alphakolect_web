@@ -105,7 +105,8 @@ test('anonymisation requires a zero balance, removes personal data and preserves
     openingBalance: { amountMinor: '0', currency: 'NGN' },
     closingBalance: { amountMinor: '0', currency: 'NGN' },
     items: expect.arrayContaining([
-      expect.objectContaining({ side: 'credit', amount }),
+      expect.objectContaining({ side: 'credit', amount: { amountMinor: '100000', currency: 'NGN' } }),
+      expect.objectContaining({ side: 'debit', amount: { amountMinor: '1000', currency: 'NGN' } }),
       expect.objectContaining({ side: 'debit', amount, entryId }),
     ]),
   });

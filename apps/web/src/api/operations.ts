@@ -10,6 +10,7 @@ export const OPERATIONS = [
   ['post', '/v1/auth/password/setup', 'completeAccountSetup'],
   ['post', '/v1/auth/invitations/accept', 'acceptInvitation'],
   ['post', '/v1/auth/login', 'login'],
+  ['get', '/v1/auth/session', 'getSession'],
   ['get', '/v1/auth/login/memberships', 'listLoginMemberships'],
   ['post', '/v1/auth/login/select', 'selectLoginMembership'],
   ['post', '/v1/auth/refresh', 'refreshSession'],
@@ -84,6 +85,15 @@ export const AGENT_OPERATIONS = [
   ['get', '/v1/agent/customers', 'listAgentCustomers'],
   ['get', '/v1/agent/collections', 'listAgentCollections'],
   ['post', '/v1/agent/collections', 'recordCollection'],
+] as const;
+
+/** The platform console uses only these tenant administration operations. */
+export const PLATFORM_OPERATIONS = [
+  ['get', '/v1/platform/merchants', 'listPlatformMerchants'],
+  ['get', '/v1/platform/merchants/{merchantId}/members', 'listPlatformMerchantMembers'],
+  ['post', '/v1/platform/merchants/{merchantId}/deactivate', 'deactivateMerchant'],
+  ['post', '/v1/platform/merchants/{merchantId}/reactivate', 'reactivateMerchant'],
+  ['get', '/v1/platform/audit-events', 'listPlatformAuditEvents'],
 ] as const;
 
 /** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */

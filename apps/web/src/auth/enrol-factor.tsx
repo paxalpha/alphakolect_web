@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useState } from 'react';
-import { api } from '../api/client';
+import { api, type Schemas } from '../api/client';
 import { ApiError, unwrap } from '../api/errors';
 import { refusalMessage } from '../api/messages';
 import { QrCode } from '../ui/qr-code';
@@ -51,10 +51,16 @@ function RecoveryCodes({ codes, onKept }: { codes: string[]; onKept: () => void 
   );
 }
 
-export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
+export function EnrolFactor({
+  go,
+  signIn = '/login',
+}: {
+  go: (path: `/${string}`) => void;
+  signIn?: '/login' | '/platform/login';
+}) {
   const ready = useHydrated();
   const [enrolment, setEnrolment] = useState<Enrolment>();
-  const [codes, setCodes] = useState<string[]>();
+  const [completed, setCompleted] = useState<Schemas['TotpEnrolled']>();
   const [typed, setTyped] = useState('');
   const [askPassword, setAskPassword] = useState(false);
   const [password, setPassword] = useState('');
@@ -106,7 +112,7 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
     try {
       const confirmed = await unwrap(api().POST('/v1/auth/mfa/totp/confirm', { body: { code } }));
       setEnrolment(undefined);
-      setCodes(confirmed.recoveryCodes);
+      setCompleted(confirmed);
     } catch (error) {
       setTyped('');
       setMessage(refusalMessage(error));
@@ -120,7 +126,13 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
     </p>
   ) : null;
 
-  if (codes) return <RecoveryCodes codes={codes} onKept={() => go('/dashboard')} />;
+  if (completed)
+    return (
+      <RecoveryCodes
+        codes={completed.recoveryCodes}
+        onKept={() => go(completed.session?.audience === 'platform' ? '/platform' : '/dashboard')}
+      />
+    );
 
   if (askPassword)
     return (
@@ -140,7 +152,9 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
           {busy ? 'Checking…' : 'Continue'}
         </button>
         <p>
-          <a href="/dashboard">Back to your business</a>
+          <a href={signIn === '/platform/login' ? '/platform' : '/dashboard'}>
+            {signIn === '/platform/login' ? 'Back to the platform' : 'Back to your business'}
+          </a>
         </p>
       </form>
     );
@@ -157,7 +171,7 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
           {busy ? 'Preparing…' : 'Set up the second factor'}
         </button>
         <p>
-          <a href="/login">Back to sign in</a>
+          <a href={signIn}>Back to sign in</a>
         </p>
       </>
     );
@@ -183,7 +197,7 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
         {busy ? 'Checking…' : 'Confirm'}
       </button>
       <p>
-        <a href="/login">Back to sign in</a>
+        <a href={signIn}>Back to sign in</a>
       </p>
     </form>
   );

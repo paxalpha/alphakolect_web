@@ -58,6 +58,11 @@ jobs:
 
       - run: pnpm build
 
+      - name: Bootstrap a synthetic platform administrator
+        run: |
+          DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:5436/alphakolect" \
+            pnpm --filter @alphakolect/api admin:bootstrap -- --email platform-e2e@example.test
+
       - name: Start the API and the web app
         env:
           HOST: 127.0.0.1

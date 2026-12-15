@@ -6,7 +6,13 @@ import { unwrap } from '../api/errors';
 import { useHydrated } from '../ui/use-hydrated';
 import { signInFailure } from './sign-in';
 
-export function SignInForm({ go }: { go: (path: `/${string}`) => void }) {
+export function SignInForm({
+  go,
+  audience = 'merchant',
+}: {
+  go: (path: `/${string}`) => void;
+  audience?: 'merchant' | 'platform';
+}) {
   const ready = useHydrated();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
@@ -20,15 +26,19 @@ export function SignInForm({ go }: { go: (path: `/${string}`) => void }) {
       const answer = await unwrap(
         api().POST('/v1/auth/login', {
           body: {
-            audience: 'merchant',
+            audience,
             email: String(form.get('email')),
             password: String(form.get('password')),
           },
         }),
       );
-      if (answer.status === 'authenticated') return go('/dashboard');
+      if (answer.status === 'authenticated') return go(audience === 'platform' ? '/platform' : '/dashboard');
       // No full session yet either way: the server asks for a code, or for the second factor to be set up first.
-      return go(answer.status === 'mfa_required' ? '/login/code' : '/login/enrol');
+      const paths =
+        audience === 'platform'
+          ? ({ verify: '/platform/login/code', enrol: '/platform/login/enrol' } as const)
+          : ({ verify: '/login/code', enrol: '/login/enrol' } as const);
+      return go(answer.status === 'mfa_required' ? paths.verify : paths.enrol);
     } catch (error) {
       const outcome = signInFailure(error);
       if (outcome.kind === 'choose-business') return go('/login/select');

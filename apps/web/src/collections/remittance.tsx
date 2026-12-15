@@ -12,6 +12,7 @@ import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { CustomerName } from './collection-list';
+import { RemittanceReview } from './remittance-review';
 
 // Recording an agent's cash hand-in, which approves the collections it covers. The page adds nothing up: the person
 // enters the cash they counted, and the server refuses it unless it matches the chosen collections.
@@ -197,7 +198,7 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
   );
 }
 
-function PastRemittances() {
+function PastRemittances({ onReview }: { onReview: (item: Schemas['Remittance']) => void }) {
   const mayReadMembers = useCan('merchant.members.read');
   const { nameOf } = useAgents(mayReadMembers);
   const { query, items } = useCursorPages(['remittances'], (cursor) =>
@@ -220,6 +221,7 @@ function PastRemittances() {
               <th>Cash</th>
               <th>Collections</th>
               <th>Fees</th>
+              <th>Review</th>
             </tr>
           </thead>
           <tbody>
@@ -234,6 +236,11 @@ function PastRemittances() {
                   </a>
                 </td>
                 <td>{formatMoney(remittance.feeTotal)}</td>
+                <td>
+                  <button type="button" onClick={() => onReview(remittance)}>
+                    Review hand-in
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -248,6 +255,7 @@ export function Remittances() {
   const mayRead = useCan('merchant.savings.read');
   const mayApprove = useCan('merchant.remittances.approve');
   const [done, setDone] = useState<Schemas['Remittance']>();
+  const [reviewed, setReviewed] = useState<Schemas['Remittance']>();
 
   if (!mayRead) {
     return (
@@ -266,10 +274,15 @@ export function Remittances() {
     <>
       <h1>Remittances</h1>
       {done ? (
-        <p role="status">
-          Approved: {done.collectionCount} collection(s), cash {formatMoney(done.cash)}, fees{' '}
-          {formatMoney(done.feeTotal)}.
-        </p>
+        <div>
+          <p role="status">
+            Approved: {done.collectionCount} collection(s), cash {formatMoney(done.cash)}, fees{' '}
+            {formatMoney(done.feeTotal)}.
+          </p>
+          <button type="button" onClick={() => setReviewed(done)}>
+            Review approved hand-in
+          </button>
+        </div>
       ) : null}
       {mayApprove ? (
         <section aria-label="Approve a hand-in">
@@ -279,8 +292,9 @@ export function Remittances() {
       ) : null}
       <section aria-label="Past remittances" id="past-remittances">
         <h2>Past remittances</h2>
-        <PastRemittances />
+        <PastRemittances onReview={setReviewed} />
       </section>
+      {reviewed ? <RemittanceReview key={reviewed.remittanceId} remittance={reviewed} /> : null}
     </>
   );
 }

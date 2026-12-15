@@ -126,6 +126,13 @@ describe('a staff member’s whole journey (§7.4)', () => {
     const teamRefused = await as(jar, 'get', '/v1/platform/staff');
     expectError(teamRefused, 403, 'FORBIDDEN');
     expect(teamRefused.body.error.message).toBe(SUPER_ADMIN_ONLY);
+    expectError(
+      await as(jar, 'put', `/v1/platform/staff/${id}/permissions`, {
+        permissions: ['platform.audit.read'],
+      }),
+      403,
+      'FORBIDDEN',
+    );
 
     // One grant ⇒ exactly that, from the next request.
     const granted = await setGrants(admin.token, id, ['platform.merchants.read']);
@@ -221,6 +228,7 @@ describe('managing: refusals by the database', () => {
   it('the super admin is not staff (404); a repeated change and grants for a deactivated member are 409; unknown grants 400', async () => {
     const admin = await fx.platformAdmin();
     const other = await fx.platformAdmin();
+    expectError(await lifecycle(admin.token, admin.membershipId, 'deactivate'), 404, 'NOT_FOUND');
     expectError(await lifecycle(admin.token, other.membershipId, 'deactivate'), 404, 'NOT_FOUND');
     expectError(await setGrants(admin.token, other.membershipId, []), 404, 'NOT_FOUND');
     const staff = PlatformStaffMember.parse((await create(admin.token, uniqueEmail('m'))).body);
@@ -250,6 +258,13 @@ describe('managing: refusals by the database', () => {
         summary: { reason: 'invalid_permissions' },
       }),
     ]);
+    for (const permission of ['platform.unknown', 'merchant.profile.read']) {
+      expectError(
+        await setGrants(admin.token, staff.platformMembershipId, [permission]),
+        400,
+        'VALIDATION_ERROR',
+      );
+    }
     await lifecycle(admin.token, staff.platformMembershipId, 'deactivate');
     expectError(
       await setGrants(admin.token, staff.platformMembershipId, ['platform.merchants.read']),

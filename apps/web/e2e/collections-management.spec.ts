@@ -172,7 +172,28 @@ test('agents safely retry recording and merchants filter and cancel the resultin
     await expect(page).toHaveURL(new RegExp(`remittanceId=${remittanceId}`));
     await expect(page.getByText('NGN 850.00', { exact: true })).toBeVisible();
     await expect(pending()).toHaveCount(0);
+    await expect(page.getByRole('cell', { name: 'Approved', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel entry' })).toHaveCount(0);
+
+    const [approved] = await collectionsOf(other.customerId);
+    expect(approved).toMatchObject({
+      collectionId: prior.collectionId,
+      status: 'approved',
+      cancelReason: null,
+    });
+    const savingsPath = `/v1/merchant/customers/${other.customerId}/savings`;
+    const savingsBefore = await call(page, 'GET', savingsPath);
+    expect(savingsBefore.status).toBe(200);
+    expect(savingsBefore.body).toMatchObject({ savings: { amountMinor: '84150', currency: 'NGN' } });
+    const books = () => Promise.all(['1200', '1210', '2100', '2190', '4110'].map(statement));
+    const booksBefore = await books();
+    const refused = await cancelCollection(approved!.collectionId, 'Synthetic correction after approval');
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: { code: 'INVALID_LIFECYCLE_TRANSITION' } });
+    expect(await collectionsOf(other.customerId)).toEqual([approved]);
+    expect(await listed(page, '/v1/merchant/remittances')).toEqual([approval.body]);
+    expect(await call(page, 'GET', savingsPath)).toEqual(savingsBefore);
+    expect(await books()).toEqual(booksBefore);
   } finally {
     await context.close();
   }

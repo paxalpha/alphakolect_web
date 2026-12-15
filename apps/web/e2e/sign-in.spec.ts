@@ -92,8 +92,17 @@ test('a person with two businesses chooses one before any session exists', async
   expect(early.status()).toBe(401);
 
   await expect(page.getByRole('button', { name: new RegExp(first.business) })).toBeVisible();
+  const reportRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/v1/merchant/reports/')) reportRequests.push(path);
+  });
   await page.getByRole('button', { name: new RegExp(second.business) }).click();
   await expect(heading(page, second.business)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Business balance sheet' })).toHaveCount(0);
+  expect(reportRequests).toEqual([]);
+  const report = await call(page, 'GET', '/v1/merchant/reports/balance-sheet?asOf=2026-12-15');
+  expect(report).toMatchObject({ status: 403, body: { error: { code: 'FORBIDDEN' } } });
   await expect(page.getByText(first.business)).toHaveCount(0);
 });
 

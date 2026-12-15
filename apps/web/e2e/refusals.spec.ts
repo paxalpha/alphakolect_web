@@ -483,8 +483,13 @@ test('another business reaches none of this one’s records, whatever ids it use
   expect(
     (await call(page, 'PATCH', `/v1/merchant/branches/${ids.branchId}`, { status: 'archived' })).status,
   ).toBe(404);
+  await page.goto(`/agents/${ids.agentMembershipId}`);
+  await expect(page.getByText('Agent not found.', { exact: true })).toBeVisible();
+  await expect(section(page, 'Agent membership')).toHaveCount(0);
+  await expect(section(page, 'Agent activity')).toHaveCount(0);
 
   // The same ids sent to the server.
+  expect((await call(page, 'GET', `/v1/merchant/members/${ids.agentMembershipId}`)).status).toBe(404);
   const customer = `/v1/merchant/customers/${saver.customerId}`;
   for (const path of [customer, `${customer}/savings`, `${customer}/savings/movements`])
     expect([path, (await call(page, 'GET', path)).status]).toEqual([path, 404]);

@@ -32,6 +32,10 @@ export async function agentSession(request: APIRequestContext, agent: Seeded['ag
   expect(signedIn.status()).toBe(200);
   const { accessToken } = (await signedIn.json()) as { accessToken: string };
   return {
+    membership: () =>
+      request.get(`${API}/v1/agent/membership`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }),
     /** One hand-in of cash from a customer, under the key that makes a retry the same hand-in. */
     async collect(customerId: string, amountMinor: string, key: string) {
       const response = await request.post(`${API}/v1/agent/collections`, {

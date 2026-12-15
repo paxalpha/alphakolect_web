@@ -81,6 +81,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   const showBranches = membership.data.permissions.some(
     (permission) => permission === 'merchant.branches.read' || permission === 'merchant.branches.manage',
   );
+  const agents = membership.data.permissions.includes('merchant.members.read');
   const staff = membership.data.permissions.some(
     (permission) => permission === 'merchant.members.read' || permission === 'merchant.invitations.read',
   );
@@ -97,6 +98,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
           {showLedger ? <a href="/ledger">Ledger</a> : null}
           {showBranches ? <a href="/branches">Branches</a> : null}
           {staff ? <a href="/staff">Staff</a> : null}
+          {agents ? <a href="/agents">Agents</a> : null}
           {setUp ? <a href="/setup">Set up</a> : null}
           <a href="/login/enrol">Second factor</a>
         </nav>

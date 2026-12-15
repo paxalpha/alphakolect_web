@@ -13,7 +13,7 @@ import { Empty, Failure, Loading } from '../ui/states';
 
 type Status = Schemas['CollectionStatus'];
 
-const STATUS: Record<Status, string> = {
+export const COLLECTION_STATUS: Record<Status, string> = {
   recorded: 'Awaiting approval',
   approved: 'Approved',
   cancelled: 'Cancelled',
@@ -99,7 +99,7 @@ export function CollectionList({ customerId }: { customerId?: string }) {
         Show
         <select value={status} onChange={(event) => setStatus(event.target.value as Status | '')}>
           <option value="">All collections</option>
-          {Object.entries(STATUS).map(([value, words]) => (
+          {Object.entries(COLLECTION_STATUS).map(([value, words]) => (
             <option key={value} value={value}>
               {words}
             </option>
@@ -137,7 +137,7 @@ export function CollectionList({ customerId }: { customerId?: string }) {
                   <td>{nameOf(collection.agentMembershipId)}</td>
                   <td>{formatMoney(collection.amount)}</td>
                   <td>
-                    {STATUS[collection.status]}
+                    {COLLECTION_STATUS[collection.status]}
                     {collection.cancelReason ? `: ${collection.cancelReason}` : ''}
                     {mayCancel && collection.status === 'recorded' ? (
                       <Cancel collectionId={collection.collectionId} />

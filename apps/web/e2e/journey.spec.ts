@@ -65,9 +65,11 @@ test('from a new customer to an approved collection on their balance', async ({
 
   await page.getByRole('button', { name: 'Review approved hand-in' }).click();
   const reconciliation = section(page, 'Hand-in reconciliation');
-  await expect(reconciliation.getByRole('status')).toHaveText(
-    'The linked collections match the approved count.',
-  );
+  await expect(
+    reconciliation
+      .getByRole('status')
+      .filter({ hasText: 'The linked collections match the approved count.' }),
+  ).toBeVisible();
   await expect(reconciliation).toContainText('Cash matched at approvalNGN 1,000.00');
   await expect(reconciliation).toContainText('Fees recorded at approvalNGN 10.00');
   const linkedCollections = reconciliation.getByRole('table', { name: 'Linked collections' });

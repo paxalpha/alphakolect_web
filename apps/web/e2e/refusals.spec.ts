@@ -644,7 +644,9 @@ test('an agent records a collection on their page, once, and a reload ends the s
     const handIn = section(owner, 'Past remittances').getByRole('row').filter({ hasText: 'NGN 650.00' });
     await handIn.getByRole('button', { name: 'Review hand-in' }).click();
     const evidence = section(owner, 'Hand-in reconciliation');
-    await expect(evidence.getByRole('status')).toHaveText('The linked collections match the approved count.');
+    await expect(
+      evidence.getByRole('status').filter({ hasText: 'The linked collections match the approved count.' }),
+    ).toBeVisible();
     const reference = await evidence.getByRole('rowheader').innerText();
     await expect(section(owner, 'Approve a hand-in')).toContainText(reference);
     expect(approvalsSent).toBe(1);

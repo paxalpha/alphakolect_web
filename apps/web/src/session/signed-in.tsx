@@ -80,6 +80,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
         <strong>{membership.data.merchant.name}</strong>
         <span>{membership.data.kind}</span>
         <nav aria-label="Sections">
+          <a href="/dashboard">Dashboard</a>
           <a href="/customers">Customers</a>
           <a href="/collections">Collections</a>
           <a href="/remittances">Remittances</a>

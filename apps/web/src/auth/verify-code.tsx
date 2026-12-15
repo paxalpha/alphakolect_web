@@ -24,10 +24,10 @@ export function VerifyCode({ go }: { go: (path: `/${string}`) => void }) {
     setBusy(true);
     setMessage(undefined);
     try {
-      await unwrap(
+      const answer = await unwrap(
         api().POST('/v1/auth/mfa/verify', { body: recovery ? { recoveryCode: value } : { code: value } }),
       );
-      return go('/dashboard');
+      return go(answer?.session?.audience === 'platform' ? '/platform' : '/dashboard');
     } catch (error) {
       setTyped('');
       setMessage(refusalMessage(error));

@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useState } from 'react';
-import { api } from '../api/client';
+import { api, type Schemas } from '../api/client';
 import { ApiError, unwrap } from '../api/errors';
 import { refusalMessage } from '../api/messages';
 import { QrCode } from '../ui/qr-code';
@@ -54,7 +54,7 @@ function RecoveryCodes({ codes, onKept }: { codes: string[]; onKept: () => void 
 export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
   const ready = useHydrated();
   const [enrolment, setEnrolment] = useState<Enrolment>();
-  const [codes, setCodes] = useState<string[]>();
+  const [completed, setCompleted] = useState<Schemas['TotpEnrolled']>();
   const [typed, setTyped] = useState('');
   const [askPassword, setAskPassword] = useState(false);
   const [password, setPassword] = useState('');
@@ -106,7 +106,7 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
     try {
       const confirmed = await unwrap(api().POST('/v1/auth/mfa/totp/confirm', { body: { code } }));
       setEnrolment(undefined);
-      setCodes(confirmed.recoveryCodes);
+      setCompleted(confirmed);
     } catch (error) {
       setTyped('');
       setMessage(refusalMessage(error));
@@ -120,7 +120,13 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
     </p>
   ) : null;
 
-  if (codes) return <RecoveryCodes codes={codes} onKept={() => go('/dashboard')} />;
+  if (completed)
+    return (
+      <RecoveryCodes
+        codes={completed.recoveryCodes}
+        onKept={() => go(completed.session?.audience === 'platform' ? '/platform' : '/dashboard')}
+      />
+    );
 
   if (askPassword)
     return (

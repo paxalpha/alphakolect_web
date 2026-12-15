@@ -10,6 +10,7 @@ export const OPERATIONS = [
   ['post', '/v1/auth/password/setup', 'completeAccountSetup'],
   ['post', '/v1/auth/invitations/accept', 'acceptInvitation'],
   ['post', '/v1/auth/login', 'login'],
+  ['get', '/v1/auth/session', 'getSession'],
   ['get', '/v1/auth/login/memberships', 'listLoginMemberships'],
   ['post', '/v1/auth/login/select', 'selectLoginMembership'],
   ['post', '/v1/auth/refresh', 'refreshSession'],

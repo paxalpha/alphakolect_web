@@ -16,12 +16,12 @@ concurrency:
 
 jobs:
   e2e:
-    name: Web end to end (shard ${{ matrix.shard }}/3)
-    # A fresh database and API per shard keep the synthetic signups within the normal per-IP limit.
+    name: Web end to end (shard ${{ matrix.shard }}/4)
+    # A fresh database and API per shard keep synthetic signups and sign-ins within the normal per-IP limits.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -74,7 +74,7 @@ jobs:
 
       - run: pnpm --filter @alphakolect/web exec playwright install --with-deps chromium
 
-      - run: pnpm --filter @alphakolect/web e2e --shard=${{ matrix.shard }}/3
+      - run: pnpm --filter @alphakolect/web e2e --shard=${{ matrix.shard }}/4
 
       - name: Report and logs of a failure
         if: failure()

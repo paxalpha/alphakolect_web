@@ -268,3 +268,18 @@ Additional dashboard headcounts, collection volumes and trends still require app
 Verified head `d73f68379018c36ed847126aafcbdc25f2a9536d`, GitHub test checkout `93fed6eae06a2a633f1760e49b2d279061324fe0`. [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49666298120) · [28 Chromium tests](https://github.com/paxalpha/alphakolect_web/actions/runs/49666298030) · [Operations](https://github.com/paxalpha/alphakolect_web/actions/runs/49666298027) passed. The batch awaits the independent reviewer's verdict. The integration candidate and `main` stay at their reviewed heads, and real-money execution remains disabled.
 
 The Loans and Investments build is gated on approved, implemented APIs. [P11 draft #15](https://github.com/paxalpha/alphakolect_web/pull/15) at `25fcd600597946cf6650931ae4c4e3d056d5a2ce` contains planning and owner decision records. The integration OpenAPI has no loan or investment operations. Application review, repayment recording, investment lifecycle and statements need the approved P11 contracts and server implementation before a merchant frontend can consume them.
+
+## Platform tenant and staff administration
+
+[Draft #48](https://github.com/paxalpha/alphakolect_web/pull/48) was accepted by the independent reviewer at `d73f68379018c36ed847126aafcbdc25f2a9536d` and remains draft and unmerged.
+
+| Draft | Exact head | Base | GitHub checkout | Verification |
+| --- | --- | --- | --- | --- |
+| [#49 Tenant administration and audit](https://github.com/paxalpha/alphakolect_web/pull/49) | `fab186e80321c563deb199113f921077a13f4549` | `3bdabfa661bcc9ae6c562efe3aacc3a2c4206182` | `6daa28847968d2df8cf5198b431946ceff692f07` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49677503833) · [29 Chromium tests](https://github.com/paxalpha/alphakolect_web/actions/runs/49677503918) · [Operations](https://github.com/paxalpha/alphakolect_web/actions/runs/49677503746) |
+| [#50 Staff and privilege administration](https://github.com/paxalpha/alphakolect_web/pull/50) | `b752f3a14fc814283f91d58b0e1e7c260b33f8d7` | `fab186e80321c563deb199113f921077a13f4549` | `f73aaeb492cef5c26ec22d1facb21c7a5343030e` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49677988585) · [29 Chromium tests](https://github.com/paxalpha/alphakolect_web/actions/runs/49677988468) · [Operations](https://github.com/paxalpha/alphakolect_web/actions/runs/49677988567) |
+
+F-49-01 now uses dedicated platform MFA enrollment and verification routes with platform sign-in links. The API response still determines the destination after MFA. A follow-up kept the route literals visible to the existing release check. The platform browser journey verifies both links, recovery-code sign-in, and API audience separation.
+
+The staff draft is stacked on #49 over the payments-disabled validation candidate. It displays staff and grants, creates zero-permission memberships, confirms deactivation and reactivation, and uses the platform audit page for evidence. API and Chromium checks cover explicit grant replacement, unauthorized changes, session revocation, grant removal, zero-permission reactivation, super-admin exclusion from staff lifecycle, and cursor pagination.
+
+The permission editor awaits approval of the [platform catalogue proposal](https://github.com/paxalpha/alphakolect_web/blob/b752f3a14fc814283f91d58b0e1e7c260b33f8d7/docs/architecture/P13_PLATFORM_STAFF_PERMISSION_CATALOGUE.md). Ownership transfer still needs a platform tenant-role lookup. P11 remains plan-gated. Both platform PRs remain draft and unmerged. The validation branch and main did not advance, and real-money execution remains disabled.

@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import type { Schemas } from '../src/api/client';
+import { formatMoney } from '../src/money';
 import { section, signIn } from './support/browser';
 import { script, seed } from './support/demo';
 import { newBusiness, type Person } from './support/synthetic';
@@ -7,7 +9,11 @@ import { newBusiness, type Person } from './support/synthetic';
 // agent records a collection (by the demonstration script), staff approve the cash hand-in, and the customer's
 // balance and history show it. Another business sees none of it.
 
-test('from a new customer to an approved collection on their balance', async ({ page, browser, request }) => {
+test('from a new customer to an approved collection on their balance', async ({
+  page,
+  browser,
+  request,
+}, testInfo) => {
   test.setTimeout(120_000);
   const seeded = seed();
   const name = `Synthetic Customer ${seeded.business.split(' ').at(-1)}`;
@@ -63,6 +69,31 @@ test('from a new customer to an approved collection on their balance', async ({ 
   await expect(
     section(page, 'Collections').getByRole('row').filter({ hasText: 'NGN 1,000.00' }),
   ).toContainText('Approved');
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  const [balanceSheet] = await Promise.all([
+    page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/v1/merchant/reports/balance-sheet',
+    ),
+    page.getByRole('link', { name: 'Dashboard', exact: true }).click(),
+  ]);
+  expect(balanceSheet.status()).toBe(200);
+  const totals = (await balanceSheet.json()) as Schemas['BalanceSheet'];
+  expect(totals.assets.total.amountMinor).toBe('100000');
+  expect(totals.liabilities.total.amountMinor).toBe('99000');
+  expect(totals.currentEarnings.amountMinor).toBe('1000');
+  const summary = section(page, 'Business balance sheet');
+  await expect(summary.locator('time')).toHaveText(totals.asOf);
+  await expect(summary.locator('dd')).toHaveText([
+    formatMoney(totals.assets.total),
+    formatMoney(totals.liabilities.total),
+    formatMoney(totals.equity.total),
+    formatMoney(totals.currentEarnings),
+  ]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('p13-dashboard-phone.png'), fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.screenshot({ path: testInfo.outputPath('p13-dashboard-desktop.png'), fullPage: true });
 
   // Another business: the same address shows nothing of this customer.
   const stranger: Person = await newBusiness(request, 'stranger');

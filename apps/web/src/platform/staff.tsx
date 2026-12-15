@@ -5,13 +5,21 @@ import { unwrap } from '../api/errors';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { usePlatformPermission } from './platform-session';
+import { CreateStaff } from './staff-create';
 
 export function PlatformStaff() {
   const allowed = usePlatformPermission('platform.staff.manage');
   return (
     <>
       <h1>Platform staff</h1>
-      {allowed ? <StaffDirectory /> : <p role="alert">Your role cannot manage platform staff.</p>}
+      {allowed ? (
+        <>
+          <CreateStaff />
+          <StaffDirectory />
+        </>
+      ) : (
+        <p role="alert">Your role cannot manage platform staff.</p>
+      )}
     </>
   );
 }

@@ -8,7 +8,7 @@ import { changeFailure } from '../api/messages';
 import { useCan } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
-import { usePermissionCatalogue } from './role-permissions';
+import { replaceRolePermissions, RolePermissionFields, usePermissionCatalogue } from './role-permissions';
 
 export function useRoles(enabled = true) {
   return useQuery({
@@ -44,12 +44,7 @@ export function Roles() {
     try {
       const role = await unwrap(api().POST('/v1/merchant/roles', { body: { name } }));
       made = true;
-      await unwrap(
-        api().PUT('/v1/merchant/roles/{roleId}/permissions', {
-          params: { path: { roleId: role.roleId } },
-          body: { permissions },
-        }),
-      );
+      await replaceRolePermissions(role.roleId, permissions);
       form.reset();
       setDone(`Role ${name} added.`);
     } catch (error) {
@@ -92,17 +87,7 @@ export function Roles() {
           ) : catalogue.isError ? (
             <Failure error={catalogue.error} retry={() => void catalogue.refetch()} />
           ) : (
-            <fieldset disabled={busy}>
-              <legend>This role may</legend>
-              {catalogue.data.items
-                .filter((item) => item.grantable)
-                .map((item) => (
-                  <label key={item.permission}>
-                    <input type="checkbox" name="permission" value={item.permission} />
-                    {item.description}
-                  </label>
-                ))}
-            </fieldset>
+            <RolePermissionFields items={catalogue.data.items} disabled={busy} />
           )}
           {message ? (
             <p className="state-error" role="alert">

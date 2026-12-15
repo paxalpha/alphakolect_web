@@ -1,97 +1,57 @@
 'use client';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
-import { changeFailure } from '../api/messages';
 import { formatMoney } from '../money';
 import { useAgents } from '../people/agents';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
+import { CollectionCancel } from './collection-cancel';
+import { CollectionFilters, isCollectionReference, type CollectionScope } from './collection-filters';
+import { COLLECTION_STATUS } from './collection-status';
 
 type Status = Schemas['CollectionStatus'];
 
-export const COLLECTION_STATUS: Record<Status, string> = {
-  recorded: 'Awaiting approval',
-  approved: 'Approved',
-  cancelled: 'Cancelled',
-};
+export { COLLECTION_STATUS };
 
 export function CustomerName({ customerId }: { customerId: string }) {
+  const mayRead = useCan('merchant.customers.read');
   const customer = useQuery({
     queryKey: ['customer', customerId],
+    enabled: mayRead,
     queryFn: () =>
       unwrap(api().GET('/v1/merchant/customers/{customerId}', { params: { path: { customerId } } })),
   });
-  return (
-    <a href={`/customers/${customerId}`}>{customer.data?.fullName ?? `Customer …${customerId.slice(-6)}`}</a>
+  const fallback = `Customer …${customerId.slice(-6)}`;
+  return mayRead ? (
+    <a href={`/customers/${customerId}`}>{customer.data?.fullName ?? fallback}</a>
+  ) : (
+    <span>{fallback}</span>
   );
 }
 
-/** Correcting an entry made by mistake, before approval, with a reason. */
-function Cancel({ collectionId }: { collectionId: string }) {
-  const cache = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string>();
-
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const reason = String(new FormData(event.currentTarget).get('reason')).trim();
-    if (!reason) return setMessage('Give the reason.');
-    setBusy(true);
-    setMessage(undefined);
-    try {
-      await unwrap(
-        api().POST('/v1/merchant/collections/{collectionId}/cancellation', {
-          params: { path: { collectionId } },
-          body: { reason },
-        }),
-      );
-      await cache.invalidateQueries();
-    } catch (error) {
-      setMessage(changeFailure(error));
-      setBusy(false);
-    }
-  }
-
-  if (!open)
-    return (
-      <button type="button" onClick={() => setOpen(true)}>
-        Cancel entry
-      </button>
-    );
-  return (
-    <form method="post" onSubmit={submit}>
-      <label>
-        Reason
-        <input name="reason" maxLength={200} autoComplete="off" />
-      </label>
-      {message ? (
-        <p className="state-error" role="alert">
-          {message}
-        </p>
-      ) : null}
-      <button type="submit" disabled={busy}>
-        {busy ? 'Cancelling…' : 'Confirm cancellation'}
-      </button>
-    </form>
-  );
-}
-
-export function CollectionList({ customerId }: { customerId?: string }) {
+export function CollectionList({ customerId, remittanceId }: { customerId?: string; remittanceId?: string }) {
   const [status, setStatus] = useState<Status | ''>('');
+  const [scope, setScope] = useState<CollectionScope>({
+    remittanceId: remittanceId && isCollectionReference(remittanceId) ? remittanceId : undefined,
+  });
+  const [refusal, setRefusal] = useState<string>();
+  const [cancelled, setCancelled] = useState(false);
+  const mayReadSavings = useCan('merchant.savings.read');
   const mayCancel = useCan('merchant.remittances.approve');
-  const { nameOf } = useAgents();
-  const { query, items } = useCursorPages(['collections', customerId ?? '', status], (cursor) =>
-    unwrap(
-      api().GET('/v1/merchant/collections', {
-        params: { query: { cursor, customerId, status: status || undefined } },
-      }),
-    ),
+  const mayReadMembers = useCan('merchant.members.read');
+  const { nameOf } = useAgents(mayReadMembers && mayReadSavings);
+  const filters = { ...scope, customerId: customerId ?? scope.customerId, status: status || undefined };
+  const { query, items } = useCursorPages(
+    ['collections', 'list', filters],
+    (cursor) => unwrap(api().GET('/v1/merchant/collections', { params: { query: { ...filters, cursor } } })),
+    mayReadSavings,
   );
+
+  if (!mayReadSavings) return <p role="alert">Your account is not allowed to view collections.</p>;
 
   return (
     <>
@@ -106,6 +66,13 @@ export function CollectionList({ customerId }: { customerId?: string }) {
           ))}
         </select>
       </label>
+      {customerId ? null : <CollectionFilters filters={scope} onChange={setScope} />}
+      {cancelled ? <p role="status">Collection cancelled.</p> : null}
+      {refusal ? (
+        <p className="state-error" role="alert">
+          {refusal}
+        </p>
+      ) : null}
       {query.isPending ? (
         <Loading what="collections" />
       ) : query.isError && items.length === 0 ? (
@@ -128,7 +95,9 @@ export function CollectionList({ customerId }: { customerId?: string }) {
             <tbody>
               {items.map((collection) => (
                 <tr key={collection.collectionId}>
-                  <td>{collection.collectedOn}</td>
+                  <td>
+                    <time dateTime={collection.collectedOn}>{collection.collectedOn}</time>
+                  </td>
                   {customerId ? null : (
                     <td>
                       <CustomerName customerId={collection.customerId} />
@@ -140,7 +109,14 @@ export function CollectionList({ customerId }: { customerId?: string }) {
                     {COLLECTION_STATUS[collection.status]}
                     {collection.cancelReason ? `: ${collection.cancelReason}` : ''}
                     {mayCancel && collection.status === 'recorded' ? (
-                      <Cancel collectionId={collection.collectionId} />
+                      <CollectionCancel
+                        collectionId={collection.collectionId}
+                        onRefusal={(error) => {
+                          setCancelled(false);
+                          setRefusal(error);
+                        }}
+                        onCancelled={() => setCancelled(true)}
+                      />
                     ) : null}
                   </td>
                   <td>{collection.fee ? formatMoney(collection.fee) : '—'}</td>

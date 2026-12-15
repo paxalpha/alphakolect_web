@@ -19,6 +19,8 @@ const MESSAGES: Record<string, string> = {
   PHONE_TAKEN: 'Another customer already has this phone number.',
   EMAIL_IN_USE: 'This email address is already used.',
   NAME_TAKEN: 'This name is already used. Choose another.',
+  INVALID_ASSIGNMENT: 'Choose an active role and branch from this business, or choose All branches.',
+  ALREADY_MEMBER: 'This person already belongs to this business. Find them in Memberships.',
   INVALID_BRANCH: 'That branch cannot be used. Choose another.',
   INVALID_AGENT: 'That agent cannot be used. Choose another.',
   INVALID_PACKAGE: 'That savings package cannot be used. Choose another.',

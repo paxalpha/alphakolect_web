@@ -81,6 +81,9 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   const showBranches = membership.data.permissions.some(
     (permission) => permission === 'merchant.branches.read' || permission === 'merchant.branches.manage',
   );
+  const staff = membership.data.permissions.some(
+    (permission) => permission === 'merchant.members.read' || permission === 'merchant.invitations.read',
+  );
 
   return (
     <MembershipContext.Provider value={membership.data}>
@@ -93,6 +96,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
           <a href="/remittances">Remittances</a>
           {showLedger ? <a href="/ledger">Ledger</a> : null}
           {showBranches ? <a href="/branches">Branches</a> : null}
+          {staff ? <a href="/staff">Staff</a> : null}
           {setUp ? <a href="/setup">Set up</a> : null}
           <a href="/login/enrol">Second factor</a>
         </nav>

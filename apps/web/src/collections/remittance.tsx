@@ -13,14 +13,21 @@ import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { CustomerName } from './collection-list';
 import { remittanceBusinessDate } from './remittance-date';
+import { checkHandIn } from './remittance-recovery';
 import { RemittanceReview } from './remittance-review';
 
 // Recording an agent's cash hand-in, which approves the collections it covers. The page adds nothing up: the person
 // enters the cash they counted, and the server refuses it unless it matches the chosen collections.
 
-type Intent = { agentMembershipId: string; collectionIds: string[]; cashMinor: string };
+type Intent = Schemas['CreateRemittanceRequest'];
 
-function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => void }) {
+function Approve({
+  onDone,
+  onRecovered,
+}: {
+  onDone: (remittance: Schemas['Remittance']) => void;
+  onRecovered: (remittance: Schemas['Remittance']) => void;
+}) {
   const ready = useHydrated();
   const cache = useQueryClient();
   const mayReadMembers = useCan('merchant.members.read');
@@ -35,11 +42,9 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState<Intent>();
+  const [mayRetry, setMayRetry] = useState(false);
   const [message, setMessage] = useState<string>();
 
-  if (waiting.isPending) return <Loading what="collections awaiting approval" />;
-  if (waiting.isError && !items.length)
-    return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
   const agents = [...new Set(items.map((item) => item.agentMembershipId))];
   const refused = message ? (
     <p className="state-error" role="alert">
@@ -50,9 +55,9 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
     return (
       <div>
         <p className="state-error" role="alert">
-          The approval outcome is unknown. Check past remittances and compare the collection references before
-          proceeding.
+          The approval outcome is unknown. Check these exact collection references before proceeding.
         </p>
+        <p>Agent: {nameOf(unconfirmed.agentMembershipId)}</p>
         <p>Cash submitted: {formatMoney({ amountMinor: unconfirmed.cashMinor, currency: 'NGN' })}</p>
         <ul>
           {unconfirmed.collectionIds.map((id) => (
@@ -62,12 +67,22 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
         <p>
           <a href="#past-remittances">Check past remittances</a>
         </p>
-        <button type="button" disabled={busy} onClick={() => setUnconfirmed(undefined)}>
-          Continue after checking history
+        {message ? <p role="status">{message}</p> : null}
+        <button type="button" disabled={busy} onClick={() => void verify(unconfirmed)}>
+          Check submitted hand-in
         </button>
+        {mayRetry ? (
+          <button type="button" disabled={busy} onClick={() => void approve(unconfirmed)}>
+            Resubmit the same hand-in
+          </button>
+        ) : null}
       </div>
     );
   }
+
+  if (waiting.isPending) return <Loading what="collections awaiting approval" />;
+  if (waiting.isError && !items.length)
+    return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
 
   // A refusal stays in view even when the reload shows nothing left: someone else may have approved these.
   if (agents.length === 0)
@@ -97,14 +112,46 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
     setIntent({ agentMembershipId: selected, collectionIds: ids, cashMinor });
   }
 
+  async function verify(body: Intent) {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setMayRetry(false);
+    setMessage('Checking collection records…');
+    try {
+      const result = await checkHandIn(body);
+      if (result.outcome === 'approved') {
+        setUnconfirmed(undefined);
+        setMessage(undefined);
+        onRecovered(result.remittance);
+      } else if (result.outcome === 'recorded') {
+        setMayRetry(true);
+        setMessage(
+          'All submitted collections are still awaiting approval. Only the same hand-in can be resubmitted.',
+        );
+      } else {
+        setMessage(
+          'No matching hand-in could be confirmed. Review the records before taking further action.',
+        );
+      }
+    } catch {
+      setMessage('The records could not be checked. Try checking again.');
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
   async function approve(body: Intent) {
     if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
+    setMayRetry(false);
     setMessage(undefined);
     try {
       const remittance = await unwrap(api().POST('/v1/merchant/remittances', { body }));
       setIntent(undefined);
+      setUnconfirmed(undefined);
       setChosen(new Set());
       setCash('');
       onDone(remittance);
@@ -290,7 +337,7 @@ export function Remittances() {
       {mayApprove ? (
         <section aria-label="Approve a hand-in">
           <h2>Approve a hand-in</h2>
-          <Approve onDone={setDone} />
+          <Approve onDone={setDone} onRecovered={setReviewed} />
         </section>
       ) : null}
       <section aria-label="Past remittances" id="past-remittances">

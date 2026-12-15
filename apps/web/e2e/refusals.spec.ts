@@ -623,10 +623,11 @@ test('an agent records a collection on their page, once, and a reload ends the s
   const beforeApproval = (await remittances()).length;
   const balanceBefore = await savingsOf(saver.customerId);
   const target = /\/v1\/merchant\/remittances(?:\?.*)?$/;
-  let approvalsSent = 0;
+  const approvalBodies: unknown[] = [];
   await owner.route(target, async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
-    approvalsSent += 1;
+    approvalBodies.push(route.request().postDataJSON());
+    if (approvalBodies.length === 1) return route.abort();
     const response = await route.fetch();
     expect(response.status()).toBe(201);
     await route.abort();
@@ -640,16 +641,27 @@ test('an agent records a collection on their page, once, and a reload ends the s
     await expect(confirm(owner)).toHaveCount(0);
     await expect(owner.getByRole('button', { name: 'Review approval' })).toHaveCount(0);
 
-    await owner.getByRole('link', { name: 'Check past remittances' }).click();
-    const handIn = section(owner, 'Past remittances').getByRole('row').filter({ hasText: 'NGN 650.00' });
-    await handIn.getByRole('button', { name: 'Review hand-in' }).click();
+    const approval = section(owner, 'Approve a hand-in');
+    const retry = approval.getByRole('button', { name: 'Resubmit the same hand-in' });
+    const check = approval.getByRole('button', { name: 'Check submitted hand-in' });
+    await expect(retry).toHaveCount(0);
+    expect(await remittances()).toHaveLength(beforeApproval);
+    expect(await savingsOf(saver.customerId)).toEqual(balanceBefore);
+    await check.click();
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect(check).toBeEnabled();
+    await expect(retry).toHaveCount(0);
+    const submitted = (approvalBodies[0] as { collectionIds: string[] }).collectionIds;
+    await expect(approval).toContainText(submitted[0]!);
+    await check.click();
     const evidence = section(owner, 'Hand-in reconciliation');
     await expect(
       evidence.getByRole('status').filter({ hasText: 'The linked collections match the approved count.' }),
     ).toBeVisible();
     const reference = await evidence.getByRole('rowheader').innerText();
-    await expect(section(owner, 'Approve a hand-in')).toContainText(reference);
-    expect(approvalsSent).toBe(1);
+    expect([reference]).toEqual(submitted);
+    expect(approvalBodies).toEqual([approvalBodies[0], approvalBodies[0]]);
     expect(await remittances()).toHaveLength(beforeApproval + 1);
     const after = await savingsOf(saver.customerId);
     expect(BigInt(after.savings) - BigInt(balanceBefore.savings)).toBe(64_350n);

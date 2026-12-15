@@ -37,7 +37,9 @@ test('platform admins manage businesses and audit history while read grants and 
   const tenantPage = await tenantContext.newPage();
   await signIn(tenantPage, tenant, tenant.business);
   await tenantPage.goto('/platform/audit');
-  await expect(tenantPage.getByRole('alert')).toContainText('A platform team session is required');
+  await expect(tenantPage.getByRole('main').getByRole('alert')).toContainText(
+    'A platform team session is required',
+  );
   expect((await call(tenantPage, 'GET', '/v1/platform/merchants')).status).toBe(403);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -100,10 +102,14 @@ test('platform admins manage businesses and audit history while read grants and 
     (await call(staffPage, 'POST', `/v1/platform/merchants/${tenantId}/deactivate`, { reason })).status,
   ).toBe(403);
   await staffPage.goto('/platform/audit');
-  await expect(staffPage.getByRole('alert')).toContainText('cannot read the platform audit history');
+  await expect(staffPage.getByRole('main').getByRole('alert')).toContainText(
+    'cannot read the platform audit history',
+  );
   await grant(['platform.audit.read']);
   await staffPage.goto('/platform/merchants');
-  await expect(staffPage.getByRole('alert')).toContainText('cannot view platform businesses');
+  await expect(staffPage.getByRole('main').getByRole('alert')).toContainText(
+    'cannot view platform businesses',
+  );
   expect((await call(staffPage, 'GET', '/v1/platform/merchants')).status).toBe(403);
   await staffPage.getByRole('link', { name: 'Platform audit' }).click();
   await expect(staffPage.getByRole('table', { name: 'Platform audit history' })).toBeVisible();

@@ -1,10 +1,11 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../api/client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
-import { useCan } from '../session/signed-in';
+import { useCan, useMembership } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
+import { RoleLifecycle } from './role-lifecycle';
 import { usePermissionCatalogue } from './role-permissions';
 
 const roleKey = (roleId: string) => ['roles', roleId] as const;
@@ -27,11 +28,21 @@ export function RoleDetail({ roleId }: { roleId: string }) {
 }
 
 function RoleRecord({ roleId }: { roleId: string }) {
+  const cache = useQueryClient();
+  const owner = useMembership().kind === 'owner';
+  const mayManage = useCan('merchant.roles.manage') && owner;
   const role = useQuery({
     queryKey: roleKey(roleId),
     queryFn: () => unwrap(api().GET('/v1/merchant/roles/{roleId}', { params: { path: { roleId } } })),
   });
   const catalogue = usePermissionCatalogue();
+
+  async function storeRole(updated: Schemas['Role']) {
+    const key = roleKey(updated.roleId);
+    await cache.cancelQueries({ queryKey: key, exact: true });
+    cache.setQueryData(key, updated);
+    void cache.invalidateQueries({ queryKey: ['roles'], exact: true });
+  }
 
   if (role.isPending) return <Loading what="the role" />;
   if (role.isError) return <Failure error={role.error} retry={() => void role.refetch()} />;
@@ -45,6 +56,7 @@ function RoleRecord({ roleId }: { roleId: string }) {
         <dd>{archived ? 'Archived' : 'Active'}</dd>
       </dl>
       {archived ? <p>Staff assigned to this role have no permissions from it while it is archived.</p> : null}
+      {mayManage ? <RoleLifecycle role={role.data} onSaved={storeRole} /> : null}
       <section aria-label="Role permissions">
         <h2>Permissions</h2>
         {role.data.permissions.length === 0 ? (

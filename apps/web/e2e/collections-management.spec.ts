@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import type { Schemas } from '../src/api/client';
 import { call, heading, section, signIn } from './support/browser';
 import { enrolledCustomer, listed, setUp } from './support/business';
 import { agentSession, seed } from './support/demo';
@@ -36,6 +37,25 @@ test('agents safely retry recording and merchants filter and cancel the resultin
   const remittanceId = (approval.body as { remittanceId: string }).remittanceId;
   const collectionsOf = (customerId: string) =>
     listed<Collection>(page, `/v1/merchant/collections?customerId=${customerId}`);
+
+  const accounts = await listed<Schemas['LedgerAccount']>(page, '/v1/merchant/ledger/accounts');
+  const day = 86_400_000;
+  const now = Date.now();
+  const from = new Date(now - day).toISOString().slice(0, 10);
+  const to = new Date(now + day).toISOString().slice(0, 10);
+  const statement = async (code: string) => {
+    const account = accounts.find((item) => item.code === code && item.subject === null);
+    expect(account, `ledger control account ${code}`).toBeDefined();
+    const result = await call(
+      page,
+      'GET',
+      `/v1/merchant/ledger/accounts/${account!.accountId}/statement?from=${from}&to=${to}`,
+    );
+    expect(result.status).toBe(200);
+    return result.body as Schemas['AccountStatement'];
+  };
+  const cancelCollection = (collectionId: string, reason: string) =>
+    call(page, 'POST', `/v1/merchant/collections/${collectionId}/cancellation`, { reason });
 
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
@@ -100,6 +120,12 @@ test('agents safely retry recording and merchants filter and cancel the resultin
     await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('recorded');
     await expect(pending()).toHaveCount(1);
 
+    const beforeCancel = await statement('2190');
+    const recordedLine = beforeCancel.items.find(
+      (line) => line.entryType === 'collection.cash_recorded' && line.amount.amountMinor === '137525',
+    );
+    expect(recordedLine).toMatchObject({ side: 'credit', balance: { amountMinor: '137525' } });
+
     const cancel = pending().getByRole('button', { name: 'Cancel entry', exact: true });
     await cancel.click();
     await pending().getByRole('button', { name: 'Keep entry' }).click();
@@ -113,10 +139,24 @@ test('agents safely retry recording and merchants filter and cancel the resultin
     await expect(pending()).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('cancelled');
     await expect(pending()).toContainText(reason);
-    expect((await collectionsOf(first.customerId))[0]).toMatchObject({
-      status: 'cancelled',
-      cancelReason: reason,
-    });
+    const [cancelled] = await collectionsOf(first.customerId);
+    expect(cancelled).toMatchObject({ status: 'cancelled', cancelReason: reason });
+
+    const afterCancel = await statement('2190');
+    const addedLines = afterCancel.items.filter(
+      (line) => !beforeCancel.items.some((previous) => previous.lineId === line.lineId),
+    );
+    expect(addedLines).toMatchObject([{ side: 'debit', amount: { amountMinor: '137525' } }]);
+    expect(afterCancel.closingBalance.amountMinor).toBe('0');
+    const reversal = await call(page, 'GET', `/v1/merchant/ledger/entries/${addedLines[0]!.entryId}`);
+    expect(reversal.status).toBe(200);
+    expect(reversal.body).toMatchObject({ reversesEntryId: recordedLine!.entryId });
+
+    const retry = await cancelCollection(cancelled!.collectionId, reason);
+    expect(retry.status).toBe(409);
+    expect(retry.body).toMatchObject({ error: { code: 'INVALID_LIFECYCLE_TRANSITION' } });
+    expect(await collectionsOf(first.customerId)).toEqual([cancelled]);
+    expect(await statement('2190')).toEqual(afterCancel);
     await status.selectOption('cancelled');
     await expect(agentList.getByText('NGN 1,375.25', { exact: true })).toBeVisible();
 

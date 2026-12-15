@@ -64,6 +64,9 @@ export function PlatformSession({ children }: { children: ReactNode }) {
       <header className="bar">
         <strong>AlphaKolect platform</strong>
         <nav aria-label="Platform sections">
+          {permissions.includes('platform.staff.manage') ? (
+            <a href="/platform/staff">Platform staff</a>
+          ) : null}
           {permissions.includes('platform.merchants.read') ? (
             <a href="/platform/merchants">Businesses</a>
           ) : null}

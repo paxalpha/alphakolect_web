@@ -94,6 +94,7 @@ export const PLATFORM_OPERATIONS = [
   ['post', '/v1/platform/merchants/{merchantId}/deactivate', 'deactivateMerchant'],
   ['post', '/v1/platform/merchants/{merchantId}/reactivate', 'reactivateMerchant'],
   ['get', '/v1/platform/audit-events', 'listPlatformAuditEvents'],
+  ['get', '/v1/platform/staff', 'listPlatformStaff'],
 ] as const;
 
 /** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */

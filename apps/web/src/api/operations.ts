@@ -87,6 +87,14 @@ export const AGENT_OPERATIONS = [
   ['post', '/v1/agent/collections', 'recordCollection'],
 ] as const;
 
+/** The platform console uses only these tenant administration operations. */
+export const PLATFORM_OPERATIONS = [
+  ['get', '/v1/platform/merchants', 'listPlatformMerchants'],
+  ['get', '/v1/platform/merchants/{merchantId}/members', 'listPlatformMerchantMembers'],
+  ['post', '/v1/platform/merchants/{merchantId}/deactivate', 'deactivateMerchant'],
+  ['post', '/v1/platform/merchants/{merchantId}/reactivate', 'reactivateMerchant'],
+] as const;
+
 /** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */
 export const DENIED_PREFIXES = [
   '/v1/agent/',

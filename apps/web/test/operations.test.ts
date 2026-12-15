@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AGENT_OPERATIONS, DENIED_PREFIXES, OPERATIONS } from '../src/api/operations';
+import { AGENT_OPERATIONS, DENIED_PREFIXES, OPERATIONS, PLATFORM_OPERATIONS } from '../src/api/operations';
 
 const spec = JSON.parse(
   readFileSync(new URL('../../../packages/contracts/openapi/v1.json', import.meta.url), 'utf8'),
@@ -17,16 +17,16 @@ const sources = files(SOURCE)
   .filter((file) => !file.endsWith('operations.ts'))
   .map((file) => [file, readFileSync(file, 'utf8')] as const);
 
+const listedOperations = [...OPERATIONS, ...AGENT_OPERATIONS, ...PLATFORM_OPERATIONS];
+const platformPaths = new Set<string>(PLATFORM_OPERATIONS.map(([, path]) => path));
+
 describe('the operations the web may call', () => {
-  it.each([...OPERATIONS, ...AGENT_OPERATIONS])(
-    '%s %s exists in the contract as %s',
-    (method, path, operationId) => {
-      expect(spec.paths[path]?.[method]?.operationId).toBe(operationId);
-    },
-  );
+  it.each(listedOperations)('%s %s exists in the contract as %s', (method, path, operationId) => {
+    expect(spec.paths[path]?.[method]?.operationId).toBe(operationId);
+  });
 
   it('lists every path the source calls', () => {
-    const listed = new Set([...OPERATIONS, ...AGENT_OPERATIONS].map(([method, path]) => `${method} ${path}`));
+    const listed = new Set(listedOperations.map(([method, path]) => `${method} ${path}`));
     const called = sources.flatMap(([, text]) =>
       [...text.matchAll(/\.(GET|POST|PUT|PATCH|DELETE)\(\s*'([^']+)'/g)].map(
         (match) => `${match[1]!.toLowerCase()} ${match[2]}`,
@@ -38,7 +38,9 @@ describe('the operations the web may call', () => {
 
   it('never mentions another audience, a webhook or a switched-off capability', () => {
     // The agent's own screens are the one place the agent audience is named (below).
-    const allowed = (file: string, prefix: string) => inAgentFolder(file) && AGENT_PREFIXES.includes(prefix);
+    const allowed = (file: string, prefix: string) =>
+      (inAgentFolder(file) && AGENT_PREFIXES.includes(prefix)) ||
+      (prefix === '/v1/platform/' && file.startsWith(join(SOURCE, 'platform') + sep));
     const found = sources.flatMap(([file, text]) =>
       DENIED_PREFIXES.filter((prefix) => text.includes(prefix) && !allowed(file, prefix)).map(
         (prefix) => `${file}: ${prefix}`,
@@ -48,6 +50,15 @@ describe('the operations the web may call', () => {
     expect(
       OPERATIONS.filter(([, path]) => DENIED_PREFIXES.some((prefix) => path.startsWith(prefix))),
     ).toEqual([]);
+  });
+
+  it('limits the platform console to exact, approved non-payment routes', () => {
+    for (const [, source] of sources) {
+      for (const [, path] of source.matchAll(/['"`](\/v1\/platform\/[^'"`\s]+)['"`]/g)) {
+        expect(platformPaths.has(path!)).toBe(true);
+      }
+    }
+    expect([...platformPaths].filter((path) => /\/(wallet|payments)(\/|$)/.test(path))).toEqual([]);
   });
 });
 

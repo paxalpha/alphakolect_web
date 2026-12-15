@@ -137,6 +137,7 @@
   border-top: 2px solid var(--public-line);
   padding-block: 1rem;
 }
+.columns h2,
 .columns h3,
 .columns p {
   margin: 0 0 0.5rem;

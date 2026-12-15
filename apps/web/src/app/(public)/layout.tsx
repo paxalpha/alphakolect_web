@@ -15,8 +15,11 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
             AlphaKolect
           </Link>
           <nav aria-label="Public navigation" className={styles.nav}>
+            <Link href="/about">About</Link>
+            <Link href="/financial">Financial institutions</Link>
             <Link href="/for-agents">Agents</Link>
             <Link href="/for-customers">Customers</Link>
+            <Link href="/contact">Contact</Link>
             <Link href="/login">Sign in</Link>
           </nav>
         </div>

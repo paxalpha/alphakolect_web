@@ -1,6 +1,12 @@
 # P13 implementation plan — frontend
 
-**Status: revision 8, draft for independent review (2026-12-14).** PR #17 tracks the plan. The [P13 completion and port register](P13_PORT_LEDGER.md) tracks module status, legacy dispositions, exact-head evidence and outstanding acceptance. P13 is open and combined acceptance is outstanding.
+**Status: revision 9, draft for independent review (2026-12-15).** PR #17 tracks the plan. The [P13 completion and port register](P13_PORT_LEDGER.md) tracks module status, legacy dispositions, exact-head evidence and outstanding acceptance. P13 is open and combined acceptance is outstanding.
+
+## Modular implementation and validation (revision 9, 2026-12-15)
+
+PR #17 is the plan, decision and completion register. The frontend work is reviewed in small draft PRs. Ledger #34 remains stacked on #33 and agents #38 remains stacked on #37. The [current branch and PR inventory](P13_PORT_LEDGER.md#repository-reconciliation-snapshot-2026-12-15) records source heads, target tips, merge bases and evidence.
+
+The `integration/full-app-payments-disabled` branch is a validation candidate based on current `main`. Assemble the existing P13 branches in dependency order and record individual reconciliation commits. Include the merchant settings slice #42. The draft validation PR and original source PRs remain unmerged. CI, browser E2E and Operations on the assembled head verify the available workflows together. Contract-gated screens, owner previews, combined acceptance and P14/P15 closure remain tracked. Keep payment execution disabled. The release scope in revision 8 and the recorded owner decisions continue to govern.
 
 ## Release scope and audience decisions (revision 8)
 

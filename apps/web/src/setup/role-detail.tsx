@@ -6,7 +6,7 @@ import { unwrap } from '../api/errors';
 import { useCan, useMembership } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { RoleLifecycle } from './role-lifecycle';
-import { usePermissionCatalogue } from './role-permissions';
+import { EditRolePermissions, usePermissionCatalogue } from './role-permissions';
 
 const roleKey = (roleId: string) => ['roles', roleId] as const;
 
@@ -41,7 +41,7 @@ function RoleRecord({ roleId }: { roleId: string }) {
     const key = roleKey(updated.roleId);
     await cache.cancelQueries({ queryKey: key, exact: true });
     cache.setQueryData(key, updated);
-    void cache.invalidateQueries({ queryKey: ['roles'], exact: true });
+    await cache.invalidateQueries({ queryKey: ['roles'] });
   }
 
   if (role.isPending) return <Loading what="the role" />;
@@ -71,6 +71,13 @@ function RoleRecord({ roleId }: { roleId: string }) {
             ))}
           </ul>
         )}
+        {mayManage && catalogue.isPending ? <Loading what="the permission catalogue" /> : null}
+        {mayManage && catalogue.isError ? (
+          <Failure error={catalogue.error} retry={() => void catalogue.refetch()} />
+        ) : null}
+        {mayManage && catalogue.isSuccess ? (
+          <EditRolePermissions role={role.data} catalogue={catalogue.data} onSaved={storeRole} />
+        ) : null}
       </section>
     </>
   );

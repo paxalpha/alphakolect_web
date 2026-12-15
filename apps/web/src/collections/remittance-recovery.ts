@@ -7,7 +7,7 @@ export async function checkHandIn(intent: Schemas['CreateRemittanceRequest']) {
   const collections: Schemas['Collection'][] = [];
   let cursor: string | undefined;
   do {
-    const page = await unwrap(
+    const page: Schemas['CollectionList'] = await unwrap(
       api().GET('/v1/merchant/collections', { params: { query: { agentMembershipId, cursor } } }),
     );
     for (const item of page.items) {
@@ -29,7 +29,7 @@ export async function checkHandIn(intent: Schemas['CreateRemittanceRequest']) {
 
   cursor = undefined;
   do {
-    const page = await unwrap(
+    const page: Schemas['RemittanceList'] = await unwrap(
       api().GET('/v1/merchant/remittances', { params: { query: { agentMembershipId, cursor } } }),
     );
     const match = page.items.find((item) => item.remittanceId === remittanceId);

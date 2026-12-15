@@ -283,6 +283,8 @@ test('a staff member is offered, shown and allowed only what their role permits'
 
   // Approval authority alone gives no access to the records needed by the browser workflow.
   await allow('merchant.remittances.approve');
+  await enterSignIn(page, clerk);
+  await setUpFactor(page);
   await page.goto('/remittances');
   await expect(refused.first()).toContainText('Ask a business owner for savings read permission');
   await expect(section(page, 'Approve a hand-in')).toHaveCount(0);

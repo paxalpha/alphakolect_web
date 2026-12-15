@@ -26,7 +26,7 @@ export function SignInForm({ go }: { go: (path: `/${string}`) => void }) {
           },
         }),
       );
-      if (answer.status === 'authenticated') return go('/');
+      if (answer.status === 'authenticated') return go('/dashboard');
       // No full session yet either way: the server asks for a code, or for the second factor to be set up first.
       return go(answer.status === 'mfa_required' ? '/login/code' : '/login/enrol');
     } catch (error) {

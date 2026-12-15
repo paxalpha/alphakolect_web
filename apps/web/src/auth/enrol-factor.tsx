@@ -120,7 +120,7 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
     </p>
   ) : null;
 
-  if (codes) return <RecoveryCodes codes={codes} onKept={() => go('/')} />;
+  if (codes) return <RecoveryCodes codes={codes} onKept={() => go('/dashboard')} />;
 
   if (askPassword)
     return (
@@ -140,7 +140,7 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
           {busy ? 'Checking…' : 'Continue'}
         </button>
         <p>
-          <a href="/">Back to your business</a>
+          <a href="/dashboard">Back to your business</a>
         </p>
       </form>
     );

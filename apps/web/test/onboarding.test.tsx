@@ -50,7 +50,7 @@ afterEach(() => {
   cleanup();
   server.sent.length = 0;
   server.routes = {};
-  opened('/');
+  opened('/dashboard');
 });
 
 describe('the token in a link', () => {

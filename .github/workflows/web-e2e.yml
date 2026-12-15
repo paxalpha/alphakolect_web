@@ -84,6 +84,14 @@ jobs:
           path: apps/web/test-results/**/p13-roles-*.png
           if-no-files-found: ignore
 
+      - name: Upload public website previews
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-website-preview-${{ github.sha }}
+          path: apps/web/test-results/**/p13-public-*.png
+          if-no-files-found: ignore
+
       - name: Report and logs of a failure
         if: failure()
         uses: actions/upload-artifact@v4

@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { unwrap } from '../api/errors';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
+import { MerchantLifecycle } from './merchant-lifecycle';
 import { usePlatformPermission } from './platform-session';
 
 const labels = { active: 'Active', pending_verification: 'Pending verification', deactivated: 'Deactivated' };
@@ -22,6 +23,7 @@ export function PlatformMerchants() {
 function MerchantDirectory() {
   const [selected, setSelected] = useState<string>();
   const mayAudit = usePlatformPermission('platform.audit.read');
+  const mayChangeLifecycle = usePlatformPermission('platform.merchants.lifecycle');
   const { query, items } = useCursorPages(['platform-businesses'], (cursor) =>
     unwrap(api().GET('/v1/platform/merchants', { params: { query: { cursor } } })),
   );
@@ -79,6 +81,14 @@ function MerchantDirectory() {
             <p>
               <a href={`/platform/audit?merchantId=${business.merchantId}`}>Audit this business</a>
             </p>
+          ) : null}
+          {mayChangeLifecycle ? (
+            <MerchantLifecycle
+              business={business}
+              refresh={async () => {
+                await query.refetch({ throwOnError: true });
+              }}
+            />
           ) : null}
           <Members merchantId={business.merchantId} />
         </section>

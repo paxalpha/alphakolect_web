@@ -61,12 +61,12 @@ for (const { kind, packageAmount, hint, first, later, finalBalance } of cases) {
 
     const { customerId } = await enrolledCustomer(page, { ...ids, packageId: pkg.packageId });
     const agent = await agentSession(request, business.agent);
-    const approvedIds = [];
+    const approvedIds: string[] = [];
     for (const { cash, fee, balance } of [first, later]) {
       const collected = await agent.collect(customerId, cash, randomUUID());
       expect(collected.status).toBe(201);
       expect(collected.collectionId).toEqual(expect.any(String));
-      approvedIds.push(collected.collectionId);
+      approvedIds.push(collected.collectionId!);
       const remittance = await call(page, 'POST', '/v1/merchant/remittances', {
         agentMembershipId: ids.agentMembershipId,
         collectionIds: [collected.collectionId],

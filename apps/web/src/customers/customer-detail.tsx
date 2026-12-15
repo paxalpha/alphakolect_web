@@ -23,6 +23,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
   });
   const mayReadSavings = useCan('merchant.savings.read');
   const mayEnrol = useCan('merchant.packages.manage');
+  const mayMoveSavings = useCan('merchant.withdrawals.create');
 
   if (!mayReadCustomer) return <p role="alert">Your account is not allowed to view this customer.</p>;
   if (customer.isPending) return <Loading what="the customer" />;
@@ -42,7 +43,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         <>
           <section aria-label="Savings">
             <h2>Savings</h2>
-            <SavingsSummary customerId={customerId} />
+            <SavingsSummary customerId={customerId} mayManage={mayMoveSavings && data.status === 'active'} />
           </section>
           {mayEnrol && data.status === 'active' ? (
             <section aria-label="Enrolment">

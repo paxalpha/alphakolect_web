@@ -61,6 +61,7 @@ export const OPERATIONS = [
   ['post', '/v1/merchant/customers/{customerId}/anonymisation', 'anonymiseCustomer'],
   ['put', '/v1/merchant/customers/{customerId}/enrolment', 'enrolCustomer'],
   ['get', '/v1/merchant/customers/{customerId}/savings', 'getCustomerSavings'],
+  ['put', '/v1/merchant/customers/{customerId}/target-goal', 'setTargetGoal'],
   ['get', '/v1/merchant/customers/{customerId}/savings/movements', 'listSavingsMovements'],
   ['get', '/v1/merchant/packages', 'listSavingsPackages'],
   ['post', '/v1/merchant/packages', 'createSavingsPackage'],

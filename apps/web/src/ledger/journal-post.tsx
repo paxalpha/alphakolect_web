@@ -9,7 +9,7 @@ import { useCan } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { useLedgerAccounts } from './account-query';
-import { JournalConfirmation } from './journal-confirmation';
+import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
 import { JournalLines, journalAccountLabel } from './journal-lines';
 
 type Entry = Schemas['PostJournalEntryRequest'];
@@ -120,7 +120,7 @@ function PostingForm() {
         ) : null}
       </form>
       {draft ? (
-        <JournalConfirmation
+        <IdempotentConfirmation
           action="Confirm posting"
           onEdit={() => setDraft(undefined)}
           send={(key) => post(draft, key)}
@@ -140,7 +140,7 @@ function PostingForm() {
               );
             })}
           </ul>
-        </JournalConfirmation>
+        </IdempotentConfirmation>
       ) : null}
     </>
   );

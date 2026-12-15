@@ -3,18 +3,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/errors';
 import { refusalMessage } from '../api/messages';
-import { useHydrated } from '../ui/use-hydrated';
+import { useHydrated } from './use-hydrated';
 
-export function JournalConfirmation({
+export function IdempotentConfirmation({
   action,
   children,
   onEdit,
   send,
+  reviewRecord = 'the ledger',
 }: {
   action: string;
   children?: React.ReactNode;
   onEdit: () => void;
   send: (key: string) => Promise<void>;
+  reviewRecord?: string;
 }) {
   const ready = useHydrated();
   const review = useRef<HTMLDivElement>(null);
@@ -60,8 +62,8 @@ export function JournalConfirmation({
       ) : null}
       {uncertain ? (
         <p role="status">
-          The outcome is unknown. Keep this page open and retry the same request, or check the ledger before
-          starting again.
+          The outcome is unknown. Keep this page open and retry the same request, or check {reviewRecord}{' '}
+          before starting again.
         </p>
       ) : null}
       <button type="button" disabled={!ready || busy} onClick={() => void confirm()}>

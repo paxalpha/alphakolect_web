@@ -5,7 +5,7 @@ import { type FormEvent, useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
 import { useHydrated } from '../ui/use-hydrated';
-import { JournalConfirmation } from './journal-confirmation';
+import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
 
 type Reversal = Schemas['ReverseJournalEntryRequest'];
 
@@ -48,7 +48,7 @@ export function JournalReverse({ entryId }: { entryId: string }) {
         </fieldset>
       </form>
       {draft ? (
-        <JournalConfirmation
+        <IdempotentConfirmation
           action="Confirm reversal"
           onEdit={() => setDraft(undefined)}
           send={(key) => reverse(draft, key)}
@@ -58,7 +58,7 @@ export function JournalReverse({ entryId }: { entryId: string }) {
             ledger.
           </p>
           {draft.narrative ? <p>{draft.narrative}</p> : null}
-        </JournalConfirmation>
+        </IdempotentConfirmation>
       ) : null}
     </section>
   );

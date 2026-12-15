@@ -108,6 +108,16 @@ test('platform admins manage businesses and audit history while read grants and 
   await expect(trail.getByRole('rowheader', { name: 'platform.merchant_reactivated' })).toHaveCount(0);
 
   const staff = person('platform-reader');
+  const earlier = person('platform-earlier-staff');
+  expect(
+    (await call(page, 'POST', '/v1/platform/staff', { email: earlier.email, role: 'finance' })).status,
+  ).toBe(201);
+  await page.route(/\/v1\/platform\/staff(?:\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const url = new URL(route.request().url());
+    url.searchParams.set('limit', '1');
+    await route.continue({ url: url.href });
+  });
   await page.getByRole('link', { name: 'Platform staff' }).click();
   const add = section(page, 'Add platform staff');
   await add.getByLabel('Email').fill(staff.email);
@@ -124,6 +134,8 @@ test('platform admins manage businesses and audit history while read grants and 
     .getByRole('row')
     .filter({ hasText: staff.email });
   await expect(staffRow).toContainText('No permissions');
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await expect(page.getByRole('rowheader', { name: earlier.email })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(staffRow).toBeVisible();

@@ -302,6 +302,7 @@ function PastRemittances({ onReview }: { onReview: (item: Schemas['Remittance'])
 }
 
 export function Remittances() {
+  // The API grants reads and approval independently. The browser requires both to inspect and approve a hand-in.
   const mayRead = useCan('merchant.savings.read');
   const mayApprove = useCan('merchant.remittances.approve');
   const [done, setDone] = useState<Schemas['Remittance']>();

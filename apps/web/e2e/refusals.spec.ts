@@ -281,6 +281,15 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
   await expect(page.getByRole('row')).toHaveCount(0);
 
+  // Approval authority alone gives no access to the records needed by the browser workflow.
+  await allow('merchant.remittances.approve');
+  await page.goto('/remittances');
+  await expect(refused.first()).toContainText('Ask a business owner for savings read permission');
+  await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
+  for (const path of ['/v1/merchant/collections?status=recorded', '/v1/merchant/remittances']) {
+    expect((await call(page, 'GET', path)).status).toBe(403);
+  }
+
   // May also read savings: sees them, and still can change nothing.
   await allow(
     'merchant.customers.read',
@@ -337,6 +346,26 @@ test('a staff member is offered, shown and allowed only what their role permits'
     const answer = await call(page, method, path, body);
     expect([path, answer.status]).toEqual([path, 403]);
   }
+
+  await allow('merchant.savings.read', 'merchant.remittances.approve');
+  await page.goto('/remittances');
+  await expect(
+    section(page, 'Approve a hand-in').getByRole('checkbox', { name: /NGN 500\.00/ }),
+  ).toBeVisible();
+  await section(page, 'Past remittances').getByRole('button', { name: 'Review hand-in' }).first().click();
+  const evidence = section(page, 'Hand-in reconciliation');
+  await expect(evidence.getByRole('table', { name: 'Linked collections' })).toBeVisible();
+  await expect(evidence.getByRole('link', { name: 'Review Cash at office statement' })).toHaveCount(0);
+  await expect(evidence.getByRole('link', { name: saver.name })).toHaveCount(0);
+  expect((await call(page, 'GET', `/v1/merchant/customers/${saver.customerId}`)).status).toBe(403);
+  const accounts = await listed<{ accountId: string; code: string }>(owner, '/v1/merchant/ledger/accounts');
+  const cashAccount = accounts.find((account) => account.code === '1200')!;
+  const statementPath = `/v1/merchant/ledger/accounts/${cashAccount.accountId}/statement?from=2020-01-01&to=2099-12-31`;
+  const statement = await call(owner, 'GET', statementPath);
+  expect(statement.status).toBe(200);
+  const entry = (statement.body as { items: { entryId: string }[] }).items[0]!;
+  expect((await call(page, 'GET', statementPath)).status).toBe(403);
+  expect((await call(page, 'GET', `/v1/merchant/ledger/entries/${entry.entryId}`)).status).toBe(403);
   await theirs.close();
   expect(await statusOf(waiting)).toBe('recorded');
 });

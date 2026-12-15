@@ -4,9 +4,12 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { unwrap } from '../api/errors';
 import { formatMoney } from '../money';
+import { useCan } from '../session/signed-in';
+import { JournalReverse } from './journal-reverse';
 import { Failure, Loading } from '../ui/states';
 
 export function JournalEntry({ entryId }: { entryId: string }) {
+  const mayPost = useCan('merchant.ledger.post');
   const entry = useQuery({
     queryKey: ['journal-entry', entryId],
     queryFn: () =>
@@ -67,6 +70,9 @@ export function JournalEntry({ entryId }: { entryId: string }) {
             </table>
           </div>
         </section>
+      ) : null}
+      {mayPost && entry.data?.entryType === 'manual' && !entry.data.reversedByEntryId ? (
+        <JournalReverse key={entryId} entryId={entryId} />
       ) : null}
     </>
   );

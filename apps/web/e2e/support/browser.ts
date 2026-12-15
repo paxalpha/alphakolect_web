@@ -81,18 +81,19 @@ export async function call(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH',
   path: string,
   body?: unknown,
-  { csrf = true }: { csrf?: boolean } = {},
+  { csrf = true, idempotencyKey }: { csrf?: boolean; idempotencyKey?: string } = {},
 ) {
   return page.evaluate(
-    async ([method, path, body, csrf]) => {
+    async ([method, path, body, csrf, idempotencyKey]) => {
       const headers: Record<string, string> = {};
       if (body !== null) headers['Content-Type'] = 'application/json';
       const token = /__Secure-ak_csrf=([^;]+)/.exec(document.cookie)?.[1];
       if (csrf && method !== 'GET' && token) headers['X-CSRF-Token'] = token;
+      if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
       const response = await fetch(path, { method, headers, body: body ?? undefined });
       const text = await response.text();
       return { status: response.status, body: text ? JSON.parse(text) : null };
     },
-    [method, path, body === undefined ? null : JSON.stringify(body), csrf] as const,
+    [method, path, body === undefined ? null : JSON.stringify(body), csrf, idempotencyKey] as const,
   );
 }

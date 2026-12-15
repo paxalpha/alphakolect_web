@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
@@ -21,14 +21,11 @@ type Intent = { agentMembershipId: string; collectionIds: string[]; cashMinor: s
 function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => void }) {
   const ready = useHydrated();
   const cache = useQueryClient();
-  const { nameOf } = useAgents();
-  const waiting = useQuery({
-    queryKey: ['collections', 'waiting'],
-    queryFn: () =>
-      unwrap(
-        api().GET('/v1/merchant/collections', { params: { query: { status: 'recorded', limit: 100 } } }),
-      ),
-  });
+  const mayReadMembers = useCan('merchant.members.read');
+  const { nameOf } = useAgents(mayReadMembers);
+  const { query: waiting, items } = useCursorPages(['collections', 'waiting'], (cursor) =>
+    unwrap(api().GET('/v1/merchant/collections', { params: { query: { status: 'recorded', cursor } } })),
+  );
   const [agent, setAgent] = useState('');
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [cash, setCash] = useState('');
@@ -37,8 +34,9 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
   const [message, setMessage] = useState<string>();
 
   if (waiting.isPending) return <Loading what="collections awaiting approval" />;
-  if (waiting.isError) return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
-  const agents = [...new Set(waiting.data.items.map((item) => item.agentMembershipId))];
+  if (waiting.isError && !items.length)
+    return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
+  const agents = [...new Set(items.map((item) => item.agentMembershipId))];
   const refused = message ? (
     <p className="state-error" role="alert">
       {message}
@@ -53,7 +51,7 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
       </>
     );
   const selected = agents.includes(agent) ? agent : agents[0]!;
-  const theirs = waiting.data.items.filter((item) => item.agentMembershipId === selected);
+  const theirs = items.filter((item) => item.agentMembershipId === selected);
   const ids = theirs.map((item) => item.collectionId).filter((id) => chosen.has(id));
 
   const changed = () => {
@@ -65,7 +63,9 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
     event.preventDefault();
     const cashMinor = parseAmount(cash);
     if (ids.length === 0) return setMessage('Choose the collections this cash covers.');
-    if (cashMinor === undefined) return setMessage('Enter the cash counted, for example 1500 or 1,500.50.');
+    if (ids.length > 200) return setMessage('Choose up to 200 collections per hand-in.');
+    if (!cashMinor || cashMinor === '0')
+      return setMessage('Enter the cash counted, for example 1500 or 1,500.50.');
     setMessage(undefined);
     setIntent({ agentMembershipId: selected, collectionIds: ids, cashMinor });
   }
@@ -127,11 +127,7 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
           </label>
         ))}
       </fieldset>
-      {waiting.data.nextCursor ? (
-        <p className="state">
-          Only the first 100 awaiting collections are shown. Approve these, then the rest.
-        </p>
-      ) : null}
+      {!busy && !intent ? <More query={waiting} /> : null}
       <label>
         Cash counted (NGN)
         <input
@@ -167,7 +163,8 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
 }
 
 function PastRemittances() {
-  const { nameOf } = useAgents();
+  const mayReadMembers = useCan('merchant.members.read');
+  const { nameOf } = useAgents(mayReadMembers);
   const { query, items } = useCursorPages(['remittances'], (cursor) =>
     unwrap(api().GET('/v1/merchant/remittances', { params: { query: { cursor } } })),
   );
@@ -213,8 +210,23 @@ function PastRemittances() {
 }
 
 export function Remittances() {
+  const mayRead = useCan('merchant.savings.read');
   const mayApprove = useCan('merchant.remittances.approve');
   const [done, setDone] = useState<Schemas['Remittance']>();
+
+  if (!mayRead) {
+    return (
+      <>
+        <h1>Remittances</h1>
+        <p role="alert">
+          Your account is not allowed to view remittances.
+          {mayApprove
+            ? ' Ask a business owner for savings read permission to review collections before approval.'
+            : ''}
+        </p>
+      </>
+    );
+  }
   return (
     <>
       <h1>Remittances</h1>

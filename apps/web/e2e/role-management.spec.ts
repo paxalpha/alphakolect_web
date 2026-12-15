@@ -54,9 +54,14 @@ test('the owner manages a role and staff can only read it', async ({ page, reque
     await expect(view.getByRole('link', { name, exact: true })).toBeVisible();
     await expect(view.getByRole('button', { name: 'Add the role' })).toHaveCount(0);
     await view.screenshot({ path: testInfo.outputPath('p13-roles-directory-phone.png'), fullPage: true });
+    const catalogueRequests: string[] = [];
+    view.on('request', (req) => {
+      if (new URL(req.url()).pathname === '/v1/merchant/permissions') catalogueRequests.push(req.url());
+    });
     await view.goto(href);
     await expect(heading(view, name)).toBeVisible();
-    await expect(section(view, 'Role permissions')).toContainText(rolesReadDescription);
+    await expect(section(view, 'Role permissions')).toContainText('merchant.roles.read');
+    expect(catalogueRequests).toHaveLength(0);
     await expect(
       view.getByRole('button', { name: /Rename role|Archive role|Restore role|Edit permissions/ }),
     ).toHaveCount(0);
@@ -98,7 +103,8 @@ test('the owner manages a role and staff can only read it', async ({ page, reque
     });
     expect(await call(view, 'GET', endpoint)).toMatchObject(forbidden);
     expect(await call(view, 'GET', '/v1/merchant/customers')).toMatchObject(forbidden);
-    await view.goto(href);
+    expect((await call(view, 'POST', '/v1/auth/refresh')).status).toBe(200);
+    await view.reload();
     await expect(view.getByRole('main').getByRole('alert')).toContainText(
       'Your account is not allowed to view roles.',
     );
@@ -118,8 +124,11 @@ test('the owner manages a role and staff can only read it', async ({ page, reque
     await lifecycle.getByRole('button', { name: 'Confirm restore' }).click();
     await expect(lifecycle.getByRole('status')).toHaveText('Role restored.');
     await expect(page.getByText('Active', { exact: true })).toBeVisible();
-    await view.goto(href);
+    expect((await call(view, 'POST', '/v1/auth/refresh')).status).toBe(200);
+    await view.reload();
     await expect(heading(view, renamed)).toBeVisible();
+    await expect(view.getByRole('link', { name: 'Roles', exact: true })).toBeVisible();
+    expect(catalogueRequests).toHaveLength(0);
     expect(await call(view, 'GET', endpoint)).toMatchObject({
       status: 200,
       body: { status: 'active', archivedAt: null, permissions: grants },

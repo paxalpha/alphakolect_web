@@ -54,6 +54,9 @@ jobs:
       - run: pnpm build
 
       - name: Start the API and the web app
+        env:
+          HOST: 127.0.0.1
+          PAYMENT_PROVIDER: disabled
         run: |
           pnpm --filter @alphakolect/api secrets:local
           echo "WEB_ORIGINS=http://localhost:3000" >> apps/api/.env

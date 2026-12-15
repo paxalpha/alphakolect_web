@@ -7,6 +7,7 @@ import { formatMoney } from '../money';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { usePackages } from './enrolment';
+import { TargetGoal } from './target-goal';
 
 const MOVEMENTS = {
   savings_withdrawal: 'Withdrawal from savings',
@@ -15,7 +16,13 @@ const MOVEMENTS = {
 } as const;
 
 /** The server's balances, as they are. Cash recorded but not yet approved is shown apart and never added. */
-export function SavingsSummary({ customerId }: { customerId: string }) {
+export function SavingsSummary({
+  customerId,
+  mayManage = false,
+}: {
+  customerId: string;
+  mayManage?: boolean;
+}) {
   const savings = useQuery({
     queryKey: ['savings', customerId],
     queryFn: () =>
@@ -30,30 +37,33 @@ export function SavingsSummary({ customerId }: { customerId: string }) {
     packages.data?.items.find((item) => item.packageId === packageId)?.name ?? 'A savings package';
 
   return (
-    <dl>
-      <dt>Package</dt>
-      <dd>{data.packageId ? nameOf(data.packageId) : 'Not enrolled'}</dd>
-      {data.nextPackageId ? (
-        <>
-          <dt>From the next cycle</dt>
-          <dd>{nameOf(data.nextPackageId)}</dd>
-        </>
-      ) : null}
-      {data.cycle ? (
-        <>
-          <dt>Current cycle</dt>
-          <dd>
-            {data.cycle.startsOn} to {data.cycle.endsOn}
-          </dd>
-        </>
-      ) : null}
-      <dt>Savings balance</dt>
-      <dd>{formatMoney(data.savings)}</dd>
-      <dt>Target savings balance</dt>
-      <dd>{formatMoney(data.targetSavings)}</dd>
-      <dt>Recorded, awaiting approval</dt>
-      <dd>{formatMoney(data.awaitingConfirmation)}</dd>
-    </dl>
+    <>
+      <dl>
+        <dt>Package</dt>
+        <dd>{data.packageId ? nameOf(data.packageId) : 'Not enrolled'}</dd>
+        {data.nextPackageId ? (
+          <>
+            <dt>From the next cycle</dt>
+            <dd>{nameOf(data.nextPackageId)}</dd>
+          </>
+        ) : null}
+        {data.cycle ? (
+          <>
+            <dt>Current cycle</dt>
+            <dd>
+              {data.cycle.startsOn} to {data.cycle.endsOn}
+            </dd>
+          </>
+        ) : null}
+        <dt>Savings balance</dt>
+        <dd>{formatMoney(data.savings)}</dd>
+        <dt>Target savings balance</dt>
+        <dd>{formatMoney(data.targetSavings)}</dd>
+        <dt>Recorded, awaiting approval</dt>
+        <dd>{formatMoney(data.awaitingConfirmation)}</dd>
+      </dl>
+      <TargetGoal customerId={customerId} goal={data.goal} mayEdit={mayManage} />
+    </>
   );
 }
 

@@ -92,8 +92,26 @@ test('a person with two businesses chooses one before any session exists', async
   expect(early.status()).toBe(401);
 
   await expect(page.getByRole('button', { name: new RegExp(first.business) })).toBeVisible();
+  const reportRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/v1/merchant/reports/')) reportRequests.push(path);
+  });
   await page.getByRole('button', { name: new RegExp(second.business) }).click();
   await expect(heading(page, second.business)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Business balance sheet' })).toHaveCount(0);
+  expect(reportRequests).toEqual([]);
+  const report = await call(page, 'GET', '/v1/merchant/reports/balance-sheet?asOf=2026-12-15');
+  expect(report).toMatchObject({ status: 403, body: { error: { code: 'FORBIDDEN' } } });
+  await expect(page.getByRole('link', { name: 'Audit activity' })).toHaveCount(0);
+  await page.goto('/audit');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('not allowed to view audit activity');
+  const audit = await call(
+    page,
+    'GET',
+    '/v1/merchant/audit-events?from=2026-12-14T00:00:00Z&to=2026-12-15T00:00:00Z',
+  );
+  expect(audit).toMatchObject({ status: 403, body: { error: { code: 'FORBIDDEN' } } });
   await expect(page.getByText(first.business)).toHaveCount(0);
 });
 

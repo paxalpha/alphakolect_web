@@ -275,6 +275,9 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await expect(page.getByRole('row')).toHaveCount(0);
   await page.goto('/remittances');
   await expect(refused.first()).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Remittances' }),
+  ).toHaveCount(0);
   await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
   await expect(page.getByRole('row')).toHaveCount(0);
 
@@ -615,7 +618,43 @@ test('an agent records a collection on their page, once, and a reload ends the s
 
   // The manager sees it where they approve.
   await owner.goto('/remittances');
-  await expect(owner.getByRole('checkbox', { name: /NGN 650\.00/ })).toHaveCount(1);
+  const selected = owner.getByRole('checkbox', { name: /NGN 650\.00/ });
+  await expect(selected).toHaveCount(1);
+  const beforeApproval = (await remittances()).length;
+  const balanceBefore = await savingsOf(saver.customerId);
+  const target = /\/v1\/merchant\/remittances(?:\?.*)?$/;
+  let approvalsSent = 0;
+  await owner.route(target, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    approvalsSent += 1;
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    await route.abort();
+  });
+  try {
+    await selected.check();
+    await owner.getByLabel(/Cash counted/).fill('650');
+    await owner.getByRole('button', { name: 'Review approval' }).click();
+    await confirm(owner).click();
+    await expect(owner.getByRole('alert').filter({ hasText: 'approval outcome is unknown' })).toBeVisible();
+    await expect(confirm(owner)).toHaveCount(0);
+    await expect(owner.getByRole('button', { name: 'Review approval' })).toHaveCount(0);
+
+    await owner.getByRole('link', { name: 'Check past remittances' }).click();
+    const handIn = section(owner, 'Past remittances').getByRole('row').filter({ hasText: 'NGN 650.00' });
+    await handIn.getByRole('button', { name: 'Review hand-in' }).click();
+    const evidence = section(owner, 'Hand-in reconciliation');
+    await expect(evidence.getByRole('status')).toHaveText('The linked collections match the approved count.');
+    const reference = await evidence.getByRole('rowheader').innerText();
+    await expect(section(owner, 'Approve a hand-in')).toContainText(reference);
+    expect(approvalsSent).toBe(1);
+    expect(await remittances()).toHaveLength(beforeApproval + 1);
+    const after = await savingsOf(saver.customerId);
+    expect(BigInt(after.savings) - BigInt(balanceBefore.savings)).toBe(64_350n);
+    expect(BigInt(balanceBefore.awaiting) - BigInt(after.awaiting)).toBe(65_000n);
+  } finally {
+    await owner.unroute(target);
+  }
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();

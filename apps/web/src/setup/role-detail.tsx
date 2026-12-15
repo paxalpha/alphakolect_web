@@ -35,7 +35,7 @@ function RoleRecord({ roleId }: { roleId: string }) {
     queryKey: roleKey(roleId),
     queryFn: () => unwrap(api().GET('/v1/merchant/roles/{roleId}', { params: { path: { roleId } } })),
   });
-  const catalogue = usePermissionCatalogue();
+  const catalogue = usePermissionCatalogue(mayManage);
 
   async function storeRole(updated: Schemas['Role']) {
     const key = roleKey(updated.roleId);

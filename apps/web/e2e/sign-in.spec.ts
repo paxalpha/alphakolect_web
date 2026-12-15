@@ -15,6 +15,12 @@ test('an owner signs in, sees only their business, keeps no token, renews and si
   await expect(page.getByRole('alert').filter({ hasText: 'not right' })).toBeVisible();
 
   await signIn(page, owner, owner.business);
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Public navigation' })).toBeVisible();
+  await expect(page.getByText(owner.business, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  await page.goto('/dashboard');
+  await expect(heading(page, owner.business)).toBeVisible();
 
   // The recovery codes were shown once: coming back to the set-up shows none and makes no new key.
   await page.getByRole('link', { name: 'Second factor' }).click();

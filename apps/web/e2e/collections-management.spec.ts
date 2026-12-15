@@ -120,6 +120,12 @@ test('agents safely retry recording and merchants filter and cancel the resultin
     await status.selectOption('cancelled');
     await expect(agentList.getByText('NGN 1,375.25', { exact: true })).toBeVisible();
 
+    await page.goto(`/customers/${first.customerId}`);
+    await expect(heading(page, first.name)).toBeVisible();
+    await expect(
+      section(page, 'Collections').getByRole('row').filter({ hasText: 'NGN 1,375.25' }),
+    ).toContainText(`Cancelled: ${reason}`);
+
     await page.goto('/remittances');
     const handIn = section(page, 'Past remittances').getByRole('row').filter({ hasText: 'NGN 850.00' });
     await handIn.getByRole('link', { name: '1 collection(s)' }).click();

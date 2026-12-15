@@ -12,6 +12,7 @@ import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { CustomerName } from './collection-list';
+import { remittanceBusinessDate } from './remittance-date';
 import { RemittanceReview } from './remittance-review';
 
 // Recording an agent's cash hand-in, which approves the collections it covers. The page adds nothing up: the person
@@ -216,7 +217,7 @@ function PastRemittances({ onReview }: { onReview: (item: Schemas['Remittance'])
         <table>
           <thead>
             <tr>
-              <th>When</th>
+              <th>Approved on (WAT)</th>
               <th>Agent</th>
               <th>Cash</th>
               <th>Collections</th>
@@ -227,7 +228,9 @@ function PastRemittances({ onReview }: { onReview: (item: Schemas['Remittance'])
           <tbody>
             {items.map((remittance) => (
               <tr key={remittance.remittanceId}>
-                <td>{remittance.createdAt.slice(0, 10)}</td>
+                <td>
+                  <time dateTime={remittance.createdAt}>{remittanceBusinessDate(remittance.createdAt)}</time>
+                </td>
                 <td>{nameOf(remittance.agentMembershipId)}</td>
                 <td>{formatMoney(remittance.cash)}</td>
                 <td>

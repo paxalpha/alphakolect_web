@@ -11,7 +11,7 @@ import { Failure, Loading } from '../ui/states';
 import { CustomerName } from './collection-list';
 import { COLLECTION_STATUS } from './collection-status';
 
-const watDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' });
+import { cashStatementHref, remittanceBusinessDate } from './remittance-date';
 
 export function RemittanceReview({ remittance }: { remittance: Schemas['Remittance'] }) {
   const review = useRef<HTMLElement>(null);
@@ -37,7 +37,9 @@ export function RemittanceReview({ remittance }: { remittance: Schemas['Remittan
         <dt>Remittance reference</dt>
         <dd>{remittanceId}</dd>
         <dt>Approval date (WAT)</dt>
-        <dd>{watDate.format(new Date(createdAt))}</dd>
+        <dd>
+          <time dateTime={createdAt}>{remittanceBusinessDate(createdAt)}</time>
+        </dd>
         <dt>Cash matched at approval</dt>
         <dd>{formatMoney(cash)}</dd>
         <dt>Fees recorded at approval</dt>
@@ -105,15 +107,10 @@ function CashLedger({ createdAt }: { createdAt: string }) {
   if (accounts.isError) return <Failure error={accounts.error} retry={() => void accounts.refetch()} />;
   if (!office) return <p>The Cash at office account is unavailable.</p>;
 
-  const approvedAt = new Date(createdAt);
-  const from = approvedAt.toISOString().slice(0, 10);
-  const to = watDate.format(approvedAt);
   return (
     <p>
-      <a href={`/ledger/accounts/${office.accountId}?from=${from}&to=${to}`}>
-        Review Cash at office statement
-      </a>{' '}
-      and compare journal source references with the collection references above.
+      <a href={cashStatementHref(office.accountId, createdAt)}>Review Cash at office statement</a> and compare
+      journal source references with the collection references above.
     </p>
   );
 }

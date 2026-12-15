@@ -7,14 +7,7 @@ import { useCan, useMembership } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 
-const dayMs = 86_400_000;
-const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' });
-const timestamp = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Africa/Lagos',
-  dateStyle: 'medium',
-  timeStyle: 'medium',
-});
-type Window = { from: string; to: string };
+import { auditDate as date, auditTimestamp as timestamp, auditWindow, recentAuditDates } from './window';
 
 export function MerchantAudit() {
   const { kind, merchant } = useMembership();
@@ -33,11 +26,8 @@ export function MerchantAudit() {
 }
 
 function AuditHistory({ merchantId }: { merchantId: string }) {
-  const [dates, setDates] = useState(() => {
-    const now = Date.now();
-    return { from: date.format(now - 6 * dayMs), to: date.format(now) };
-  });
-  const [window, setWindow] = useState<Window>(() => auditWindow(dates.from, dates.to)!);
+  const [dates, setDates] = useState(recentAuditDates);
+  const [window, setWindow] = useState(() => auditWindow(dates.from, dates.to)!);
   const [error, setError] = useState(false);
   const { query, items } = useCursorPages(['merchant-audit', merchantId, window], (cursor) =>
     unwrap(api().GET('/v1/merchant/audit-events', { params: { query: { ...window, cursor, limit: 20 } } })),
@@ -139,12 +129,4 @@ function AuditHistory({ merchantId }: { merchantId: string }) {
       <More query={query} />
     </>
   );
-}
-
-function auditWindow(first: string, last: string): Window | undefined {
-  const from = Date.parse(`${first}T00:00:00+01:00`);
-  const until = Date.parse(`${last}T00:00:00+01:00`) + dayMs;
-  const length = until - from;
-  if (!(length > 0 && length <= 31 * dayMs)) return undefined;
-  return { from: new Date(from).toISOString(), to: new Date(until).toISOString() };
 }

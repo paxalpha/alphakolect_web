@@ -30,6 +30,12 @@ export function JournalEntry({ entryId }: { entryId: string }) {
             <dd>{entry.data.effectiveDate}</dd>
             <dt>Entry type</dt>
             <dd>{entry.data.entryType}</dd>
+            {entry.data.source?.type === 'savings_collection' ? (
+              <>
+                <dt>Collection reference</dt>
+                <dd>{entry.data.source.id}</dd>
+              </>
+            ) : null}
             {entry.data.reversesEntryId ? (
               <>
                 <dt>Reverses</dt>

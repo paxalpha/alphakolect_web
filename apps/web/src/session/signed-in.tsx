@@ -87,6 +87,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   const staff = membership.data.permissions.some(
     (permission) => permission === 'merchant.members.read' || permission === 'merchant.invitations.read',
   );
+  const showSavings = membership.data.permissions.includes('merchant.savings.read');
   const settings = membership.data.permissions.some(
     (permission) => permission === 'merchant.profile.read' || permission === 'merchant.profile.update',
   );
@@ -102,8 +103,8 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
             <a href="/audit">Audit activity</a>
           ) : null}
           <a href="/customers">Customers</a>
-          <a href="/collections">Collections</a>
-          <a href="/remittances">Remittances</a>
+          {showSavings ? <a href="/collections">Collections</a> : null}
+          {showSavings ? <a href="/remittances">Remittances</a> : null}
           {showLedger ? <a href="/ledger">Ledger</a> : null}
           {showBranches ? <a href="/branches">Branches</a> : null}
           {staff ? <a href="/staff">Staff</a> : null}

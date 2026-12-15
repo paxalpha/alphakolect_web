@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 import { api, type Schemas } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { useHydrated } from '../ui/use-hydrated';
 
@@ -59,7 +59,12 @@ export function AccountForm({
       await cache.invalidateQueries({ queryKey: ['ledger-accounts'] });
       onSaved(saved);
     } catch (error) {
-      setFailure(changeFailure(error));
+      if (error instanceof ApiError && error.code === 'BALANCE_NOT_ZERO') {
+        const reference = error.requestId ? ` Reference: ${error.requestId}` : '';
+        setFailure(`The account must have a zero balance before it can be archived.${reference}`);
+      } else {
+        setFailure(changeFailure(error));
+      }
     } finally {
       submitting.current = false;
       setBusy(false);

@@ -1,6 +1,6 @@
 # P13 completion and port register
 
-**Snapshot 2026-12-14.** P13 is open. The release scope and audience decisions are in [plan revision 8](P13_IMPLEMENTATION_PLAN.md#release-scope-and-audience-decisions-revision-8). This register distinguishes functionality on `main`, draft branch evidence, and acceptance of the combined application. Paths shown as **pending** describe intended workflows. Use [the OpenAPI contract](https://github.com/paxalpha/alphakolect_web/blob/b515aa2d271e83c6abbdd5e891688d04f607e152/packages/contracts/openapi/v1.json) and each branch's operation manifest for the authority on methods, grants and schemas. The source baseline for current routes is `main` at `bc6d2f96b94083497c33be42c5c5f44946b6b829`.
+**Snapshot 2026-12-15.** P13 is open. The release scope and audience decisions are in [plan revision 8](P13_IMPLEMENTATION_PLAN.md#release-scope-and-audience-decisions-revision-8). This register distinguishes functionality on `main`, draft branch evidence, and acceptance of the combined application. Paths shown as **pending** describe intended workflows. Use [the OpenAPI contract](https://github.com/paxalpha/alphakolect_web/blob/b515aa2d271e83c6abbdd5e891688d04f607e152/packages/contracts/openapi/v1.json) and each branch's operation manifest for the authority on methods, grants and schemas. The source baseline for current routes is `main` at `bc6d2f96b94083497c33be42c5c5f44946b6b829`.
 
 ## Module, route and API coverage
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | P13.1 public site and foundation | Next.js base, shared components, merchant layout, proxy and security headers on `main`. The root is the signed-in merchant home. | Public marketing routes, shell separation and legacy visual parity are pending. Pricing data depends on P10 G3. Verify route guards, headers and error states across public, merchant and platform. |
 | P13.2 sign-in and onboarding | `/signup`, `/verify-email`, `/login`, `/login/{select,enrol,code}`, `/forgot-password`, `/reset-password`, `/set-password`, `/accept-invitation` on `main`. Merchant flows have existing sign-in and onboarding specs. | `/v1/auth/*` identity, membership selection, token flow and MFA. Complete the platform audience, signed-in settings/password change, audience isolation, permission revocation and browser acceptance. |
-| P13.3 merchant home and settings | `/` shows business identity. `/setup` groups onboarding controls. | Merchant profile GET/PATCH supports a settings slice. Dashboard aggregates need the P6/P8 and reporting contract in plan G2. Verify each business-scoped metric against the API. |
+| P13.3 merchant home and settings | `/` shows business identity. `/setup` groups onboarding controls. #42 adds `/settings` for profile read and rename. | Merchant profile GET/PATCH and separate grants are covered by #42. Dashboard aggregates need the P6/P8 and reporting contract in plan G2. Verify each business-scoped metric against the API. |
 | P13.3 branches and roles | Branch create and role bootstrap at `/setup`. #35 proposes `/branches` and `/branches/[branchId]`. | Merchant `branches`, `roles`, `permissions` and role-permission endpoints. Review #35 listing/edit/archive and branch-grant refusals. Finish the role administration screen and verify all supported role lifecycle operations. |
 | P13.3 staff | Invitations at `/setup`. #37 adds `/staff` with staff and agent memberships, invitations, role/branch assignment and lifecycle. | Merchant `invitations` and `members`, plus auth invitation acceptance. Prove revoked invites cannot grant or restore membership, role, branch or merchant session on replay. Determine why identity password setup can still complete and document the intended boundary. |
 | P13.3 agents | #38 adds `/agents` and `/agents/[membershipId]` on #37. | Merchant `members`, `collections`, `remittances`. Rerun agent history isolation and shared lifecycle on the reconciled base. Unified last-active requires G5's reviewed definition and API. Agent recording is tracked under P13.5. |
@@ -142,3 +142,93 @@ Evidence is pending wherever a row calls for a new check or decision. Preserve t
 4. **Combined application (P13/P14).** After integration approval, pin the tested tree, run fresh installation and upgrade and exercise integrated merchant and platform journeys with payment execution disabled. Attach exact-tree CI, Browser E2E and Operations results. Record independent verdict and project lead closure.
 5. **Validation (P14).** [PR #18](https://github.com/paxalpha/alphakolect_web/pull/18) records [15 of 50 qualifying P-25 attempts](https://github.com/paxalpha/alphakolect_web/blob/079766aa084ab541326e2a7aef4da736268b3492/docs/validation/PROBLEMS_LOG.md) at this snapshot. Use that authoritative register to add qualifying runs without duplication or changed criteria. Preserve the deterministic nonrecurrence failure. P-25 stays open. Validate deployed-role privileges, tenant isolation on the intended connection path and the remaining P14 problems.
 6. **Operations (P15).** Exercise runtime isolation, network boundaries, monitoring and rollback on the intended host. Rehearse an off-machine restore and document recovery evidence. Obtain an authorized release decision on the tested integrated product with payment execution disabled.
+
+## Repository reconciliation snapshot (2026-12-15)
+
+The fetched baseline is `bc6d2f96b94083497c33be42c5c5f44946b6b829`. All 22 listed PRs were open and draft at capture. Git ancestry establishes merge bases and incorporation of ref tips. The workflow links record the source-PR results at capture. Older workflows remain historical evidence for their own tested bases.
+
+| Draft PR | Source head at capture | Target and fetched tip | Computed common ancestor | Workflow evidence |
+|---|---|---|---|---|
+| [#12](https://github.com/paxalpha/alphakolect_web/pull/12) | `11ea6b44863d3761a614d46b445b760f3f45ecf0` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `031e4db138c6955d16a17b27998c5dc54a26eb10` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/43012202126) |
+| [#14](https://github.com/paxalpha/alphakolect_web/pull/14) | `93538aca7ef3c5420f7c49ba3be07cae895f4c47` | `feat/p9-paystack` `99830db4ef9b91274c1e60a5226a7ea70ab35d54` | `8a1e023e27bf40b87d90953a6ccccf5e8d43f7ae` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/48158799917) |
+| [#15](https://github.com/paxalpha/alphakolect_web/pull/15) | `25fcd600597946cf6650931ae4c4e3d056d5a2ce` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `cc6d387087a38961da72d3f2edb33f24bc16d32d` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/48209994781) |
+| [#16](https://github.com/paxalpha/alphakolect_web/pull/16) | `05935cffc9e92cdb4ad00fa607807f1552a8e2c2` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `cc6d387087a38961da72d3f2edb33f24bc16d32d` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/48209278832) |
+| [#17](https://github.com/paxalpha/alphakolect_web/pull/17) | `6f5f9d3effbd9d48b976ed82427169506f93dc80` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `0c956f6f62dd437d8315c50463940c08596f28d6` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49201626552) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49201626502) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49201626492) |
+| [#18](https://github.com/paxalpha/alphakolect_web/pull/18) | `079766aa084ab541326e2a7aef4da736268b3492` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `034a5478313765d015ea513e879fcefcc3f08927` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49181495445) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49181495430) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49181495432) |
+| [#19](https://github.com/paxalpha/alphakolect_web/pull/19) | `e16de7672e9ca29a5cd14b68d35ef4df9369b8cb` | `feat/p9-paystack` `99830db4ef9b91274c1e60a5226a7ea70ab35d54` | `7a80448022bd88d4c34d99645b4066f0b18aaf9d` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/47228509887) |
+| [#20](https://github.com/paxalpha/alphakolect_web/pull/20) | `c6f560f41a7a4e76c222abf95dc849de1f773d50` | `feat/p9-paystack` `99830db4ef9b91274c1e60a5226a7ea70ab35d54` | `ff472ea989169bbe43d9641c2219a6de79e50f47` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/47224497337) |
+| [#21](https://github.com/paxalpha/alphakolect_web/pull/21) | `e90a72cf2203bdbe70519923308d55130f5eae79` | `feat/p9-paystack` `99830db4ef9b91274c1e60a5226a7ea70ab35d54` | `ff472ea989169bbe43d9641c2219a6de79e50f47` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/47224462197) (expected failure) |
+| [#29](https://github.com/paxalpha/alphakolect_web/pull/29) | `f46217454bfb949e4318f41a70436a21158e7f32` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `1c028b5ff44d04ad7e95ac17ca3c287a302c39c5` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/48201883076) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/48201883036) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/48201882917) |
+| [#31](https://github.com/paxalpha/alphakolect_web/pull/31) | `65a86ed19ff323e9d6a86eb1d84ad64e3b5c26ce` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49008812845) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49008812972) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49008812821) |
+| [#32](https://github.com/paxalpha/alphakolect_web/pull/32) | `975d083ed5d356e0cb7428367f2616049b95c64f` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49008856444) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49008856314) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49008856342) |
+| [#33](https://github.com/paxalpha/alphakolect_web/pull/33) | `e63ed47478dc8427036ebfd08b8458322d39a408` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49013916237) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49013916116) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49013916209) |
+| [#34](https://github.com/paxalpha/alphakolect_web/pull/34) | `776c507d17ea2c1564fb06e1c91455e955d1a02f` | `codex/p13-ledger-frontend` `e63ed47478dc8427036ebfd08b8458322d39a408` | `e63ed47478dc8427036ebfd08b8458322d39a408` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49174675173) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49174675144) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49174675104) |
+| [#35](https://github.com/paxalpha/alphakolect_web/pull/35) | `ba38cdf0fc2f3f544bf120df45917c9be70bee03` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49176274978) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49176274918) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49176274873) |
+| [#36](https://github.com/paxalpha/alphakolect_web/pull/36) | `1669bf4aeb44c7dbf85d4fecb4fa0ca45ae292c3` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49180757932) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49180757938) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49180757943) |
+| [#37](https://github.com/paxalpha/alphakolect_web/pull/37) | `b9b72899a4b14d26e1c8ba3395e03cc7ebaf8481` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49206333517) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49206333537) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49206333496) |
+| [#38](https://github.com/paxalpha/alphakolect_web/pull/38) | `51c199496d72e58d2ec0141632de94649b37fa68` | `codex/p13-staff-management` `b9b72899a4b14d26e1c8ba3395e03cc7ebaf8481` | `b9b72899a4b14d26e1c8ba3395e03cc7ebaf8481` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49207760755) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49207760663) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49207760666) |
+| [#39](https://github.com/paxalpha/alphakolect_web/pull/39) | `764047a8d756565a68f211d5ed3c83cd00b0cea5` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49222557921) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49222558036) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49222557937) |
+| [#40](https://github.com/paxalpha/alphakolect_web/pull/40) | `ee9a1fafd976c483d4565864e57a37b63ccc7253` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49542504550) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49542504544) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49542504704) |
+| [#41](https://github.com/paxalpha/alphakolect_web/pull/41) | `d262bc6582003329652ad4dc2c102dbf22ffd509` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49544583163) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49544583091) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49544583173) |
+| [#42](https://github.com/paxalpha/alphakolect_web/pull/42) | `151512f418824e932fd0e904a3602957ed0c44b0` | `main` `bc6d2f96b94083497c33be42c5c5f44946b6b829` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | [CI](https://github.com/paxalpha/alphakolect_web/actions/runs/49547974915) · [Ops](https://github.com/paxalpha/alphakolect_web/actions/runs/49547976429) · [E2E](https://github.com/paxalpha/alphakolect_web/actions/runs/49547975006) |
+
+<details>
+<summary>43 fetched branch tips and their disposition</summary>
+
+| Branch | Exact tip | Disposition |
+|---|---|---|
+| `chore/p0-workspace-skeleton` | `9aa4999ac143adfa35fb3b19c8e319beace624cc` | Tip in main history |
+| `chore/remove-ci-open-branches` | `7ec8c8c4c8827e0175d492f6fc13bcbe5b7ef35b` | Tip in main history |
+| `codex/p10-wat-calendar` | `65a86ed19ff323e9d6a86eb1d84ad64e3b5c26ce` | Draft #31 |
+| `codex/p13-agent-management` | `51c199496d72e58d2ec0141632de94649b37fa68` | Draft #38 |
+| `codex/p13-branch-management` | `ba38cdf0fc2f3f544bf120df45917c9be70bee03` | Draft #35 |
+| `codex/p13-collections` | `d262bc6582003329652ad4dc2c102dbf22ffd509` | Draft #41 |
+| `codex/p13-customer-management` | `764047a8d756565a68f211d5ed3c83cd00b0cea5` | Draft #39 |
+| `codex/p13-ledger-frontend` | `e63ed47478dc8427036ebfd08b8458322d39a408` | Draft #33 |
+| `codex/p13-ledger-writes` | `776c507d17ea2c1564fb06e1c91455e955d1a02f` | Draft #34 |
+| `codex/p13-merchant-settings` | `151512f418824e932fd0e904a3602957ed0c44b0` | Draft #42 |
+| `codex/p13-savings-package-management` | `ee9a1fafd976c483d4565864e57a37b63ccc7253` | Draft #40 |
+| `codex/p13-staff-management` | `b9b72899a4b14d26e1c8ba3395e03cc7ebaf8481` | Draft #37 |
+| `codex/p9-settlement-reconciliation` | `1669bf4aeb44c7dbf85d4fecb4fa0ca45ae292c3` | Draft #36 |
+| `codex/pilot-completion` | `975d083ed5d356e0cb7428367f2616049b95c64f` | Draft #32 |
+| `feat/mvp-merchant-mfa` | `b515aa2d271e83c6abbdd5e891688d04f607e152` | Tip in main history |
+| `feat/mvp-operations` | `0ec739a1d6df33fdf9f8320fdd11a0882807b3a1` | Tip in main history |
+| `feat/mvp-payments-off` | `7776108bab3d5664f4f279750e084dedde585a89` | Historical retained ref; compare tree or squash history before reuse |
+| `feat/mvp-sprint` | `ba052b8d6fa305a8d69a5111122e090ae1522e3a` | Tip in main history |
+| `feat/p1-db-foundation` | `14c0e914c8750b15ae7686397e7fccc342f011ca` | Tip in main history |
+| `feat/p10-billing` | `11ea6b44863d3761a614d46b445b760f3f45ecf0` | Draft #12 |
+| `feat/p10-billing-paystack` | `93538aca7ef3c5420f7c49ba3be07cae895f4c47` | Draft #14 |
+| `feat/p11-loans-investments` | `25fcd600597946cf6650931ae4c4e3d056d5a2ce` | Draft #15 |
+| `feat/p12-platform-services` | `05935cffc9e92cdb4ad00fa607807f1552a8e2c2` | Draft #16 |
+| `feat/p13-frontend` | `6f5f9d3effbd9d48b976ed82427169506f93dc80` | Draft #17 |
+| `feat/p14-validation` | `079766aa084ab541326e2a7aef4da736268b3492` | Draft #18 |
+| `feat/p15-infrastructure` | `e16de7672e9ca29a5cd14b68d35ef4df9369b8cb` | Draft #19 |
+| `feat/p2-contracts` | `a33e9a2c7d6bada43d8ef3cad9f92cc4a53bd316` | Tip in main history |
+| `feat/p3-identity` | `7eaa7819ed724a508761fc37f4f91679fa90518c` | Tip in main history |
+| `feat/p4-tenancy` | `a219a1ef380ad52bc4c791be510b3b032c67d298` | Tip in main history |
+| `feat/p5-authorization-audit` | `e88720ec33f24a9fcd227bbc12483babb72dd874` | Tip in main history |
+| `feat/p6-ledger` | `c2df1ad2a71ca243fc9a01c09ead6c98fbca8803` | Tip in main history |
+| `feat/p7-customers` | `6bb97e08d199e6f8a702568b01250cb3525027b2` | Tip in main history |
+| `feat/p8-savings` | `0f7f15e0f00cda7f25d23094068f144bc3536fea` | Tip in main history |
+| `feat/p9-payments` | `10d724303bca71ec053f197ce1c9e89bb9153b6c` | Tip in main history |
+| `feat/p9-payments-off` | `a8a9c8ca295daff4d34dcfbdb1e738e60c9d341d` | Tip in main history |
+| `feat/p9-paystack` | `99830db4ef9b91274c1e60a5226a7ea70ab35d54` | Tip in main history |
+| `fix/p22-worker-execute-check` | `d3a617dc5339138a2d706b766fdae5e7b3e365e7` | Tip in main history |
+| `fix/p25-lock-analysis` | `826d6cff593775c4ff095b42921fa28e1f6399a0` | Tip in main history |
+| `fix/remove-render-and-superadmin-recovery` | `32bad5392dd537bfd8ef5a77a25b3bc04dd339a7` | Tip in main history |
+| `main` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | Baseline |
+| `proposal/p9-f11-repro` | `e90a72cf2203bdbe70519923308d55130f5eae79` | Draft #21 |
+| `proposal/p9-f11-sync-logger` | `c6f560f41a7a4e76c222abf95dc849de1f773d50` | Draft #20 |
+| `release/pilot-rc1` | `f46217454bfb949e4318f41a70436a21158e7f32` | Draft #29 |
+
+</details>
+
+The P13 integration order is #33 → #34 → #35 → #37 → #38 → #39 → #40 → #41 → #42. #42 is the merchant settings slice added after the implementation plan's inventory was written. #31 and #36 retain their P10 migration and P9 review gates. #32 is operational evidence. #20, #21 and #29 remain historical or review evidence. P14 remains open at the authoritative 15/50 snapshot.
+
+### Outstanding release decisions
+
+- P13 owner Q6, agent-web release audience and PWA scope remain open. Agent recording in the web candidate is synthetic acceptance evidence.
+- The 100% package ceiling is enforced technically. Commercial approval of the ceiling is outstanding. The owner selected a one-day first-contribution fee for fixed packages and the full first contribution for flexible packages in P8 Q4.
+- Dashboard aggregate definitions and unified agent last activity require reviewed contracts.
+- P10 follow-ups G1, G2, N1 and N2 and the Paystack recovery review remain open. P11 Q1–Q14 gate the affected loan/investment rules. P12 email-provider selection and identity collection approvals remain separate.
+- P15 host and off-machine restore rehearsals require authorized operators. Deployment and live payments require separate approval.

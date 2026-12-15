@@ -27,7 +27,7 @@ export function VerifyCode({ go }: { go: (path: `/${string}`) => void }) {
       await unwrap(
         api().POST('/v1/auth/mfa/verify', { body: recovery ? { recoveryCode: value } : { code: value } }),
       );
-      return go('/');
+      return go('/dashboard');
     } catch (error) {
       setTyped('');
       setMessage(refusalMessage(error));

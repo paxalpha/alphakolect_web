@@ -9,14 +9,20 @@ import { useCan } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 
+export function useBranches(enabled = true) {
+  return useQuery({
+    queryKey: ['branches'],
+    queryFn: () => unwrap(api().GET('/v1/merchant/branches')),
+    enabled,
+  });
+}
+
 export function Branches() {
   const ready = useHydrated();
   const cache = useQueryClient();
+  const mayRead = useCan('merchant.branches.read');
   const mayManage = useCan('merchant.branches.manage');
-  const branches = useQuery({
-    queryKey: ['branches'],
-    queryFn: () => unwrap(api().GET('/v1/merchant/branches')),
-  });
+  const branches = useBranches(mayRead);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [done, setDone] = useState<string>();
@@ -25,6 +31,7 @@ export function Branches() {
     event.preventDefault();
     const form = event.currentTarget;
     const name = String(new FormData(form).get('name')).trim();
+    if (!ready || busy) return;
     if (!name) return setMessage('Enter the name of the branch.');
     setBusy(true);
     setMessage(undefined);
@@ -42,18 +49,22 @@ export function Branches() {
 
   return (
     <>
-      {branches.isPending ? (
+      {!mayRead ? (
+        <p role="status">Ask a business owner for branch read permission to view existing branches.</p>
+      ) : branches.isPending ? (
         <Loading what="branches" />
       ) : branches.isError ? (
         <Failure error={branches.error} retry={() => void branches.refetch()} />
       ) : branches.data.items.length === 0 ? (
-        <Empty>No branch yet. Add the first one before customers can be added.</Empty>
+        <Empty>
+          {mayManage ? 'No branch yet. Add the first one before customers can be added.' : 'No branch yet.'}
+        </Empty>
       ) : (
         <ul>
           {branches.data.items.map((branch) => (
             <li key={branch.branchId}>
-              {branch.name}
-              {branch.status === 'archived' ? ' (closed)' : ''}
+              <a href={`/branches/${branch.branchId}`}>{branch.name}</a>
+              {branch.status === 'archived' ? ' (archived)' : ''}
             </li>
           ))}
         </ul>

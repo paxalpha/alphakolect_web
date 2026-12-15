@@ -85,11 +85,11 @@ describe('sign in', () => {
     show(<SignInForm go={go} />);
     submit();
     await vi.waitFor(() => expect(go).toHaveBeenCalledWith(path));
-    expect(go).not.toHaveBeenCalledWith('/');
+    expect(go).not.toHaveBeenCalledWith('/dashboard');
   });
 
   it.each([
-    [{ status: 200, body: { status: 'authenticated', session: {} } }, '/'],
+    [{ status: 200, body: { status: 'authenticated', session: {} } }, '/dashboard'],
     [refusal(409, 'MEMBERSHIP_SELECTION_REQUIRED'), '/login/select'],
   ])('goes on to the right place', async (answer, path) => {
     server.answer = () => answer;
@@ -113,7 +113,7 @@ describe('choosing a business', () => {
     show(<BusinessChoice go={go} />);
     expect(screen.getByRole('status').textContent).toMatch(/Loading/);
     fireEvent.click(await screen.findByRole('button', { name: /Synthetic A/ }));
-    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/'));
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/dashboard'));
     expect(server.seen).toContain('POST /v1/auth/login/select');
   });
 

@@ -1,9 +1,9 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, type Schemas } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney, parseAmount } from '../money';
 import { useAgents } from '../people/agents';
@@ -30,7 +30,9 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [cash, setCash] = useState('');
   const [intent, setIntent] = useState<Intent>();
+  const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<Intent>();
   const [message, setMessage] = useState<string>();
 
   if (waiting.isPending) return <Loading what="collections awaiting approval" />;
@@ -42,6 +44,29 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
       {message}
     </p>
   ) : null;
+  if (unconfirmed) {
+    return (
+      <div>
+        <p className="state-error" role="alert">
+          The approval outcome is unknown. Check past remittances and compare the collection references before
+          proceeding.
+        </p>
+        <p>Cash submitted: {formatMoney({ amountMinor: unconfirmed.cashMinor, currency: 'NGN' })}</p>
+        <ul>
+          {unconfirmed.collectionIds.map((id) => (
+            <li key={id}>{id}</li>
+          ))}
+        </ul>
+        <p>
+          <a href="#past-remittances">Check past remittances</a>
+        </p>
+        <button type="button" disabled={busy} onClick={() => setUnconfirmed(undefined)}>
+          Continue after checking history
+        </button>
+      </div>
+    );
+  }
+
   // A refusal stays in view even when the reload shows nothing left: someone else may have approved these.
   if (agents.length === 0)
     return (
@@ -71,6 +96,8 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
   }
 
   async function approve(body: Intent) {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setMessage(undefined);
     try {
@@ -81,11 +108,19 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
       onDone(remittance);
     } catch (error) {
       setIntent(undefined);
-      setMessage(changeFailure(error));
+      if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
+        setUnconfirmed(body);
+        setChosen(new Set());
+        setCash('');
+      } else {
+        setMessage(changeFailure(error));
+      }
+    } finally {
+      // Whatever happened, show what the server holds now.
+      await cache.invalidateQueries();
+      submitting.current = false;
+      setBusy(false);
     }
-    setBusy(false);
-    // Whatever happened, show what the server holds now.
-    await cache.invalidateQueries();
   }
 
   return (
@@ -242,7 +277,7 @@ export function Remittances() {
           <Approve onDone={setDone} />
         </section>
       ) : null}
-      <section aria-label="Past remittances">
+      <section aria-label="Past remittances" id="past-remittances">
         <h2>Past remittances</h2>
         <PastRemittances />
       </section>

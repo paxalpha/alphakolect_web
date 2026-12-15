@@ -120,7 +120,7 @@ It prints one line with a made-up business name, the owner's and the agent's ema
 
 ## 5. The journey
 
-1. At `http://localhost:3000`, sign in as the printed owner. The next screen asks for the second factor: either type the printed key into an authenticator app on a phone and enter its six digits, or choose **Use a recovery code instead** and enter one of the printed codes (each works once).
+1. At `http://localhost:3000/login`, sign in as the printed owner. The next screen asks for the second factor: either type the printed key into an authenticator app on a phone and enter its six digits, or choose **Use a recovery code instead** and enter one of the printed codes (each works once).
 2. **Customers → Add a customer**: a made-up name and phone, the printed agent. **Save customer**, then **Enrol** on the package.
 3. Record the collection as the agent. In a **private window**, open `http://localhost:3000/agent`, sign in with the printed agent's email and password, find the customer, enter `1000`, **Review**, **Confirm and record**. Reloading that page signs the agent out.
 

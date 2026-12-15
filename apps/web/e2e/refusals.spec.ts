@@ -366,7 +366,7 @@ test('after a session has ended nothing is shown and nothing is done', async ({ 
 
   // And no screen of the journey opens, by its address.
   const screens = [
-    '/',
+    '/dashboard',
     '/customers',
     '/customers/new',
     `/customers/${saver.customerId}`,

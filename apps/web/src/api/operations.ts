@@ -37,6 +37,8 @@ export const OPERATIONS = [
   ['patch', '/v1/merchant/branches/{branchId}', 'updateBranch'],
   ['get', '/v1/merchant/roles', 'listRoles'],
   ['post', '/v1/merchant/roles', 'createRole'],
+  ['get', '/v1/merchant/roles/{roleId}', 'getRole'],
+  ['patch', '/v1/merchant/roles/{roleId}', 'updateRole'],
   ['put', '/v1/merchant/roles/{roleId}/permissions', 'setRolePermissions'],
   ['get', '/v1/merchant/permissions', 'listPermissionCatalog'],
   ['get', '/v1/merchant/invitations', 'listInvitations'],

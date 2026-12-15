@@ -8,6 +8,7 @@ import { changeFailure } from '../api/messages';
 import { useCan } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
+import { replaceRolePermissions, RolePermissionFields, usePermissionCatalogue } from './role-permissions';
 
 export function useRoles(enabled = true) {
   return useQuery({
@@ -23,11 +24,7 @@ export function Roles() {
   const cache = useQueryClient();
   const mayManage = useCan('merchant.roles.manage');
   const roles = useRoles();
-  const catalogue = useQuery({
-    queryKey: ['permissions'],
-    queryFn: () => unwrap(api().GET('/v1/merchant/permissions')),
-    enabled: mayManage,
-  });
+  const catalogue = usePermissionCatalogue(mayManage);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [done, setDone] = useState<string>();
@@ -47,12 +44,7 @@ export function Roles() {
     try {
       const role = await unwrap(api().POST('/v1/merchant/roles', { body: { name } }));
       made = true;
-      await unwrap(
-        api().PUT('/v1/merchant/roles/{roleId}/permissions', {
-          params: { path: { roleId: role.roleId } },
-          body: { permissions },
-        }),
-      );
+      await replaceRolePermissions(role.roleId, permissions);
       form.reset();
       setDone(`Role ${name} added.`);
     } catch (error) {
@@ -78,7 +70,7 @@ export function Roles() {
         <ul>
           {roles.data.items.map((role) => (
             <li key={role.roleId}>
-              {role.name} ({role.permissions.length} permissions)
+              <a href={`/roles/${role.roleId}`}>{role.name}</a> ({role.permissions.length} permissions)
               {role.status === 'archived' ? ' (archived)' : ''}
             </li>
           ))}
@@ -95,17 +87,7 @@ export function Roles() {
           ) : catalogue.isError ? (
             <Failure error={catalogue.error} retry={() => void catalogue.refetch()} />
           ) : (
-            <fieldset disabled={busy}>
-              <legend>This role may</legend>
-              {catalogue.data.items
-                .filter((item) => item.grantable)
-                .map((item) => (
-                  <label key={item.permission}>
-                    <input type="checkbox" name="permission" value={item.permission} />
-                    {item.description}
-                  </label>
-                ))}
-            </fieldset>
+            <RolePermissionFields items={catalogue.data.items} disabled={busy} />
           )}
           {message ? (
             <p className="state-error" role="alert">

@@ -104,6 +104,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
           {showBranches ? <a href="/branches">Branches</a> : null}
           {staff ? <a href="/staff">Staff</a> : null}
           {agents ? <a href="/agents">Agents</a> : null}
+          {membership.data.permissions.includes('merchant.roles.read') ? <a href="/roles">Roles</a> : null}
           {setUp ? <a href="/setup">Set up</a> : null}
           {settings ? <a href="/settings">Settings</a> : null}
           <a href="/login/enrol">Second factor</a>

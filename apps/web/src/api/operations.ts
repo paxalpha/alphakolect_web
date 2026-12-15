@@ -29,6 +29,8 @@ export const OPERATIONS = [
   ['get', '/v1/merchant/reports/trial-balance', 'getTrialBalance'],
   ['get', '/v1/merchant/reports/balance-sheet', 'getBalanceSheet'],
   ['get', '/v1/merchant/reports/profit-and-loss', 'getProfitAndLoss'],
+  ['get', '/v1/merchant/profile', 'getMerchantProfile'],
+  ['patch', '/v1/merchant/profile', 'updateMerchantProfile'],
   ['get', '/v1/merchant/branches', 'listBranches'],
   ['post', '/v1/merchant/branches', 'createBranch'],
   ['get', '/v1/merchant/branches/{branchId}', 'getBranch'],

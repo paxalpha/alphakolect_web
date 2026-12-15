@@ -31,6 +31,8 @@ export const OPERATIONS = [
   ['get', '/v1/merchant/reports/profit-and-loss', 'getProfitAndLoss'],
   ['get', '/v1/merchant/branches', 'listBranches'],
   ['post', '/v1/merchant/branches', 'createBranch'],
+  ['get', '/v1/merchant/branches/{branchId}', 'getBranch'],
+  ['patch', '/v1/merchant/branches/{branchId}', 'updateBranch'],
   ['get', '/v1/merchant/roles', 'listRoles'],
   ['post', '/v1/merchant/roles', 'createRole'],
   ['put', '/v1/merchant/roles/{roleId}/permissions', 'setRolePermissions'],

@@ -96,6 +96,8 @@ export const PLATFORM_OPERATIONS = [
   ['get', '/v1/platform/audit-events', 'listPlatformAuditEvents'],
   ['get', '/v1/platform/staff', 'listPlatformStaff'],
   ['post', '/v1/platform/staff', 'createPlatformStaff'],
+  ['post', '/v1/platform/staff/{platformMembershipId}/deactivate', 'deactivatePlatformStaff'],
+  ['post', '/v1/platform/staff/{platformMembershipId}/reactivate', 'reactivatePlatformStaff'],
 ] as const;
 
 /** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */

@@ -6,6 +6,7 @@ import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { usePlatformPermission } from './platform-session';
 import { CreateStaff } from './staff-create';
+import { StaffLifecycle } from './staff-lifecycle';
 
 export function PlatformStaff() {
   const allowed = usePlatformPermission('platform.staff.manage');
@@ -47,6 +48,7 @@ function StaffDirectory() {
                 <th scope="col">Role label</th>
                 <th scope="col">Status</th>
                 <th scope="col">Permissions</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -65,6 +67,14 @@ function StaffDirectory() {
                     ) : (
                       'No permissions'
                     )}
+                  </td>
+                  <td>
+                    <StaffLifecycle
+                      staff={item}
+                      refresh={async () => {
+                        await query.refetch({ throwOnError: true });
+                      }}
+                    />
                   </td>
                 </tr>
               ))}

@@ -60,6 +60,66 @@ test('the owner manages a role and staff can only read it', async ({ page, reque
     const forbidden = { status: 403, body: { error: { code: 'FORBIDDEN' } } };
     expect(await call(view, 'PATCH', endpoint, { status: 'archived' })).toMatchObject(forbidden);
     expect(await call(view, 'PUT', `${endpoint}/permissions`, { permissions: [] })).toMatchObject(forbidden);
+
+    const permissions = section(page, 'Role permissions');
+    await permissions.getByRole('button', { name: 'Edit permissions' }).click();
+    await expect(permissions.locator('input[value="merchant.roles.read"]')).toBeChecked();
+    await permissions.locator('input[value="merchant.customers.read"]').check();
+    await permissions.getByRole('button', { name: 'Save permissions' }).click();
+    await expect(permissions.getByRole('status')).toHaveText('Role permissions saved.');
+    const grants = ['merchant.customers.read', 'merchant.roles.read'];
+    expect(await call(view, 'GET', endpoint)).toMatchObject({ status: 200, body: { permissions: grants } });
+    expect((await call(view, 'GET', '/v1/merchant/customers')).status).toBe(200);
+
+    const lifecycle = section(page, 'Role lifecycle');
+    const renamed = 'Synthetic senior reviewer';
+    await lifecycle.getByRole('button', { name: 'Rename role' }).click();
+    await lifecycle.getByLabel('Role name').fill(renamed);
+    await lifecycle.getByRole('button', { name: 'Save role name' }).click();
+    await expect(heading(page, renamed)).toBeVisible();
+    await expect(lifecycle.getByRole('status')).toHaveText('Role renamed.');
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+
+    await lifecycle.getByRole('button', { name: 'Archive role' }).click();
+    await lifecycle.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByText('Active', { exact: true })).toBeVisible();
+    await lifecycle.getByRole('button', { name: 'Archive role' }).click();
+    await lifecycle.getByRole('button', { name: 'Confirm archive' }).click();
+    await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+    await expect(lifecycle.getByRole('status')).toHaveText('Role archived.');
+    expect(await call(page, 'GET', endpoint)).toMatchObject({
+      status: 200,
+      body: { name: renamed, status: 'archived', archivedAt: expect.any(String), permissions: grants },
+    });
+    expect(await call(view, 'GET', endpoint)).toMatchObject(forbidden);
+    expect(await call(view, 'GET', '/v1/merchant/customers')).toMatchObject(forbidden);
+    await view.goto(href);
+    await expect(view.getByRole('main').getByRole('alert')).toContainText(
+      'Your account is not allowed to view roles.',
+    );
+    await expect(view.getByRole('link', { name: 'Roles', exact: true })).toHaveCount(0);
+
+    const replacement = await call(page, 'POST', '/v1/merchant/roles', { name: renamed });
+    expect(replacement.status).toBe(201);
+    await lifecycle.getByRole('button', { name: 'Restore role' }).click();
+    await lifecycle.getByRole('button', { name: 'Confirm restore' }).click();
+    await expect(lifecycle.getByRole('alert')).toHaveText(/This name is already used\./);
+    expect(await call(page, 'GET', endpoint)).toMatchObject({ status: 200, body: { status: 'archived' } });
+
+    const { roleId: replacementId } = replacement.body as { roleId: string };
+    expect(
+      (await call(page, 'PATCH', `/v1/merchant/roles/${replacementId}`, { status: 'archived' })).status,
+    ).toBe(200);
+    await lifecycle.getByRole('button', { name: 'Confirm restore' }).click();
+    await expect(lifecycle.getByRole('status')).toHaveText('Role restored.');
+    await expect(page.getByText('Active', { exact: true })).toBeVisible();
+    await view.goto(href);
+    await expect(heading(view, renamed)).toBeVisible();
+    expect(await call(view, 'GET', endpoint)).toMatchObject({
+      status: 200,
+      body: { status: 'active', archivedAt: null, permissions: grants },
+    });
+    expect((await call(view, 'GET', '/v1/merchant/customers')).status).toBe(200);
   } finally {
     await context.close();
   }

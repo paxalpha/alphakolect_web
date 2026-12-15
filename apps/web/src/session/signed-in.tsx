@@ -11,6 +11,8 @@ import { Failure, Loading } from '../ui/states';
 
 type Membership = Schemas['CurrentMembership'];
 
+export const MEMBERSHIP_QUERY_KEY = ['membership'] as const;
+
 const SETUP_PERMISSIONS = [
   'merchant.branches.manage',
   'merchant.packages.manage',
@@ -34,7 +36,7 @@ export function useCan(permission: string): boolean {
 export function SignedIn({ children, go }: { children: React.ReactNode; go: (path: `/${string}`) => void }) {
   const cache = useQueryClient();
   const membership = useQuery({
-    queryKey: ['membership'],
+    queryKey: MEMBERSHIP_QUERY_KEY,
     queryFn: () => unwrap(api().GET('/v1/merchant/membership')),
   });
   const [leaving, setLeaving] = useState(false);
@@ -73,6 +75,9 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   if (membership.isError) return <Failure error={membership.error} retry={() => void membership.refetch()} />;
   // Offered to whoever may change any of what it sets up; the API decides each change again.
   const setUp = membership.data.permissions.some((permission) => SETUP_PERMISSIONS.includes(permission));
+  const settings = membership.data.permissions.some(
+    (permission) => permission === 'merchant.profile.read' || permission === 'merchant.profile.update',
+  );
 
   return (
     <MembershipContext.Provider value={membership.data}>
@@ -84,6 +89,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
           <a href="/collections">Collections</a>
           <a href="/remittances">Remittances</a>
           {setUp ? <a href="/setup">Set up</a> : null}
+          {settings ? <a href="/settings">Settings</a> : null}
           <a href="/login/enrol">Second factor</a>
         </nav>
         <button type="button" onClick={signOut} disabled={leaving}>

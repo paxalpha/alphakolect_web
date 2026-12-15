@@ -24,7 +24,7 @@ export function BusinessChoice({ go }: { go: (path: `/${string}`) => void }) {
     try {
       const { session } = await unwrap(api().POST('/v1/auth/login/select', { body: { selectionId } }));
       // The scope, not the status, says whether this session can do anything but set up a second factor.
-      go(session.scope === 'mfa_enrollment' ? '/login/enrol' : '/');
+      go(session.scope === 'mfa_enrollment' ? '/login/enrol' : '/dashboard');
     } catch (error) {
       if (error instanceof ApiError && error.code === 'MFA_REQUIRED') return go('/login/code');
       setMessage(refusalMessage(error));

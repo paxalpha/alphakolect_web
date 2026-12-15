@@ -1,6 +1,6 @@
 'use client';
 
-import { useMembership } from '../../session/signed-in';
+import { useMembership } from '../../../session/signed-in';
 
 export default function HomePage() {
   const membership = useMembership();

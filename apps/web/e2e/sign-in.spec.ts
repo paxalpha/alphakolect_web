@@ -8,7 +8,7 @@ test('an owner signs in, sees only their business, keeps no token, renews and si
 }) => {
   const owner = await newBusiness(request, 'owner');
 
-  await page.goto('/');
+  await page.goto('/dashboard');
   await expect(page).toHaveURL(/\/login$/);
 
   await enterSignIn(page, { ...owner, password: 'not the password at all' });
@@ -22,7 +22,7 @@ test('an owner signs in, sees only their business, keeps no token, renews and si
   await expect(page.getByRole('alert').filter({ hasText: 'already set up' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Recovery codes' })).toHaveCount(0);
   await expect(page.getByText('Key:')).toHaveCount(0);
-  await page.goto('/');
+  await page.goto('/dashboard');
   await expect(heading(page, owner.business)).toBeVisible();
 
   const kept = await page.evaluate(() => ({
@@ -47,7 +47,7 @@ test('an owner signs in, sees only their business, keeps no token, renews and si
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login$/);
-  await page.goto('/');
+  await page.goto('/dashboard');
   await expect(page).toHaveURL(/\/login$/);
 });
 

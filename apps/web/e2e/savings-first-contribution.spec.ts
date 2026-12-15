@@ -25,82 +25,86 @@ const cases = [
 
 test.use({ actionTimeout: 10_000 });
 
-for (const { kind, packageAmount, hint, first, later, finalBalance } of cases) {
-  test(`a ${kind} package takes the correct fee only on the first contribution of a cycle`, async ({
-    page,
-    request,
-  }) => {
-    test.setTimeout(90_000);
-    const business = seed();
-    await signIn(page, business.owner, business.business);
-    const ids = await setUp(page, business.agent.email);
+test('fixed and flexible packages charge the right fee only on the first contribution', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const business = seed();
+  await signIn(page, business.owner, business.business);
+  const ids = await setUp(page, business.agent.email);
+  const agent = await agentSession(request, business.agent);
 
-    await page.goto('/setup');
-    const name = `First contribution (${kind})`;
-    const form = section(page, 'Add a savings package');
-    await form.getByLabel('Name of a new package').fill(name);
-    await form.getByRole('combobox', { name: 'Kind', exact: true }).selectOption(kind);
-    await form.getByLabel('Amount, or minimum (NGN)').fill(packageAmount);
-    await form.getByRole('combobox', { name: 'The fee is', exact: true }).selectOption('first_contribution');
-    await expect(form).toContainText(hint);
-    await expect(form.getByRole('combobox', { name: 'Fee rate', exact: true })).toHaveCount(0);
-    const [created] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname === '/v1/merchant/packages' &&
-          response.request().method() === 'POST',
-      ),
-      form.getByRole('button', { name: 'Add the package' }).click(),
-    ]);
-    expect(created.status()).toBe(201);
-    const pkg = (await created.json()) as { packageId: string };
-    expect(pkg).toMatchObject({ name, kind, feeRule: 'first_contribution', feeRateBp: null });
-    await expect(section(page, 'Savings packages').getByRole('row').filter({ hasText: name })).toContainText(
-      'First contribution of each cycle',
-    );
+  for (const { kind, packageAmount, hint, first, later, finalBalance } of cases) {
+    await test.step(`Verify a ${kind} package in one cycle`, async () => {
+      await page.goto('/setup');
+      const name = `First contribution (${kind})`;
+      const form = section(page, 'Add a savings package');
+      await form.getByLabel('Name of a new package').fill(name);
+      await form.getByRole('combobox', { name: 'Kind', exact: true }).selectOption(kind);
+      await form.getByLabel('Amount, or minimum (NGN)').fill(packageAmount);
+      await form
+        .getByRole('combobox', { name: 'The fee is', exact: true })
+        .selectOption('first_contribution');
+      await expect(form).toContainText(hint);
+      await expect(form.getByRole('combobox', { name: 'Fee rate', exact: true })).toHaveCount(0);
+      const [created] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === '/v1/merchant/packages' &&
+            response.request().method() === 'POST',
+        ),
+        form.getByRole('button', { name: 'Add the package' }).click(),
+      ]);
+      expect(created.status()).toBe(201);
+      const pkg = (await created.json()) as { packageId: string };
+      expect(pkg).toMatchObject({ name, kind, feeRule: 'first_contribution', feeRateBp: null });
+      await expect(
+        section(page, 'Savings packages').getByRole('row').filter({ hasText: name }),
+      ).toContainText('First contribution of each cycle');
 
-    const { customerId } = await enrolledCustomer(page, { ...ids, packageId: pkg.packageId });
-    const agent = await agentSession(request, business.agent);
-    const approvedIds: string[] = [];
-    for (const { cash, fee, balance } of [first, later]) {
-      const collected = await agent.collect(customerId, cash, randomUUID());
-      expect(collected.status).toBe(201);
-      expect(collected.collectionId).toEqual(expect.any(String));
-      approvedIds.push(collected.collectionId!);
-      const remittance = await call(page, 'POST', '/v1/merchant/remittances', {
-        agentMembershipId: ids.agentMembershipId,
-        collectionIds: [collected.collectionId],
-        cashMinor: cash,
+      const { customerId } = await enrolledCustomer(page, { ...ids, packageId: pkg.packageId });
+      const approvedIds: string[] = [];
+      for (const { cash, fee, balance } of [first, later]) {
+        const collected = await agent.collect(customerId, cash, randomUUID());
+        expect(collected.status).toBe(201);
+        expect(collected.collectionId).toEqual(expect.any(String));
+        approvedIds.push(collected.collectionId!);
+        const remittance = await call(page, 'POST', '/v1/merchant/remittances', {
+          agentMembershipId: ids.agentMembershipId,
+          collectionIds: [collected.collectionId],
+          cashMinor: cash,
+        });
+        expect(remittance.status).toBe(201);
+        expect(remittance.body).toMatchObject({
+          cash: { amountMinor: cash },
+          feeTotal: { amountMinor: fee },
+          collectionCount: 1,
+        });
+        const savings = await call(page, 'GET', `/v1/merchant/customers/${customerId}/savings`);
+        expect(savings.status).toBe(200);
+        expect(savings.body).toMatchObject({ packageId: pkg.packageId, savings: { amountMinor: balance } });
+      }
+      const collections = await listed<{ collectionId: string; cycleId: string | null }>(
+        page,
+        `/v1/merchant/collections?customerId=${customerId}`,
+      );
+      expect(collections).toHaveLength(2);
+      const firstApproved = collections.find((item) => item.collectionId === approvedIds[0]);
+      const laterApproved = collections.find((item) => item.collectionId === approvedIds[1]);
+      expect(firstApproved).toMatchObject({
+        status: 'approved',
+        fee: { amountMinor: first.fee },
+        cycleId: expect.any(String),
       });
-      expect(remittance.status).toBe(201);
-      expect(remittance.body).toMatchObject({
-        cash: { amountMinor: cash },
-        feeTotal: { amountMinor: fee },
-        collectionCount: 1,
+      expect(laterApproved).toMatchObject({
+        status: 'approved',
+        fee: { amountMinor: '0' },
+        cycleId: firstApproved?.cycleId,
       });
-      const savings = await call(page, 'GET', `/v1/merchant/customers/${customerId}/savings`);
-      expect(savings.status).toBe(200);
-      expect(savings.body).toMatchObject({ packageId: pkg.packageId, savings: { amountMinor: balance } });
-    }
-    const collections = await listed<{ collectionId: string; cycleId: string | null }>(
-      page,
-      `/v1/merchant/collections?customerId=${customerId}`,
-    );
-    expect(collections).toHaveLength(2);
-    const firstApproved = collections.find((item) => item.collectionId === approvedIds[0]);
-    const laterApproved = collections.find((item) => item.collectionId === approvedIds[1]);
-    expect(firstApproved).toMatchObject({
-      status: 'approved',
-      fee: { amountMinor: first.fee },
-      cycleId: expect.any(String),
-    });
-    expect(laterApproved).toMatchObject({
-      status: 'approved',
-      fee: { amountMinor: '0' },
-      cycleId: firstApproved?.cycleId,
-    });
 
-    await page.goto(`/customers/${customerId}`);
-    await expect(section(page, 'Savings')).toContainText(`Savings balance${finalBalance}`);
-  });
-}
+      await page.goto(`/customers/${customerId}`);
+      await expect(section(page, 'Savings')).toContainText(`Savings balance${finalBalance}`);
+    });
+  }
+});

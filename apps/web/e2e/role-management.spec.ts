@@ -4,7 +4,7 @@ import { call, heading, section, signIn } from './support/browser';
 import { listed } from './support/business';
 import { API, mailedToken, newBusiness, person } from './support/synthetic';
 
-test('the owner manages a role and staff can only read it', async ({ page, request, browser }) => {
+test('the owner manages a role and staff can only read it', async ({ page, request, browser }, testInfo) => {
   test.setTimeout(90_000);
   const owner = await newBusiness(request, 'roles-owner');
   await signIn(page, owner, owner.business);
@@ -23,6 +23,7 @@ test('the owner manages a role and staff can only read it', async ({ page, reque
   const href = `/roles/${role.roleId}`;
   const endpoint = `/v1/merchant/roles/${role.roleId}`;
   await expect(link).toHaveAttribute('href', href);
+  await page.screenshot({ path: testInfo.outputPath('p13-roles-directory-desktop.png'), fullPage: true });
   await link.click();
   await expect(heading(page, name)).toBeVisible();
   await expect(page.getByText('Active', { exact: true })).toBeVisible();
@@ -50,7 +51,9 @@ test('the owner manages a role and staff can only read it', async ({ page, reque
     await signIn(view, reader, owner.business);
     await view.getByRole('link', { name: 'Roles', exact: true }).click();
     await expect(heading(view, 'Roles')).toBeVisible();
+    await expect(view.getByRole('link', { name, exact: true })).toBeVisible();
     await expect(view.getByRole('button', { name: 'Add the role' })).toHaveCount(0);
+    await view.screenshot({ path: testInfo.outputPath('p13-roles-directory-phone.png'), fullPage: true });
     await view.goto(href);
     await expect(heading(view, name)).toBeVisible();
     await expect(section(view, 'Role permissions')).toContainText(rolesReadDescription);
@@ -61,9 +64,11 @@ test('the owner manages a role and staff can only read it', async ({ page, reque
     expect(await call(view, 'PATCH', endpoint, { status: 'archived' })).toMatchObject(forbidden);
     expect(await call(view, 'PUT', `${endpoint}/permissions`, { permissions: [] })).toMatchObject(forbidden);
 
+    await view.screenshot({ path: testInfo.outputPath('p13-roles-detail-phone.png'), fullPage: true });
     const permissions = section(page, 'Role permissions');
     await permissions.getByRole('button', { name: 'Edit permissions' }).click();
     await expect(permissions.locator('input[value="merchant.roles.read"]')).toBeChecked();
+    await page.screenshot({ path: testInfo.outputPath('p13-roles-detail-desktop.png'), fullPage: true });
     await permissions.locator('input[value="merchant.customers.read"]').check();
     await permissions.getByRole('button', { name: 'Save permissions' }).click();
     await expect(permissions.getByRole('status')).toHaveText('Role permissions saved.');

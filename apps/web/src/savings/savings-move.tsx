@@ -1,7 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import { unwrap } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
@@ -20,6 +20,7 @@ const actions: Record<Action, string> = {
 export function SavingsMove({ customerId }: { customerId: string }) {
   const cache = useQueryClient();
   const ready = useHydrated();
+  const movementForm = useRef<HTMLFormElement>(null);
   const [intent, setIntent] = useState<Intent>();
   const [invalid, setInvalid] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -56,6 +57,7 @@ export function SavingsMove({ customerId }: { customerId: string }) {
       );
       setNotice('Cash withdrawal recorded.');
     }
+    movementForm.current?.reset();
     setIntent(undefined);
     void cache.invalidateQueries({ queryKey: ['savings', customerId] });
     void cache.invalidateQueries({ queryKey: ['movements', customerId] });
@@ -63,7 +65,7 @@ export function SavingsMove({ customerId }: { customerId: string }) {
 
   return (
     <div>
-      <form method="post" onSubmit={review} hidden={intent !== undefined}>
+      <form ref={movementForm} method="post" onSubmit={review} hidden={intent !== undefined}>
         <fieldset disabled={!ready || intent !== undefined}>
           <legend>Savings movement</legend>
           <label>
@@ -78,7 +80,7 @@ export function SavingsMove({ customerId }: { customerId: string }) {
           </label>
           <label>
             Movement amount (NGN)
-            <input name="amount" inputMode="decimal" key={notice} required />
+            <input name="amount" inputMode="decimal" required />
           </label>
           {invalid ? (
             <p className="state-error" role="alert">

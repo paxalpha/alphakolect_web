@@ -6,6 +6,7 @@ import { unwrap } from '../api/errors';
 import { CollectionList } from '../collections/collection-list';
 
 import { Enrolment } from '../savings/enrolment';
+import { SavingsMove } from '../savings/savings-move';
 import { Movements, SavingsSummary } from '../savings/savings-view';
 import { useCan } from '../session/signed-in';
 import { Failure, Loading } from '../ui/states';
@@ -57,6 +58,9 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
           </section>
           <section aria-label="Withdrawals and moves">
             <h2>Withdrawals and moves</h2>
+            {mayMoveSavings && data.status === 'active' ? (
+              <SavingsMove key={customerId} customerId={customerId} />
+            ) : null}
             <Movements customerId={customerId} />
           </section>
         </>

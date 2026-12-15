@@ -1,0 +1,109 @@
+'use client';
+
+import { useQueryClient } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+import { api } from '../api/client';
+import { unwrap } from '../api/errors';
+import { formatMoney, parseAmount } from '../money';
+import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
+import { useHydrated } from '../ui/use-hydrated';
+
+type Action = 'transfer' | 'savings' | 'target';
+type Intent = { action: Action; amountMinor: string };
+
+const actions: Record<Action, string> = {
+  transfer: 'Move savings to target',
+  savings: 'Record a cash withdrawal from savings',
+  target: 'Record a cash withdrawal from target savings',
+};
+
+export function SavingsMove({ customerId }: { customerId: string }) {
+  const cache = useQueryClient();
+  const ready = useHydrated();
+  const [intent, setIntent] = useState<Intent>();
+  const [invalid, setInvalid] = useState(false);
+  const [notice, setNotice] = useState<string>();
+
+  function review(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ready || intent) return;
+    const form = new FormData(event.currentTarget);
+    const action = form.get('action');
+    const amountMinor = parseAmount(String(form.get('amount') ?? ''));
+    setNotice(undefined);
+    if (!amountMinor || amountMinor === '0') return setInvalid(true);
+    if (action !== 'transfer' && action !== 'savings' && action !== 'target') return;
+    setInvalid(false);
+    setIntent({ action, amountMinor });
+  }
+
+  async function save(draft: Intent, key: string) {
+    const params = { path: { customerId }, header: { 'idempotency-key': key } };
+    if (draft.action === 'transfer') {
+      await unwrap(
+        api().POST('/v1/merchant/customers/{customerId}/target-transfers', {
+          params,
+          body: { amountMinor: draft.amountMinor },
+        }),
+      );
+      setNotice('Savings moved.');
+    } else {
+      await unwrap(
+        api().POST('/v1/merchant/customers/{customerId}/withdrawals', {
+          params,
+          body: { wallet: draft.action, amountMinor: draft.amountMinor },
+        }),
+      );
+      setNotice('Cash withdrawal recorded.');
+    }
+    setIntent(undefined);
+    void cache.invalidateQueries({ queryKey: ['savings', customerId] });
+    void cache.invalidateQueries({ queryKey: ['movements', customerId] });
+  }
+
+  return (
+    <div>
+      <form method="post" onSubmit={review} hidden={intent !== undefined}>
+        <fieldset disabled={!ready || intent !== undefined}>
+          <legend>Savings movement</legend>
+          <label>
+            Action
+            <select name="action">
+              {Object.entries(actions).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Movement amount (NGN)
+            <input name="amount" inputMode="decimal" key={notice} required />
+          </label>
+          {invalid ? (
+            <p className="state-error" role="alert">
+              Enter a positive amount.
+            </p>
+          ) : null}
+          <button type="submit">Review movement</button>
+        </fieldset>
+      </form>
+      {intent ? (
+        <IdempotentConfirmation
+          action={intent.action === 'transfer' ? 'Confirm transfer' : 'Confirm withdrawal record'}
+          reviewRecord="the customer's movement history"
+          onEdit={() => setIntent(undefined)}
+          send={(key) => save(intent, key)}
+        >
+          <p>
+            {actions[intent.action]} · {formatMoney({ amountMinor: intent.amountMinor, currency: 'NGN' })}
+          </p>
+          {intent.action !== 'transfer' ? (
+            <p>Confirm only to record cash handled outside AlphaKolect.</p>
+          ) : null}
+        </IdempotentConfirmation>
+      ) : null}
+      {notice ? <p role="status">{notice}</p> : null}
+    </div>
+  );
+}

@@ -9,9 +9,11 @@ type Page<T> = { items: T[]; nextCursor: string | null };
 export function useCursorPages<T>(
   key: readonly unknown[],
   load: (cursor: string | undefined) => Promise<Page<T>>,
+  enabled = true,
 ) {
   const query = useInfiniteQuery({
     queryKey: key,
+    enabled,
     queryFn: ({ pageParam }) => load(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,

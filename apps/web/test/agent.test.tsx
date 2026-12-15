@@ -141,21 +141,23 @@ describe('the agent’s page', () => {
     await signIn();
     await reviewEntry('1500');
     press('Confirm and record');
-    expect((await screen.findByRole('alert')).textContent).toMatch(/may or may not have been recorded/);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/outcome is still unknown/);
+    expect((screen.getByLabelText(/Cash collected/) as HTMLInputElement).matches(':disabled')).toBe(true);
     desk({ 'POST /v1/agent/collections': ok(recorded, 201) });
-    press('Confirm and record');
+    press('Retry this entry');
     await screen.findByRole('status');
     const keys = calls('POST /v1/agent/collections').map((sent) => sent.key);
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBe(keys[1]);
   });
 
-  it('uses a new key for another amount', async () => {
-    desk({ 'POST /v1/agent/collections': () => 'unreachable' });
+  it('uses a new key for another amount after the original request is refused', async () => {
+    desk({ 'POST /v1/agent/collections': refuse(422, 'INVALID_AMOUNT') });
     await signIn();
     await reviewEntry('1500');
     press('Confirm and record');
     await screen.findByRole('alert');
+    desk({ 'POST /v1/agent/collections': ok({ ...recorded, amount: naira('160000') }, 201) });
     type(/Cash collected/, '1600');
     press('Review');
     press('Confirm and record');

@@ -8,6 +8,7 @@ import { changeFailure } from '../api/messages';
 import { useCan } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
+import { usePermissionCatalogue } from './role-permissions';
 
 export function useRoles(enabled = true) {
   return useQuery({
@@ -23,11 +24,7 @@ export function Roles() {
   const cache = useQueryClient();
   const mayManage = useCan('merchant.roles.manage');
   const roles = useRoles();
-  const catalogue = useQuery({
-    queryKey: ['permissions'],
-    queryFn: () => unwrap(api().GET('/v1/merchant/permissions')),
-    enabled: mayManage,
-  });
+  const catalogue = usePermissionCatalogue(mayManage);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [done, setDone] = useState<string>();
@@ -78,7 +75,7 @@ export function Roles() {
         <ul>
           {roles.data.items.map((role) => (
             <li key={role.roleId}>
-              {role.name} ({role.permissions.length} permissions)
+              <a href={`/roles/${role.roleId}`}>{role.name}</a> ({role.permissions.length} permissions)
               {role.status === 'archived' ? ' (archived)' : ''}
             </li>
           ))}

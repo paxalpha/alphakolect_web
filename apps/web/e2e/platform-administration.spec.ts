@@ -18,8 +18,12 @@ async function signInToPlatform(page: Page, identity: { email: string; password:
   await page.getByLabel('Email').fill(identity.email);
   await page.getByLabel('Password').fill(identity.password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await setUpFactor(page);
+  await expect(page).toHaveURL(/\/platform\/login\/enrol$/);
+  const back = page.getByRole('link', { name: 'Back to sign in' });
+  await expect(back).toHaveAttribute('href', '/platform/login');
+  const factor = await setUpFactor(page);
   await expect(page).toHaveURL(/\/platform$/);
+  return factor;
 }
 
 test('platform admins manage businesses and audit history while read grants and merchant sessions stay isolated', async ({
@@ -43,7 +47,22 @@ test('platform admins manage businesses and audit history while read grants and 
   expect((await call(tenantPage, 'GET', '/v1/platform/merchants')).status).toBe(403);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await signInToPlatform(page, admin);
+  const factor = await signInToPlatform(page, admin);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/platform\/login$/);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await page.getByLabel('Email').fill(admin.email);
+    await page.getByLabel('Password').fill(admin.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(/\/platform\/login\/code$/);
+    const back = page.getByRole('link', { name: 'Back to sign in' });
+    await expect(back).toHaveAttribute('href', '/platform/login');
+    if (attempt === 0) await back.click();
+  }
+  await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
+  await page.getByLabel('Recovery code', { exact: true }).fill(factor.recoveryCodes[0]!);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(/\/platform$/);
   expect((await call(page, 'GET', '/v1/merchant/membership')).status).toBe(403);
   await page.getByRole('link', { name: 'Businesses' }).click();
   const directory = page.getByRole('table', { name: 'Platform businesses' });

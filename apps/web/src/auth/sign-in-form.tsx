@@ -34,7 +34,8 @@ export function SignInForm({
       );
       if (answer.status === 'authenticated') return go(audience === 'platform' ? '/platform' : '/dashboard');
       // No full session yet either way: the server asks for a code, or for the second factor to be set up first.
-      return go(answer.status === 'mfa_required' ? '/login/code' : '/login/enrol');
+      const login = audience === 'platform' ? '/platform/login' : '/login';
+      return go(answer.status === 'mfa_required' ? `${login}/code` : `${login}/enrol`);
     } catch (error) {
       const outcome = signInFailure(error);
       if (outcome.kind === 'choose-business') return go('/login/select');

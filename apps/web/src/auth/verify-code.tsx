@@ -9,7 +9,13 @@ import { useHydrated } from '../ui/use-hydrated';
 // The second step of signing in, after the password was accepted. The challenge is an HttpOnly cookie, so this screen
 // holds no secret; no session exists until the server accepts a code.
 
-export function VerifyCode({ go }: { go: (path: `/${string}`) => void }) {
+export function VerifyCode({
+  go,
+  signIn = '/login',
+}: {
+  go: (path: `/${string}`) => void;
+  signIn?: '/login' | '/platform/login';
+}) {
   const ready = useHydrated();
   const [recovery, setRecovery] = useState(false);
   const [typed, setTyped] = useState('');
@@ -68,7 +74,7 @@ export function VerifyCode({ go }: { go: (path: `/${string}`) => void }) {
           {recovery ? 'Use the authenticator app' : 'Use a recovery code instead'}
         </button>
       </p>
-      <a href="/login">Back to sign in</a>
+      <a href={signIn}>Back to sign in</a>
     </form>
   );
 }

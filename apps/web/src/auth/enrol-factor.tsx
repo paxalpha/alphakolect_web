@@ -51,7 +51,13 @@ function RecoveryCodes({ codes, onKept }: { codes: string[]; onKept: () => void 
   );
 }
 
-export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
+export function EnrolFactor({
+  go,
+  signIn = '/login',
+}: {
+  go: (path: `/${string}`) => void;
+  signIn?: '/login' | '/platform/login';
+}) {
   const ready = useHydrated();
   const [enrolment, setEnrolment] = useState<Enrolment>();
   const [completed, setCompleted] = useState<Schemas['TotpEnrolled']>();
@@ -146,7 +152,9 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
           {busy ? 'Checking…' : 'Continue'}
         </button>
         <p>
-          <a href="/dashboard">Back to your business</a>
+          <a href={signIn === '/platform/login' ? '/platform' : '/dashboard'}>
+            {signIn === '/platform/login' ? 'Back to the platform' : 'Back to your business'}
+          </a>
         </p>
       </form>
     );
@@ -163,7 +171,7 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
           {busy ? 'Preparing…' : 'Set up the second factor'}
         </button>
         <p>
-          <a href="/login">Back to sign in</a>
+          <a href={signIn}>Back to sign in</a>
         </p>
       </>
     );
@@ -189,7 +197,7 @@ export function EnrolFactor({ go }: { go: (path: `/${string}`) => void }) {
         {busy ? 'Checking…' : 'Confirm'}
       </button>
       <p>
-        <a href="/login">Back to sign in</a>
+        <a href={signIn}>Back to sign in</a>
       </p>
     </form>
   );

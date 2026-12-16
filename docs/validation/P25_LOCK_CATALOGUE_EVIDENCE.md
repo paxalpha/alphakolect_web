@@ -1,6 +1,6 @@
 # P-25 combined lock-catalogue evidence
 
-**Status (16 December 2026).** Static comparison completed for the pinned trees below. The combined runtime inventory and combined guard run remain outstanding. The comparison uses `packages/db/test/support/lock-plan.ts` (classifications) and `packages/db/test/support/lock-analysis.ts` (category map and analysis). Each tested revision used analysis blob `f7b916f2f2e289cb97b22eece0cedcccb602de69`.
+**Status (16 December 2026).** The pinned WAT, settlement and platform-grants revisions passed a combined local catalogue check on a disposable PostgreSQL 16 database. Category 20 has no executable mapping or Slice A operations on that tree. The local tree is evidence for these three changes together. Combined acceptance on an approved integration tree and independent P-25 closure are still pending. The comparison uses `packages/db/test/support/lock-plan.ts` (classifications) and `packages/db/test/support/lock-analysis.ts` (category map and analysis). Each tested revision used analysis blob `f7b916f2f2e289cb97b22eece0cedcccb602de69`.
 
 | Catalogue | Exact `lock-plan.ts` blob | Representative source and audited CI |
 |---|---|---|
@@ -20,7 +20,22 @@
 
 The DB guard in `packages/db/test/lock-order-guard.test.ts` loads `identity`, `tenancy`, `audit`, `util`, `ledger`, `customers`, `savings` and `payments` on #43. `apps/api/test/locks/transaction-classes.test.ts` loads its own six-schema set and runs against the isolated test catalogue. Neither schema list establishes coverage for future `billing`, `loans`, `investments`, `jobs`, `kyc` or `notifications` objects. The P10 billing and P12 planning heads use analysis blob `b013aa2ca72d2e0b261b9ff3fc35a31c9762a2e0` and plan blob `72430fdf6a0055053befb0fc75c8d2db8ea381da`; P15 uses the same analysis blob and plan blob `47903a184283f00252d3b3ff80161f14318a2c1b`. Those lane snapshots are separate from the successful post-fix CI trees.
 
-For closure, select an approved exact tree and compare the migrated functions and their privilege and lock footprints against the reviewed class map. Record counts by schema, check the existing accounting and payment paths alongside the new operations and capture the combined guard and API transaction-class run IDs. The separate green runs above establish only their pinned coverage. This inspection supplies no combined acceptance or production readiness.
+## Combined local rehearsal
+
+The detached candidate `8161241392c7ba9ba8c03990ba9a18261e9ba8a7` has tree `361dc3b349e1bec98f894262be1c28a1f8faac84`. It was assembled locally from full-app draft #43 at `3bdabfa661bcc9ae6c562efe3aacc3a2c4206182`, followed by #31, #36 and #51 in the order and at the exact SHAs above. The candidate was never pushed. The combined `lock-plan.ts` blob is `a8eda4da815b08b2ed9e2098e03aa98e5b113a51`. The analysis blob is unchanged.
+
+A fresh PostgreSQL 16.15 catalogue used the repository role and database bootstrap, then applied all 63 migration SQL files in order as the migrator. The final three migrations were `20261212000100_wat_calendar` (blob `5e8257bc7962e56f57ede8f50e1e1d98e16a8f79`), `20261214000100_paystack_settlement_evidence` (blob `a3725f477471070dd2f43eda6ae68b4e67d49a4d`), and `20261216000100_platform_grant_editor` (blob `b0f96130c0760cf1c5fff7261ff4c600ba44f879`). The installed catalogue had 205 functions and 205 classifications, with zero unmatched functions, missing definitions, or guard findings. Counts by schema were identity 50, tenancy 29, audit 29, util 9, ledger 23, customers 17, savings 22, and payments 26.
+
+| Installed functions | Observed waiting footprint | Observed runtime execute grants |
+|---|---|---|
+| `util.wat_date`, `util.wat_midnight` | Empty for both | Neither API nor worker |
+| `payments.paystack_open_settlements`, `payments.record_paystack_settlement` | Empty for the reader, `18:W` for the recorder | Worker only |
+| `identity.editable_platform_permissions` | Empty | Neither API nor worker |
+| `identity.read_platform_grant_catalogue`, `identity.edit_platform_grants` | `A1:S` for catalogue, `A1:S+NKU`, `9:W`, `+9` for editor | API role only |
+
+All seven deny public execution. [P11's gate record](https://github.com/paxalpha/alphakolect_web/blob/91a4821734fe625e02c7520f6f47db1e443ef351/docs/architecture/P11_SLICE_A_GATE_EVIDENCE.md) still has no executable category 20 entries for `loans.products` or `loans.applications`, and the combined candidate adds no loan-product or application functions. There are no category-20 waits or privileges to validate on this tree. Before closing the combined gate, verify the implemented category and accounting treatment alongside the existing P9, P10, P12 and P15 interactions on an approved exact tree. This local check leaves the official P-25 observation count and the Slice A and WP-5/WP-6 gates unchanged.
+
+The existing suites independently built fresh databases through the Prisma migration harness on the same tree. With locally installed Vitest 3.2.7 and Prisma 7.10.0, the DB suites passed 66/66 (lock-order guard 41/41, concurrent DDL 2/2, function grants 7/7 and WAT calendar 16/16). The API suites passed 37/37 (transaction classes 16/16, synthetic Paystack flow 13/13 and platform staff/grants 8/8). These are local results, and all Paystack test traffic used the synthetic provider.
 
 ## Exact-head documentation checks
 

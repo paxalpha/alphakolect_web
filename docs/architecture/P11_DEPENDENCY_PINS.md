@@ -1,0 +1,37 @@
+# P11 dependency pins
+
+Snapshot verified 16 December 2026 against `paxalpha/alphakolect_web`. The branch and exact commit in each row identify the source inspected. Every row is evidence for planning or comparison. The project lead has yet to approve any of these commits as the Slice A implementation base.
+
+| Source | Exact observed head | Evidence and dependency |
+| --- | --- | --- |
+| `feat/p6-ledger` | `c2df1ad2a71ca243fc9a01c09ead6c98fbca8803` | [P6 plan](https://github.com/paxalpha/alphakolect_web/blob/c2df1ad2a71ca243fc9a01c09ead6c98fbca8803/docs/architecture/P6_IMPLEMENTATION_PLAN.md) supplies ledger mappings. The shared SQL and TypeScript arithmetic required by P11 §25.3 still needs a published implementation on the approved base for B/C. The loan charge and write-off retain their P6/accountant gates. |
+| `feat/p9-paystack` | `99830db4ef9b91274c1e60a522a5a7ea70ab35d54` | [P9 plan §16.15 D-14](https://github.com/paxalpha/alphakolect_web/blob/99830db4ef9b91274c1e60a522a5a7ea70ab35d54/docs/architecture/P9_IMPLEMENTATION_PLAN.md) records the billing exception for cash repayments. Reconcile its general reversal refusal with P11 §34's narrow exception before Slice B. Live payment execution stays off. |
+| `feat/p10-billing` | `11ea6b44863d3761a614d46b445b760f3f45ecf0` | Earlier billing planning line. Use the separate Paystack billing branch below for the newer suspension proposal. |
+| `feat/p10-billing-paystack` | `93538aca7ef3c5420f7c49ba3be07cae895f4c47` | [Rev 9 plan](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md) and [suspension semantics](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/SUSPENSION_SEMANTICS.md). A's S3/S4 operation classifications are approved. B needs the active restriction identity for the §34 exception. C needs the restriction-state lock at category 23. |
+| `codex/p10-wat-calendar` | `65a86ed19ff323e9d6a86eb1d84ad64e3b5c26ce` | [Draft #31 WAT migration](https://github.com/paxalpha/alphakolect_web/tree/65a86ed19ff323e9d6a86eb1d84ad64e3b5c26ce/packages/db/prisma/migrations/20261212000100_wat_calendar). B/C require the migration and passing boundary tests on their base before dependent SQL. Slice A has no dependency on these helpers. |
+| `feat/p12-platform-services` | `05935cffc9e92cdb4ad00fa607807f1552a8e2c2` | [Function manifest](https://github.com/paxalpha/alphakolect_web/blob/05935cffc9e92cdb4ad00fa607807f1552a8e2c2/docs/architecture/P12_FUNCTION_MANIFEST.md). Later slices need agreement on the task catalogue, dispatcher and function signatures for maturity and balance verification. |
+| `feat/p14-validation` | `f9d73c504129f365851cb65b83b4a7f9b6e69276` | [P-25 register](https://github.com/paxalpha/alphakolect_web/blob/f9d73c504129f365851cb65b83b4a7f9b6e69276/docs/validation/PROBLEMS_LOG.md) records 53/50 without a recurrence. The [combined catalogue comparison](https://github.com/paxalpha/alphakolect_web/blob/f9d73c504129f365851cb65b83b4a7f9b6e69276/docs/validation/P25_LOCK_CATALOGUE_EVIDENCE.md) supplies the evidence gaps for E-5. |
+| `feat/p15-infrastructure` | `e16de7672e9ca29a5cd14b68d35ef4df9369b8cb` | [Runtime matrix](https://github.com/paxalpha/alphakolect_web/blob/e16de7672e9ca29a5cd14b68d35ef4df9369b8cb/docs/architecture/P15_ROLE_RUNTIME_MATRIX.md) and [privilege manifest](https://github.com/paxalpha/alphakolect_web/blob/e16de7672e9ca29a5cd14b68d35ef4df9369b8cb/docs/architecture/P15_PRIVILEGE_MANIFEST.md). I1–I7 record the proposed runtime boundary, including the P12 dispatcher and class S8 for maturity. Later slices require review of the matrix and installed grants. |
+| `main` | `bc6d2f96b94083497c33be42c5c5f44946b6b829` | Shared repository baseline and a comparison point for E-6. |
+| `integration/full-app-payments-disabled` | `3bdabfa661bcc9ae6c562efe3aacc3a2c4206182` | [Draft #43](https://github.com/paxalpha/alphakolect_web/pull/43), another comparison point. Its relationship to draft #15 is recorded under E-6. |
+| `feat/p11-loans-investments` | `beac8739a938c3af87ecee4d50194dcbdc13a79b` | Pre-update draft #15 planning head. The historical local E-5 guard run was on `25fcd600597946cf6650931ae4c4e3d056d5a2ce`. |
+| `codex/p9-settlement-reconciliation` | `1669bf4aeb44c7dbf85d4fecb4fa0ca45ae292c3` | Draft #36 carries the Paystack settlement catalogue for the P14 comparison. |
+| `codex/p13-platform-permissions` | `6fb7986e47a1cd9d3b892bd55f44045220359a3d` | Draft #51 carries the platform-grant catalogue blob `f8f23bd2a35e04a02a00060f1c7655e629fb4da1` for the P14 comparison. |
+
+| Source as pinned above | GitHub status at refresh | Applicability to Slice A |
+| --- | --- | --- |
+| `feat/p6-ledger` | [#8](https://github.com/paxalpha/alphakolect_web/pull/8) merged | Accounting context. Shared arithmetic and postings belong to B/C. |
+| `feat/p9-paystack` | [#13](https://github.com/paxalpha/alphakolect_web/pull/13) merged | P14 combined-catalogue context. No payment execution dependency in A. |
+| `feat/p10-billing` | [#12](https://github.com/paxalpha/alphakolect_web/pull/12) open draft | Historical design comparison. |
+| `feat/p10-billing-paystack` | [#14](https://github.com/paxalpha/alphakolect_web/pull/14) open draft | Source for the [approved Slice A classifications](P11_SLICE_A_GATE_EVIDENCE.md#e-4--approved-slice-a-suspension-classification). B/C depend on later restriction contracts. |
+| `codex/p10-wat-calendar` | [#31](https://github.com/paxalpha/alphakolect_web/pull/31) open draft | P14 catalogue comparison. Calendar implementation is a B/C dependency. |
+| `feat/p12-platform-services` | [#16](https://github.com/paxalpha/alphakolect_web/pull/16) open draft | Dispatcher and maturity live in later slices. P14 compares their planned lock interactions. |
+| `feat/p14-validation` | [#18](https://github.com/paxalpha/alphakolect_web/pull/18) open draft | E-5 requires the full P14 evidence and risk disposition. |
+| `feat/p15-infrastructure` | [#19](https://github.com/paxalpha/alphakolect_web/pull/19) open draft | Runtime evidence for the P14 comparison and later slices. |
+| `main` | Current branch ref. The P-25 fix in [#24](https://github.com/paxalpha/alphakolect_web/pull/24) is merged there. | E-6 ancestry comparison. |
+| `integration/full-app-payments-disabled` | [#43](https://github.com/paxalpha/alphakolect_web/pull/43) open draft | E-5 and E-6 catalogue and ancestry comparison. |
+| `feat/p11-loans-investments` | [#15](https://github.com/paxalpha/alphakolect_web/pull/15) open draft | Governs Slice A planning only. |
+| `codex/p9-settlement-reconciliation` | [#36](https://github.com/paxalpha/alphakolect_web/pull/36) open draft | P14 catalogue comparison. A has no settlement dependency. |
+| `codex/p13-platform-permissions` | [#51](https://github.com/paxalpha/alphakolect_web/pull/51) open draft | P14 catalogue comparison. A has no platform-grant editor dependency. |
+
+GitHub's PR #15 record reports `base.ref=main` and `base.sha=cc6d387087a38961da72d3f2edb33f24bc16d32d`. The live ref `refs/heads/main` resolved to `bc6d2f96b94083497c33be42c5c5f44946b6b829`. The reported PR base SHA also matches the observed common ancestor. CI run `49701299358` checked out merge candidate `d6f3d0145ebde973b71d42d717ea066187779092`, whose first parent is the live main SHA above and whose second parent is the pre-update #15 head. These are separate evidence points. See the [Slice A gates](P11_SLICE_A_GATE_EVIDENCE.md) for outstanding approvals.

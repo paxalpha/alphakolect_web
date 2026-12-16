@@ -7,7 +7,7 @@ the signed answers, the later delegated rulings and the decisions still due.
 | | |
 |---|---|
 | Branch / PR | `feat/p11-loans-investments`, draft [PR #15](https://github.com/paxalpha/alphakolect_web/pull/15), base `main` |
-| Base | `main` at `031e4db` (PR #11, the P9 TransactPay build) — **it lacks the P9 Paystack branch and the P10 branches** (§12 pins them) |
+| Base | Historical planning base `031e4db`. The implementation base still needs to be named under §31.3 E-6. See the [current dependency pins](P11_DEPENDENCY_PINS.md) for the observed heads. |
 | CI evidence at brief time | PR #15 head `63a8b79`: CI run `46095560870` success (format, lint, typecheck, test, build; API contract; gitleaks). The earlier head `96181e6` had failed the secret scan, fixed by `63a8b79` (the two reviewed P9 fingerprints) |
 | Inputs | `BUSINESS_RULES.md` §3, 4.4–4.5, 7, 8, 9.1, 11; `RESTRUCTURING_MAP.md` P11 row, §7.2 and the P8 row; `TARGET_ARCHITECTURE.md` §7 (ledger), §8 (wallets), §10 (loans), §12 (OPEN-9), module list; `P6_IMPLEMENTATION_PLAN.md` (§3, §4 templates, §7); `P8_IMPLEMENTATION_PLAN.md` (§1 not-in-P8, §6, P8-7 to P8-12); `P6_OWNER_ACCOUNTS_AND_MAPPINGS.md` (Q3); `P8_OWNER_SAVINGS.md` (Q8); `CURRENT_SYSTEM_INVENTORY.md` §1.10, §1.11, flows F6, F10–F12, gaps G6–G9; `legacy/current-system/backend` loan, repayment and investment controllers and migrations; the P9 plan (P9-22, payout dependency record) on `feat/p9-paystack` and the P10 plan on `feat/p10-billing-paystack` |
 | Exit (RESTRUCTURING_MAP P11 row) | BR-8.1–8.3 tests; OPEN-9 decisions applied |
@@ -599,6 +599,8 @@ needs the owner's answers last, so a late answer delays only that step.
 A step that finds the plan wrong **stops and amends the plan first** (revision log), as P6 and P8 did.
 
 ## 12. Dependencies and the exact upstream commits they rest on
+
+Use the [current dependency pins](P11_DEPENDENCY_PINS.md) for branch heads and applicability by slice. The entries below preserve the original planning references.
 
 P11's branch is cut from `main` and **does not contain the P9 Paystack branch or any P10 branch**. Every assumption about
 them is pinned to an exact commit, read on **2026-11-28**; if a pin moves, the assumption is re-read before any step that
@@ -1983,7 +1985,9 @@ Slice A restates §25.2 items 1 to 3 and **removes the approval decision from it
 **The charge leg** is added to slice B only when the six questions of §31.1 are all answered yes. **Slice C — investments** needs A, B's E-7 and E-8, P12's `task_catalog` rows and
 dispatcher, P15's matrix approved, and P10's restriction state row (category 23) on the base.
 
-### 31.4 Pins refreshed (`git log -1 --format=%H -- <path>`, read 2026-12-04; all absent from this branch)
+### 31.4 Historical pins (4 December 2026)
+
+The [current dependency pins](P11_DEPENDENCY_PINS.md) supersede this snapshot for review.
 
 | Path | Branch @ tip | Last-change commit |
 |---|---|---|

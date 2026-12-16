@@ -3563,6 +3563,162 @@
         }
       }
     },
+    "/v1/platform/staff/permission-catalogue": {
+      "get": {
+        "operationId": "listPlatformStaffPermissionCatalogue",
+        "summary": "Active platform grants selectable in the staff editor (super administrator only; the read is audited)",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.staff.manage",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Selectable grants by identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformStaffPermissionCatalogue"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — only a platform super admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/staff/{platformMembershipId}/permissions/editor": {
+      "put": {
+        "operationId": "editPlatformStaffPermissions",
+        "summary": "Replace selectable grants against the full expected set and preserve grants outside the catalogue",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.staff.manage",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platformMembershipId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditPlatformStaffPermissionsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated staff member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformStaffMember"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR — a submitted grant cannot be selected or the request has duplicates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — only a platform super admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — not a platform staff member (the super admin included)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STALE_PERMISSIONS — the expected set changed; INVALID_LIFECYCLE_TRANSITION — the member is deactivated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/platform/staff/{platformMembershipId}/deactivate": {
       "post": {
         "operationId": "deactivatePlatformStaff",
@@ -10091,6 +10247,33 @@
         ],
         "description": "A label only: it grants nothing (D4)"
       },
+      "EditPlatformStaffPermissionsRequest": {
+        "type": "object",
+        "properties": {
+          "permissions": {
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "expectedPermissions": {
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        },
+        "required": [
+          "permissions",
+          "expectedPermissions"
+        ]
+      },
       "SetPlatformStaffPermissionsRequest": {
         "type": "object",
         "properties": {
@@ -11666,6 +11849,34 @@
         ],
         "additionalProperties": false,
         "description": "A member of the AlphaKolect platform team"
+      },
+      "PlatformStaffPermissionCatalogue": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "identifier": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "identifier",
+                "description"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
       },
       "MerchantAuditEventList": {
         "type": "object",

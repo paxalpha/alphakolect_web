@@ -147,6 +147,47 @@ export const setPlatformStaffPermissions = defineEndpoint({
   },
 });
 
+export const PlatformStaffPermissionCatalogue = z
+  .object({ items: z.array(z.object({ identifier: z.string(), description: z.string() })) })
+  .meta({ id: 'PlatformStaffPermissionCatalogue' });
+
+export const EditPlatformStaffPermissionsRequest = SetPlatformStaffPermissionsRequest.safeExtend({
+  expectedPermissions: SetPlatformStaffPermissionsRequest.shape.permissions,
+}).meta({ id: 'EditPlatformStaffPermissionsRequest' });
+export type EditPlatformStaffPermissionsRequest = z.infer<typeof EditPlatformStaffPermissionsRequest>;
+
+export const listPlatformStaffPermissionCatalogue = defineEndpoint({
+  id: 'listPlatformStaffPermissionCatalogue',
+  method: 'get',
+  path: '/v1/platform/staff/permission-catalogue',
+  authorization: staffManage,
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Active platform grants selectable in the staff editor (super administrator only; the read is audited)',
+  responses: {
+    200: { description: 'Selectable grants by identifier', schema: PlatformStaffPermissionCatalogue },
+    ...forbidden,
+  },
+});
+
+export const editPlatformStaffPermissions = defineEndpoint({
+  id: 'editPlatformStaffPermissions',
+  method: 'put',
+  path: '/v1/platform/staff/{platformMembershipId}/permissions/editor',
+  authorization: staffManage,
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Replace selectable grants against the full expected set and preserve grants outside the catalogue',
+  request: { params: StaffParams, body: EditPlatformStaffPermissionsRequest },
+  responses: {
+    200: { description: 'The updated staff member', schema: PlatformStaffMember },
+    400: error('VALIDATION_ERROR — a submitted grant cannot be selected or the request has duplicates'),
+    ...forbidden,
+    ...notStaff,
+    409: error('STALE_PERMISSIONS — the expected set changed; INVALID_LIFECYCLE_TRANSITION — the member is deactivated'),
+  },
+});
+
 // ── the businesses and their members (sensitive reads, #35 and #36) ──
 
 export const PlatformMerchant = z

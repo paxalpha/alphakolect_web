@@ -7,7 +7,7 @@
 | E-1 · Independent review | Draft [PR #15](https://github.com/paxalpha/alphakolect_web/pull/15) held the pre-update planning head `beac8739a938c3af87ecee4d50194dcbdc13a79b`. Its checks passed; independent plan acceptance and disposition of findings are outstanding. | Record the independent verdict and disposition of findings for the exact reconciled plan. |
 | E-2 · Project lead authorization | The current instruction authorizes plan reconciliation and explicitly keeps Slice A blocked. | Explicit authorization to start Slice A after the gate evidence has been reviewed. |
 | E-3 · Owner review of catalogue wording | **Satisfied for the Slice A design.** The owner approved all four descriptions below and chose `merchant.loans.reject` for rejection only. Signed [Q14](../business/P11_OWNER_LOANS_INVESTMENTS.md#q14-the-permissions) supplies the staff grant model. | Decision recorded below. The implementation must verify each permission independently after authorization. |
-| E-4 · P10 suspension classification | The [pinned P10 suspension proposal](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/SUSPENSION_SEMANTICS.md) defines S3 and S4, with both refused during billing restriction. The operation matrix below applies those definitions to the §7.1 and §31.3 scope. | P10 approval of the classification and refusal behavior for each operation before adding policy metadata. |
+| E-4 · P10 suspension classification | **Satisfied for the Slice A design.** The eight classifications below are approved under the [pinned P10 suspension semantics](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/SUSPENSION_SEMANTICS.md). S3 and S4 are both refused during billing restriction. | Decision recorded below. Enforcement and refusal behavior require executable verification after implementation is authorized. |
 | E-5a · Category 20 design and P-25 | The project lead approved the two-stage sequence. The [P14 register](https://github.com/paxalpha/alphakolect_web/blob/6225a7dc6ad10b2c97af049995637f5c74483c09/docs/validation/PROBLEMS_LOG.md) records 53/50 qualifying attempts without a recurrence. The accepted [local rehearsal](https://github.com/paxalpha/alphakolect_web/blob/6225a7dc6ad10b2c97af049995637f5c74483c09/docs/validation/P25_LOCK_CATALOGUE_EVIDENCE.md#combined-local-rehearsal) covers WAT, settlement and platform grants. P-25 remains open. | Independently approve the category 20 design against the approved-base catalogue and independently review P-25. Record closure or explicit risk acceptance from the responsible owner before implementation. |
 | E-6 · Named implementation base | The ancestry and migration comparison covers `main` and the full-app candidate. The exact base and rollback plan lack approval. | Record the project-lead-approved SHA, ancestry proof, migration order and rollback approach. Require clean install, upgrade and rollback or recovery evidence on the approved candidate. |
 
@@ -28,9 +28,9 @@ Documentation checks on pre-update head `beac8739a938c3af87ecee4d50194dcbdc13a79
 
 The owner approved these four descriptions for Slice A and selected the rejection-specific identifier. `merchant.loans.reject` authorizes only rejection of an application in the customer's permitted branch, with a required reason. Loan approval that fixes terms belongs to Slice B under its own proposed authority. The E-3 approval covers the permission design.
 
-## E-4 · Proposed suspension classification
+## E-4 · Approved Slice A suspension classification
 
-All paths below are relative to `/v1/merchant`. The permission and resource scope apply independently of the billing restriction.
+The eight Slice A classifications and their billing-restriction refusal behavior are approved. All paths below are relative to `/v1/merchant`. The permission and resource scope apply independently of the billing restriction. Approval covers the policy for these operations only.
 
 | Operation | Permission | Scope | P10 class |
 | --- | --- | --- | --- |
@@ -60,7 +60,7 @@ The authorized implementation must exercise both normal and restricted behavior 
 
 | Operation | Proposed waits after the authority prefix | Contention and re-check |
 |---|---|---|
-| List products, list applications, read application | No waiting row locks | Validate the merchant session and read permission. Apply the customer's branch scope within the application query. The proposed S3 policy still needs P10 approval. |
+| List products, list applications, read application | No waiting row locks | Validate the merchant session and read permission. Apply the customer's branch scope within the application query and enforce the approved S3 refusal during billing restriction. |
 | Create product | `+20` on the active merchant/name key | Concurrent use of the same active name resolves at the unique index. |
 | Rename or archive product | Product `20:NKU` | Re-check the product under its row lock. Rename may also wait on the target active-name key. Archive competes with the product share lock held by new applications. |
 | Create application | Claim `12:NKU`, customer `16:S`, product `20:S`, then `+20` | Re-check customer eligibility, scope, product status and requested bounds. Same-key retries reuse the original result under the existing claim protocol. The one-pending-per-customer index arbitrates different keys. |
@@ -68,7 +68,7 @@ The authorized implementation must exercise both normal and restricted behavior 
 
 The proposed category 12 path follows the [existing idempotency contract](https://github.com/paxalpha/alphakolect_web/blob/bc6d2f96b94083497c33be42c5c5f44946b6b829/packages/db/prisma/migrations/20261023000200_ledger_posting/migration.sql). Claim creation and release use their own transactions. Inside the write, re-check the fingerprint and current permission, complete the held claim atomically with application creation and its audit event, and apply the same authorization and scope to a replay. Test the lost-response and concurrent-duplicate cases under E-5b.
 
-The reviewer should confirm the active-name key wait for rename, including its interaction with concurrent create and archive. A held product row alone does not establish that a unique-index wait is safe. Require an explicit contention model and two-connection evidence. Also verify P5 L2 for composite FKs, including that parent key changes or deletes cannot introduce unplanned waits. The S3/S4 restriction behavior and any additional restriction-state waits remain subject to E-4. Bring any required change to the proposed footprint back for review.
+The reviewer should confirm the active-name key wait for rename, including its interaction with concurrent create and archive. A held product row alone does not establish that a unique-index wait is safe. Require an explicit contention model and two-connection evidence. Also verify P5 L2 for composite FKs, including that parent key changes or deletes cannot introduce unplanned waits. Verify any restriction-state waits against the approved base under E-5 and bring any required footprint change back for review.
 
 #### Grants and accounting boundaries
 

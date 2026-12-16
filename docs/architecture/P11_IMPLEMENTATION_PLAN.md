@@ -1972,7 +1972,7 @@ Slice A restates §25.2 items 1 to 3 and **removes the approval decision from it
 | E-1 | The reviewer's verdict approving this plan | Exact reconciled plan awaits approval |
 | E-2 | The project lead's authorization to implement | Reconciliation authorized. Slice A implementation remains blocked |
 | E-3 | Owner review of the four Slice A permission identifiers and catalogue descriptions | Satisfied for the design. The owner approved the four descriptions, including `merchant.loans.reject` for rejection only |
-| E-4 | P10's suspension classification approved for each operation (S3 or S4, D-05) | Eight operations classified in the proposal. P10 approval pending |
+| E-4 | P10's suspension classification approved for each operation (S3 or S4, D-05) | Satisfied for the Slice A design. [Three S3 reads and five S4 writes](P11_SLICE_A_GATE_EVIDENCE.md#e-4--approved-slice-a-suspension-classification) are approved, with both classes refused during billing restriction |
 | E-5a | Independently approve the category 20 design and its accounting boundaries against the approved base, and independently review P-25 with closure or explicit owner risk acceptance recorded | The two-stage sequence is approved. Design approval, approved-base catalogue evidence and P-25 disposition remain open |
 | E-6 | The branch built from the base the parent names, with ancestry proof and an approved migration and rollback sequence | Ancestry compared. Approved base and base-specific migration and rollback evidence pending |
 

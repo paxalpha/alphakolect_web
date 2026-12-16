@@ -118,6 +118,17 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['A1:S+NKU', '9:W', '+9'],
     writes: ['identity.platform_membership_grants', 'audit.audit_events'],
   },
+  'identity.edit_platform_grants': {
+    class: 'operation',
+    planned: ['A1:S+NKU', '9:W', '+9'],
+    writes: ['identity.platform_membership_grants', 'audit.audit_events'],
+  },
+  'identity.read_platform_grant_catalogue': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'identity.editable_platform_permissions': { class: 'reader' },
   // sensitive reads (P5.7, §7.2 rows #35 and #36): the actor's platform membership (S) — the authority lock — then the
   // read event, then the rows (one SELECT, no row locks)
   'tenancy.platform_list_merchants': {
@@ -1016,6 +1027,7 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
  * one of these functions).
  */
 export const SENSITIVE_READS: Readonly<Record<string, string>> = {
+  'platform.grant_catalogue_read/success': 'identity.read_platform_grant_catalogue',
   'platform.merchant_list_read/success': 'tenancy.platform_list_merchants',
   'platform.merchant_members_read/success': 'tenancy.platform_list_merchant_members',
   'merchant.audit_read/success': 'audit.read_merchant_events',
@@ -1076,6 +1088,7 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "identity.create_platform_staff: p_role not in ('support', 'verification', 'finance')",
   "identity.set_platform_staff_status: v_target.role = 'super_admin'",
   "identity.set_platform_grants: v_target.role = 'super_admin'",
+  "identity.edit_platform_grants: v_target.role = 'super_admin'",
   "identity.list_platform_staff: pm.role <> 'super_admin'",
   // the platform's record (#34, P5.8): the address and device shown to the super admin only (D9, F3) — after
   // tenancy.assert_authority has granted platform.audit.read

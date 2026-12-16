@@ -1,6 +1,10 @@
 # P13 implementation plan — frontend
 
-**Status: revision 9, draft for independent review (2026-12-15).** PR #17 tracks the plan. The [P13 completion and port register](P13_PORT_LEDGER.md) tracks module status, legacy dispositions, exact-head evidence and outstanding acceptance. P13 is open and combined acceptance is outstanding.
+**Status: revision 10, draft for independent review (2026-12-16).** PR #17 tracks the plan. The [P13 completion and port register](P13_PORT_LEDGER.md) tracks module status, legacy dispositions, exact-head evidence and outstanding acceptance. P13 is open and combined acceptance is outstanding.
+
+## Platform scope update (revision 10, 2026-12-16)
+
+The independent reviewer accepted the tenant administration and audit scope in #49 and the staff lifecycle scope in #50. The user authorized the [platform permission catalogue and editor](P13_PLATFORM_PERMISSION_EDITOR_DIRECTIVE.md) for draft #51. The register records the separately reviewed heads and exact checks. Remaining platform work includes ownership transfer after approval of a tenant-role lookup, account-security acceptance and combined validation. P11 Slice A remains gated, all drafts remain unmerged, and real-money execution remains disabled.
 
 ## Modular implementation and validation (revision 9, 2026-12-15)
 

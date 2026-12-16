@@ -1,5 +1,6 @@
 import type {
   CreatePlatformStaffRequest,
+  EditPlatformStaffPermissionsRequest,
   PageQuery,
   PlatformMemberList,
   PlatformMerchantList,
@@ -27,6 +28,24 @@ export function platformStaffHandlers({ staff }: { staff: PlatformStaffService }
     // The validator replaced req.query with the contract's parsed values (limit coerced, its default applied).
     const body: PlatformStaffList = await staff.list(req.auth!, req.query as unknown as PageQuery);
     res.json(body);
+  };
+
+  const listPlatformStaffPermissionCatalogue: RequestHandler = async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(await staff.permissionCatalogue(req.auth!, contextOf(req)));
+  };
+
+  const editPlatformStaffPermissions: RequestHandler = async (req, res) => {
+    const { permissions, expectedPermissions } = req.body as EditPlatformStaffPermissionsRequest;
+    res.json(
+      await staff.setPermissions(
+        req.auth!,
+        String(req.params.platformMembershipId),
+        permissions,
+        contextOf(req),
+        expectedPermissions,
+      ),
+    );
   };
 
   const createPlatformStaff: RequestHandler = async (req, res) => {
@@ -75,6 +94,8 @@ export function platformStaffHandlers({ staff }: { staff: PlatformStaffService }
     deactivatePlatformStaff,
     reactivatePlatformStaff,
     setPlatformStaffPermissions,
+    listPlatformStaffPermissionCatalogue,
+    editPlatformStaffPermissions,
   };
 }
 

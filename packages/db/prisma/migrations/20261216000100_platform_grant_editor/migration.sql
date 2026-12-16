@@ -1,3 +1,16 @@
+UPDATE identity.permission_catalog c SET description = wording.description
+  FROM (VALUES
+    ('platform.merchants.read', 'View the businesses on AlphaKolect and their members.'),
+    ('platform.audit.read', 'Read platform audit history, including recorded access refusals.')
+  ) AS wording(identifier, description)
+ WHERE c.identifier = wording.identifier;
+
+ALTER TABLE identity.permission_catalog
+  ADD CONSTRAINT permission_catalog_platform_editor_described
+    CHECK (scope <> 'platform' OR NOT grantable OR status <> 'active'
+      OR identifier ~ '(^|\.)(payments?|wallets?|providers?|payouts?)(\.|$)'
+      OR (description IS NOT NULL AND char_length(description) BETWEEN 1 AND 200));
+
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('platform.grant_catalogue_read', 'success', 'sensitive_read', NULL, '{}'),
   ('platform.grant_catalogue_read', 'denied', 'best_effort', NULL, '{"reason":{"type":"string","max":64}}'),

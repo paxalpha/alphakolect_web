@@ -392,3 +392,13 @@ The [PR #31 lock inventory](https://github.com/paxalpha/alphakolect_web/blob/65a
 | [`49178007714`](https://github.com/paxalpha/alphakolect_web/actions/runs/49178007714/job/151283941123) | `dd2e4b7` · #36 | API typecheck failed before API tests |
 | [`49178237536`](https://github.com/paxalpha/alphakolect_web/actions/runs/49178237536/job/151284664348) | `55105d1` · #36 | Database merchant-scope lock inventory assertions failed before API tests |
 | [`49178457778`](https://github.com/paxalpha/alphakolect_web/actions/runs/49178457778/job/151285371617) | `ea0be41` · #36 | Job cancelled |
+
+### P-25 observation update for PR #15 (16 December 2026, WAT)
+
+**Registered count: 16 of 50 qualifying attempts without a P-25 recurrence. P-25 remains open.** This update reconciles PR #15 at `beac873`. Other CI runs since the previous snapshot remain outside this reconciliation.
+
+| # | Created (UTC) | CI run | PR head | Tested merge commit | Source | Lock catalogue | API transaction classes and CI outcome |
+|---|---|---|---|---|---|---|---|
+| 16 | 2026-12-16 02:24 | [`49701299358`](https://github.com/paxalpha/alphakolect_web/actions/runs/49701299358/job/153099042836) | `beac8739a938c3af87ecee4d50194dcbdc13a79b` | `d6f3d0145ebde973b71d42d717ea066187779092` | #15 · P11 plan reconciliation | Original | 16/16 · CI passed |
+
+The first attempt checked out merge tree `ae794bdab920ea231363d7ac3d330aa031452da3` with base `bc6d2f96b94083497c33be42c5c5f44946b6b829`. The tree includes the isolation fix and uses the baseline lock-catalogue blob `41304c583003262e9eadf41e62bb7fda1dc64ac2`, with neither WAT nor the later Paystack settlement entries. The lock-order suite passed 41/41 and the concurrent-DDL regression suite passed 2/2. The completed job reached the API transaction-class suite, so this run counts once under the existing rule.

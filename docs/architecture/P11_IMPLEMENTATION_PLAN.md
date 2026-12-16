@@ -1970,10 +1970,10 @@ Slice A restates §25.2 items 1 to 3 and **removes the approval decision from it
 |---|---|---|
 | E-1 | The reviewer's verdict approving this plan | Exact reconciled plan awaits approval |
 | E-2 | The project lead's authorization to implement | Reconciliation authorized. Slice A implementation remains blocked |
-| E-3 | The owner's sight of the four permissions' catalogue wording (the names were accepted in Q14) | Four descriptions drafted and owner sight pending |
+| E-3 | Owner review of the four permissions' catalogue descriptions (the names were accepted in Q14) | Four descriptions drafted. The owner's decisions remain pending |
 | E-4 | P10's suspension classification approved for each operation (S3 or S4, D-05) | Eight operations classified in the proposal. P10 approval pending |
-| E-5 | Lock category 20 confirmed by the guard against the branch tips, and P-25 resolved or its risk accepted by its owner | Baseline guard 41/41. No executable category 20 coverage. P-25 open at 15/50 |
-| E-6 | The branch built from the base the parent names (the integration plan), `main` or otherwise | Ancestry and migration order compared. Parent-designated base pending |
+| E-5 | Category 20 and its accounting treatment verified on the combined catalogue, and P-25 independently reviewed with closure or explicit owner risk acceptance recorded | 53/50 without recurrence. Combined catalogue, category 20 verification and P-25 disposition remain open |
+| E-6 | The branch built from the base the parent names, with ancestry proof and an approved migration and rollback sequence | Ancestry compared. Approved base and base-specific migration and rollback evidence pending |
 
 **Slice B — approval, schedule, disbursement without a charge, repayments, reversals, default, loan reads.** All of A's conditions, and:
 

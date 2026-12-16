@@ -1,6 +1,6 @@
 # P13 lane: Frontend
 
-**Opened:** 29 November 2026. **Branch:** `feat/p13-frontend`, from `main`. **Pull request:** a draft, based on `main`, so it shows only this phase's work. **Status:** not started; the plan comes first and goes to the independent reviewer before any code.
+**Opened:** 29 November 2026. **Branch:** `feat/p13-frontend`, from `main`. **Pull request:** draft #17 tracks the plan and evidence. **Status:** implementation is in progress through reviewed draft PRs. Combined acceptance remains outstanding. See the [P13 completion and port register](../P13_PORT_LEDGER.md).
 
 **The scope, from the restructuring map:** Port the existing interface, the generated API hooks and middleware, and the complete user journeys.
 

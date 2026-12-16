@@ -1,0 +1,64 @@
+# D0 · Shared billing-restriction enforcement
+
+**Status: proposed for P10, P4 and P5 owner review.** D0 settles the interface and ownership before coding. The proposed signatures, grants, migration sequence and implementation base require written approval. A later implementation requires independent review and explicit project-lead authorization. P-25 remains open at 53/50 qualifying attempts. Slice A and P14 WP-5/WP-6 remain blocked. Real-money execution stays disabled.
+
+## Exact base candidate
+
+Start the future dependency PR from [`main` at `bc6d2f96b94083497c33be42c5c5f44946b6b829`](https://github.com/paxalpha/alphakolect_web/commit/bc6d2f96b94083497c33be42c5c5f44946b6b829), subject to project-lead approval. Its Git tree is `c2f4e81de55aff73662537062b8cb173c0d77292` and its 60-migration tree is `b7ff5dca704e7ab90a11a598bcc2cba2f4375253`, ending at `20261207000100_second_factor_reset`. It includes the merged P-25 isolation fix, `identity.session_authority`, `tenancy.assert_authority` and the existing lock plan and analysis blobs `41304c583003262e9eadf41e62bb7fda1dc64ac2` and `f7b916f2f2e289cb97b22eece0cedcccb602de69`. The restriction tables, writers and evaluator are absent from its executable sources.
+
+The design inputs are [P10 #14 at `93538aca7ef3c5420f7c49ba3be07cae895f4c47`](https://github.com/paxalpha/alphakolect_web/tree/93538aca7ef3c5420f7c49ba3be07cae895f4c47), P4 tenancy at `a219a1ef380ad52bc4c791be510b3b032c67d298`, and P5 authorization and audit at `e88720ec33f24a9fcd227bbc12483babb72dd874`. The existing [P11 E-6 record](https://github.com/paxalpha/alphakolect_web/blob/bd952035f2bd9386f61c1573c58926483ce33942/docs/architecture/P11_SLICE_A_GATE_EVIDENCE.md#p10p4p5-s3s4-enforcement-dependency) describes the downstream requirement. The dependency starts from the selected foundation plus a reviewed forward migration sequence. The planning branches supply design evidence. The exact successor for P11 will be determined after the dependency is accepted and authorized to land.
+
+## Ownership and state
+
+| Owner | Proposed accountability |
+| --- | --- |
+| P10 billing | Own which billing causes and operation categories restrict a merchant, which trusted billing transition issues or lifts a restriction, and the billing-specific HTTP response. Use synthetic events for the dependency rehearsal. |
+| P4 tenancy, with the merchant-signup owner | Own `tenancy.restrictions`, the one-row-per-merchant `tenancy.restriction_state`, category 23, lifecycle writers and the backfill and signup invariant. Preserve the existing tenant lifecycle and sessions. |
+| P5 authority and audit | Own the permission category, read/write admission, refusal precedence, runtime grants, audit catalogue and lock enforcement. Verify parity among the API, registry and protected database calls. |
+| P11 | Consume the accepted contract for the eight E-4 operations after E-6 and all other entry gates close. |
+
+`tenancy.restrictions` records the restriction ID, merchant, type, issuing authority, blocked scope, effective and lifecycle timestamps, transition references and audit IDs. Billing restrictions remain active until explicitly lifted. The design reserves expiry for separately approved types. The billing path preserves records and decisions for other restriction types. `tenancy.restriction_state` has a merchant primary key, a monotonic `version` and a summary of blocked categories across active restrictions. Backfill it for existing merchants and create it in the merchant-creation transaction before enforcement becomes available. Tenancy state drives authorization. A billing lifecycle flag records cause and moves in the same transaction when a billing transition supplies one.
+
+## Proposed interfaces
+
+The following SQL signatures are review proposals. The evaluator serves both admission paths. The operation's permission and classification come from server-owned catalogue data. Protected functions bind a known operation and permission. Request inputs cannot select a category, merchant or issuing authority to broaden access.
+
+| Function | Proposed contract |
+| --- | --- |
+| `tenancy.apply_restriction(p_merchant_id uuid, p_source_ref uuid, p_expected_version bigint)` | Return an outcome, restriction ID and resulting version. The initial path is billing-only. Its owning definer derives the merchant, authority and scope from an approved billing transition. Apply at most one active billing restriction per merchant. |
+| `tenancy.lift_restriction(p_merchant_id uuid, p_restriction_id uuid, p_source_ref uuid, p_expected_version bigint)` | Return the same fields. Lift only the named billing restriction for the same merchant and authority. A stale request cannot lift a later restriction. |
+| `tenancy.is_category_blocked(p_merchant_id uuid, p_category text) RETURNS boolean` | A stable internal evaluator that reads the summary without a row lock. Resolve recognized categories against the authoritative state. An unknown category or missing state yields a denial. An unclassified operation is refused during restriction. |
+| `tenancy.assert_authority(p_session_id uuid, p_permission text) RETURNS text` | Keep the existing signature and authority rechecks. For catalogued permissions, preserve outcome precedence `unauthenticated`, `forbidden`, `restricted`, then `ok`. Resolve the category from the permission catalogue and apply the evaluator before returning `ok`. S4 entry points refuse every non-`ok` outcome before the first protected mutation. |
+| `tenancy.check_read_authority(p_session_id uuid, p_permission text) RETURNS text` | Proposed S3 companion. Use lock-free session authority and the same evaluator, with the same outcome precedence. Protected readers evaluate authorization and read tenant- and branch-scoped data within a single statement snapshot. The route wrapper translates a refused outcome and returns no protected rows. |
+
+Scope source references to merchant, issuing authority and action. Under the state lock, replay an already committed identical transition before comparing the expected version. A conflicting reuse, stale version or duplicate active restriction produces no new transition. Commit the restriction record, updated summary, issuing lifecycle fact where applicable, and success audit event together. A failed audit write aborts the state change. P10/P4 must confirm the source reference, expected-version and outcome contracts before implementation.
+
+### Registry, refusals and grants
+
+- Match each protected registry operation’s classification to the bound permission. Before enabling enforcement, inventory affected readers and writers, backfill their reviewed classifications and prove parity. Reject an unknown or mismatched operation at registration or admission. A new category needs explicit review before it can be available during restriction.
+- Preserve existing session and permission refusals. For an otherwise authorized merchant owner or staff member, propose translating a database billing restriction to the planned `402 SUBSCRIPTION_SUSPENDED` outcome with no protected resource data. P10/P5 must agree the exact response schema and whether the restricted-only foundation ships a minimal envelope. Any amount-owed or wallet details remain gated on their approved P10 reads. Preserve tenant and branch scope and current refusal behavior for other audiences. Billing exceptions apply only to billing restrictions.
+- Own internal helpers through the migrator's definer context, pin the search path, qualify references and revoke public execution. App, worker, operator and readonly roles get no direct restriction table access or direct execute on lifecycle writers, the evaluator or internal admission routines. Grant app execute only to reviewed session-bound resource entry points. Inventory the allowed definer callers of apply/lift. Migrator ownership alone cannot distinguish two same-owner callers, so the caller inventory and direct-call denial tests are required review evidence. A synthetic issuer runs only in the isolated test harness.
+
+## Lock order and timing
+
+1. The issuing definer entry point takes the existing authority and merchant locks at their established category positions. If a later approved billing caller also holds billing-domain rows, acquire them at category 19. Acquire the merchant's `tenancy.restriction_state` row at category 23 with `FOR NO KEY UPDATE` before changing any restriction state. Within one category, use the established sorted, deduplicated acquisition rule. Nested writers reassert already-held locks with `NOWAIT` and take no new waiting locks. Record any contested index insert in the guard footprint. The prerequisite adds no financial posting or outbox caller.
+2. S4 keeps its existing authority and resource lock order. The restriction read inside `assert_authority` takes no category 23 row lock. The protected function checks after acquiring its footprint and before writing. An operation admitted before the restriction commits may complete. A check after the commit must refuse. Run both cases with two connections at the supported `READ COMMITTED` isolation level.
+3. S3 uses one protected read statement and a lock-free decision in the same snapshot. Establish the snapshot before or after restriction commit in separate two-connection cases and verify the expected admission or refusal. Show that holding the category 23 writer lock does not block this read on that row. A later operation checks again. The stronger S5 permit-point lock is outside this prerequisite.
+
+## Landing order and acceptance
+
+1. Obtain P10/P4/P5 approval of the interface, owner-bound writers, registry inventory, lock model and migration ownership. The project lead names the exact base and separately authorizes the dependency implementation. Keep its implementation PR separate from P11.
+2. Apply existing migrations, then add tenant-owned tables, RLS and deny-by-default privileges, backfill state, and enforce the merchant-creation invariant. Add the lifecycle and audit catalogue and guarded issuer path after their state dependencies. Apply permission-category data and shared evaluation before enabling the protected read/write paths and matching registry metadata. Use an ordered, reviewed cutover so restriction activation cannot precede coverage of affected operations.
+3. On the exact dependency PR head, prove apply/lift isolation, idempotency and audit rollback; all authority outcomes and unknown-operation refusal; direct app-role function refusal under active restriction; API/database/registry parity; the S3/S4 timing cases; and app, worker, operator and public grant denial. Verify unchanged ledger balances and journals, the combined lock catalogue and CI, Chromium E2E and Operations. Separately record fresh install, seeded upgrade, interrupted migration and restore, and application rollback preserving committed restriction and audit records. Record database version, tested commit and tree, migrations and catalogue hashes, and workflow outcomes.
+4. Keep the dependency PR draft and unmerged pending independent acceptance and separate landing authorization. After landing, re-pin P11 to the verified successor, recheck ancestry, migration order, combined catalogue and recovery, then return to P11's open gates. This work includes no P11 routes, charges, provider operations, wallets, transfers, payouts, production migration or deployment.
+
+## D0 decisions to record
+
+| Decision owner | Written approval needed |
+| --- | --- |
+| P10 and P4 | Confirm transition cause, fixed issuer, scope, version and replay semantics, writer signatures and transaction ownership. |
+| P4 and P5 | Agree S3 entry point, S4 authority integration, unmanaged and unclassified refusal behavior, read snapshot and lock semantics, and the installed grant and caller boundary. |
+| P10 and P5 | Approve the protected-operation inventory, deterministic API response and catalogue/registry activation checks. |
+| Project lead and independent reviewer | Confirm migration ownership, approve the exact candidate and dependency order, and record implementation authorization separately. |
+
+Design sources are the [P10 compatibility analysis](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/P10_RESTRICTION_COMPATIBILITY.md), [P10 suspension semantics](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/SUSPENSION_SEMANTICS.md), and [P10 rev 9](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md). The existing lock shapes follow the [P5 authority migration](https://github.com/paxalpha/alphakolect_web/blob/bc6d2f96b94083497c33be42c5c5f44946b6b829/packages/db/prisma/migrations/20261013000600_assert_authority/migration.sql).

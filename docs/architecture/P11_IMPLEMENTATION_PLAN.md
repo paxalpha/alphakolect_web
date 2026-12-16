@@ -1972,8 +1972,10 @@ Slice A restates §25.2 items 1 to 3 and **removes the approval decision from it
 | E-2 | The project lead's authorization to implement | Reconciliation authorized. Slice A implementation remains blocked |
 | E-3 | Owner review of the four permissions' catalogue descriptions (the names were accepted in Q14) | Four descriptions drafted. The owner's decisions remain pending |
 | E-4 | P10's suspension classification approved for each operation (S3 or S4, D-05) | Eight operations classified in the proposal. P10 approval pending |
-| E-5 | Category 20 and its accounting treatment verified on the combined catalogue, and P-25 independently reviewed with closure or explicit owner risk acceptance recorded | 53/50 without recurrence. Combined catalogue, category 20 verification and P-25 disposition remain open |
+| E-5a | Independently approve the category 20 design and its accounting boundaries against the approved base, and independently review P-25 with closure or explicit owner risk acceptance recorded | The two-stage sequence is approved. Design approval, approved-base catalogue evidence and P-25 disposition remain open |
 | E-6 | The branch built from the base the parent names, with ancestry proof and an approved migration and rollback sequence | Ancestry compared. Approved base and base-specific migration and rollback evidence pending |
+
+**E-5b is required for Slice A acceptance after implementation.** On the exact implementation PR head, verify the installed category 20 entries, loan product and application functions, runtime grants, public-execution denial, approved lock footprints and accounting boundaries. Record the combined lock-order guard, API transaction-class and focused regression results. The [gate evidence](P11_SLICE_A_GATE_EVIDENCE.md#e-5--category-20-design-and-executable-verification) defines the two stages. This sequencing decision leaves Slice A blocked and grants no implementation or release authority.
 
 **Slice B — approval, schedule, disbursement without a charge, repayments, reversals, default, loan reads.** All of A's conditions, and:
 

@@ -87,13 +87,20 @@ describe('the merchant permission descriptions (O13)', () => {
     } finally {
       await owner.query('ROLLBACK');
     }
-    // P9: the first platform ones, approved by the owner as written (docs/business/P9_OWNER_PAYMENTS.md Q8); the
-    // Platform Live wallet's is asked in docs/business/P9_OWNER_PLATFORM_WALLET_PERMISSION.md.
+    // Platform wording covers the staff editor's selectable grants and P9's existing permission descriptions.
     const { rows } = await owner.query(
       `SELECT identifier, description FROM identity.permission_catalog
         WHERE scope = 'platform' AND description IS NOT NULL ORDER BY identifier`,
     );
     expect(rows).toEqual([
+      {
+        identifier: 'platform.audit.read',
+        description: 'Read platform audit history, including recorded access refusals.',
+      },
+      {
+        identifier: 'platform.merchants.read',
+        description: 'View the businesses on AlphaKolect and their members.',
+      },
       {
         identifier: 'platform.payments.read',
         description: 'See the Live wallets, payments and reconciliation results of every business.',

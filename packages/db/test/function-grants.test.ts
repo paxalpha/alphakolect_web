@@ -277,8 +277,8 @@ const EXPECTED: Record<string, Grantee[]> = {
 /** Functions whose body writes a grant table or the catalog (none in P5.1), in name order. */
 const GRANT_TABLE_WRITERS: string[] = [
   // P5.7: a staff member's grants are set, and removed at deactivation
-  'identity.set_platform_grants(uuid, uuid, text[], text, text, text)',
   'identity.edit_platform_grants(uuid, uuid, text[], text[], text, text, text)',
+  'identity.set_platform_grants(uuid, uuid, text[], text, text, text)',
   'identity.set_platform_staff_status(uuid, uuid, text, text, text, text)',
   // P5.6: a role's permission set
   'tenancy.set_role_permissions(uuid, uuid, text[], text, text, text)',

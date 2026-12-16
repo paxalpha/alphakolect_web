@@ -2,7 +2,7 @@
 
 **For:** the owner of AlphaKolect
 **Prepared:** 29 November 2026
-**Status: NOT ANSWERED.** Nothing here is decided, and nothing is built on the loan charge until you answer.
+**Status: ANSWERED on 30 November 2026.** The owner selected the Collection-wallet option. The separate P6 accounting confirmation remains open.
 
 **Why:** On the loans and investments form you signed "all suggestions are accepted", and you also marked a choice on each
 question. For **Q4 (the loan charge)** the choice you marked is **not** our suggestion. We have not guessed which of the

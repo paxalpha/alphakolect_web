@@ -2,7 +2,7 @@
 
 **For:** the owner of AlphaKolect
 **Prepared:** 28 November 2026
-**Status: NOT ANSWERED.** Nothing below has been decided. Every "suggestion" is ours; none is an answer, and nothing is built on it until you answer.
+**Status: ANSWERED.** The selections and sign-off below are recorded in the [P11 owner decision register](../architecture/P11_OWNER_DECISION_REGISTER.md). The [signed Q4 clarification](P11_OWNER_Q4_CLARIFICATION.md) governs the loan charge.
 **Why:** The next stage builds loans (application, approval, handing over the money, the repayment schedule, repayments)
 and investments. Your signed rules already settle the main shape: loans, applications, approvals and repayments are in
 scope (rule 8.1); a repayment from a customer's Live wallet reduces the wallet, increases the business's wallet and

@@ -163,7 +163,8 @@ export const listPlatformStaffPermissionCatalogue = defineEndpoint({
   authorization: staffManage,
   audience: 'platform',
   security: ['cookieSession'],
-  summary: 'Active platform grants selectable in the staff editor (super administrator only; the read is audited)',
+  summary:
+    'Active platform grants selectable in the staff editor (super administrator only; the read is audited)',
   responses: {
     200: { description: 'Selectable grants by identifier', schema: PlatformStaffPermissionCatalogue },
     ...forbidden,
@@ -177,14 +178,17 @@ export const editPlatformStaffPermissions = defineEndpoint({
   authorization: staffManage,
   audience: 'platform',
   security: ['cookieSession'],
-  summary: 'Replace selectable grants against the full expected set and preserve grants outside the catalogue',
+  summary:
+    'Replace selectable grants against the full expected set and preserve grants outside the catalogue',
   request: { params: StaffParams, body: EditPlatformStaffPermissionsRequest },
   responses: {
     200: { description: 'The updated staff member', schema: PlatformStaffMember },
     400: error('VALIDATION_ERROR — a submitted grant cannot be selected or the request has duplicates'),
     ...forbidden,
     ...notStaff,
-    409: error('STALE_PERMISSIONS — the expected set changed; INVALID_LIFECYCLE_TRANSITION — the member is deactivated'),
+    409: error(
+      'STALE_PERMISSIONS — the expected set changed; INVALID_LIFECYCLE_TRANSITION — the member is deactivated',
+    ),
   },
 });
 

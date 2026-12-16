@@ -27,8 +27,12 @@ Owner of the change: the lock-analysis owner's role (P5.5 guard), done here at t
 
 **What the fix is not.** It does not skip a null definition (a null still fails, naming the function); it does not weaken or remove any lock-order requirement (the same schemas and functions are analysed, from migrations identical to the shared database's); it does not turn parallelism off (`maxWorkers` stays 4).
 
-## Still needed before P-25 is closed
+## Outstanding at the time of the fix attempt
 
 1. The independent reviewer's reading of PR #24.
 2. A clean period with the fix in `main`: the next CI runs on all lanes with no `lock-analysis.ts` failure, counted, and any occurrence added at once. If one appears, the diagnostic will name the function, and this classification is then tested for real.
 3. The same read for the lock-order guard in `packages/db` (its own database, files run one at a time): no change was needed there, and none was made.
+
+## Disposition recorded on 16 December 2026
+
+[PR #24](https://github.com/paxalpha/alphakolect_web/pull/24) merged at `bc6d2f96b94083497c33be42c5c5f44946b6b829`. The [project lead's PR discussion comment](https://github.com/paxalpha/alphakolect_web/pull/24#issuecomment-7540494099) relayed the independent reviewer's approval at `826d6cff593775c4ff095b42921fa28e1f6399a0`. The inspected GitHub review submissions were empty. The [current observation record](../../PROBLEMS_LOG.md#p-25-observation-reconciliation-through-16-december-2026) has 53/50 qualifying attempts without a recurrence. The full closure package and combined catalogue remain under review.

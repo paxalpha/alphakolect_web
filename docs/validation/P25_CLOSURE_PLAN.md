@@ -1,16 +1,15 @@
 # P-25 closure plan: the intermittent lock-analysis failure
 
-**Status:** a plan for the owner of the lock analysis; **P14 fixes nothing.** Action X-17 in the register (`CROSS_PHASE_DECISIONS.md`
-§12.3, read at `0d0341f`). **State:** recurring (**four** occurrences on three PRs: PR #16 twice, PR #15, PR #22). A **fix attempt** is open as PR #24; its evidence is `evidence/p25-fix/RESULTS.md`. The cause is classified from the mechanism and an experiment but **not observed in a failing run**; still **open** (see `PROBLEMS_LOG.md`). **Owner:** the owner of the lock
-analysis (P5.5 lock-order guard; last edited in P9 `426fc43`); P14 validates the closure. **Blocks:** any use of the lock-order guard as
-evidence; CF-14 (lock-dependent migrations and the payment hooks); scenarios H-34, H-06, H-30.
+**Status (16 December 2026).** The fix in [PR #24](https://github.com/paxalpha/alphakolect_web/pull/24) merged into `main` at `bc6d2f96b94083497c33be42c5c5f44946b6b829` on 9 December at 04:37:55 UTC. P14 records **53/50 qualifying attempts without a P-25 recurrence**. P-25 remains open for independent review of the complete closure evidence and [combined lock-catalogue verification](P25_LOCK_CATALOGUE_EVIDENCE.md). The lock-analysis owner owns the fix; P14 validates closure. CF-14 and scenarios H-34, H-06 and H-30 still require combined evidence.
 
 **Rules that hold throughout:** both failures are kept; a successful re-run is separate evidence, not a fix; **no re-run merely to
 obtain green**; the test is not weakened or skipped; parallelism is not switched off before the mechanism is known; **the lock
 requirement is never silently downgraded**: every function's waiting footprint remains checked against the plan, by this method
 or by a replacement the reviewer accepts in writing.
 
-**Plan versus evidence:** this file is a closure **PLAN**. There is **no closure EVIDENCE**. P-25 is **OPEN** until a demonstrated root cause, a fix and regression evidence exist; **a later passing run closes nothing**. The executable specifications are in `EXECUTABLE_TESTS.md` §3.
+The [root-cause experiment and regression record](evidence/p25-fix/RESULTS.md) show the failure mechanism and the regression failing on runs `47493864957` and `47697956485`, then passing after isolation on `47698538402`. The fix preserves the existing checks and still fails with a named diagnostic if a listed function has no definition. The four historical intermittent failures predate that diagnostic, so their exact function remains unknown.
+
+The [project lead relayed the independent reviewer's approval](https://github.com/paxalpha/alphakolect_web/pull/24#issuecomment-7540494099) at `826d6cff593775c4ff095b42921fa28e1f6399a0`, with no blocking findings. No formal submission was found in the [PR #24 review records](https://api.github.com/repos/paxalpha/alphakolect_web/pulls/24/reviews). That recorded verdict applies to the fix; acceptance of the complete P14 closure package remains pending.
 
 ## 1. A concrete lead found by reading (not a cause)
 
@@ -29,6 +28,8 @@ can see a function that is gone. This is **consistent with** the failure; it doe
 named in the log). It gives the investigation a first, checkable hypothesis.
 
 ## 2. Steps, in the reviewer's order, with the evidence each produces
+
+This section preserves the investigation plan. The experiment and CI results above supersede its prospective language. The [current observation log](PROBLEMS_LOG.md#p-25-observation-reconciliation-through-16-december-2026) supplies the post-fix count under the established rule.
 
 **Explicit rule: `if (def == null) continue` (or any equivalent that skips, defaults or swallows a null definition) is NOT an
 acceptable fix.** A null definition means a function that the catalogue lists could not be read; skipping it **hides a real function**

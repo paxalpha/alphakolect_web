@@ -1,6 +1,6 @@
 # P14 lane: System validation
 
-**Opened:** 29 November 2026. **Branch:** `feat/p14-validation`, from `main`. **Pull request:** a draft, based on `main`, so it shows only this phase's work. **Status:** not started; the plan comes first and goes to the independent reviewer before any code.
+**Opened:** 29 November 2026. **Branch:** `feat/p14-validation`. **Pull request:** [draft #18](https://github.com/paxalpha/alphakolect_web/pull/18). **Status:** documentation and evidence reconciliation is underway. P-25 reached **53/50 qualifying attempts without a recurrence**. Independent closure review and combined lock-catalogue verification are outstanding. [Current P-25 evidence](../../validation/PROBLEMS_LOG.md#p-25-observation-reconciliation-through-16-december-2026).
 
 **The scope, from the restructuring map:** Legacy parity, security review, business-rule traceability, integration testing and user acceptance testing.
 
@@ -15,6 +15,8 @@ The legacy parity inventory and the business-rule traceability matrix (each rule
 ## What stays gated
 
 Full integration, acceptance and the final security acceptance wait for complete features. A passing sandbox is not production validation.
+
+Code-bearing WP-5 (J01–J10) and WP-6 (UAT scripts and dry runs) require independent review of the P14 plan and evidence, disposition of outstanding findings, and explicit project-lead authorization for the relevant package. Final P14 acceptance remains gated. P11 readiness and its authorization follow their own review.
 
 ## How this lane works
 

@@ -1950,6 +1950,8 @@ session, the permission marked as needing the owner's wording; the operator's li
 
 ### 31.3 The first implementation slice and its entry conditions
 
+The [Slice A evidence record](P11_SLICE_A_GATE_EVIDENCE.md) tracks all six gates against the current pins. Slice A remains blocked.
+
 **Slice A — loan products and applications.** Chosen because it needs **no money arithmetic, no business date, no ledger posting and no other lane's function**.
 
 | In slice A | Not in slice A |
@@ -1966,21 +1968,21 @@ Slice A restates §25.2 items 1 to 3 and **removes the approval decision from it
 
 | # | Condition | State today |
 |---|---|---|
-| E-1 | The reviewer's verdict approving this plan | not given |
-| E-2 | The project lead's authorization to implement | not given |
-| E-3 | The owner's sight of the four permissions' catalogue wording (the names were accepted in Q14) | form to be written at that step |
-| E-4 | P10's suspension classification approved, so that each new operation carries its class (S3, S4) and none is unclassified (D-05) | P10's table is not approved |
-| E-5 | Lock category 20 confirmed by the guard against the branch tips, **and P-25 resolved or its risk accepted by its owner** (the guard is not evidence until then) | P-25 open |
-| E-6 | The branch built from the base the parent names (the integration plan), `main` or otherwise | not named for P11 |
+| E-1 | The reviewer's verdict approving this plan | Exact reconciled plan awaits approval |
+| E-2 | The project lead's authorization to implement | Reconciliation authorized. Slice A implementation remains blocked |
+| E-3 | The owner's sight of the four permissions' catalogue wording (the names were accepted in Q14) | Four descriptions drafted and owner sight pending |
+| E-4 | P10's suspension classification approved for each operation (S3 or S4, D-05) | Eight operations classified in the proposal. P10 approval pending |
+| E-5 | Lock category 20 confirmed by the guard against the branch tips, and P-25 resolved or its risk accepted by its owner | Baseline guard 41/41. No executable category 20 coverage. P-25 open at 15/50 |
+| E-6 | The branch built from the base the parent names (the integration plan), `main` or otherwise | Ancestry and migration order compared. Parent-designated base pending |
 
 **Slice B — approval, schedule, disbursement without a charge, repayments, reversals, default, loan reads.** All of A's conditions, and:
 
 | # | Condition | State today |
 |---|---|---|
-| E-7 | **P10's `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date` and `util.wat_midnight(p_date date) RETURNS timestamptz`** present on the integration base, applied first, their boundary tests passing | planned in P10 (step 0a); **on no base P11 can build on** |
+| E-7 | **P10's `util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date` and `util.wat_midnight(p_date date) RETURNS timestamptz`** present on the integration base, applied first, their boundary tests passing | Implemented in draft #31. Absent from the compared `main` and full-app trees. P11's base is pending |
 | E-8 | **P6's shared arithmetic**: one SQL function set and one TypeScript module, with names and signatures published, meeting the vectors of §25.3, and the shared range rule | **not published on any branch P11 read**; `main` holds only `apps/api/src/platform/money.ts` (a `Money` type and a positivity check) |
 | E-9 | G-1 ruled (whether `cash.drawn_from_bank` is added) | open; without it a cash loan is limited to office cash |
-| E-10 | The owner's answer on a suspended business's cash repayment, **or** the strict S5 refusal built as the default | strict default available |
+| E-10 | Owner or delegated decision on cash repayment during billing restriction, with the required P10 policy and contract | Delegated rulings in §§32–34. P10 classification, active restriction identity and cross-lane harmonization remain due |
 
 **The charge leg** is added to slice B only when the six questions of §31.1 are all answered yes. **Slice C — investments** needs A, B's E-7 and E-8, P12's `task_catalog` rows and
 dispatcher, P15's matrix approved, and P10's restriction state row (category 23) on the base.

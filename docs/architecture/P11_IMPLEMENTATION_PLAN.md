@@ -353,7 +353,8 @@ business's money records only on a separate grant, and P11 adds no platform endp
 | `merchant.loans.read` | List and read loans, applications, schedules, repayments, products | branch (customer's branch, P8-11) for customer-bound reads; products business-wide | all reads |
 | `merchant.loans.manage` | Create, rename and archive **loan products** | business-wide | §7 products |
 | `merchant.loans.apply` | Record or cancel an application for a customer | branch | applications |
-| `merchant.loans.approve` | Approve or reject an application; mark a loan defaulted | branch | decisions |
+| `merchant.loans.reject` | Reject a loan application | branch | Slice A rejection |
+| `merchant.loans.approve` | Proposed later authority to approve an application or mark a loan defaulted | branch | Slice B decisions |
 | `merchant.loans.disburse` | Record that the loan money was handed over (the disbursement); reverse a disbursement | branch | disbursement |
 | `merchant.loans.repay` | Record a repayment (cash, or from savings); reverse a repayment | branch | repayments |
 | `merchant.loans.writeoff` | Write a loan off — **only if Q10 is answered yes** | branch | write-off |
@@ -402,7 +403,7 @@ the endpoints below; the registry-parity test covers them. Money commands carry 
 | `GET /v1/merchant/loan-applications` · `GET …/{applicationId}` | `loans.read` | filters: customer, status, branch; cursor |
 | `POST /v1/merchant/loan-applications` | `loans.apply` | body: customer, product, requested amount, purpose, notes; `Idempotency-Key` |
 | `POST …/loan-applications/{applicationId}/approval` | `loans.approve` | fixes the terms (principal, interest, charge, frequency, instalments) and creates the loan, status `approved`; may approve a **lower** amount than requested (the approver names it), never higher |
-| `POST …/loan-applications/{applicationId}/rejection` · `…/cancellation` | `loans.approve` / `loans.apply` | reason required for a rejection |
+| `POST …/loan-applications/{applicationId}/rejection` · `…/cancellation` | `loans.reject` / `loans.apply` | reason required for a rejection |
 | `GET /v1/merchant/loans` · `GET …/{loanId}` | `loans.read` | the loan, its schedule (with overdue as a computed field), outstanding principal and interest, repayments |
 | `POST …/loans/{loanId}/disbursement` | `loans.disburse` | cash only (§5.5); posts §5.1; creates the schedule; `Idempotency-Key` |
 | `POST …/loans/{loanId}/disbursement/reversal` | `loans.disburse` | only while no posted repayment exists; reason required |
@@ -1957,7 +1958,7 @@ The [Slice A evidence record](P11_SLICE_A_GATE_EVIDENCE.md) tracks all six gates
 | In slice A | Not in slice A |
 |---|---|
 | Contracts, error codes and OpenAPI for loan products and applications | approval (it computes interest) |
-| Permissions `merchant.loans.read`, `.manage`, `.apply`, `.approve` (reject only) | disbursement, schedules, repayments, reversals, default, write-off |
+| Permissions `merchant.loans.read`, `.manage`, `.apply`, `.reject` (rejection only) | disbursement, schedules, repayments, reversals, default, write-off |
 | Tables `loans.products` (with `charge_minor`, stored and never posted here) and `loans.applications`; RLS, no app privilege, composite foreign keys, one-pending index, immutable-terms trigger | `loans.loans`, instalments, repayments |
 | Commands: create, rename and archive a product; record, cancel and reject an application; reads | the charge posting; investments |
 | Tenancy, authorization and policy matrices; lock-order guard category 20 and footprints; audit events | any scheduler or operator function |
@@ -1970,7 +1971,7 @@ Slice A restates §25.2 items 1 to 3 and **removes the approval decision from it
 |---|---|---|
 | E-1 | The reviewer's verdict approving this plan | Exact reconciled plan awaits approval |
 | E-2 | The project lead's authorization to implement | Reconciliation authorized. Slice A implementation remains blocked |
-| E-3 | Owner review of the four permissions' catalogue descriptions (the names were accepted in Q14) | Four descriptions drafted. The owner's decisions remain pending |
+| E-3 | Owner review of the four Slice A permission identifiers and catalogue descriptions | Satisfied for the design. The owner approved the four descriptions, including `merchant.loans.reject` for rejection only |
 | E-4 | P10's suspension classification approved for each operation (S3 or S4, D-05) | Eight operations classified in the proposal. P10 approval pending |
 | E-5a | Independently approve the category 20 design and its accounting boundaries against the approved base, and independently review P-25 with closure or explicit owner risk acceptance recorded | The two-stage sequence is approved. Design approval, approved-base catalogue evidence and P-25 disposition remain open |
 | E-6 | The branch built from the base the parent names, with ancestry proof and an approved migration and rollback sequence | Ancestry compared. Approved base and base-specific migration and rollback evidence pending |
@@ -2092,12 +2093,14 @@ and reversing a repayment stay refused; agents stay blocked.
 
 ### 33.3 Permission wording (P11-20)
 
+The [owner-approved E-3 wording](P11_SLICE_A_GATE_EVIDENCE.md#e-3--approved-slice-a-catalogue-wording) governs the Slice A catalogue. The broader descriptions below are planning text for later scope.
+
 | Permission | Wording |
 |---|---|
 | `merchant.loans.read` | See loans, applications, repayment schedules and repayments. |
 | `merchant.loans.manage` | Add, rename and archive loan packages. |
 | `merchant.loans.apply` | Record or cancel a loan application for a customer. |
-| `merchant.loans.approve` | Approve or reject loan applications, and mark a loan as defaulted. |
+| `merchant.loans.approve` | Approve loan applications and mark loans as defaulted. |
 | `merchant.loans.disburse` | Record that a loan was handed over in cash, and reverse that record. |
 | `merchant.loans.repay` | Record loan repayments, and reverse them. |
 | `merchant.loans.writeoff` | Write off what is still owed on a loan. |

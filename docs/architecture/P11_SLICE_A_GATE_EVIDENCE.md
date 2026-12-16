@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | E-1 · Independent review | Draft [PR #15](https://github.com/paxalpha/alphakolect_web/pull/15) held the pre-update planning head `beac8739a938c3af87ecee4d50194dcbdc13a79b`. Its checks passed; independent plan acceptance and disposition of findings are outstanding. | Record the independent verdict and disposition of findings for the exact reconciled plan. |
 | E-2 · Project lead authorization | The current instruction authorizes plan reconciliation and explicitly keeps Slice A blocked. | Explicit authorization to start Slice A after the gate evidence has been reviewed. |
-| E-3 · Owner review of catalogue wording | Signed [Q14](../business/P11_OWNER_LOANS_INVESTMENTS.md#q14-the-permissions) accepts the staff grant model. P11 §33.3 records lead-proposed wording. Owner decisions on the four Slice A descriptions remain outstanding. | Record the owner's decisions on each exact description and incorporate any required changes. |
+| E-3 · Owner review of catalogue wording | **Satisfied for the Slice A design.** The owner approved all four descriptions below and chose `merchant.loans.reject` for rejection only. Signed [Q14](../business/P11_OWNER_LOANS_INVESTMENTS.md#q14-the-permissions) supplies the staff grant model. | Decision recorded below. The implementation must verify each permission independently after authorization. |
 | E-4 · P10 suspension classification | The [pinned P10 suspension proposal](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/SUSPENSION_SEMANTICS.md) defines S3 and S4, with both refused during billing restriction. The operation matrix below applies those definitions to the §7.1 and §31.3 scope. | P10 approval of the classification and refusal behavior for each operation before adding policy metadata. |
 | E-5a · Category 20 design and P-25 | The project lead approved the two-stage sequence. The [P14 register](https://github.com/paxalpha/alphakolect_web/blob/6225a7dc6ad10b2c97af049995637f5c74483c09/docs/validation/PROBLEMS_LOG.md) records 53/50 qualifying attempts without a recurrence. The accepted [local rehearsal](https://github.com/paxalpha/alphakolect_web/blob/6225a7dc6ad10b2c97af049995637f5c74483c09/docs/validation/P25_LOCK_CATALOGUE_EVIDENCE.md#combined-local-rehearsal) covers WAT, settlement and platform grants. P-25 remains open. | Independently approve the category 20 design against the approved-base catalogue and independently review P-25. Record closure or explicit risk acceptance from the responsible owner before implementation. |
 | E-6 · Named implementation base | The ancestry and migration comparison covers `main` and the full-app candidate. The exact base and rollback plan lack approval. | Record the project-lead-approved SHA, ancestry proof, migration order and rollback approach. Require clean install, upgrade and rollback or recovery evidence on the approved candidate. |
@@ -17,16 +17,16 @@ Slice A covers loan product creation, reads, rename and archive (product financi
 
 Documentation checks on pre-update head `beac8739a938c3af87ecee4d50194dcbdc13a79b` passed [CI 49701299358](https://github.com/paxalpha/alphakolect_web/actions/runs/49701299358), [Chromium E2E 49701299463](https://github.com/paxalpha/alphakolect_web/actions/runs/49701299463) and [Operations 49701299454](https://github.com/paxalpha/alphakolect_web/actions/runs/49701299454). Documentation review, implementation authorization and acceptance, combined integration acceptance, and production readiness each require their own evidence and decision.
 
-## E-3 · Proposed catalogue wording
+## E-3 · Approved Slice A catalogue wording
 
-| Permission | Wording for owner sight |
+| Permission | Approved wording |
 | --- | --- |
 | `merchant.loans.read` | View loan products and loan applications you have access to. |
 | `merchant.loans.manage` | Create, rename and archive loan products. |
 | `merchant.loans.apply` | Record or cancel a loan application for a customer. |
-| `merchant.loans.approve` | Reject a loan application. |
+| `merchant.loans.reject` | Reject a loan application. |
 
-The `approve` identifier is reserved in the plan. Slice A exposes rejection only. Loan approval and any corresponding expansion to the description belong to Slice B.
+The owner approved these four descriptions for Slice A and selected the rejection-specific identifier. `merchant.loans.reject` authorizes only rejection of an application in the customer's permitted branch, with a required reason. Loan approval that fixes terms belongs to Slice B under its own proposed authority. The E-3 approval covers the permission design.
 
 ## E-4 · Proposed suspension classification
 
@@ -41,7 +41,7 @@ All paths below are relative to `/v1/merchant`. The permission and resource scop
 | GET `/loan-applications/{applicationId}` | `merchant.loans.read` | Application customer's branch | S3 |
 | POST `/loan-applications` | `merchant.loans.apply` | Customer's branch, idempotent create | S4 |
 | POST `/loan-applications/{applicationId}/cancellation` | `merchant.loans.apply` | Application customer's branch | S4 |
-| POST `/loan-applications/{applicationId}/rejection` | `merchant.loans.approve` | Application customer's branch, reason required | S4 |
+| POST `/loan-applications/{applicationId}/rejection` | `merchant.loans.reject` | Application customer's branch, reason required | S4 |
 
 The authorized implementation must exercise both normal and restricted behavior for each route, including branch and tenant scope, restricted reads, and refused writes leaving product and application state intact. Apply the audit contract independently.
 
@@ -72,7 +72,7 @@ The reviewer should confirm the active-name key wait for rename, including its i
 
 #### Grants and accounting boundaries
 
-- **Authority.** Give `alphakolect_app` execute only on the approved merchant-session entry functions. Migrator-owned definers pin their search path to `pg_catalog, pg_temp`, use schema-qualified references, and check the database permission and tenant context. Application operations enforce the customer's current branch. RLS and composite tenant keys protect both tables. Runtime roles have no direct table grants, `PUBLIC` has no execute, and inner helpers have no runtime execute grants. Slice A adds no agent, customer, platform, worker or operator execution path. E-3 still owns the four permissions and the rejection identifier decision.
+- **Authority.** Give `alphakolect_app` execute only on the approved merchant-session entry functions. Migrator-owned definers pin their search path to `pg_catalog, pg_temp`, use schema-qualified references, and check the database permission and tenant context. Application operations enforce the customer's current branch. RLS and composite tenant keys protect both tables. Runtime roles have no direct table grants, `PUBLIC` has no execute, and inner helpers have no runtime execute grants. Slice A adds no agent, customer, platform, worker or operator execution path. The four E-3 permissions above define the approved capability boundary.
 - **Accounting.** Product terms, including `charge_minor`, and requested amounts are stored data. Creation, cancellation and rejection produce domain state and atomic audit records only, with the idempotency record where required. They never lock or update ledger projections, post a journal entry, move wallet or savings balances, charge a fee, recognize interest, enqueue a financial event or call a provider. Preserve the required reason in the application record and keep free-text notes and reasons out of audit payloads under §7.3.
 - **Disposition.** The independent reviewer still needs to approve this design against the named base. P-25 remains open at 53/50, and approved-base catalogue verification and risk disposition remain pending. Installed grants, functions and actual waits remain E-5b evidence. Slice A and WP-5/WP-6 remain blocked, with real-money execution disabled.
 

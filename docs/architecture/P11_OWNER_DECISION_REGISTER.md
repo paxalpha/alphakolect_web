@@ -17,7 +17,7 @@ The [signed questionnaire](../business/P11_OWNER_LOANS_INVESTMENTS.md) records t
 | Q11 · Investments | A fixed amount from Collection earns flat interest over a fixed term. Record interest at maturity and retain principal and interest in the investment record until staff move them to Collection. The chosen option does not include top-ups. | Slice C, subject to dispatcher, restriction-state and arithmetic dependencies. |
 | Q12 · Early withdrawal | Refuse withdrawal before maturity. | Slice C. Any external payout remains under the separate payments gate. |
 | Q13 · Investment staff | Staff apply on the customer's behalf. Staff with the approval permission fund from available Collection funds. | Slice C. |
-| Q14 · Permissions | Business owners may grant the proposed permissions to staff. Agents receive none. | Q14 accepts the permission model. The owner still needs to see the four proposed Slice A catalogue descriptions under E-3. |
+| Q14 · Permissions | Business owners may grant the proposed permissions to staff. Agents receive none. | The owner approved the [four Slice A descriptions](P11_SLICE_A_GATE_EVIDENCE.md#e-3--approved-slice-a-catalogue-wording) and selected `merchant.loans.reject` for rejection only. E-3 is satisfied for the design. |
 
 ## Delegated rulings and open decisions
 

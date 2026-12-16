@@ -50,6 +50,7 @@ test('platform admins manage businesses and audit history while read grants and 
     'A platform team session is required',
   );
   expect((await call(tenantPage, 'GET', '/v1/platform/staff')).status).toBe(403);
+  expect((await call(tenantPage, 'GET', '/v1/platform/staff/permission-catalogue')).status).toBe(403);
 
   await page.setViewportSize({ width: 390, height: 844 });
   const factor = await signInToPlatform(page, admin);
@@ -141,7 +142,7 @@ test('platform admins manage businesses and audit history while read grants and 
   await expect(staffRow).toBeVisible();
   const grant = async (permissions: string[]) =>
     expect((await call(page, 'PUT', grantPath, { permissions })).status).toBe(200);
-  await grant(['platform.merchants.read']);
+  await grant(['platform.merchants.read', 'platform.payments.read']);
   await setPassword(request, staff);
   const staffContext = await browser.newContext();
   const staffPage = await staffContext.newPage();
@@ -162,7 +163,42 @@ test('platform admins manage businesses and audit history while read grants and 
   await expect(staffPage.getByRole('main').getByRole('alert')).toContainText(
     'cannot read the platform audit history',
   );
-  await grant(['platform.audit.read']);
+  expect((await call(staffPage, 'GET', '/v1/platform/staff/permission-catalogue')).status).toBe(403);
+  await page.reload();
+  await staffRow.getByRole('button', { name: 'Edit permissions' }).click();
+  const editor = staffRow.getByRole('region', { name: `Edit permissions for ${staff.email}` });
+  const merchantsRead = editor.getByRole('checkbox', { name: /platform\.merchants\.read/ });
+  const auditRead = editor.getByRole('checkbox', { name: /platform\.audit\.read/ });
+  await expect(merchantsRead).toBeChecked();
+  await expect(editor.getByRole('checkbox', { name: /platform\.payments\.read/ })).toHaveCount(0);
+  await expect(editor.getByText('platform.payments.read', { exact: true })).toBeVisible();
+  await merchantsRead.uncheck();
+  await auditRead.check();
+  await editor.getByRole('button', { name: 'Review permission changes' }).click();
+  await expect(editor).toContainText('Add: platform.audit.read');
+  await expect(editor).toContainText('Remove: platform.merchants.read');
+  await grant(['platform.payments.read']);
+  await editor.getByRole('button', { name: 'Confirm permission replacement' }).click();
+  await expect(staffRow.getByRole('status')).toContainText('Review them before making another change');
+  await expect(staffRow.getByText('platform.audit.read', { exact: true })).toHaveCount(0);
+
+  await staffRow.getByRole('button', { name: 'Edit permissions' }).click();
+  await auditRead.check();
+  await editor.getByRole('button', { name: 'Review permission changes' }).click();
+  const update = /\/v1\/platform\/staff\/[^/]+\/permissions\/editor$/;
+  await page.route(update, async (route) => {
+    const result = await route.fetch();
+    expect(result.status()).toBe(200);
+    await route.abort();
+  });
+  try {
+    await editor.getByRole('button', { name: 'Confirm permission replacement' }).click();
+    await expect(staffRow.getByRole('status')).toContainText('Current permissions loaded');
+  } finally {
+    await page.unroute(update);
+  }
+  await expect(staffRow).toContainText('platform.audit.read');
+  await expect(staffRow).toContainText('platform.payments.read');
   await staffPage.goto('/platform/merchants');
   await expect(staffPage.getByRole('main').getByRole('alert')).toContainText(
     'cannot view platform businesses',
@@ -187,6 +223,7 @@ test('platform admins manage businesses and audit history while read grants and 
   for (const event of [
     'platform.staff_created',
     'platform.grants_set',
+    'platform.grants_edited',
     'platform.staff_deactivated',
     'platform.staff_reactivated',
   ]) {

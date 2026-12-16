@@ -129,6 +129,7 @@ export const AUDIT_CATALOG = [
   }),
   atomicA('platform.staff_reactivated', {}),
   atomicA('platform.grants_set', { before: permissionList, after: permissionList }),
+  atomicA('platform.grants_edited', { before: permissionList, after: permissionList }),
   // retention and report handover (P5.8, Part 2)
   atomicA('platform.audit_purged', {
     asOf: { type: 'string', max: 40 },
@@ -241,6 +242,7 @@ export const AUDIT_CATALOG = [
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.merchant_list_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.merchant_members_read', { limit: { type: 'integer' }, continued: flag }),
+  sensitiveRead('platform.grant_catalogue_read', {}),
   // sensitive reads (P5.8): the activity record itself, one event per page — the window, the page and the filters
   sensitiveRead('merchant.audit_read', {
     from: instant,
@@ -307,6 +309,9 @@ export const AUDIT_CATALOG = [
   bestEffort('platform.staff_reactivated', 'failure', { reason }),
   bestEffort('platform.grants_set', 'denied', { reason }),
   bestEffort('platform.grants_set', 'failure', { reason }),
+  bestEffort('platform.grants_edited', 'denied', { reason }),
+  bestEffort('platform.grants_edited', 'failure', { reason }),
+  bestEffort('platform.grant_catalogue_read', 'denied', { reason }),
   bestEffort('platform.merchant_list_read', 'denied', { reason }),
   bestEffort('platform.merchant_members_read', 'denied', { reason }),
   bestEffort('merchant.audit_read', 'denied', { reason }),

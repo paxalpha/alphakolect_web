@@ -211,6 +211,9 @@ const EXPECTED: Record<string, Grantee[]> = {
   'identity.create_platform_staff(uuid, text, text, text, integer, text, text, text)': APP,
   'identity.set_platform_staff_status(uuid, uuid, text, text, text, text)': APP,
   'identity.set_platform_grants(uuid, uuid, text[], text, text, text)': APP,
+  'identity.edit_platform_grants(uuid, uuid, text[], text[], text, text, text)': APP,
+  'identity.read_platform_grant_catalogue(uuid, text, text, text)': APP,
+  'identity.editable_platform_permissions()': OWNER_ONLY,
   'identity.list_platform_staff(uuid, uuid, integer, timestamp with time zone, uuid)': APP,
   // P5.7: the platform team's sensitive reads (platform.merchants.read, decided and recorded in each function)
   'tenancy.platform_list_merchants(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
@@ -274,6 +277,7 @@ const EXPECTED: Record<string, Grantee[]> = {
 /** Functions whose body writes a grant table or the catalog (none in P5.1), in name order. */
 const GRANT_TABLE_WRITERS: string[] = [
   // P5.7: a staff member's grants are set, and removed at deactivation
+  'identity.edit_platform_grants(uuid, uuid, text[], text[], text, text, text)',
   'identity.set_platform_grants(uuid, uuid, text[], text, text, text)',
   'identity.set_platform_staff_status(uuid, uuid, text, text, text, text)',
   // P5.6: a role's permission set

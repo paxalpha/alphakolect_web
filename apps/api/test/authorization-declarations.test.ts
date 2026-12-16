@@ -69,6 +69,8 @@ const FROZEN: Record<string, unknown> = {
   transferOwnership: perm('platform.merchants.transfer_ownership'),
   // P5.7 (ADR-16's frozen contracts): the platform team, super admin only
   listPlatformStaff: perm('platform.staff.manage'),
+  listPlatformStaffPermissionCatalogue: perm('platform.staff.manage'),
+  editPlatformStaffPermissions: perm('platform.staff.manage'),
   createPlatformStaff: perm('platform.staff.manage'),
   deactivatePlatformStaff: perm('platform.staff.manage'),
   reactivatePlatformStaff: perm('platform.staff.manage'),

@@ -983,16 +983,22 @@ const CASES: Case[] = [
       };
     },
   })),
-  {
-    pair: 'platform.grants_set/success',
+  ...(['platform.grants_set/success', 'platform.grants_edited/success'] as const).map((pair): Case => ({
+    pair,
     status: 200,
     run: async (rid) => {
       const admin = await fx.platformAdmin();
       const member = await fx.platformAdmin('support');
       const res = await fx
-        .call(admin.token, 'put', `/v1/platform/staff/${member.membershipId}/permissions`, {
-          permissions: ['platform.merchants.read'],
-        })
+        .call(
+          admin.token,
+          'put',
+          `/v1/platform/staff/${member.membershipId}/permissions${pair === 'platform.grants_edited/success' ? '/editor' : ''}`,
+          {
+            permissions: ['platform.merchants.read'],
+            ...(pair === 'platform.grants_edited/success' ? { expectedPermissions: [] } : {}),
+          },
+        )
         .set('X-Request-ID', rid);
       return {
         res,
@@ -1011,7 +1017,7 @@ const CASES: Case[] = [
           )) === 1,
       };
     },
-  },
+  })),
   // P6: the ledger's commands (pattern A: ledger.create_account, post_manual_entry, reverse_entry)
   {
     pair: 'ledger.account_created/success',

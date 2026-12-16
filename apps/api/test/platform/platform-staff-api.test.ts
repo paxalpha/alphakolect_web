@@ -5,6 +5,7 @@ import {
   CurrentSession,
   PlatformStaffList,
   PlatformStaffMember,
+  PlatformStaffPermissionCatalogue,
   TotpEnrollment,
 } from '@alphakolect/contracts';
 import request from 'supertest';
@@ -79,6 +80,107 @@ const lifecycle = (
   action: 'deactivate' | 'reactivate',
   rid = markerRequestId('life'),
 ) => call(token, 'post', `/v1/platform/staff/${id}/${action}`).set('X-Request-ID', rid);
+
+describe('the platform grant editor', () => {
+  const catalogue = '/v1/platform/staff/permission-catalogue';
+  const edit = (
+    token: string,
+    id: string,
+    permissions: string[],
+    expectedPermissions: string[],
+    rid = markerRequestId('edit'),
+  ) =>
+    call(token, 'put', `/v1/platform/staff/${id}/permissions/editor`, {
+      permissions,
+      expectedPermissions,
+    }).set('X-Request-ID', rid);
+
+  it('audits the authoritative catalogue and fails closed when its audit cannot be recorded', async () => {
+    const admin = await fx.platformAdmin();
+    const staff = await fx.platformAdmin('support');
+    const business = await fx.business();
+    expectError(await call(staff.token, 'get', catalogue), 403, 'FORBIDDEN');
+    expectError(await call(business.owner.token, 'get', catalogue), 403, 'WRONG_AUDIENCE');
+    expectError(await edit(staff.token, staff.membershipId, ['platform.audit.read'], []), 403, 'FORBIDDEN');
+    expectError(await edit(admin.token, admin.membershipId, [], []), 404, 'NOT_FOUND');
+
+    const rid = markerRequestId('catalogue');
+    const response = await call(admin.token, 'get', catalogue).set('X-Request-ID', rid);
+    expect(response.status).toBe(200);
+    const items = PlatformStaffPermissionCatalogue.parse(response.body).items;
+    expect(items.map((item) => item.identifier)).toEqual(['platform.audit.read', 'platform.merchants.read']);
+    const rows = await owner.query(
+      'SELECT identifier, description FROM identity.permission_catalog WHERE identifier = ANY($1::text[]) ORDER BY identifier',
+      [items.map((item) => item.identifier)],
+    );
+    expect(items).toEqual(rows.rows);
+    expect(await auditRows(owner, rid)).toEqual([
+      expect.objectContaining({
+        action: 'platform.grant_catalogue_read',
+        outcome: 'success',
+      }),
+    ]);
+
+    const failed = markerRequestId('catalogue-fault');
+    const restore = await failAuditInsert(owner, 'platform.grant_catalogue_read', 'success', failed);
+    try {
+      expect((await call(admin.token, 'get', catalogue).set('X-Request-ID', failed)).status).toBe(500);
+    } finally {
+      await restore();
+    }
+    expect(await auditRows(owner, failed)).toEqual([]);
+  });
+
+  it('preserves hidden grants, rejects stale concurrent writes and rolls back when the success audit fails', async () => {
+    const first = await fx.platformAdmin();
+    const second = await fx.platformAdmin();
+    const staff = await fx.platformAdmin('support');
+    const hidden = 'platform.payments.read';
+    expect((await setGrants(first.token, staff.membershipId, [hidden])).status).toBe(200);
+    for (const grant of [hidden, 'platform.staff.manage', 'merchant.profile.read', 'platform.unknown']) {
+      expectError(await edit(first.token, staff.membershipId, [grant], [hidden]), 400, 'VALIDATION_ERROR');
+    }
+    const calls = await Promise.all([
+      edit(first.token, staff.membershipId, ['platform.audit.read'], [hidden]),
+      edit(second.token, staff.membershipId, ['platform.merchants.read'], [hidden]),
+    ]);
+    expect(calls.map((response) => response.status).sort()).toEqual([200, 409]);
+    expectError(
+      calls.find((response) => response.status === 409)!,
+      409,
+      'STALE_PERMISSIONS',
+    );
+    const grants = PlatformStaffMember.parse(
+      calls.find((response) => response.status === 200)!.body,
+    ).permissions;
+    expect(grants).toHaveLength(2);
+    expect(grants).toContain(hidden);
+    expect(
+      CurrentSession.parse((await call(staff.token, 'get', '/v1/auth/session')).body).permissions,
+    ).toEqual(grants);
+    const stale = markerRequestId('stale-edit');
+    expectError(await edit(first.token, staff.membershipId, [], [hidden], stale), 409, 'STALE_PERMISSIONS');
+    expect(await auditRows(owner, stale)).toEqual([
+      expect.objectContaining({
+        action: 'platform.grants_edited',
+        outcome: 'failure',
+        summary: { reason: 'stale_permissions' },
+      }),
+    ]);
+
+    const failed = markerRequestId('grant-edit-fault');
+    const restore = await failAuditInsert(owner, 'platform.grants_edited', 'success', failed);
+    try {
+      expect((await edit(first.token, staff.membershipId, [], grants, failed)).status).toBe(500);
+    } finally {
+      await restore();
+    }
+    expect(
+      CurrentSession.parse((await call(staff.token, 'get', '/v1/auth/session')).body).permissions,
+    ).toEqual(grants);
+    expect(await auditRows(owner, failed)).toEqual([]);
+  });
+});
 
 describe('a staff member’s whole journey (§7.4)', () => {
   it('created with nothing; setup link, password, forced MFA; exactly the grants given; deactivated and reactivated', async () => {

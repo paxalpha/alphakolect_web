@@ -214,6 +214,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   deactivateMerchant: () => ({ reason: 'matrix test' }),
   createPlatformStaff: () => ({ email: uniqueEmail('matrix-staff'), role: 'support' }),
   setPlatformStaffPermissions: () => ({ permissions: [] }),
+  editPlatformStaffPermissions: () => ({ permissions: [], expectedPermissions: [] }),
   transferOwnership: (w) => ({
     newOwnerMembershipId: w.target.membershipId,
     formerOwnerRoleId: w.roleId,

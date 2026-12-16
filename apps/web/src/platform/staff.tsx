@@ -7,6 +7,7 @@ import { Empty, Failure, Loading } from '../ui/states';
 import { usePlatformPermission } from './platform-session';
 import { CreateStaff } from './staff-create';
 import { StaffLifecycle } from './staff-lifecycle';
+import { StaffPermissions } from './staff-permissions';
 
 export function PlatformStaff() {
   const allowed = usePlatformPermission('platform.staff.manage');
@@ -75,6 +76,14 @@ function StaffDirectory() {
                         await query.refetch({ throwOnError: true });
                       }}
                     />
+                    {item.status === 'active' ? (
+                      <StaffPermissions
+                        staff={item}
+                        refresh={async () => {
+                          await query.refetch({ throwOnError: true });
+                        }}
+                      />
+                    ) : null}
                   </td>
                 </tr>
               ))}

@@ -95,6 +95,8 @@ export const PLATFORM_OPERATIONS = [
   ['post', '/v1/platform/merchants/{merchantId}/reactivate', 'reactivateMerchant'],
   ['get', '/v1/platform/audit-events', 'listPlatformAuditEvents'],
   ['get', '/v1/platform/staff', 'listPlatformStaff'],
+  ['get', '/v1/platform/staff/permission-catalogue', 'listPlatformStaffPermissionCatalogue'],
+  ['put', '/v1/platform/staff/{platformMembershipId}/permissions/editor', 'editPlatformStaffPermissions'],
   ['post', '/v1/platform/staff', 'createPlatformStaff'],
   ['post', '/v1/platform/staff/{platformMembershipId}/deactivate', 'deactivatePlatformStaff'],
   ['post', '/v1/platform/staff/{platformMembershipId}/reactivate', 'reactivatePlatformStaff'],

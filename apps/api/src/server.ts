@@ -30,22 +30,27 @@ const config = readConfig();
 const logger = createLogger(config, destination({ dest: 1, sync: true }));
 const db = createDb(config.databaseUrl);
 const email = new SmtpEmailSender(config.email.smtpUrl, config.email.from);
+const sandboxProvider = config.testCheckout
+  ? new PaystackProvider({
+      secretKey: config.testCheckout.secretKey,
+      preferredBank: 'test-bank',
+      walletEmailDomain: config.testCheckout.email.split('@')[1]!,
+    })
+  : undefined;
 const app = createApp({
   logger,
   db,
   email,
   webAppUrl: config.webAppUrl,
   paymentProvider: createPaymentProvider(config),
-  testCheckout: config.testCheckout
-    ? {
-        email: config.testCheckout.email,
-        provider: new PaystackProvider({
-          secretKey: config.testCheckout.secretKey,
-          preferredBank: 'test-bank',
-          walletEmailDomain: config.testCheckout.email.split('@')[1]!,
-        }),
-      }
-    : undefined,
+  testCheckout:
+    config.testCheckout && sandboxProvider
+      ? {
+          email: config.testCheckout.email,
+          provider: sandboxProvider,
+        }
+      : undefined,
+  testRefundProvider: config.testRefundsEnabled ? sandboxProvider : undefined,
   mfaEncryption: {
     current: config.auth.mfaEncryptionKey,
     previous: config.auth.previousMfaEncryptionKey,

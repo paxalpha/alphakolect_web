@@ -8,7 +8,12 @@ import { requiredQuery } from '../support/required-query.js';
 import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } from '../support/ledger.js';
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from '../support/customers.js';
 import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from '../support/savings.js';
-import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from '../support/payments.js';
+import {
+  paymentBodies,
+  paymentResources,
+  PAYMENTS_SNAPSHOT_SQL,
+  sandboxRefundEndpointIds,
+} from '../support/payments.js';
 
 // The tenant-isolation matrix (P4 exit criterion; ADR-15 T3, T9, T14, T15), driven by the contract registry: every
 // merchant- and agent-audience endpoint, as it is registered — not a hand-picked list. A new tenant endpoint is in
@@ -53,6 +58,8 @@ async function setUp(name: string) {
 
 /** How to address each path parameter in a tenant: a real resource of that tenant. */
 const RESOLVERS: Record<string, (t: Tenant) => string> = {
+  checkoutId: () => MISSING,
+  refundId: () => MISSING,
   branchId: (t) => t.branchId,
   roleId: (t) => t.roleId,
   membershipId: (t) => t.target.membershipId,
@@ -97,7 +104,11 @@ const TENANT_ENDPOINTS = (
   Object.entries(endpoints) as Array<[keyof typeof endpoints, EndpointContract]>
 ).filter(([, e]) => e.audience === 'merchant' || e.audience === 'agent');
 const paramsOf = (e: EndpointContract) => Object.keys(e.request?.params?.shape ?? {});
-const withParams = TENANT_ENDPOINTS.filter(([, e]) => paramsOf(e).length > 0);
+// Enabled sandbox isolation runs in the dedicated refund suite, without the fake wallet provider.
+const sandboxRefunds = TENANT_ENDPOINTS.filter(([id]) => sandboxRefundEndpointIds.includes(id));
+const withParams = TENANT_ENDPOINTS.filter(
+  ([id, e]) => paramsOf(e).length > 0 && !sandboxRefundEndpointIds.includes(id),
+);
 const withoutParams = TENANT_ENDPOINTS.filter(([, e]) => paramsOf(e).length === 0);
 const MISSING = '01900000-0000-7000-8000-00000000dead';
 
@@ -189,6 +200,10 @@ describe('the matrix covers every tenant endpoint in the registry', () => {
 });
 
 describe('another tenant’s resources are not found (T15)', () => {
+  it.each(sandboxRefunds)('%s: unavailable when the normal payment provider is installed', async (id, e) => {
+    const res = await send(id, e, callerFor(e, A), () => MISSING, A);
+    expect(answer(res)).toMatchObject({ status: 503, code: 'PAYMENTS_UNAVAILABLE' });
+  });
   it.each(withParams)(
     '%s: B’s resource → 404, the same answer as a missing one; B unchanged',
     async (id, e) => {

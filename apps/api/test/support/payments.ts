@@ -105,11 +105,18 @@ export async function paymentResources(owner: pg.Client, merchantId: string): Pr
 /** Valid request bodies of the payments commands. */
 export const paymentBodies = {
   runTestCheckout: () => ({ amountMinor: '25000' }),
+  requestTestRefund: () => ({ amountMinor: '25000', reason: 'Matrix' }),
   classifyWalletReceipt: (w: { payments: PaymentResources }) => ({ accountId: w.payments.capitalId }),
   resolveUnmatchedTransaction: () => ({ resolution: 'dismissed', note: 'Matrix' }),
   resolveReconciliationFinding: () => ({ note: 'Matrix' }),
   receivePaystackEvent: () => ({}),
 };
+
+export const sandboxRefundEndpointIds: readonly string[] = [
+  'requestTestRefund',
+  'listTestRefunds',
+  'getTestRefund',
+];
 
 /**
  * The business's payments rows, for the snapshots that prove a refused call changed nothing: what a command could change,

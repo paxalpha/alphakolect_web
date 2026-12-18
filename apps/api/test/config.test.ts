@@ -78,6 +78,28 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...production(), PAYMENT_PROVIDER: 'disabled' }).testCheckout).toBeUndefined();
   });
 
+  it('enables sandbox refunds only with explicit opt-in and a valid test checkout configuration', () => {
+    const sandbox = {
+      ...valid,
+      HOST: '127.0.0.1',
+      PAYMENT_PROVIDER: 'disabled',
+      PAYSTACK_TEST_CHECKOUT_KEY: TEST_KEY,
+      PAYSTACK_TEST_CHECKOUT_EMAIL: 'checkout@example.test',
+    };
+    expect(loadConfig(sandbox).testRefundsEnabled).toBeUndefined();
+    const enabled = { ...sandbox, PAYSTACK_TEST_REFUNDS_ENABLED: 'true' };
+    expect(loadConfig(enabled).testRefundsEnabled).toBe(true);
+    expect(problemsOf({ ...enabled, PAYSTACK_TEST_CHECKOUT_KEY: undefined }).problems).toContain(
+      'PAYSTACK_TEST_REFUNDS_ENABLED requires the local Paystack test checkout key and sandbox email',
+    );
+    for (const override of [{ NODE_ENV: 'production' }, { HOST: '0.0.0.0' }, { PAYMENT_PROVIDER: 'fake' }])
+      expect(
+        problemsOf({ ...enabled, ...override }).problems.some((p) =>
+          p.startsWith('PAYSTACK_TEST_CHECKOUT_KEY'),
+        ),
+      ).toBe(true);
+  });
+
   it('listens on every interface unless HOST names an address; a name that is no address is refused', () => {
     expect(loadConfig(valid).host).toBeUndefined();
     for (const host of ['127.0.0.1', '::1', '0.0.0.0', 'localhost'])

@@ -95,7 +95,14 @@ describe('durable sandbox refunds', () => {
     state = 'processed';
     updatedAt = '2026-12-18T10:05:00.000Z';
     const observed = await Promise.all([service.run(tenant, input), service.run(tenant, input)]);
-    expect(observed).toEqual(Array(2).fill({ ...pending, status: 'processed', accountingStatus: 'pending' }));
+    expect(observed).toEqual(
+      Array(2).fill({
+        ...pending,
+        status: 'processed',
+        accountingStatus: 'pending',
+        reconciliation: 'complete',
+      }),
+    );
     state = 'failed';
     expect(await service.run(tenant, input)).toEqual(observed[0]);
     expect(posts).toBe(1);
@@ -248,6 +255,7 @@ describe('durable sandbox refunds', () => {
       ...failed,
       status: 'processed',
       accountingStatus: 'pending',
+      reconciliation: 'complete',
     });
     expect(posts).toBe(2);
     const { rows } = await owner.query(

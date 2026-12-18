@@ -36,7 +36,12 @@ import { requiredQuery } from './support/required-query.js';
 import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } from './support/ledger.js';
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from './support/customers.js';
 import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from './support/savings.js';
-import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from './support/payments.js';
+import {
+  paymentBodies,
+  paymentResources,
+  PAYMENTS_SNAPSHOT_SQL,
+  sandboxRefundEndpointIds,
+} from './support/payments.js';
 
 // The policy middleware (P5.4; TARGET_ARCHITECTURE ADR-16 §3.5; P5 plan §4 invariants 3–8, §7.6, §8.2a rule 6, §9.4):
 // the decision, unit-tested with synthetic branch resources; the middleware's behaviour, including failing closed;
@@ -316,6 +321,8 @@ async function setUp() {
 }
 
 const PARAMS: Record<string, (w: World) => string> = {
+  checkoutId: () => '01900000-0000-7000-8000-00000000dead',
+  refundId: () => '01900000-0000-7000-8000-00000000dead',
   branchId: (w) => w.branchId,
   roleId: (w) => w.roleId,
   membershipId: (w) => w.target.membershipId,
@@ -447,7 +454,7 @@ describe('denial responses: the owner’s wording (R1–R4), each recorded as au
       const world = e.audience === 'platform' ? elsewhere : W;
       const res = await send(id, e, caller.token, world, markerRequestId('policy-allowed'));
       expect(res.status, `${id}: ${JSON.stringify(res.body)}`).not.toBe(403);
-      if (id === 'runTestCheckout') {
+      if (id === 'runTestCheckout' || sandboxRefundEndpointIds.includes(id)) {
         expect([res.status, res.body.error?.code]).toEqual([503, 'PAYMENTS_UNAVAILABLE']);
       } else {
         expect(res.status, id).toBeLessThan(500);

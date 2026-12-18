@@ -1,7 +1,7 @@
 import { endpoints, ErrorResponse, getHealth, PAYMENTS_UNAVAILABLE } from '@alphakolect/contracts';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { unavailablePaymentHandlers } from '../src/modules/payments/routes.js';
+import { testRefundHandlers, unavailablePaymentHandlers } from '../src/modules/payments/routes.js';
 import { createTestApp } from './support/app.js';
 import { requiredHeaders } from './support/ledger.js';
 import { paymentBodies } from './support/payments.js';
@@ -21,7 +21,11 @@ describe('payments switched off: every answer is declared by the contract', () =
 
   it('exactly the operations that can answer unavailable declare it', () => {
     expect(declaring.map(([id]) => id).sort()).toEqual(
-      [...Object.keys(unavailablePaymentHandlers()), 'runTestCheckout'].sort(),
+      [
+        ...Object.keys(unavailablePaymentHandlers()),
+        ...Object.keys(testRefundHandlers()),
+        'runTestCheckout',
+      ].sort(),
     );
   });
 
@@ -32,6 +36,7 @@ describe('payments switched off: every answer is declared by the contract', () =
     const admin = await platformAdmin();
     const bodies: Record<string, object> = {
       runTestCheckout: paymentBodies.runTestCheckout(),
+      requestTestRefund: paymentBodies.requestTestRefund(),
       classifyWalletReceipt: { accountId: nothing },
       resolveUnmatchedTransaction: { resolution: 'dismissed', note: 'Conformance' },
       resolveReconciliationFinding: { note: 'Conformance' },

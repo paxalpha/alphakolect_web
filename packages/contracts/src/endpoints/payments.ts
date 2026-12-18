@@ -240,6 +240,81 @@ export const runTestCheckout = defineEndpoint({
   },
 });
 
+export const TestRefundRequest = TestCheckoutRequest.extend({ reason: z.string().trim().min(1).max(500) });
+export type TestRefundRequest = z.infer<typeof TestRefundRequest>;
+
+export const TestRefund = z.object({
+  id: Id,
+  checkoutId: Id,
+  reference: z.string(),
+  amount: Money,
+  reason: z.string(),
+  status: z.enum([
+    'requested',
+    'dispatching',
+    'submitted',
+    'pending',
+    'processing',
+    'needs-attention',
+    'failed',
+    'processed',
+  ]),
+  accountingStatus: z.enum(['none', 'pending', 'posted']),
+  reconciliation: z.enum(['pending', 'needs-review', 'complete']),
+});
+export type TestRefund = z.infer<typeof TestRefund>;
+
+const TestRefundPageQuery = z.object({
+  before: Id.optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type TestRefundPageQuery = z.infer<typeof TestRefundPageQuery>;
+const TestRefundPage = z.object({ items: z.array(TestRefund), nextBefore: Id.nullable() });
+const testRefundAccess = {
+  authorization: { class: 'permission', permission: 'merchant.checkout.test', branchScope: 'merchant_wide' },
+  audience: 'merchant',
+  security: ['cookieSession'],
+} as const;
+const checkoutRefundsPath = '/v1/merchant/payments/test-checkouts/{checkoutId}/refunds';
+const checkoutRefundsParams = z.object({ checkoutId: Id });
+const testRefundResponses = {
+  200: { description: 'Current sandbox refund', schema: TestRefund },
+  400: error('VALIDATION_ERROR; INVALID_REQUEST'),
+  ...forbidden('merchant.checkout.test'),
+  404: error('NOT_FOUND'),
+  503: paymentsUnavailable,
+};
+
+export const requestTestRefund = defineEndpoint({
+  ...testRefundAccess,
+  id: 'requestTestRefund',
+  method: 'post',
+  path: checkoutRefundsPath,
+  summary: 'Request a sandbox refund or recover the existing request with its original key',
+  request: { params: checkoutRefundsParams, headers: IdempotencyKeyHeader, body: TestRefundRequest },
+  responses: { ...testRefundResponses, 409: error('CONFLICT; IDEMPOTENCY_KEY_REUSED') },
+});
+
+export const listTestRefunds = defineEndpoint({
+  ...testRefundAccess,
+  id: 'listTestRefunds',
+  method: 'get',
+  path: checkoutRefundsPath,
+  summary: 'List sandbox refunds for the owner’s checkout',
+  request: { params: checkoutRefundsParams, query: TestRefundPageQuery },
+  responses: { ...testRefundResponses, 200: { description: 'Refund page', schema: TestRefundPage } },
+});
+
+export const getTestRefund = defineEndpoint({
+  ...testRefundAccess,
+  id: 'getTestRefund',
+  method: 'get',
+  path: '/v1/merchant/payments/test-refunds/{refundId}',
+  summary: 'Read the stored outcome of a sandbox refund',
+  request: { params: z.object({ refundId: Id }) },
+  responses: testRefundResponses,
+});
+
 export const getMerchantWallet = defineEndpoint({
   id: 'getMerchantWallet',
   method: 'get',

@@ -15,10 +15,12 @@ import { PaymentsService } from '../../modules/payments/service.js';
 import {
   paymentHandlers,
   testCheckoutHandler,
+  testRefundHandlers,
   unavailablePaymentHandlers,
 } from '../../modules/payments/routes.js';
 import { TestCheckoutService, type TestCheckoutDeps } from '../../modules/payments/test-checkout.js';
-import type { PaymentProvider } from '../../integrations/payments/provider.js';
+import { TestRefundService } from '../../modules/payments/test-refunds.js';
+import type { PaymentProvider, TestRefundProvider } from '../../integrations/payments/provider.js';
 import { RateLimiter } from '../../modules/identity/rate-limits.js';
 import { MfaService } from '../../modules/identity/mfa.js';
 import { PasswordService } from '../../modules/identity/password-flows.js';
@@ -67,6 +69,7 @@ export type AppDeps = {
   paymentProvider: PaymentProvider | null;
   /** Explicit local sandbox dependency. It is usable only when the normal payment provider is disabled. */
   testCheckout?: TestCheckoutDeps | undefined;
+  testRefundProvider?: TestRefundProvider | undefined;
   auth: AuthDeps;
   /** Session cookie Domain (production: .alphakolect.com); host-only when undefined (ADR-14 D7). */
   cookieDomain?: string | undefined;
@@ -90,6 +93,7 @@ export function createApp({
   auth,
   paymentProvider,
   testCheckout,
+  testRefundProvider,
   cookieDomain,
   trustProxy = ['loopback'],
   email,
@@ -194,6 +198,9 @@ export function createApp({
     ...paymentRoutes,
     runTestCheckout: testCheckoutHandler(
       testCheckout && !paymentProvider ? new TestCheckoutService(db, testCheckout) : undefined,
+    ),
+    ...testRefundHandlers(
+      testRefundProvider && !paymentProvider ? new TestRefundService(db, testRefundProvider) : undefined,
     ),
     ...ledgerHandlers({ books: new LedgerService({ db, audit, idempotency: new IdempotencyStore(db) }) }),
   };

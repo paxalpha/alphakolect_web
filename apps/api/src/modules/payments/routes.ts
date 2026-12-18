@@ -5,6 +5,8 @@ import type {
   ResolveFindingRequest,
   ResolveUnmatchedRequest,
   TestCheckoutRequest,
+  TestRefundPageQuery,
+  TestRefundRequest,
   WalletReceiptQuery,
 } from '@alphakolect/contracts';
 import { PAYMENTS_UNAVAILABLE } from '@alphakolect/contracts';
@@ -14,6 +16,7 @@ import type { RequestContext } from '../../platform/request-context.js';
 import { tenantContextOf } from '../../platform/tenant.js';
 import type { PaymentsService } from './service.js';
 import type { TestCheckoutService } from './test-checkout.js';
+import type { TestRefundService } from './test-refunds.js';
 
 // /v1/merchant/wallet…, /v1/platform/payments…, /v1/platform/wallet and /v1/webhooks/paystack (contracts:
 // packages/contracts/src/endpoints/payments.ts). A session is already authenticated and its permission checked by the
@@ -36,6 +39,36 @@ export function testCheckoutHandler(service?: TestCheckoutService): RequestHandl
     res.set('Cache-Control', 'no-store');
     res.json(await service.run(tenantContextOf(req.auth), req.get('Idempotency-Key')!, amountMinor));
   };
+}
+
+export function testRefundHandlers(service?: TestRefundService) {
+  const requestTestRefund: RequestHandler = service
+    ? async (req, res) => {
+        const body = req.body as TestRefundRequest;
+        res.set('Cache-Control', 'no-store');
+        res.json(
+          await service.run(tenantContextOf(req.auth), {
+            ...body,
+            checkoutId: String(req.params.checkoutId),
+            idempotencyKey: req.get('Idempotency-Key')!,
+          }),
+        );
+      }
+    : unavailable;
+  const listTestRefunds: RequestHandler = service
+    ? async (req, res) => {
+        const { before, limit } = req.query as unknown as TestRefundPageQuery;
+        res.set('Cache-Control', 'no-store');
+        res.json(await service.list(tenantContextOf(req.auth), String(req.params.checkoutId), before, limit));
+      }
+    : unavailable;
+  const getTestRefund: RequestHandler = service
+    ? async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        res.json(await service.get(tenantContextOf(req.auth), String(req.params.refundId)));
+      }
+    : unavailable;
+  return { requestTestRefund, listTestRefunds, getTestRefund };
 }
 
 /**

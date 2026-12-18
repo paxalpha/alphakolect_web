@@ -191,6 +191,7 @@ const EnvSchema = z.object({
     .regex(/^sk_test_[A-Za-z0-9]{8,}$/, 'must be a Paystack test secret key (sk_test_…)')
     .optional(),
   PAYSTACK_TEST_CHECKOUT_EMAIL: z.email().optional(),
+  PAYSTACK_TEST_REFUNDS_ENABLED: z.enum(['true', 'false']).default('false'),
   PAYSTACK_SECRET_KEY: z
     .string()
     .regex(/^sk_(test|live)_[A-Za-z0-9]{8,}$/, 'must be a Paystack secret key (sk_test_… or sk_live_…)')
@@ -225,6 +226,15 @@ const LOCAL_DEFAULTS = {
 } as const;
 
 const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
+  if (
+    e.PAYSTACK_TEST_REFUNDS_ENABLED === 'true' &&
+    (!e.PAYSTACK_TEST_CHECKOUT_KEY || !e.PAYSTACK_TEST_CHECKOUT_EMAIL)
+  )
+    ctx.addIssue({
+      code: 'custom',
+      path: ['PAYSTACK_TEST_REFUNDS_ENABLED'],
+      message: 'requires the local Paystack test checkout key and sandbox email',
+    });
   if (e.PAYSTACK_TEST_CHECKOUT_KEY !== undefined || e.PAYSTACK_TEST_CHECKOUT_EMAIL !== undefined) {
     if (e.NODE_ENV === 'production' || e.PAYMENT_PROVIDER !== 'disabled' || !e.HOST || !isLoopback(e.HOST))
       ctx.addIssue({
@@ -306,6 +316,7 @@ export type Config = Readonly<{
   /** Origin of the web app, for links in emails. */
   webAppUrl: string;
   testCheckout?: Readonly<{ secretKey: string; email: string }>;
+  testRefundsEnabled?: true;
   payments: Readonly<{
     provider: 'fake' | 'paystack' | 'disabled';
     paystack?: Readonly<{
@@ -380,6 +391,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       from: e.MAIL_FROM ?? LOCAL_DEFAULTS.MAIL_FROM,
     }),
     webAppUrl: new URL(e.WEB_APP_URL ?? LOCAL_DEFAULTS.WEB_APP_URL).origin,
+    ...(e.PAYSTACK_TEST_REFUNDS_ENABLED === 'true' ? { testRefundsEnabled: true as const } : {}),
     ...(e.PAYSTACK_TEST_CHECKOUT_KEY && e.PAYSTACK_TEST_CHECKOUT_EMAIL
       ? { testCheckout: { secretKey: e.PAYSTACK_TEST_CHECKOUT_KEY, email: e.PAYSTACK_TEST_CHECKOUT_EMAIL } }
       : {}),

@@ -64,6 +64,7 @@ const KEYED = new Set([
   'createTargetTransfer',
   'recordCollection',
   'runTestCheckout',
+  'requestTestRefund',
 ]);
 
 /** The headers an endpoint requires before any check can answer it: a fresh Idempotency-Key on a posting command. */

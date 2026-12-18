@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { TestRefund } from '@alphakolect/contracts';
 import {
   ProviderError,
   type TestRefundEvidence,
@@ -15,9 +16,11 @@ type RefundRow = {
   id: string;
   intent_id: string;
   amount_minor: string;
+  reason: string;
   status: RefundStatus;
   accounting_status: 'none' | 'pending' | 'posted';
   version: number;
+  lookup_exhausted: boolean;
 };
 type RefundRequest = Readonly<{
   checkoutId: string;
@@ -26,8 +29,24 @@ type RefundRequest = Readonly<{
   reason: string;
 }>;
 
-const FIELDS = `outcome, (refund).id, (refund).intent_id, (refund).amount_minor,
-  (refund).status, (refund).accounting_status, (refund).version`;
+const FIELDS = `outcome, (refund).id, (refund).intent_id, (refund).amount_minor, (refund).reason,
+  (refund).status, (refund).accounting_status, (refund).version,
+  ((refund).lookup_attempts >= 12 AND ((refund).lookup_lease_until IS NULL
+    OR (refund).lookup_lease_until <= CURRENT_TIMESTAMP)) AS lookup_exhausted`;
+
+function present(row: Omit<RefundRow, 'outcome' | 'version'>): TestRefund {
+  return {
+    id: row.id,
+    reference: `ak-refund-${row.id}`,
+    checkoutId: row.intent_id,
+    amount: { currency: 'NGN', amountMinor: row.amount_minor },
+    reason: row.reason,
+    status: row.status,
+    accountingStatus: row.accounting_status,
+    reconciliation:
+      row.status === 'processed' ? 'complete' : row.lookup_exhausted ? 'needs-review' : 'pending',
+  };
+}
 
 function requireRefund(row: RefundRow): RefundRow {
   switch (row.outcome) {
@@ -86,13 +105,37 @@ export class TestRefundService {
     } catch (error) {
       if (!(error instanceof ProviderError) || error.code !== 'UNKNOWN_OUTCOME') throw error;
     }
-    return {
-      id: current.id,
-      reference: order.reference,
-      checkoutId: current.intent_id,
-      status: current.status,
-      accountingStatus: current.accounting_status,
-    };
+    return present(current);
+  }
+
+  async get(tenant: TenantContext, refundId: string): Promise<TestRefund> {
+    const [row] = await this.read(tenant, refundId, null, null, 1);
+    if (!row) throw new AppError(404, 'NOT_FOUND', 'Sandbox refund not found');
+    return present(row);
+  }
+
+  async list(tenant: TenantContext, checkoutId: string, before: string | undefined, limit: number) {
+    const rows = await this.read(tenant, null, checkoutId, before ?? null, limit + 1);
+    const items = rows.slice(0, limit).map(present);
+    return { items, nextBefore: rows.length > limit ? items.at(-1)!.id : null };
+  }
+
+  private read(
+    tenant: TenantContext,
+    refundId: string | null,
+    checkoutId: string | null,
+    before: string | null,
+    limit: number,
+  ) {
+    return withTenant(this.db, tenant, (tx) =>
+      tx.query<Omit<RefundRow, 'outcome' | 'version'>>(
+        `SELECT id, intent_id, amount_minor, reason, status, accounting_status,
+                (lookup_attempts >= 12 AND (lookup_lease_until IS NULL
+                  OR lookup_lease_until <= CURRENT_TIMESTAMP)) AS lookup_exhausted
+           FROM payments.read_test_checkout_refunds($1, $2, $3, $4, $5)`,
+        [scopeOf(tx).sessionId, refundId, checkoutId, before, limit],
+      ),
+    );
   }
 
   private record(

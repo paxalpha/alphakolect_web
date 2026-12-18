@@ -175,3 +175,47 @@ it('does not expose refunds without the sandbox dependency', async () => {
     'PAYMENTS_UNAVAILABLE',
   );
 });
+
+it('pages through stored refunds and preserves capacity after lookup exhaustion', async () => {
+  const { b, checkoutId, submit } = await fixture();
+  let posts = 0;
+  let lookups = 0;
+  answer = async (_input, init) => {
+    if (init?.method === 'POST') {
+      posts++;
+      return json({});
+    }
+    lookups++;
+    return json([]);
+  };
+  const first = TestRefund.parse((await submit()).body);
+  const response = await call(b.owner.token, 'post', checkoutRefunds(checkoutId), {
+    amountMinor: '10000',
+    reason: 'Second partial sandbox record',
+  }).set('Idempotency-Key', randomUUID());
+  const second = TestRefund.parse(response.body);
+  const list = (query: string) => call(b.owner.token, 'get', `${checkoutRefunds(checkoutId)}${query}`);
+  const [higher, lower] = first.id > second.id ? [first, second] : [second, first];
+  expect((await list('?limit=1')).body).toEqual({ items: [higher], nextBefore: higher.id });
+  expect((await list(`?limit=1&before=${higher.id}`)).body).toEqual({ items: [lower], nextBefore: null });
+
+  await owner.query(
+    "UPDATE payments.test_checkout_refunds SET lookup_attempts = 11, lookup_due_at = '2000-01-01' WHERE id = $1",
+    [first.id],
+  );
+  await new TestRefundWorker(workerDb, provider).runOnce();
+  expect((await call(b.owner.token, 'get', refundPath(first.id))).body).toEqual({
+    ...first,
+    reconciliation: 'needs-review',
+  });
+  expectError(
+    await call(b.owner.token, 'post', checkoutRefunds(checkoutId), {
+      amountMinor: '1',
+      reason: 'Cannot reuse exhausted capacity',
+    }).set('Idempotency-Key', randomUUID()),
+    409,
+    'CONFLICT',
+  );
+  expect(posts).toBe(2);
+  expect(lookups).toBe(3);
+});

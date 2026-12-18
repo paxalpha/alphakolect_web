@@ -51,16 +51,38 @@ existing reference so that a verified provider retry can advance it. Failed or
 uncertain lookups cannot create financial effects.
 [Paystack refund API](https://paystack.com/docs/api/refund/)
 
-## Review scope
+## Local refund API and worker
 
-The local service is exercised by tests with synthetic provider responses. This
-increment adds no refund endpoint or running worker. The existing hosted
-checkout and full-reversal reconciliation operate independently. Durable
-webhooks, unattended recovery, operator tooling, posting links and production
-accounting still require their own implementation and acceptance. Partial
-accounting requires approved treatment for spent funds, fees, failed refunds,
-and reversal linkage. The isolated checkout journal and merchant ledger are
-untouched by the refund service.
+Set `PAYSTACK_TEST_REFUNDS_ENABLED=true` for the loopback, non-production test
+checkout configuration with a Paystack test key and `PAYMENT_PROVIDER=disabled`.
+Start the existing API and worker entry points against the disposable database.
+The worker needs its own `WORKER_DATABASE_URL`. The API uses
+`merchant.checkout.test`, which is owner-only. Cookie-authenticated writes use
+the registered CSRF and idempotency checks.
+
+- `POST /v1/merchant/payments/test-checkouts/{checkoutId}/refunds` reserves and
+  requests a refund. Retry with the original reason, amount and idempotency key.
+- `GET /v1/merchant/payments/test-checkouts/{checkoutId}/refunds` lists stored
+  refunds in descending UUID order using `limit` and the returned `nextBefore`.
+- `GET /v1/merchant/payments/test-refunds/{refundId}` reads the stored refund
+  without making a provider request.
+
+The worker claims one due refund per pass. The database stores attempts, the
+next lookup time, the last outcome and an expiring lease. Workers only look up
+the existing reference. Misses and timeouts back off from 30 seconds to one
+hour, with at most 12 automatic looks. The API exposes `needs-review` after
+exhaustion and keeps capacity reserved. The owner can repeat the original
+request to reconcile by reference. A worker finding verified evidence uses the
+same provider ID and timestamp checks as an authenticated retry. Worker history
+entries have no requesting actor. A late worker cannot write using an expired
+or replaced lease.
+
+Verified processed refunds keep accounting pending. A checkout with a managed
+refund cannot use the older full-reversal journal path. The historical hosted
+rehearsal still exercises that path for a checkout with no managed refund.
+Durable refund webhooks, operator review and requeue, and posting links still
+require separate work. Production posting requires approved treatment for spent
+funds, fees, failed refunds, and reversal linkage.
 
 ## Files in this increment
 

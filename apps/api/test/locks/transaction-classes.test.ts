@@ -217,6 +217,8 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'SavingsService.record',
       'SavingsService.setGoal',
       'SavingsService.updatePackage',
+      'TestCheckoutService.run #1',
+      'TestCheckoutService.run #2',
     ]);
   });
 

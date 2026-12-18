@@ -214,7 +214,12 @@ describe('another tenant’s resources are not found (T15)', () => {
 describe('collections show nothing of another tenant', () => {
   it.each(withoutParams)('%s: no identifier, email or name of B in A’s answer', async (id, e) => {
     const res = await send(id, e, callerFor(e, A), () => '', A);
-    if (ALREADY_ENROLLED.includes(id)) {
+    if (id === 'runTestCheckout') {
+      expect(answer(res), JSON.stringify(res.body)).toMatchObject({
+        status: 503,
+        code: 'PAYMENTS_UNAVAILABLE',
+      });
+    } else if (ALREADY_ENROLLED.includes(id)) {
       expect(answer(res), JSON.stringify(res.body)).toMatchObject({
         status: 409,
         code: 'MFA_ALREADY_ENROLLED',

@@ -4,6 +4,7 @@ import type {
   PageQuery,
   ResolveFindingRequest,
   ResolveUnmatchedRequest,
+  TestCheckoutRequest,
   WalletReceiptQuery,
 } from '@alphakolect/contracts';
 import { PAYMENTS_UNAVAILABLE } from '@alphakolect/contracts';
@@ -12,6 +13,7 @@ import { AppError } from '../../platform/errors.js';
 import type { RequestContext } from '../../platform/request-context.js';
 import { tenantContextOf } from '../../platform/tenant.js';
 import type { PaymentsService } from './service.js';
+import type { TestCheckoutService } from './test-checkout.js';
 
 // /v1/merchant/wallet…, /v1/platform/payments…, /v1/platform/wallet and /v1/webhooks/paystack (contracts:
 // packages/contracts/src/endpoints/payments.ts). A session is already authenticated and its permission checked by the
@@ -23,15 +25,25 @@ const contextOf = (req: Request): RequestContext => ({
   requestId: String(req.id),
 });
 
+const unavailable: RequestHandler = () => {
+  throw new AppError(503, PAYMENTS_UNAVAILABLE, 'Payments are not available on this installation');
+};
+
+export function testCheckoutHandler(service?: TestCheckoutService): RequestHandler {
+  if (!service) return unavailable;
+  return async (req, res) => {
+    const { amountMinor } = req.body as TestCheckoutRequest;
+    res.set('Cache-Control', 'no-store');
+    res.json(await service.run(tenantContextOf(req.auth), req.get('Idempotency-Key')!, amountMinor));
+  };
+}
+
 /**
  * Payments switched off (PAYMENT_PROVIDER=disabled): every payment route and the webhook answer the same refusal. Nothing
  * is read, stored, credited or sent, and a provider that retries a notification is told to come back later. Authentication,
  * permission and validation have already run, so a caller who may not call a route still learns nothing more.
  */
 export function unavailablePaymentHandlers(): ReturnType<typeof paymentHandlers> {
-  const unavailable: RequestHandler = () => {
-    throw new AppError(503, PAYMENTS_UNAVAILABLE, 'Payments are not available on this installation');
-  };
   return {
     getMerchantWallet: unavailable,
     listWalletReceipts: unavailable,

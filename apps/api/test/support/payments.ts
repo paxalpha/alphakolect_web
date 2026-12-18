@@ -104,6 +104,7 @@ export async function paymentResources(owner: pg.Client, merchantId: string): Pr
 
 /** Valid request bodies of the payments commands. */
 export const paymentBodies = {
+  runTestCheckout: () => ({ amountMinor: '25000' }),
   classifyWalletReceipt: (w: { payments: PaymentResources }) => ({ accountId: w.payments.capitalId }),
   resolveUnmatchedTransaction: () => ({ resolution: 'dismissed', note: 'Matrix' }),
   resolveReconciliationFinding: () => ({ note: 'Matrix' }),
@@ -121,4 +122,5 @@ export const PAYMENTS_SNAPSHOT_SQL = `
   'transactions', (SELECT json_agg(t ORDER BY t.id) FROM payments.provider_transactions t
                      JOIN payments.live_wallets w ON w.id = t.wallet_id WHERE w.merchant_id = $1),
   'findings', (SELECT json_agg(json_build_array(f.id, f.status) ORDER BY f.id) FROM payments.reconciliation_findings f
-                 JOIN payments.live_wallets w ON w.id = f.wallet_id WHERE w.merchant_id = $1)`;
+                 JOIN payments.live_wallets w ON w.id = f.wallet_id WHERE w.merchant_id = $1),
+  'testCheckouts', (SELECT json_agg(i ORDER BY i.id) FROM payments.test_checkout_intents i WHERE i.merchant_id = $1)`;

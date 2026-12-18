@@ -100,6 +100,7 @@ import {
 } from './endpoints/savings.js';
 import {
   classifyWalletReceipt,
+  runTestCheckout,
   createPlatformWallet,
   getMerchantWallet,
   listPlatformFindings,
@@ -239,6 +240,7 @@ export const endpoints = {
   getCustomerSelfSavings,
   listCustomerSelfCollections,
   classifyWalletReceipt,
+  runTestCheckout,
   createPlatformWallet,
   getMerchantWallet,
   listPlatformFindings,

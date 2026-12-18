@@ -315,6 +315,11 @@ describe('the authorization matrix (P5.9): every permission endpoint, every acto
     const res = await send(id, e, W.actors[actor], W, allowed);
     const detail = `${id} as ${actor}: ${res.status} ${JSON.stringify(res.body)}`;
     if (allowed) {
+      if (id === 'runTestCheckout') {
+        expect(res.status, detail).toBe(503);
+        expect(res.body.error.code, detail).toBe('PAYMENTS_UNAVAILABLE');
+        return;
+      }
       expect([401, 403], detail).not.toContain(res.status);
       expect(res.status, detail).toBeLessThan(500);
       return;

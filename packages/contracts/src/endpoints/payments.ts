@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorResponse, Id, Money, PageQuery } from '../primitives.js';
+import { AmountMinor, ErrorResponse, Id, IdempotencyKeyHeader, Money, PageQuery } from '../primitives.js';
 import { defineEndpoint } from '../registry.js';
 import { Timestamp } from './merchant.js';
 
@@ -199,6 +199,46 @@ const pageRefused = {
   400: error('VALIDATION_ERROR; INVALID_CURSOR — not a cursor of this list'),
   ...forbidden('platform.payments.read'),
 };
+
+export const TestCheckoutRequest = z.strictObject({
+  amountMinor: AmountMinor.refine(
+    (value) => /^[1-9][0-9]{0,13}$/.test(value) && BigInt(value) <= 10_000_000_000_000n,
+    'must be a positive amount within the supported range',
+  ),
+});
+export type TestCheckoutRequest = z.infer<typeof TestCheckoutRequest>;
+
+export const TestCheckoutIntent = z.object({
+  id: Id,
+  reference: Id,
+  amount: Money,
+  status: z.enum(['unconfirmed', 'pending', 'successful', 'abandoned', 'failed', 'reversed']),
+  authorizationUrl: z.url().nullable(),
+  feeMinor: AmountMinor.nullable(),
+});
+export type TestCheckoutIntent = z.infer<typeof TestCheckoutIntent>;
+
+export const runTestCheckout = defineEndpoint({
+  id: 'runTestCheckout',
+  method: 'post',
+  path: '/v1/merchant/payments/test-checkout',
+  authorization: { class: 'permission', permission: 'merchant.checkout.test', branchScope: 'merchant_wide' },
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Start a sandbox checkout or verify the same intent by retrying with the original key and amount',
+  request: { headers: IdempotencyKeyHeader, body: TestCheckoutRequest },
+  responses: {
+    200: {
+      description: 'Current test checkout evidence, including an unconfirmed outcome',
+      schema: TestCheckoutIntent,
+    },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.checkout.test'),
+    404: error('NOT_FOUND'),
+    409: error('IDEMPOTENCY_KEY_REUSED'),
+    503: paymentsUnavailable,
+  },
+});
 
 export const getMerchantWallet = defineEndpoint({
   id: 'getMerchantWallet',

@@ -12,7 +12,12 @@ import { customerHandlers } from '../../modules/customers/routes.js';
 import { SavingsService } from '../../modules/savings/service.js';
 import { savingsHandlers } from '../../modules/savings/routes.js';
 import { PaymentsService } from '../../modules/payments/service.js';
-import { paymentHandlers, unavailablePaymentHandlers } from '../../modules/payments/routes.js';
+import {
+  paymentHandlers,
+  testCheckoutHandler,
+  unavailablePaymentHandlers,
+} from '../../modules/payments/routes.js';
+import { TestCheckoutService, type TestCheckoutDeps } from '../../modules/payments/test-checkout.js';
 import type { PaymentProvider } from '../../integrations/payments/provider.js';
 import { RateLimiter } from '../../modules/identity/rate-limits.js';
 import { MfaService } from '../../modules/identity/mfa.js';
@@ -60,6 +65,8 @@ export type AppDeps = {
   db: Db;
   /** The payment provider the webhook and the Platform Live wallet name (P9). */
   paymentProvider: PaymentProvider | null;
+  /** Explicit local sandbox dependency. It is usable only when the normal payment provider is disabled. */
+  testCheckout?: TestCheckoutDeps | undefined;
   auth: AuthDeps;
   /** Session cookie Domain (production: .alphakolect.com); host-only when undefined (ADR-14 D7). */
   cookieDomain?: string | undefined;
@@ -82,6 +89,7 @@ export function createApp({
   db,
   auth,
   paymentProvider,
+  testCheckout,
   cookieDomain,
   trustProxy = ['loopback'],
   email,
@@ -184,6 +192,9 @@ export function createApp({
     ...customerHandlers({ customers }),
     ...savingsHandlers({ savings }),
     ...paymentRoutes,
+    runTestCheckout: testCheckoutHandler(
+      testCheckout && !paymentProvider ? new TestCheckoutService(db, testCheckout) : undefined,
+    ),
     ...ledgerHandlers({ books: new LedgerService({ db, audit, idempotency: new IdempotencyStore(db) }) }),
   };
 

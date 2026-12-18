@@ -1,0 +1,84 @@
+# P9 sandbox refund lifecycle
+
+Draft PR #53 starts from the accepted sandbox rehearsal at
+`393c9c0a05bb94f1ce225d5382b3c4ffffce71dd`. The prior ₦250 rehearsal and the
+isolated checkout journal remain as recorded in [the sandbox checkout evidence](P9_SANDBOX_CHECKOUT_JOURNAL.md).
+
+## Storage and authorization
+
+The additive migration introduces tenant-scoped refund and refund-event tables.
+Composite foreign keys bind a refund to its checkout and a history entry to its
+refund. The refund UUID generates the stable Paystack reference
+`ak-refund-<uuid>`. A separate unique index binds each verified Paystack ID to
+one refund. The refund stores the actor, reason, exact amount and currency, and
+the digest of its idempotency key. The event history captures each accepted
+transition, version, actor and timestamp in the same transaction as the change.
+
+The SQL entry points reuse the owner-only `merchant.checkout.test` permission.
+They recheck the session and authority after obtaining the existing lock prefix.
+Application, worker, readonly and PUBLIC roles have no direct table privileges.
+Reservation locks the parent checkout, counts all refunds, and changes
+the parent's reservation version so a concurrent reservation with a stale
+transaction snapshot cannot overrun the capture. Identical requests return the
+same refund before checking remaining capacity. A changed request with the same
+key is refused.
+
+## State transitions
+
+| State | Entry evidence | Financial effect |
+| --- | --- | --- |
+| Requested | Authorized reservation committed | Reserves part of the captured amount |
+| Dispatching | A caller committed the one-time dispatch claim | Retries only look up the same reference |
+| Submitted | Paystack acknowledged the POST | Refund still awaits provider verification |
+| Pending, processing, needs attention | Verified test-mode refund matched by reference, provider ID, checkout, amount and currency | No reversal |
+| Failed | Verified provider failure | No reversal. The amount remains reserved because Paystack can retry an existing refund |
+| Processed | Verified final processing | Accounting is pending |
+| Accounting posted | Reserved for a future atomic posting linked to the refund | Outside this increment |
+
+The adapter uses Paystack's reference filter to recover the numeric refund ID,
+then fetches the provider record by ID. Missing lookup results leave the durable
+claim available for another lookup. The service never resubmits automatically,
+including when a crash might have happened before the POST. A late POST
+acknowledgement returns the stored state if a lookup has already advanced the
+refund. Paystack's `updatedAt` is required for verified observations and stored
+with the refund and its history. The row lock protects the comparison and write.
+Older observations have no effect, and equal timestamps replay the same status
+or report conflicting evidence. A newer observation of the same status advances
+the timestamp so a later lookup cannot apply evidence from before it. Local
+dispatch and acknowledgement commands still use the refund version. Verified
+processed status is final. A failed refund remains eligible for lookups on its
+existing reference so that a verified provider retry can advance it. Failed or
+uncertain lookups cannot create financial effects.
+[Paystack refund API](https://paystack.com/docs/api/refund/)
+
+## Review scope
+
+The local service is exercised by tests with synthetic provider responses. This
+increment adds no refund endpoint or running worker. The existing hosted
+checkout and full-reversal reconciliation operate independently. Durable
+webhooks, unattended recovery, operator tooling, posting links and production
+accounting still require their own implementation and acceptance. Partial
+accounting requires approved treatment for spent funds, fees, failed refunds,
+and reversal linkage. The isolated checkout journal and merchant ledger are
+untouched by the refund service.
+
+## Files in this increment
+
+- Database migration and schema
+  `packages/db/prisma/migrations/20261218000500_test_checkout_refunds/migration.sql`
+  and `packages/db/prisma/schema.prisma`.
+- Database inventories and guards
+  `packages/db/test/function-grants.test.ts`,
+  `packages/db/test/lock-order-guard.test.ts`,
+  `packages/db/test/migrations.test.ts`,
+  `packages/db/test/row-level-security.test.ts`,
+  `packages/db/test/support/lock-analysis.ts` and
+  `packages/db/test/support/lock-plan.ts`.
+- Provider and service
+  `apps/api/src/integrations/payments/provider.ts`,
+  `apps/api/src/integrations/payments/paystack-provider.ts` and
+  `apps/api/src/modules/payments/test-refunds.ts`.
+- Tests
+  `apps/api/test/payments/test-refunds.test.ts` and
+  `apps/api/test/locks/transaction-classes.test.ts`.
+- Review brief `docs/architecture/P9_SANDBOX_REFUND_LIFECYCLE.md`.

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { TestCheckoutIntent } from '@alphakolect/contracts';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
@@ -124,6 +126,52 @@ describe('merchant test checkout intents', () => {
     expect(calls).toEqual(['POST', 'GET', 'GET']);
   });
 
+  it('does not record success from mismatched verification evidence and can recover on the next retry', async () => {
+    const b = await business();
+    const key = randomUUID();
+    let reference = '';
+    let lookups = 0;
+    const methods: string[] = [];
+    answer = (_url, init) => {
+      methods.push(init.method!);
+      if (init.method === 'POST') {
+        reference = JSON.parse(String(init.body)).reference;
+        throw new Error('Initialization response lost');
+      }
+      lookups += 1;
+      if (lookups === 1) return verification(randomUUID());
+      if (lookups === 2)
+        return json({
+          status: true,
+          data: {
+            reference,
+            domain: 'test',
+            currency: 'NGN',
+            amount: 25001,
+            channel: 'card',
+            status: 'success',
+          },
+        });
+      return verification(reference);
+    };
+
+    const first = intent(await start(b.owner.token, key));
+    expect(first).toMatchObject({ reference, status: 'unconfirmed' });
+    expect(intent(await start(b.owner.token, key))).toEqual(first);
+    expect(intent(await start(b.owner.token, key))).toEqual(first);
+    const { rows } = await owner.query(
+      'SELECT status, version, fee_minor FROM payments.test_checkout_intents WHERE id = $1',
+      [first.id],
+    );
+    expect(rows).toEqual([{ status: 'unconfirmed', version: 0, fee_minor: null }]);
+    expect(intent(await start(b.owner.token, key))).toMatchObject({
+      id: first.id,
+      reference,
+      status: 'successful',
+    });
+    expect(methods).toEqual(['POST', 'GET', 'GET', 'GET']);
+  });
+
   it('scopes keys and references to the owner and tenant, including direct database calls', async () => {
     const b = await business();
     const other = await business();
@@ -169,9 +217,11 @@ it('refuses test checkout by default even for an authenticated owner', async () 
 });
 
 // Opt in separately from the DVA sandbox suite. Ordinary CI uses only the mocked provider above.
-if (process.env.PAYSTACK_HOSTED_CHECKOUT === 'run') {
+const hostedMode = process.env.PAYSTACK_HOSTED_CHECKOUT;
+if (hostedMode === 'run' || hostedMode === 'pay') {
   const secretKey = process.env.PAYSTACK_TEST_SECRET_KEY ?? '';
   const emailDomain = process.env.PAYSTACK_TEST_WALLET_EMAIL_DOMAIN ?? '';
+  const completedSignal = process.env.PAYSTACK_HOSTED_CHECKOUT_COMPLETED;
   if (process.env.PAYMENT_PROVIDER !== 'disabled' || !/^sk_test_[A-Za-z0-9]{8,}$/.test(secretKey))
     throw new Error('Hosted checkout requires PAYMENT_PROVIDER=disabled and a Paystack test key');
   if (
@@ -179,9 +229,12 @@ if (process.env.PAYSTACK_HOSTED_CHECKOUT === 'run') {
     /\.(test|invalid|example|localhost|local)$/.test(emailDomain)
   )
     throw new Error('Hosted checkout requires a configured synthetic email domain');
+  if (hostedMode === 'pay' && (!completedSignal || existsSync(completedSignal)))
+    throw new Error('Hosted payment requires a fresh PAYSTACK_HOSTED_CHECKOUT_COMPLETED marker path');
 
   const methods: string[] = [];
   let originalReference: string | undefined;
+  let hostedUrl: URL | null = null;
   const sandbox = new PaystackProvider({
     secretKey,
     preferredBank: 'test-bank',
@@ -202,12 +255,16 @@ if (process.env.PAYSTACK_HOSTED_CHECKOUT === 'run') {
         data?: { reference?: string; authorization_url?: string };
       };
       const reference = (JSON.parse(String(init?.body)) as { reference: string }).reference;
+      const checkout = URL.parse(result.data?.authorization_url ?? '');
       if (
         result.status === true &&
         result.data?.reference === reference &&
-        URL.parse(result.data.authorization_url ?? '')?.origin === 'https://checkout.paystack.com'
+        checkout?.origin === 'https://checkout.paystack.com' &&
+        !checkout.username &&
+        !checkout.password
       ) {
         originalReference = reference;
+        hostedUrl = checkout;
       }
       throw new Error('Discard the successful initialization response before the adapter sees it');
     },
@@ -219,23 +276,58 @@ if (process.env.PAYSTACK_HOSTED_CHECKOUT === 'run') {
   });
   const fixtures = tenancyFixtures(sandboxApp, sandboxAuth);
 
-  it('recovers the Paystack hosted sandbox reference without a second initialization', async () => {
-    const b = await fixtures.business();
-    const key = randomUUID();
-    const send = () =>
-      fixtures.call(b.owner.token, 'post', path, { amountMinor: '25000' }).set('Idempotency-Key', key);
+  it(
+    'recovers the Paystack hosted sandbox reference without a second initialization',
+    async () => {
+      const b = await fixtures.business();
+      const key = randomUUID();
+      const send = () =>
+        fixtures.call(b.owner.token, 'post', path, { amountMinor: '25000' }).set('Idempotency-Key', key);
 
-    const lost = intent(await send());
-    expect(originalReference).toBeDefined();
-    expect(lost).toMatchObject({
-      reference: originalReference,
-      status: 'unconfirmed',
-      authorizationUrl: null,
-    });
+      const lost = intent(await send());
+      expect(originalReference).toBeDefined();
+      expect(lost).toMatchObject({
+        reference: originalReference,
+        status: 'unconfirmed',
+        authorizationUrl: null,
+      });
 
-    const recovered = intent(await send());
-    expect(recovered).toMatchObject({ id: lost.id, reference: originalReference, amount: lost.amount });
-    expect(['pending', 'abandoned']).toContain(recovered.status);
-    expect(methods).toEqual(['POST', 'GET']);
-  }, 60_000);
+      if (hostedMode === 'pay') {
+        // This out-of-band test handoff lets an operator pay even though the provider response was dropped.
+        // Never print this URL in ordinary CI or in the noninteractive sandbox check.
+        expect(hostedUrl).not.toBeNull();
+        process.stdout.write(`Paystack TEST checkout: ${hostedUrl!.href}\n`);
+        for (let attempt = 0; attempt < 70 && !existsSync(completedSignal!); attempt += 1) {
+          await delay(5_000);
+        }
+        expect(existsSync(completedSignal!), 'Operator did not confirm hosted card submission').toBe(true);
+        const paid = intent(await send());
+        expect(paid).toMatchObject({
+          id: lost.id,
+          reference: originalReference,
+          amount: lost.amount,
+          status: 'successful',
+          authorizationUrl: null,
+        });
+        expect(intent(await send())).toEqual(paid);
+        expect(methods).toEqual(['POST', 'GET', 'GET']);
+        const { rows } = await fixtures.owner.query(
+          `SELECT (SELECT count(*) FROM payments.test_checkout_intents WHERE merchant_id = $1) AS intents,
+                (SELECT count(*) FROM ledger.journal_entries WHERE merchant_id = $1) AS journals,
+                (SELECT count(*) FROM payments.live_wallets WHERE merchant_id = $1) AS wallets`,
+          [b.merchantId],
+        );
+        expect(rows).toEqual([{ intents: '1', journals: '0', wallets: '0' }]);
+        process.stdout.write(
+          `Verified successful sandbox checkout ${paid.reference} for ${paid.amount.amountMinor} kobo\n`,
+        );
+      } else {
+        const recovered = intent(await send());
+        expect(recovered).toMatchObject({ id: lost.id, reference: originalReference, amount: lost.amount });
+        expect(['pending', 'abandoned']).toContain(recovered.status);
+        expect(methods).toEqual(['POST', 'GET']);
+      }
+    },
+    hostedMode === 'pay' ? 390_000 : 60_000,
+  );
 }

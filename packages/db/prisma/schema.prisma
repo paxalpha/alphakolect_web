@@ -1196,6 +1196,7 @@ model TestCheckoutIntent {
   actor    Identity @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_intents_actor_identity_id_fkey")
 
   @@unique([merchantId, actorIdentityId, requestDigest], map: "test_checkout_intents_request_key")
+  @@unique([merchantId, id], map: "test_checkout_intents_merchant_id_id_key")
   @@map("test_checkout_intents")
   @@schema("payments")
 }

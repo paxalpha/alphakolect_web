@@ -21,7 +21,9 @@ DECLARE
   allowed constant text[] := ARRAY[
     'payments.claim_events(integer, integer, text)',
     'payments.claim_orders(integer, integer, text)',
+    'payments.claim_test_refund_lookup()',
     'payments.claim_wallets(integer, integer, text)',
+    'payments.finish_test_refund_lookup(uuid, uuid, text, text, bigint, timestamp with time zone)',
     'payments.reconcile_wallets()',
     'payments.record_event(uuid, uuid, boolean, text, text, bigint, bigint, bigint, text, text, timestamp with time zone, integer)',
     'payments.record_finding(text, uuid, bigint, bigint, uuid, text)',

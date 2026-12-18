@@ -158,11 +158,18 @@ the isolated API returned HTTP 200 to its signed ping. One refund POST reserved
 NGN 250 for the synthetic checkout. Paystack assigned refund `19700088` and
 generated event `6b2581430eb4b3fe765fa755` (`refund.pending`). The follow-up
 lookup had no `updatedAt` and the original run ended before a successful refund
-delivery was verified. A subsequent operator requeue looked up the same refund
-without a refund POST and kept it submitted with no accounting effect. Pending
-responses without a provider update time now leave the reservation in place and
-remain eligible for lookup. The recorded event payload also confirmed that the
-caller reference can be in `reference` even when `refund_reference` is null.
+delivery was verified.
+
+A second temporary endpoint, `WHK_14655ea9`, received two genuine signed
+deliveries of that same archived event, each acknowledged with HTTP 200.
+The body digest was identical on both deliveries and the inbox contained one
+row. Paystack accepted the replay with `events` containing the event `id` and
+destination `webhook_url_code`. An authorized operator requeued the reconstructed
+refund, and the worker looked up the same provider reference. The lookup was
+unavailable for reconciliation, so the refund remained submitted with capacity
+reserved and no accounting effect. The replay rehearsal sent zero refund POSTs.
+Both temporary endpoints were removed. The recorded event payload confirmed that
+the caller reference can be in `reference` even when `refund_reference` is null.
 
 ## Files in this increment
 

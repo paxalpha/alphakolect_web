@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -181,6 +181,17 @@ it.runIf(genuineWebhookRun)(
     };
 
     const server = createServer(genuineApp!.app);
+    const acknowledgedDigests = new Map<string, number>();
+    server.prependListener('request', (req, res) => {
+      if (req.method !== 'POST' || req.url !== webhookPath) return;
+      const hash = createHash('sha256');
+      req.on('data', (chunk: Buffer) => hash.update(chunk));
+      res.on('finish', () => {
+        if (res.statusCode !== 200 || !req.complete) return;
+        const digest = hash.digest('hex');
+        acknowledgedDigests.set(digest, (acknowledgedDigests.get(digest) ?? 0) + 1);
+      });
+    });
     const upstream = await listenOnLoopback(server);
     const sshTunnel = process.env.PAYSTACK_REFUND_TUNNEL === 'ssh';
     const proxy = createWebhookProxy({
@@ -331,32 +342,36 @@ it.runIf(genuineWebhookRun)(
       const eventPath = `/integration/webhooks/events/${delivery._id}`;
       const detail = (await providerApi(eventPath)) as EventDetail;
       expect(detail.event_payload.data.transaction_reference).toBe(checkoutId);
-      const count = async () =>
+      const receipts = async () =>
         (
-          await owner.query<{ count: string }>(
-            'SELECT count(*) FROM payments.test_refund_notifications WHERE checkout_reference = $1 AND event_type = $2',
+          await owner.query<{ event_digest: string }>(
+            'SELECT event_digest FROM payments.test_refund_notifications WHERE checkout_reference = $1 AND event_type = $2',
             [checkoutId, detail.event_name],
           )
-        ).rows[0]?.count;
+        ).rows;
       const resend = () =>
-        providerApi('/integration/webhooks/events/resend', 'POST', { events: [delivery._id] });
+        providerApi('/integration/webhooks/events/resend', 'POST', {
+          events: [{ id: delivery._id, webhook_url_code: endpoint }],
+        });
       let deliveryError: unknown;
       try {
         if (priorEvent) {
           await resend();
-          await poll(async () => ((await count()) === '1' ? true : undefined), 20000);
         } else {
           expect(detail.response_code).toBe(200);
-          expect(await count()).toBe('1');
         }
+        const digest = await poll(async () => {
+          const rows = await receipts();
+          const value = rows[0]?.event_digest;
+          return rows.length === 1 && value && acknowledgedDigests.has(value) ? value : undefined;
+        }, 20000);
+        const acknowledgedBeforeReplay = acknowledgedDigests.get(digest)!;
         await resend();
-        await poll(async () => {
-          const next = (await providerApi(eventPath)) as Delivery;
-          return (next.trial_count ?? 0) > (detail.trial_count ?? 0) && next.response_code === 200
-            ? next
-            : undefined;
-        }, 45000);
-        expect(await count()).toBe('1');
+        await poll(
+          async () => ((acknowledgedDigests.get(digest) ?? 0) > acknowledgedBeforeReplay ? true : undefined),
+          45000,
+        );
+        expect(await receipts()).toEqual([{ event_digest: digest }]);
         process.stdout.write(
           `Genuine ${detail.event_name} ${delivery._id} delivered twice with one inbox row\n`,
         );

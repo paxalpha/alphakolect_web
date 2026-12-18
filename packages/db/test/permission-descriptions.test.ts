@@ -58,6 +58,7 @@ const APPROVED: Record<string, string> = {
   'merchant.wallet.read':
     "See the business's Live wallet: its account number, balance and the money received.",
   'merchant.wallet.classify': 'Record what money received in the Live wallet was for.',
+  'merchant.checkout.test': 'Start and check your Paystack test checkouts. Owner only.',
 };
 
 describe('the merchant permission descriptions (O13)', () => {

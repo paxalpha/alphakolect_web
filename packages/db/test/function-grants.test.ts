@@ -96,6 +96,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'payments.create_order(uuid, uuid, jsonb, bigint, text, text, uuid, text, jsonb)': OWNER_ONLY,
   'payments.list_receipts(uuid, boolean, integer, timestamp with time zone, uuid)': APP,
   'payments.merchant_wallet(uuid)': APP,
+  'payments.reserve_test_checkout(uuid, text, bigint)': APP,
+  'payments.record_test_checkout(uuid, uuid, integer, text, text, bigint)': APP,
   'payments.platform_list_findings(uuid, integer, boolean, timestamp with time zone, uuid, text, text, text)':
     APP,
   'payments.platform_list_unmatched(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,

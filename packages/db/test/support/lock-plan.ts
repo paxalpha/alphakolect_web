@@ -464,6 +464,16 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['payments.live_wallets', 'audit.audit_events'],
   },
   'payments.template_accounts': { class: 'reader' },
+  'payments.reserve_test_checkout': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '+18'],
+    writes: ['payments.test_checkout_intents'],
+  },
+  'payments.record_test_checkout': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '18:NKU'],
+    writes: ['payments.test_checkout_intents'],
+  },
   'payments.reconcile_wallets': { class: 'reader' },
   'payments.merchant_wallet': { class: 'reader' },
   'payments.list_receipts': { class: 'reader' },

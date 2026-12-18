@@ -44,6 +44,7 @@ const MERCHANT = [
   'merchant.roles.read',
   'merchant.savings.read',
   'merchant.wallet.classify',
+  'merchant.checkout.test',
   'merchant.wallet.read',
   'merchant.withdrawals.create',
 ];

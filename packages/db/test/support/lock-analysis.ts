@@ -79,6 +79,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'payments.provider_transactions': 18,
   'payments.receipts': 18,
   'payments.payment_orders': 18,
+  'payments.test_checkout_intents': 18,
   'payments.reconciliation_findings': 18,
 };
 

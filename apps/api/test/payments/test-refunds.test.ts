@@ -383,6 +383,49 @@ describe('durable sandbox refunds', () => {
     await expect(live.submitTestRefund(order)).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   });
 
+  it('keeps the reservation and reconciles the same refund when pending evidence has no update time', async () => {
+    const { tenant, checkoutId } = await paidCheckout();
+    let posts = 0;
+    let reference: string;
+    let processed = false;
+    const service = new TestRefundService(
+      db,
+      provider(async (input, init) => {
+        if (init?.method === 'POST') {
+          posts++;
+          reference = JSON.parse(String(init.body)).reference;
+          return json({});
+        }
+        if (new URL(String(input)).pathname === '/refund') return json([{ id: 10004, reference }]);
+        return json({
+          id: 10004,
+          reference,
+          transaction_reference: checkoutId,
+          status: processed ? 'processed' : 'pending',
+          refunded_at: processed ? initialProviderTime : null,
+          createdAt: '2026-12-18T09:00:00.000Z',
+          currency: 'NGN',
+          amount: 25000,
+          domain: 'test',
+        });
+      }),
+    );
+    const command = refund(checkoutId);
+    const first = await service.run(tenant, command);
+    expect(first).toMatchObject({ status: 'submitted', accountingStatus: 'none' });
+    expect(await service.run(tenant, command)).toEqual(first);
+    await expect(service.run(tenant, { ...command, idempotencyKey: randomUUID() })).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    processed = true;
+    expect(await service.run(tenant, command)).toMatchObject({
+      id: first.id,
+      status: 'processed',
+      accountingStatus: 'pending',
+    });
+    expect(posts).toBe(1);
+  });
+
   it.each([undefined, 'not-a-timestamp', '2026-02-30T10:00:00.000Z'])(
     'rejects refund evidence with invalid provider update time %s',
     async (updatedAt) => {

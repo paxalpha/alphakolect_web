@@ -389,6 +389,16 @@ export class PaystackProvider implements PaymentProvider, TestCheckoutProvider, 
       evidence.updatedAt === undefined && evidence.status === 'processed'
         ? evidence.refunded_at
         : evidence.updatedAt;
+    // Pending sandbox evidence can omit its update time. Do not use createdAt:
+    // it can predate a provider retry and cannot order the new observation.
+    if (
+      updatedAt == null &&
+      (evidence.status === 'pending' ||
+        evidence.status === 'processing' ||
+        evidence.status === 'needs-attention' ||
+        evidence.status === 'failed')
+    )
+      throw new ProviderError('UNKNOWN_OUTCOME', 'Refund evidence does not yet have a provider update time');
     // Validate the calendar value, but keep the provider's fractional precision for PostgreSQL.
     if (
       typeof updatedAt !== 'string' ||

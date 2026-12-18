@@ -137,6 +137,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'payments.test_checkout_journal(merchant_id, intent_id, kind)',
       'payments.test_checkout_refunds(merchant_id, actor_identity_id, request_digest)',
       'payments.test_checkout_refunds(provider_refund_id) partial',
+      'payments.test_refund_notifications(event_digest)',
+      'payments.test_refund_requeues(refund_id, actor_identity_id, request_digest)',
       // P8: savings — a collection and a movement under the actor's key, a cycle's number, one enrolment and one
       // goal per customer, one active package per name
       'savings.collections(merchant_id, agent_membership_id, idem_key)',

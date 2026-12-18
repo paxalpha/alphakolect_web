@@ -490,6 +490,7 @@ model Identity {
   customerAppInvitations        CustomerAppInvitation[]
   testCheckoutIntents            TestCheckoutIntent[]
   testCheckoutRefunds            TestCheckoutRefund[]
+  testRefundRequeues             TestRefundRequeue[]
   testCheckoutRefundEvents       TestCheckoutRefundEvent[]
 
   @@map("identities")
@@ -1231,6 +1232,7 @@ model TestCheckoutRefund {
   intent TestCheckoutIntent        @relation(fields: [merchantId, intentId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_refunds_intent_fkey")
   actor  Identity                  @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_refunds_actor_identity_id_fkey")
   events TestCheckoutRefundEvent[]
+  requeues TestRefundRequeue[]
 
   @@unique([merchantId, id], map: "test_checkout_refunds_merchant_id_id_key")
   @@unique([merchantId, actorIdentityId, requestDigest], map: "test_checkout_refunds_request_key")
@@ -1256,6 +1258,36 @@ model TestCheckoutRefundEvent {
   @@unique([merchantId, id], map: "test_checkout_refund_events_merchant_id_id_key")
   @@index([merchantId, refundId], map: "test_checkout_refund_events_refund_idx")
   @@map("test_checkout_refund_events")
+  @@schema("payments")
+}
+
+model TestRefundNotification {
+  id String @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  eventDigest String @unique @map("event_digest")
+  eventType String @map("event_type")
+  checkoutReference String @map("checkout_reference")
+  refundReference String? @map("refund_reference")
+  amountMinor BigInt @map("amount_minor")
+  scheduled Boolean
+  receivedAt DateTime @map("received_at") @db.Timestamptz(6)
+
+  @@map("test_refund_notifications")
+  @@schema("payments")
+}
+
+model TestRefundRequeue {
+  id String @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  refundId String @map("refund_id") @db.Uuid
+  actorIdentityId String @map("actor_identity_id") @db.Uuid
+  requestDigest String @map("request_digest")
+  note String
+  requestId String? @map("request_id")
+  createdAt DateTime @map("created_at") @db.Timestamptz(6)
+  refund TestCheckoutRefund @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor Identity @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([refundId, actorIdentityId, requestDigest], map: "test_refund_requeues_request_key")
+  @@map("test_refund_requeues")
   @@schema("payments")
 }
 

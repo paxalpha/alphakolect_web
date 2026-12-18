@@ -497,6 +497,16 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['payments.test_checkout_refunds', 'payments.test_checkout_refund_events'],
   },
   'payments.read_test_checkout_refunds': { class: 'reader' },
+  'payments.store_test_refund_notification': {
+    class: 'operation',
+    planned: ['18:NKU', '+18'],
+    writes: ['payments.test_checkout_refunds', 'payments.test_refund_notifications'],
+  },
+  'payments.requeue_test_refund_lookup': {
+    class: 'operation',
+    planned: ['A1:S', '18:NKU', '+18'],
+    writes: ['payments.test_checkout_refunds', 'payments.test_refund_requeues'],
+  },
   'payments.claim_test_refund_lookup': {
     class: 'operation',
     planned: [],

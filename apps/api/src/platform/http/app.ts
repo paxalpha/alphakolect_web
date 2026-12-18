@@ -16,10 +16,15 @@ import {
   paymentHandlers,
   testCheckoutHandler,
   testRefundHandlers,
+  testRefundRecoveryHandlers,
   unavailablePaymentHandlers,
 } from '../../modules/payments/routes.js';
 import { TestCheckoutService, type TestCheckoutDeps } from '../../modules/payments/test-checkout.js';
 import { TestRefundService } from '../../modules/payments/test-refunds.js';
+import {
+  TestRefundRecovery,
+  type TestRefundWebhookVerifier,
+} from '../../modules/payments/test-refund-recovery.js';
 import type { PaymentProvider, TestRefundProvider } from '../../integrations/payments/provider.js';
 import { RateLimiter } from '../../modules/identity/rate-limits.js';
 import { MfaService } from '../../modules/identity/mfa.js';
@@ -60,7 +65,7 @@ import { errorHandler, notFoundHandler } from './error-handler.js';
 import { serverRequestId, type RequestIdSource } from './request-id.js';
 import { API_PREFIX, buildV1Router } from './routes.js';
 
-type RawBodyRequest = IncomingMessage & { rawBody?: string };
+type RawBodyRequest = IncomingMessage & { rawBody?: Buffer };
 
 export type AppDeps = {
   logger: Logger;
@@ -69,7 +74,7 @@ export type AppDeps = {
   paymentProvider: PaymentProvider | null;
   /** Explicit local sandbox dependency. It is usable only when the normal payment provider is disabled. */
   testCheckout?: TestCheckoutDeps | undefined;
-  testRefundProvider?: TestRefundProvider | undefined;
+  testRefundProvider?: (TestRefundProvider & TestRefundWebhookVerifier) | undefined;
   auth: AuthDeps;
   /** Session cookie Domain (production: .alphakolect.com); host-only when undefined (ADR-14 D7). */
   cookieDomain?: string | undefined;
@@ -125,7 +130,7 @@ export function createApp({
       limit: '100kb',
       // A provider's notification is kept as it arrived (TA-8).
       verify: (req, _res, buf) => {
-        if (req.url?.includes('/webhooks/')) (req as RawBodyRequest).rawBody = buf.toString('utf8');
+        if (req.url?.includes('/webhooks/')) (req as RawBodyRequest).rawBody = buf;
       },
     }),
   );
@@ -201,6 +206,11 @@ export function createApp({
     ),
     ...testRefundHandlers(
       testRefundProvider && !paymentProvider ? new TestRefundService(db, testRefundProvider) : undefined,
+    ),
+    ...testRefundRecoveryHandlers(
+      testRefundProvider && !paymentProvider
+        ? new TestRefundRecovery(db, testRefundProvider, limiter)
+        : undefined,
     ),
     ...ledgerHandlers({ books: new LedgerService({ db, audit, idempotency: new IdempotencyStore(db) }) }),
   };

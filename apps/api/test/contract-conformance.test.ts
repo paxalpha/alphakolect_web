@@ -1,7 +1,11 @@
 import { endpoints, ErrorResponse, getHealth, PAYMENTS_UNAVAILABLE } from '@alphakolect/contracts';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { testRefundHandlers, unavailablePaymentHandlers } from '../src/modules/payments/routes.js';
+import {
+  testRefundHandlers,
+  testRefundRecoveryHandlers,
+  unavailablePaymentHandlers,
+} from '../src/modules/payments/routes.js';
 import { createTestApp } from './support/app.js';
 import { requiredHeaders } from './support/ledger.js';
 import { paymentBodies } from './support/payments.js';
@@ -24,6 +28,7 @@ describe('payments switched off: every answer is declared by the contract', () =
       [
         ...Object.keys(unavailablePaymentHandlers()),
         ...Object.keys(testRefundHandlers()),
+        ...Object.keys(testRefundRecoveryHandlers()),
         'runTestCheckout',
       ].sort(),
     );
@@ -41,6 +46,8 @@ describe('payments switched off: every answer is declared by the contract', () =
       resolveUnmatchedTransaction: { resolution: 'dismissed', note: 'Conformance' },
       resolveReconciliationFinding: { note: 'Conformance' },
       receivePaystackEvent: {},
+      receiveTestRefundWebhook: {},
+      requeueTestRefund: paymentBodies.requeueTestRefund(),
     };
     for (const [id, endpoint] of declaring) {
       const path = endpoint.path.replace(/\{[^}]+\}/g, nothing);

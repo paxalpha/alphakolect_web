@@ -142,14 +142,16 @@ const FROZEN: Record<string, unknown> = {
   resolveReconciliationFinding: perm('platform.payments.resolve'),
   createPlatformWallet: perm('platform.wallet.create'),
   receivePaystackEvent: { class: 'public' },
+  receiveTestRefundWebhook: { class: 'public' },
+  requeueTestRefund: perm('platform.payments.resolve'),
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 114 operations, one class each', () => {
+  it('declare exactly the frozen route map: 116 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(114);
+    expect(Object.keys(declared)).toHaveLength(116);
     expect(declared).toEqual(FROZEN);
   });
 

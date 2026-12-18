@@ -65,6 +65,7 @@ const KEYED = new Set([
   'recordCollection',
   'runTestCheckout',
   'requestTestRefund',
+  'requeueTestRefund',
 ]);
 
 /** The headers an endpoint requires before any check can answer it: a fresh Idempotency-Key on a posting command. */

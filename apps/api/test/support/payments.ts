@@ -110,10 +110,13 @@ export const paymentBodies = {
   resolveUnmatchedTransaction: () => ({ resolution: 'dismissed', note: 'Matrix' }),
   resolveReconciliationFinding: () => ({ note: 'Matrix' }),
   receivePaystackEvent: () => ({}),
+  receiveTestRefundWebhook: () => ({}),
+  requeueTestRefund: () => ({ note: 'Matrix requeue' }),
 };
 
 export const sandboxRefundEndpointIds: readonly string[] = [
   'requestTestRefund',
+  'requeueTestRefund',
   'listTestRefunds',
   'getTestRefund',
 ];

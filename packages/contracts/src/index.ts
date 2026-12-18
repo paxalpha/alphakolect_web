@@ -111,6 +111,8 @@ import {
   listPlatformWallets,
   listWalletReceipts,
   receivePaystackEvent,
+  receiveTestRefundWebhook,
+  requeueTestRefund,
   resolveReconciliationFinding,
   resolveUnmatchedTransaction,
 } from './endpoints/payments.js';
@@ -254,6 +256,8 @@ export const endpoints = {
   listPlatformWallets,
   listWalletReceipts,
   receivePaystackEvent,
+  receiveTestRefundWebhook,
+  requeueTestRefund,
   resolveReconciliationFinding,
   resolveUnmatchedTransaction,
 } as const;

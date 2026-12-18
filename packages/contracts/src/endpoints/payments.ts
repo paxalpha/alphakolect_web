@@ -470,6 +470,43 @@ export const createPlatformWallet = defineEndpoint({
   },
 });
 
+export const requeueTestRefund = defineEndpoint({
+  id: 'requeueTestRefund',
+  method: 'post',
+  path: '/v1/platform/payments/test-refunds/{refundId}/requeue',
+  authorization: platformPermission('platform.payments.resolve'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Requeue an exhausted sandbox refund lookup',
+  request: { params: z.object({ refundId: Id }), headers: IdempotencyKeyHeader, body: ResolveFindingRequest },
+  responses: {
+    200: { description: 'Lookup requeued', schema: z.object({ refundId: Id, requeued: z.literal(true) }) },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('platform.payments.resolve'),
+    404: error('NOT_FOUND'),
+    409: error('INVALID_LIFECYCLE_TRANSITION; IDEMPOTENCY_KEY_REUSED'),
+    503: paymentsUnavailable,
+  },
+});
+
+export const receiveTestRefundWebhook = defineEndpoint({
+  id: 'receiveTestRefundWebhook',
+  method: 'post',
+  path: '/v1/webhooks/paystack/test-refunds',
+  authorization: { class: 'public' },
+  audience: 'public',
+  summary: 'Record a signed sandbox refund notification and schedule a provider lookup',
+  request: { body: z.looseObject({}) },
+  responses: {
+    200: { description: 'Received', schema: z.object({ received: z.literal(true) }) },
+    400: error('VALIDATION_ERROR'),
+    401: error('UNAUTHENTICATED'),
+    413: error('PAYLOAD_TOO_LARGE'),
+    429: rateLimited,
+    503: paymentsUnavailable,
+  },
+});
+
 export const receivePaystackEvent = defineEndpoint({
   id: 'receivePaystackEvent',
   method: 'post',

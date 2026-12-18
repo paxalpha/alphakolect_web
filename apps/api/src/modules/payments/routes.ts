@@ -17,6 +17,7 @@ import { tenantContextOf } from '../../platform/tenant.js';
 import type { PaymentsService } from './service.js';
 import type { TestCheckoutService } from './test-checkout.js';
 import type { TestRefundService } from './test-refunds.js';
+import type { TestRefundRecovery } from './test-refund-recovery.js';
 
 // /v1/merchant/wallet…, /v1/platform/payments…, /v1/platform/wallet and /v1/webhooks/paystack (contracts:
 // packages/contracts/src/endpoints/payments.ts). A session is already authenticated and its permission checked by the
@@ -31,6 +32,31 @@ const contextOf = (req: Request): RequestContext => ({
 const unavailable: RequestHandler = () => {
   throw new AppError(503, PAYMENTS_UNAVAILABLE, 'Payments are not available on this installation');
 };
+
+export function testRefundRecoveryHandlers(service?: TestRefundRecovery) {
+  const receiveTestRefundWebhook: RequestHandler = service
+    ? async (req, res) => {
+        const { rawBody } = req as Request & { rawBody?: Buffer };
+        await service.receive(rawBody, req.body, req.headers, req.ip ?? 'unknown');
+        res.json({ received: true });
+      }
+    : unavailable;
+  const requeueTestRefund: RequestHandler = service
+    ? async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        res.json(
+          await service.requeue(
+            req.auth!.sessionId,
+            String(req.params.refundId),
+            req.get('Idempotency-Key')!,
+            (req.body as ResolveFindingRequest).note,
+            String(req.id),
+          ),
+        );
+      }
+    : unavailable;
+  return { receiveTestRefundWebhook, requeueTestRefund };
+}
 
 export function testCheckoutHandler(service?: TestCheckoutService): RequestHandler {
   if (!service) return unavailable;
@@ -148,8 +174,13 @@ export function paymentHandlers({ payments: service }: { payments: PaymentsServi
   };
 
   const receivePaystackEvent: RequestHandler = async (req, res) => {
-    const { rawBody } = req as Request & { rawBody?: string };
-    await service.receiveEvent(req.body, rawBody ?? JSON.stringify(req.body), req.headers, contextOf(req));
+    const { rawBody } = req as Request & { rawBody?: Buffer };
+    await service.receiveEvent(
+      req.body,
+      rawBody?.toString('utf8') ?? JSON.stringify(req.body),
+      req.headers,
+      contextOf(req),
+    );
     res.json({ received: true });
   };
 

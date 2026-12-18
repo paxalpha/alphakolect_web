@@ -502,14 +502,14 @@ export class PaystackProvider implements PaymentProvider, TestCheckoutProvider, 
    * parsed and written out again.
    */
   verifyNotification(
-    body: string,
+    body: string | Buffer,
     headers: Readonly<Record<string, string | string[] | undefined>>,
   ): boolean {
     const first = (name: string) => {
       const v = headers[name];
       return Array.isArray(v) ? v[0] : v;
     };
-    const bytes = Buffer.from(body, 'utf8');
+    const bytes = typeof body === 'string' ? Buffer.from(body, 'utf8') : body;
     const signing = this.config.webhookSigningSecret;
     const signed = first('paystack-signature');
     if (signing && signed && this.signedWithTime(bytes, signed, signing)) return true;

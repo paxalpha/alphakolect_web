@@ -177,6 +177,9 @@ it('durably deduplicates signed refund hints and audits idempotent operator requ
   expect((await deliver(processed + ' ', sign(processed))).status).toBe(401);
   expect((await deliver(raw('refund.processed', { domain: 'live' }))).status).toBe(200);
   expect((await deliver(raw('refund.processing', { refund_reference: null }))).status).toBe(200);
+  const pending = raw('refund.pending', { refund_reference: null, reference });
+  for (const res of await Promise.all([deliver(pending), deliver(pending)]))
+    expect([res.status, res.body]).toEqual([200, { received: true }]);
   expect((await deliver(raw('refund.failed', { amount: '15001' }))).status).toBe(200);
   for (const res of await Promise.all([deliver(processed), deliver(processed)]))
     expect([res.status, res.body]).toEqual([200, { received: true }]);
@@ -184,8 +187,13 @@ it('durably deduplicates signed refund hints and audits idempotent operator requ
     'SELECT event_type, scheduled, to_jsonb(n)::text AS stored FROM payments.test_refund_notifications n WHERE checkout_reference = $1',
     [checkoutId],
   );
-  expect(inbox).toHaveLength(3);
-  expect(inbox.filter((row) => row.scheduled).map((row) => row.event_type)).toEqual(['refund.processed']);
+  expect(inbox).toHaveLength(4);
+  expect(
+    inbox
+      .filter((row) => row.scheduled)
+      .map((row) => row.event_type)
+      .sort(),
+  ).toEqual(['refund.pending', 'refund.processed']);
   expect(inbox.every((row) => !row.stored.includes('never-retain'))).toBe(true);
   expect((await call(b.owner.token, 'get', refundPath(refund.id))).body.status).toBe('dispatching');
 

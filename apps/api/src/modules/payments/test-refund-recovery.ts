@@ -20,12 +20,14 @@ const event = z.object({
     currency: z.literal('NGN'),
     transaction_reference: z.string().min(1).max(100),
     refund_reference: z.string().min(1).max(100).nullish(),
+    reference: z.string().min(1).max(100).nullish(),
     amount: z
       .union([z.number().int().positive().max(10_000_000_000_000), z.string().regex(/^[1-9]\d{0,13}$/)])
       .transform(String)
       .refine((amount) => BigInt(amount) <= 10_000_000_000_000n),
   }),
 });
+const refundReferencePattern = /^ak-refund-([\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12})$/;
 
 export class TestRefundRecovery {
   constructor(
@@ -41,17 +43,17 @@ export class TestRefundRecovery {
     const data = event.safeParse(parsed);
     if (!data.success) return; // Other provider notifications are not refund lookup hints.
     const hint = data.data.data;
-    const refundId =
-      /^ak-refund-([\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12})$/.exec(
-        hint.refund_reference ?? '',
-      )?.[1] ?? null;
+    // Paystack can put the caller's reference in reference and send refund_reference as null.
+    const reference =
+      hint.refund_reference ?? (refundReferencePattern.test(hint.reference ?? '') ? hint.reference! : null);
+    const refundId = refundReferencePattern.exec(reference ?? '')?.[1] ?? null;
     const digest = createHash('sha256').update(body).digest('hex');
     await this.db.transaction((tx) =>
       tx.query('SELECT payments.store_test_refund_notification($1, $2, $3, $4, $5, $6)', [
         digest,
         data.data.event,
         hint.transaction_reference,
-        hint.refund_reference ?? null,
+        reference,
         refundId,
         hint.amount,
       ]),

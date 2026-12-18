@@ -25,6 +25,20 @@ export type ExternalSource = Readonly<{ kind: 'external'; description: string }>
 
 export type ProviderTxStatus = 'pending' | 'successful' | 'failed' | 'reversed';
 
+export type CheckoutOrder = Readonly<{ reference: string; amount: Money }>;
+
+export type CheckoutSession = Readonly<{ reference: string; authorizationUrl: string }>;
+
+export type CheckoutVerification = CheckoutOrder &
+  Readonly<{ status: ProviderTxStatus | 'abandoned'; feeMinor?: bigint }>;
+
+/** Hosted checkout is separate from virtual-account deposits and never posts to the ledger. */
+export interface TestCheckoutProvider {
+  /** Use a durable application reference. Recover uncertain outcomes by verifying that same reference. */
+  initializeTestCheckout(order: CheckoutOrder & Readonly<{ email: string }>): Promise<CheckoutSession>;
+  verifyTestCheckout(order: CheckoutOrder): Promise<CheckoutVerification>;
+}
+
 export type ProviderTxRef = Readonly<{ providerTxId: string; status: ProviderTxStatus }>;
 
 export type ProviderTransaction = Readonly<{

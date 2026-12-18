@@ -1,8 +1,14 @@
+import { spawn } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { TestRefund } from '@alphakolect/contracts';
 import { connectionUrl, createTestDatabase, dropTestDatabase, migrateDeploy } from '@alphakolect/db/testing';
 import { afterAll, expect, it } from 'vitest';
 import request from 'supertest';
+import { createWebhookProxy, PAYSTACK_SOURCES } from '../../scripts/webhook-proxy.js';
 import { PaystackProvider } from '../../src/integrations/payments/paystack-provider.js';
 import { TestRefundWorker } from '../../src/modules/payments/test-refund-worker.js';
 import { createDb } from '../../src/platform/db.js';
@@ -40,6 +46,375 @@ const disabledFixtures = tenancyFixtures(disabled.app, disabled.auth, ownerUrl);
 const checkoutRefunds = (checkoutId: string) => `/v1/merchant/payments/test-checkouts/${checkoutId}/refunds`;
 const refundPath = (id: string) => `/v1/merchant/payments/test-refunds/${id}`;
 const json = (data: unknown) => new Response(JSON.stringify({ status: true, data }));
+
+const genuineWebhookRun = process.env.PAYSTACK_REFUND_WEBHOOK === 'run';
+const webhookKey = genuineWebhookRun ? (process.env.PAYSTACK_TEST_SECRET_KEY ?? '') : '';
+if (
+  genuineWebhookRun &&
+  (!/^sk_test_[A-Za-z0-9]+$/.test(webhookKey) || process.env.PAYMENT_PROVIDER !== 'disabled')
+)
+  throw new Error('Genuine refund webhook tests require a Paystack test key and PAYMENT_PROVIDER=disabled');
+
+const genuineProvider = genuineWebhookRun
+  ? new PaystackProvider({
+      secretKey: webhookKey,
+      preferredBank: 'test-bank',
+      walletEmailDomain: 'example.test',
+      fetch: (input, init) => genuineRefundFetch(input, init),
+    })
+  : null;
+let genuineRefundFetch: typeof globalThis.fetch;
+const genuineApp = genuineProvider
+  ? await createTestApp({ databaseUrl, paymentProvider: null, testRefundProvider: genuineProvider })
+  : null;
+const genuineFixtures = genuineApp ? tenancyFixtures(genuineApp.app, genuineApp.auth, ownerUrl) : null;
+
+async function listenOnLoopback(server: Server): Promise<string> {
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected a loopback port');
+  return `http://127.0.0.1:${address.port}`;
+}
+
+it.runIf(genuineWebhookRun)(
+  'receives and replays a genuine Paystack test refund notification',
+  async () => {
+    const checkoutId = process.env.PAYSTACK_REFUND_WEBHOOK_CHECKOUT ?? '';
+    if (!/^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(checkoutId))
+      throw new Error('Choose a synthetic checkout UUIDv7 for this test');
+    const refundAmount = '25000';
+    const webhookPath = '/v1/webhooks/paystack/test-refunds';
+    const replayId = process.env.PAYSTACK_REFUND_WEBHOOK_REPLAY;
+    if (replayId && !/^[\da-f]{24}$/.test(replayId)) throw new Error('Choose a Paystack test event ID');
+    type Delivery = {
+      _id: string;
+      domain: string;
+      event_name: string;
+      status: string;
+      response_code?: number;
+      trial_count?: number;
+    };
+    type EventDetail = Delivery & {
+      event_payload: {
+        data: { transaction_reference: string; reference?: string; refund_reference?: string };
+      };
+    };
+    async function providerApi(path: string, method = 'GET', body?: object) {
+      const res = await fetch(`https://api.paystack.co${path}`, {
+        method,
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+        headers: { Authorization: `Bearer ${webhookKey}`, 'Content-Type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      const result = (await res.json()) as { status?: boolean; data?: unknown; code?: string };
+      if (!res.ok || result.status !== true) {
+        const code = /^[a-z_]{1,50}$/.test(result.code ?? '') ? ` [${result.code}]` : '';
+        throw new Error(`Paystack ${method} ${path.split('?')[0]} answered ${res.status}${code}`);
+      }
+      return result.data;
+    }
+
+    const capture = (await providerApi(`/transaction/verify/${checkoutId}`)) as {
+      id: number;
+      reference: string;
+      domain: string;
+      amount: number;
+      currency: string;
+      status: string;
+      customer?: { email?: string };
+    };
+    expect(capture).toMatchObject({
+      reference: checkoutId,
+      domain: 'test',
+      currency: 'NGN',
+      status: replayId ? expect.stringMatching(/^(success|reversal-pending|reversed)$/) : 'success',
+      amount: 25000,
+    });
+    expect(capture.customer?.email).toMatch(/^ak-checkout-/);
+    expect(Number.isSafeInteger(capture.id)).toBe(true);
+    const priorEvent = replayId
+      ? ((await providerApi(`/integration/webhooks/events/${replayId}`)) as EventDetail)
+      : undefined;
+    let existingRefundId: string | undefined;
+    if (priorEvent) {
+      expect(priorEvent.domain).toBe('test');
+      expect(priorEvent.event_name).toMatch(/^refund\./);
+      expect(priorEvent.event_payload.data.transaction_reference).toBe(checkoutId);
+      const reference =
+        priorEvent.event_payload.data.refund_reference ?? priorEvent.event_payload.data.reference;
+      expect(reference).toMatch(/^ak-refund-[\da-f-]{36}$/);
+      existingRefundId = reference!.slice('ak-refund-'.length);
+    } else {
+      expect(await providerApi(`/refund?transaction=${capture.id}`)).toEqual([]);
+    }
+
+    const b = await genuineFixtures!.business();
+    const admin = await genuineFixtures!.platformAdmin();
+    await owner.query(
+      `INSERT INTO payments.test_checkout_intents
+       (id, merchant_id, actor_identity_id, request_digest, status, amount_minor, created_at)
+     VALUES ($1, $2, $3, $4, 'successful', 25000, CURRENT_TIMESTAMP)`,
+      [checkoutId, b.merchantId, b.owner.identityId, 'c'.repeat(64)],
+    );
+    let posts = 0;
+    let lookups = 0;
+    genuineRefundFetch = async (input, init) => {
+      const url = new URL(String(input));
+      expect(url.origin).toBe('https://api.paystack.co');
+      if (init?.method === 'POST') {
+        expect([replayId, ++posts, url.pathname]).toEqual([undefined, 1, '/refund']);
+        const payload = JSON.parse(String(init.body));
+        expect(payload).toMatchObject({ transaction: checkoutId, amount: 25000, currency: 'NGN' });
+        process.stdout.write(
+          `Submitting one test refund for ${checkoutId}, reference ${payload.reference}\n`,
+        );
+      } else {
+        expect(init?.method).toBe('GET');
+        expect(url.pathname).toMatch(/^\/refund(?:\/\d+)?$/);
+        lookups++;
+      }
+      return fetch(input, { ...init, redirect: 'error' });
+    };
+
+    const server = createServer(genuineApp!.app);
+    const upstream = await listenOnLoopback(server);
+    const sshTunnel = process.env.PAYSTACK_REFUND_TUNNEL === 'ssh';
+    const proxy = createWebhookProxy({
+      upstream,
+      path: webhookPath,
+      ...(sshTunnel ? {} : { allowedSources: PAYSTACK_SOURCES }),
+    });
+    const gatewayStatuses = new Set<number>();
+    proxy.on('request', (req, res) => {
+      if (req.method === 'POST' && req.url === webhookPath) {
+        res.once('finish', () => gatewayStatuses.add(res.statusCode));
+      }
+    });
+    let tunnel: ReturnType<typeof spawn> | undefined;
+    let endpoint: string | undefined;
+    let registrationAttempted = false;
+    let publicProbe = 'no response';
+    const endpointName = `AlphaKolect temporary refund ${randomUUID()}`;
+    const endpointPath = '/integration/webhooks/endpoints';
+    async function poll<T>(check: () => Promise<T | undefined>, timeoutMs: number): Promise<T> {
+      const deadline = Date.now() + timeoutMs;
+      do {
+        const found = await check();
+        if (found !== undefined) return found;
+        await delay(2000);
+      } while (Date.now() < deadline);
+      throw new Error('Timed out waiting for the sandbox rehearsal');
+    }
+    try {
+      const local = await listenOnLoopback(proxy);
+      const binary = process.env.PAYSTACK_REFUND_TUNNEL ?? 'cloudflared';
+      const args = sshTunnel
+        ? [
+            '-o',
+            'BatchMode=yes',
+            '-o',
+            'StrictHostKeyChecking=yes',
+            '-o',
+            `UserKnownHostsFile=${join(tmpdir(), 'alphakolect-lhr-known-hosts')}`,
+            '-o',
+            'HostKeyAlgorithms=ssh-ed25519',
+            '-o',
+            'IdentityFile=none',
+            '-o',
+            'IdentityAgent=none',
+            '-o',
+            'ExitOnForwardFailure=yes',
+            '-T',
+            '-R',
+            `80:${new URL(local).host}`,
+            'nokey@localhost.run',
+            '--',
+            '--output',
+            'json',
+          ]
+        : ['tunnel', '--url', local, '--no-autoupdate', '--protocol', 'http2'];
+      tunnel = spawn(binary, args, { windowsHide: true });
+      const publicUrl = await new Promise<string>((resolve, reject) => {
+        const timeout = setTimeout(
+          () => reject(new Error('Webhook-only tunnel did not announce a URL')),
+          30000,
+        );
+        const fail = (error: Error) => {
+          clearTimeout(timeout);
+          reject(error);
+        };
+        tunnel!.once('error', fail);
+        tunnel!.once('exit', () => fail(new Error('Webhook-only tunnel exited')));
+        let output = '';
+        const readAnnouncement = (chunk: Buffer) => {
+          output = (output + chunk.toString()).slice(-16384);
+          const pattern = sshTunnel
+            ? /(https:\/\/[a-z0-9-]+\.(?:app\.)?lhr\.life)/
+            : /\|\s+(https:\/\/[a-z0-9-]+\.trycloudflare\.com)\s+\|/;
+          const match = pattern.exec(output);
+          if (match) {
+            clearTimeout(timeout);
+            resolve(match[1]!);
+          }
+        };
+        tunnel!.stderr?.on('data', readAnnouncement);
+        tunnel!.stdout?.on('data', readAnnouncement);
+      });
+      await poll(async () => {
+        const res = await fetch(publicUrl + '/health', {
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000),
+        }).catch(() => undefined);
+        publicProbe = res ? String(res.status) : 'connection failed';
+        return res?.status === 404 && (await res.text()) === '' ? true : undefined;
+      }, 30000).catch(() => {
+        throw new Error(`Webhook-only tunnel did not reach the local proxy (${publicProbe})`);
+      });
+      registrationAttempted = true;
+      const created = (await providerApi(endpointPath, 'POST', {
+        name: endpointName,
+        url: publicUrl + webhookPath,
+        events: ['refund.pending', 'refund.processing', 'refund.processed', 'refund.failed'],
+      })) as { webhook_url_code?: string };
+      endpoint = created.webhook_url_code;
+      expect(endpoint).toMatch(/^WHK_[A-Za-z0-9]+$/i);
+      process.stdout.write(`Created temporary test webhook endpoint ${endpoint}\n`);
+      const ping = (await providerApi(`${endpointPath}/${endpoint}/ping`, 'POST')) as {
+        ok?: boolean;
+        http_status?: number | null;
+      };
+      if (ping.ok !== true || !gatewayStatuses.has(200))
+        throw new Error(
+          `Signed Paystack ping did not pass (ok=${ping.ok}, HTTP=${ping.http_status}, proxy responses=${[...gatewayStatuses].join(',') || 'none'})`,
+        );
+      process.stdout.write('Paystack signed ping reached the isolated API and received HTTP 200\n');
+
+      const submit = () =>
+        genuineFixtures!
+          .call(b.owner.token, 'post', checkoutRefunds(checkoutId), {
+            amountMinor: refundAmount,
+            reason: 'Genuine webhook rehearsal',
+          })
+          .set('Idempotency-Key', `genuine-refund-${checkoutId}`);
+      let refundId: string;
+      if (existingRefundId) {
+        await owner.query(
+          `INSERT INTO payments.test_checkout_refunds
+             (id, merchant_id, intent_id, actor_identity_id, request_digest, amount_minor, currency,
+              reason, status, accounting_status, version, created_at, lookup_attempts)
+           VALUES ($1, $2, $3, $4, $5, 25000, 'NGN', 'Genuine webhook recovery',
+                   'submitted', 'none', 1, CURRENT_TIMESTAMP, 12)`,
+          [existingRefundId, b.merchantId, checkoutId, b.owner.identityId, 'd'.repeat(64)],
+        );
+        refundId = existingRefundId;
+      } else {
+        const first = await submit();
+        expect(first.status).toBe(200);
+        refundId = TestRefund.parse(first.body).id;
+      }
+      const listPath = `/integration/webhooks/events?webhook_url_code=${endpoint}&perPage=20`;
+      const delivery =
+        priorEvent ??
+        (await poll(async () => {
+          const events = (await providerApi(listPath)) as Delivery[];
+          return events.find(
+            (event) =>
+              event.domain === 'test' &&
+              event.event_name.startsWith('refund.') &&
+              event.status === 'Delivered',
+          );
+        }, 90000));
+      const eventPath = `/integration/webhooks/events/${delivery._id}`;
+      const detail = (await providerApi(eventPath)) as EventDetail;
+      expect(detail.event_payload.data.transaction_reference).toBe(checkoutId);
+      const count = async () =>
+        (
+          await owner.query<{ count: string }>(
+            'SELECT count(*) FROM payments.test_refund_notifications WHERE checkout_reference = $1 AND event_type = $2',
+            [checkoutId, detail.event_name],
+          )
+        ).rows[0]?.count;
+      const resend = () =>
+        providerApi('/integration/webhooks/events/resend', 'POST', { events: [delivery._id] });
+      let deliveryError: unknown;
+      try {
+        if (priorEvent) {
+          await resend();
+          await poll(async () => ((await count()) === '1' ? true : undefined), 20000);
+        } else {
+          expect(detail.response_code).toBe(200);
+          expect(await count()).toBe('1');
+        }
+        await resend();
+        await poll(async () => {
+          const next = (await providerApi(eventPath)) as Delivery;
+          return (next.trial_count ?? 0) > (detail.trial_count ?? 0) && next.response_code === 200
+            ? next
+            : undefined;
+        }, 45000);
+        expect(await count()).toBe('1');
+        process.stdout.write(
+          `Genuine ${detail.event_name} ${delivery._id} delivered twice with one inbox row\n`,
+        );
+      } catch (error) {
+        deliveryError = error;
+      }
+
+      await owner.query(
+        'UPDATE payments.test_checkout_refunds SET lookup_attempts = 12, lookup_due_at = NULL WHERE id = $1',
+        [refundId],
+      );
+      const requeuePath = `/v1/platform/payments/test-refunds/${refundId}/requeue`;
+      const requeue = await genuineFixtures!
+        .call(admin.token, 'post', requeuePath, {
+          note: 'Verify original sandbox refund after duplicate delivery',
+        })
+        .set('Idempotency-Key', randomUUID());
+      expect(requeue.status).toBe(200);
+      const lookupsBeforeRequeue = lookups;
+      await new TestRefundWorker(workerDb, genuineProvider!).runOnce();
+      const result = await owner.query(
+        'SELECT lookup_attempts, lookup_result, status, accounting_status FROM payments.test_checkout_refunds WHERE id = $1',
+        [refundId],
+      );
+      expect(lookups).toBeGreaterThan(lookupsBeforeRequeue);
+      expect(result.rows[0]).toMatchObject({
+        lookup_attempts: 1,
+        lookup_result: expect.stringMatching(/^(observed|unavailable)$/),
+        accounting_status: result.rows[0]?.status === 'processed' ? 'pending' : 'none',
+      });
+      if (!existingRefundId) expect((await submit()).status).toBe(200);
+      expect(posts).toBe(existingRefundId ? 0 : 1);
+      process.stdout.write(
+        `Operator lookup outcome ${result.rows[0].lookup_result}, refund state ${result.rows[0].status}, refund POST count ${posts}\n`,
+      );
+      if (deliveryError) throw deliveryError;
+    } finally {
+      try {
+        if (registrationAttempted && !endpoint) {
+          const endpoints = (await providerApi(endpointPath)) as Array<{
+            name: string;
+            webhook_url_code: string;
+          }>;
+          endpoint = endpoints.find((candidate) => candidate.name === endpointName)?.webhook_url_code;
+        }
+        if (endpoint && /^WHK_[A-Za-z0-9]+$/i.test(endpoint)) {
+          await providerApi(`/integration/webhooks/endpoints/${endpoint}`, 'DELETE');
+          process.stdout.write(`Removed temporary test webhook endpoint ${endpoint}\n`);
+        }
+      } finally {
+        tunnel?.kill();
+        proxy.close();
+        server.close();
+      }
+    }
+  },
+  240000,
+);
 
 const hosted = process.env.PAYSTACK_REFUND_RECOVERY === 'run';
 const hostedKey = hosted ? (process.env.PAYSTACK_TEST_SECRET_KEY ?? '') : '';

@@ -92,8 +92,9 @@ treatment for spent funds, fees, failed refunds, and reversal linkage.
 - A matching checkout reference, refund reference and amount can bring a due
   lookup forward. Notifications cannot change refund status, alter a lease,
   or replenish the retry budget. Duplicate bodies are stored once. Paystack
-  can send a null refund reference, so unmatched notifications remain stored
-  and the periodic worker continues polling existing refund references.
+  can supply the AlphaKolect refund reference in `reference` while
+  `refund_reference` is null. Other unmatched notifications remain stored and
+  the periodic worker continues polling existing refund references.
 - `POST /v1/platform/payments/test-refunds/{refundId}/requeue` requires
   `platform.payments.resolve`, a reason, and an idempotency key. It resets
   lookup scheduling for an exhausted refund after any lease expires. The
@@ -121,6 +122,47 @@ row. An authorized operator requeues the lookup. The worker then makes two
 real sandbox GETs, records the processed outcome and leaves accounting pending.
 The test rejects all outbound methods other than GET. Provider-origin webhook
 delivery and replay remain unverified because there was no event to resend.
+
+### Temporary endpoint rehearsal
+
+Run the opt-in `receives and replays a genuine Paystack test refund notification`
+case in `apps/api/test/payments/test-refund-api-worker.test.ts` with disposable
+PostgreSQL, `PAYSTACK_REFUND_WEBHOOK=run`, a Paystack test key and
+`PAYMENT_PROVIDER=disabled`. Set `PAYSTACK_REFUND_WEBHOOK_CHECKOUT` to the
+reference of an unrefunded NGN 250 synthetic test capture. The case checks the
+environment, the synthetic customer prefix and the existing refund list before
+it registers an endpoint.
+
+The rehearsal defaults to `cloudflared`. Set `PAYSTACK_REFUND_TUNNEL` to a
+Cloudflare Tunnel executable path or to `ssh` for localhost.run. For SSH,
+verify the ED25519 fingerprint against the
+[localhost.run security documentation](https://localhost.run/docs/security)
+and put that host key in `alphakolect-lhr-known-hosts` in the system temporary
+directory.
+
+The temporary HTTPS endpoint exposes only the signed test-refund POST route.
+Cloudflare Tunnel also checks Paystack's published source addresses. The SSH
+tunnel uses signature verification for sender authentication.
+Once Paystack confirms a signed ping, the case submits one refund through the
+authenticated merchant API. It checks the genuine refund event and its Paystack
+resend against the same checkout, verifies the inbox deduplicates that delivery,
+and checks that operator requeue and client retry make no second refund POST.
+The case deletes its endpoint and stops the tunnel on exit. If execution stops
+after a submission, use the printed refund reference for read-only recovery.
+Set `PAYSTACK_REFUND_WEBHOOK_REPLAY` to the recorded test event ID to attempt
+provider delivery again using the same refund. This mode refuses every refund
+POST and exercises operator requeue even if Paystack cannot replay the event.
+
+On 18 December 2026 Paystack created temporary test endpoint `WHK_c2c0ed38` and
+the isolated API returned HTTP 200 to its signed ping. One refund POST reserved
+NGN 250 for the synthetic checkout. Paystack assigned refund `19700088` and
+generated event `6b2581430eb4b3fe765fa755` (`refund.pending`). The follow-up
+lookup had no `updatedAt` and the original run ended before a successful refund
+delivery was verified. A subsequent operator requeue looked up the same refund
+without a refund POST and kept it submitted with no accounting effect. Pending
+responses without a provider update time now leave the reservation in place and
+remain eligible for lookup. The recorded event payload also confirmed that the
+caller reference can be in `reference` even when `refund_reference` is null.
 
 ## Files in this increment
 

@@ -68,13 +68,19 @@ Acceptance must exercise a lost-response retry after the version advances, confl
 3. On the exact dependency PR head, prove apply/lift isolation, idempotency and audit rollback; all authority outcomes and unknown-operation refusal; direct app-role function refusal under active restriction; API/database/registry parity; the S3/S4 timing cases; and app, worker, operator and public grant denial. Verify unchanged ledger balances and journals, the combined lock catalogue and CI, Chromium E2E and Operations. Separately record fresh install, seeded upgrade, interrupted migration and restore, and application rollback preserving committed restriction and audit records. Record database version, tested commit and tree, migrations and catalogue hashes, and workflow outcomes.
 4. Keep the dependency PR draft and unmerged pending independent acceptance and separate landing authorization. After landing, re-pin P11 to the verified successor, recheck ancestry, migration order, combined catalogue and recovery, then return to P11's open gates. This work includes no P11 routes, charges, provider operations, wallets, transfers, payouts, production migration or deployment.
 
-## D0 decisions to record
+## D0 owner-decision record
 
-| Decision owner | Written approval needed |
-| --- | --- |
-| P10 and P4 | Confirm transition cause, fixed issuer, scope, version and replay semantics, writer signatures and transaction ownership. |
-| P4 and P5 | Agree S3 entry point, S4 authority integration, unmanaged and unclassified refusal behavior, read snapshot and lock semantics, and the installed grant and caller boundary. |
-| P10 and P5 | Approve the protected-operation inventory, deterministic API response and catalogue/registry activation checks. |
-| Project lead and independent reviewer | Confirm migration ownership, approve the exact candidate and dependency order, and record implementation authorization separately. |
+The independent verdict on `3730cce08323555949048f76296aa55215efd4cc` accepts the brief for owner review. All eight decisions remain pending. For each decision, record the named owner, date, reviewed SHA, and link to the written response. Record whether the proposal is approved, rejected, needs further investigation, or is deferred. Include the replacement decision when rejected and the blocking follow-up when deferred or under investigation.
+
+| ID | Decision owners | Written decision needed | Status |
+| --- | --- | --- | --- |
+| D0-01 | P4/P5, with P10 for the billing response | Approve the single-statement S3 entry point, exact SQL result shape distinguishing empty success from refusal, protected-reader inventory, and API refusal envelope. | Pending |
+| D0-02 | P10/P4/P5 | Approve immutable source binding, eligible source states, apply/lift signatures, and how the trusted billing issuer proves the merchant and transition. | Pending |
+| D0-03 | P10/P4/P5 | Confirm the order: validate the immutable binding, return an identical committed result, then require current eligibility and version only for a fresh transition. Define conflict and stale-request outcomes. | Pending |
+| D0-04 | P4/P10 | Approve how the summary represents all active restrictions, preserves other restrictions on billing lift, and detects and reconciles drift. | Pending |
+| D0-05 | P10/P5 | Approve the protected-operation inventory, S4 authority integration and refusal precedence, unclassified-operation denial, and which scheduled-job checks are included or deferred. | Pending |
+| D0-06 | P4/P5 | Approve the definer owner and caller graph, runtime grants, and direct-call refusal boundaries for app, worker, operator, readonly, and public roles. | Pending |
+| D0-07 | P4/P5/P10 | Approve exact lock modes and footprints through category 23, index contention, backfill and signup invariants, and cutover after enforcement coverage is complete. | Pending |
+| D0-08 | Project lead and independent reviewer | Confirm migration ownership and dependency landing order, review the reconciled contract, and record project-lead approval of the exact implementation base. Record authorization to code separately. | Pending |
 
 Design sources are the [P10 compatibility analysis](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/P10_RESTRICTION_COMPATIBILITY.md), [P10 suspension semantics](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/SUSPENSION_SEMANTICS.md), and [P10 rev 9](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md). The existing lock shapes follow the [P5 authority migration](https://github.com/paxalpha/alphakolect_web/blob/bc6d2f96b94083497c33be42c5c5f44946b6b829/packages/db/prisma/migrations/20261013000600_assert_authority/migration.sql).

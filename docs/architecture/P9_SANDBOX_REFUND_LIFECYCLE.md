@@ -80,9 +80,30 @@ or replaced lease.
 Verified processed refunds keep accounting pending. A checkout with a managed
 refund cannot use the older full-reversal journal path. The historical hosted
 rehearsal still exercises that path for a checkout with no managed refund.
-Durable refund webhooks, operator review and requeue, and posting links still
-require separate work. Production posting requires approved treatment for spent
-funds, fees, failed refunds, and reversal linkage.
+Posting links still require separate work. Production posting requires approved
+treatment for spent funds, fees, failed refunds, and reversal linkage.
+
+## Notifications and operator recovery
+
+- `POST /v1/webhooks/paystack/test-refunds` shares the local sandbox opt-in.
+  It verifies the signature over the captured bytes with the test integration
+  key and commits the body digest and allowlisted refund metadata before
+  acknowledging. The inbox excludes customer details and signatures.
+- A matching checkout reference, refund reference and amount can bring a due
+  lookup forward. Notifications cannot change refund status, alter a lease,
+  or replenish the retry budget. Duplicate bodies are stored once. Paystack
+  can send a null refund reference, so unmatched notifications remain stored
+  and the periodic worker continues polling existing refund references.
+- `POST /v1/platform/payments/test-refunds/{refundId}/requeue` requires
+  `platform.payments.resolve`, a reason, and an idempotency key. It resets
+  lookup scheduling for an exhausted refund after any lease expires. The
+  operator, note and request ID commit with the requeue receipt. Repeating the
+  same key replays the receipt. A changed note conflicts.
+
+Neither endpoint calls Paystack or posts accounting. The existing worker
+still verifies queried evidence by reference and provider update time. The
+local test suite simulates signed deliveries. It makes no Paystack dashboard
+or provider webhook configuration changes.
 
 ## Files in this increment
 

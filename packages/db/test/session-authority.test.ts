@@ -25,6 +25,7 @@ const MERCHANT = [
   'merchant.audit.read',
   'merchant.branches.manage',
   'merchant.branches.read',
+  'merchant.checkout.test',
   'merchant.customers.anonymise',
   'merchant.customers.assign',
   'merchant.customers.manage',
@@ -44,7 +45,6 @@ const MERCHANT = [
   'merchant.roles.read',
   'merchant.savings.read',
   'merchant.wallet.classify',
-  'merchant.checkout.test',
   'merchant.wallet.read',
   'merchant.withdrawals.create',
 ];

@@ -1190,7 +1190,7 @@ model TestCheckoutIntent {
   authorizationUrl  String?  @map("authorization_url")
   feeMinor          BigInt?  @map("fee_minor")
   version           Int      @default(0)
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdAt         DateTime @map("created_at") @db.Timestamptz(6)
 
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_intents_merchant_id_fkey")
   actor    Identity @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_intents_actor_identity_id_fkey")

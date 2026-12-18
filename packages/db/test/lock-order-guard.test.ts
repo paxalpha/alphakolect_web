@@ -133,6 +133,7 @@ describe('enforcing mode (R34): no finding at all', () => {
       'payments.provider_transactions(provider, provider_tx_id)',
       'payments.receipts(transaction_id)',
       'payments.reconciliation_findings(scope, <expr>) partial',
+      'payments.test_checkout_intents(merchant_id, actor_identity_id, request_digest)',
       // P8: savings — a collection and a movement under the actor's key, a cycle's number, one enrolment and one
       // goal per customer, one active package per name
       'savings.collections(merchant_id, agent_membership_id, idem_key)',

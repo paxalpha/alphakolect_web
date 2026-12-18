@@ -13,7 +13,7 @@ CREATE TABLE payments.test_checkout_intents (
   authorization_url text CHECK (authorization_url ~ '^https://checkout\.paystack\.com/[^[:space:]]+$'),
   fee_minor bigint CHECK (fee_minor BETWEEN 0 AND amount_minor),
   version integer NOT NULL DEFAULT 0 CHECK (version >= 0),
-  created_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL,
   CONSTRAINT test_checkout_intents_request_key UNIQUE (merchant_id, actor_identity_id, request_digest)
 );
 
@@ -46,8 +46,8 @@ BEGIN
     RETURN;
   END IF;
 
-  INSERT INTO payments.test_checkout_intents (merchant_id, actor_identity_id, request_digest, amount_minor)
-  VALUES (v_merchant, v_identity, p_key_hash, p_amount_minor)
+  INSERT INTO payments.test_checkout_intents (merchant_id, actor_identity_id, request_digest, amount_minor, created_at)
+  VALUES (v_merchant, v_identity, p_key_hash, p_amount_minor, CURRENT_TIMESTAMP)
   ON CONFLICT ON CONSTRAINT test_checkout_intents_request_key DO NOTHING
   RETURNING * INTO v_intent;
   IF v_intent.id IS NOT NULL THEN

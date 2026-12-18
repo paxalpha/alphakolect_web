@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { TestCheckoutIntent } from '@alphakolect/contracts';
@@ -189,6 +189,44 @@ describe('merchant test checkout intents', () => {
       (await owner.query('SELECT id FROM payments.test_checkout_journal WHERE intent_id = $1', [reference]))
         .rows,
     ).toEqual([]);
+  });
+
+  it('keeps the original credit during delayed, failed and stale refund reports', async () => {
+    const b = await business();
+    const key = randomUUID();
+    let reference = '';
+    let reportedStatus = 'success';
+    answer = (_url, init) => {
+      if (init.method === 'GET') return verification(reference, reportedStatus);
+      reference = JSON.parse(String(init.body)).reference;
+      return initialized(reference);
+    };
+    expect(intent(await start(b.owner.token, key)).status).toBe('pending');
+    expect(intent(await start(b.owner.token, key)).status).toBe('successful');
+    const journal = async () =>
+      (
+        await owner.query(
+          'SELECT id, kind, reverses_entry_id FROM payments.test_checkout_journal WHERE intent_id = $1 ORDER BY kind',
+          [reference],
+        )
+      ).rows;
+    const original = await journal();
+    expect(original).toEqual([{ id: expect.any(String), kind: 'credit', reverses_entry_id: null }]);
+    // Paystack keeps the transaction reversal-pending while the refund is pending, processing or needs attention.
+    // If the refund fails, the transaction returns to success.
+    for (const status of ['reversal-pending', 'reversal-pending', 'success']) {
+      reportedStatus = status;
+      expect(intent(await start(b.owner.token, key)).status).toBe('successful');
+      expect(await journal()).toEqual(original);
+    }
+    reportedStatus = 'reversed';
+    expect(intent(await start(b.owner.token, key)).status).toBe('reversed');
+    reportedStatus = 'reversal-pending';
+    expect(intent(await start(b.owner.token, key)).status).toBe('reversed');
+    expect(await journal()).toEqual([
+      original[0],
+      { id: expect.any(String), kind: 'reversal', reverses_entry_id: original[0].id },
+    ]);
   });
 
   it('rolls back the status change if the checkout credit cannot be written and retries safely', async () => {
@@ -393,17 +431,20 @@ it('refuses test checkout by default even for an authenticated owner', async () 
 
 // Opt in separately from the DVA sandbox suite. Ordinary CI uses only the mocked provider above.
 const hostedMode = process.env.PAYSTACK_HOSTED_CHECKOUT;
-const replayLink = hostedMode === 'replay';
+const refundCheckout = hostedMode === 'refund';
+const reconcileRefund = hostedMode === 'reconcile-refund';
+const replayLink = hostedMode === 'replay' || refundCheckout;
 const submitCard = hostedMode === 'pay' || replayLink;
-if (hostedMode === 'run' || submitCard) {
+if (hostedMode === 'run' || submitCard || reconcileRefund) {
   const secretKey = process.env.PAYSTACK_TEST_SECRET_KEY ?? '';
   const emailDomain = process.env.PAYSTACK_TEST_WALLET_EMAIL_DOMAIN ?? '';
   const completedSignal = process.env.PAYSTACK_HOSTED_CHECKOUT_COMPLETED;
   if (process.env.PAYMENT_PROVIDER !== 'disabled' || !/^sk_test_[A-Za-z0-9]{8,}$/.test(secretKey))
     throw new Error('Hosted checkout requires PAYMENT_PROVIDER=disabled and a Paystack test key');
   if (
-    !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(emailDomain) ||
-    /\.(test|invalid|example|localhost|local)$/.test(emailDomain)
+    !reconcileRefund &&
+    (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(emailDomain) ||
+      /\.(test|invalid|example|localhost|local)$/.test(emailDomain))
   )
     throw new Error('Hosted checkout requires a configured synthetic email domain');
   if (submitCard && (!completedSignal || existsSync(completedSignal)))
@@ -422,7 +463,7 @@ if (hostedMode === 'run' || submitCard) {
       if (url.origin !== 'https://api.paystack.co') throw new Error('Unexpected sandbox API origin');
       const isInitialize = method === 'POST' && url.pathname === '/transaction/initialize';
       const isVerify = method === 'GET' && url.pathname === `/transaction/verify/${originalReference}`;
-      if (!isInitialize && !isVerify) throw new Error('Unexpected sandbox request');
+      if (!isVerify && (reconcileRefund || !isInitialize)) throw new Error('Unexpected sandbox request');
       methods.push(method!);
       if (isInitialize && methods.length !== 1) throw new Error('Checkout initialized twice');
       const response = await fetch(input, { ...init, redirect: 'error' });
@@ -454,73 +495,241 @@ if (hostedMode === 'run' || submitCard) {
   });
   const fixtures = tenancyFixtures(sandboxApp, sandboxAuth);
 
-  it(
-    'recovers the Paystack hosted sandbox reference without a second initialization',
-    async () => {
+  if (reconcileRefund) {
+    it('reconciles an existing processed Paystack test refund without sending any POST to Paystack', async () => {
+      const reference = process.env.PAYSTACK_HOSTED_CHECKOUT_REFERENCE ?? '';
+      const refundId = process.env.PAYSTACK_HOSTED_REFUND_ID ?? '';
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(reference))
+        throw new Error('Reconciliation requires the original test checkout UUIDv7');
+      if (!/^[1-9][0-9]*$/.test(refundId)) throw new Error('Reconciliation requires the Paystack refund ID');
+      originalReference = reference;
+      const refundReference = `ak-refund-${reference}`;
+      const response = await fetch(`https://api.paystack.co/refund/${refundId}`, {
+        headers: { Authorization: `Bearer ${secretKey}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(10_000),
+      });
+      const refund = (await response.json()) as { status?: boolean; data?: unknown };
+      expect({ http: response.status, accepted: refund.status }).toEqual({ http: 200, accepted: true });
+      expect(refund.data).toMatchObject({
+        id: Number(refundId),
+        domain: 'test',
+        reference: refundReference,
+        transaction_reference: reference,
+        amount: 25000,
+        currency: 'NGN',
+        status: 'processed',
+      });
+
+      // Reconstruct the paid fixture from the earlier run, whose throwaway database has been removed.
       const b = await fixtures.business();
       const key = randomUUID();
-      const send = () =>
+      await fixtures.owner.query(
+        `INSERT INTO payments.test_checkout_intents
+           (id, merchant_id, actor_identity_id, request_digest, amount_minor, created_at)
+         VALUES ($1, $2, $3, $4, 25000, now())`,
+        [reference, b.merchantId, b.owner.identityId, createHash('sha256').update(key).digest('hex')],
+      );
+      const {
+        rows: [{ outcome }],
+      } = await fixtures.owner.query(
+        `SELECT outcome FROM payments.record_test_checkout($1, $2, 0, 'successful', NULL, NULL)`,
+        [b.owner.sessionId, reference],
+      );
+      expect(outcome).toBe('ok');
+      const journal = async () =>
+        (
+          await fixtures.owner.query(
+            `SELECT id, kind, amount_minor, debit_account, credit_account, reverses_entry_id
+             FROM payments.test_checkout_journal
+            WHERE merchant_id = $1 AND intent_id = $2 ORDER BY kind`,
+            [b.merchantId, reference],
+          )
+        ).rows;
+      const original = await journal();
+      expect(original).toEqual([expect.objectContaining({ kind: 'credit', amount_minor: '25000' })]);
+      const [credit] = original;
+      const retry = () =>
         fixtures.call(b.owner.token, 'post', path, { amountMinor: '25000' }).set('Idempotency-Key', key);
-
-      const first = await send();
-      expect(originalReference).toBeDefined();
-      let recovered: TestCheckoutIntent;
-      if (replayLink) {
-        // Ignore the first reply. The only link used by the operator must come from the authenticated retry.
-        expect(first.status).toBe(200);
-        recovered = intent(await send());
-        expect(recovered).toMatchObject({ reference: originalReference, authorizationUrl: hostedUrl!.href });
-      } else {
-        recovered = intent(first);
-        expect(recovered).toMatchObject({
-          reference: originalReference,
-          status: 'unconfirmed',
-          authorizationUrl: null,
-        });
+      for (const reply of await Promise.all([retry(), retry(), retry()])) {
+        expect(intent(reply)).toMatchObject({ id: reference, reference, status: 'reversed' });
       }
+      expect(intent(await retry())).toMatchObject({ id: reference, status: 'reversed' });
+      expect(methods.length).toBeGreaterThan(0);
+      expect(new Set(methods)).toEqual(new Set(['GET']));
+      expect(await journal()).toEqual([
+        credit,
+        {
+          id: expect.any(String),
+          kind: 'reversal',
+          amount_minor: credit.amount_minor,
+          debit_account: credit.credit_account,
+          credit_account: credit.debit_account,
+          reverses_entry_id: credit.id,
+        },
+      ]);
+      const { rows } = await fixtures.owner.query(
+        `SELECT (SELECT count(*) FROM ledger.journal_entries WHERE merchant_id = $1) AS journals,
+                (SELECT count(*) FROM payments.live_wallets WHERE merchant_id = $1) AS wallets`,
+        [b.merchantId],
+      );
+      expect(rows).toEqual([{ journals: '0', wallets: '0' }]);
+      process.stdout.write(
+        `Reconciled processed sandbox refund ${refundId}: one credit, one linked reversal\n`,
+      );
+    }, 60_000);
+  } else
+    it(
+      'recovers the Paystack hosted sandbox reference without a second initialization',
+      async () => {
+        const b = await fixtures.business();
+        const key = randomUUID();
+        const send = () =>
+          fixtures.call(b.owner.token, 'post', path, { amountMinor: '25000' }).set('Idempotency-Key', key);
 
-      if (submitCard) {
-        // This out-of-band test handoff lets an operator pay even though the provider response was dropped.
-        // Never print this URL in ordinary CI or in the noninteractive sandbox check.
-        expect(hostedUrl).not.toBeNull();
-        const checkoutLink = replayLink ? recovered.authorizationUrl : hostedUrl!.href;
-        process.stdout.write(`Paystack TEST checkout: ${checkoutLink}\n`);
-        for (let attempt = 0; attempt < 70 && !existsSync(completedSignal!); attempt += 1) {
-          await delay(5_000);
+        const first = await send();
+        expect(originalReference).toBeDefined();
+        let recovered: TestCheckoutIntent;
+        if (replayLink) {
+          // Ignore the first reply. The only link used by the operator must come from the authenticated retry.
+          expect(first.status).toBe(200);
+          recovered = intent(await send());
+          expect(recovered).toMatchObject({
+            reference: originalReference,
+            authorizationUrl: hostedUrl!.href,
+          });
+        } else {
+          recovered = intent(first);
+          expect(recovered).toMatchObject({
+            reference: originalReference,
+            status: 'unconfirmed',
+            authorizationUrl: null,
+          });
         }
-        expect(existsSync(completedSignal!), 'Operator did not confirm hosted card submission').toBe(true);
-        const paid = intent(await send());
-        expect(paid).toMatchObject({
-          id: recovered.id,
-          reference: originalReference,
-          amount: recovered.amount,
-          status: 'successful',
-          authorizationUrl: null,
-        });
-        expect(intent(await send())).toEqual(paid);
-        expect(methods).toEqual(replayLink ? ['POST', 'GET', 'GET', 'GET'] : ['POST', 'GET', 'GET']);
-        const { rows } = await fixtures.owner.query(
-          `SELECT (SELECT count(*) FROM payments.test_checkout_intents WHERE merchant_id = $1) AS intents,
+
+        if (submitCard) {
+          // This out-of-band test handoff lets an operator pay even though the provider response was dropped.
+          // Never print this URL in ordinary CI or in the noninteractive sandbox check.
+          expect(hostedUrl).not.toBeNull();
+          const checkoutLink = replayLink ? recovered.authorizationUrl : hostedUrl!.href;
+          process.stdout.write(`Paystack TEST checkout: ${checkoutLink}\n`);
+          for (let attempt = 0; attempt < 70 && !existsSync(completedSignal!); attempt += 1) {
+            await delay(5_000);
+          }
+          expect(existsSync(completedSignal!), 'Operator did not confirm hosted card submission').toBe(true);
+          const paid = intent(await send());
+          expect(paid).toMatchObject({
+            id: recovered.id,
+            reference: originalReference,
+            amount: recovered.amount,
+            status: 'successful',
+            authorizationUrl: null,
+          });
+          expect(intent(await send())).toEqual(paid);
+          expect(methods).toEqual(replayLink ? ['POST', 'GET', 'GET', 'GET'] : ['POST', 'GET', 'GET']);
+          const { rows } = await fixtures.owner.query(
+            `SELECT (SELECT count(*) FROM payments.test_checkout_intents WHERE merchant_id = $1) AS intents,
                 (SELECT count(*) FROM ledger.journal_entries WHERE merchant_id = $1) AS journals,
                 (SELECT count(*) FROM payments.live_wallets WHERE merchant_id = $1) AS wallets`,
-          [b.merchantId],
-        );
-        expect(rows).toEqual([{ intents: '1', journals: '0', wallets: '0' }]);
-        process.stdout.write(
-          `Verified successful sandbox checkout ${paid.reference} for ${paid.amount.amountMinor} kobo\n`,
-        );
-      } else {
-        const retry = intent(await send());
-        expect(retry).toMatchObject({
-          id: recovered.id,
-          reference: originalReference,
-          amount: recovered.amount,
-        });
-        expect(['pending', 'abandoned']).toContain(retry.status);
-        expect(retry.authorizationUrl).toBeNull();
-        expect(methods).toEqual(['POST', 'GET']);
-      }
-    },
-    submitCard ? 390_000 : 60_000,
-  );
+            [b.merchantId],
+          );
+          expect(rows).toEqual([{ intents: '1', journals: '0', wallets: '0' }]);
+          process.stdout.write(
+            `Verified successful sandbox checkout ${paid.reference} for ${paid.amount.amountMinor} kobo\n`,
+          );
+          if (refundCheckout) {
+            const journal = async () =>
+              (
+                await fixtures.owner.query(
+                  `SELECT id, kind, amount_minor, debit_account, credit_account, reverses_entry_id
+                 FROM payments.test_checkout_journal
+                WHERE merchant_id = $1 AND intent_id = $2 ORDER BY kind`,
+                  [b.merchantId, paid.id],
+                )
+              ).rows;
+            const credits = await journal();
+            expect(credits).toEqual([
+              expect.objectContaining({ kind: 'credit', amount_minor: paid.amount.amountMinor }),
+            ]);
+            const [credit] = credits;
+            const refundReference = `ak-refund-${paid.reference}`;
+            // The only refund POST in this rehearsal. Further attempts use the application's verification route.
+            const response = await fetch('https://api.paystack.co/refund', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                transaction: paid.reference,
+                reference: refundReference,
+                amount: Number(paid.amount.amountMinor),
+                currency: 'NGN',
+              }),
+              signal: AbortSignal.timeout(10_000),
+              redirect: 'error',
+            });
+            const refund = (await response.json()) as {
+              status?: boolean;
+              data?: {
+                id?: number;
+                status?: string;
+                domain?: string;
+                amount?: number;
+                currency?: string;
+                transaction?: { reference?: string };
+              };
+            };
+            expect({ http: response.status, accepted: refund.status }).toEqual({ http: 200, accepted: true });
+            expect(refund.data).toMatchObject({
+              id: expect.any(Number),
+              domain: 'test',
+              amount: Number(paid.amount.amountMinor),
+              currency: 'NGN',
+              transaction: { reference: paid.reference },
+            });
+            process.stdout.write(
+              `Sandbox refund ${refund.data!.id} accepted for ${paid.reference}, status ${refund.data!.status}\n`,
+            );
+            await expect
+              .poll(async () => intent(await send()).status, {
+                timeout: 120_000,
+                interval: 5_000,
+              })
+              .toBe('reversed');
+            const replays = await Promise.all([send(), send(), send()]);
+            for (const reply of replays) {
+              expect(intent(reply)).toMatchObject({
+                id: paid.id,
+                reference: paid.reference,
+                status: 'reversed',
+              });
+            }
+            expect(methods.filter((method) => method === 'POST')).toEqual(['POST']);
+            expect(await journal()).toEqual([
+              credit,
+              {
+                id: expect.any(String),
+                kind: 'reversal',
+                amount_minor: credit.amount_minor,
+                debit_account: credit.credit_account,
+                credit_account: credit.debit_account,
+                reverses_entry_id: credit.id,
+              },
+            ]);
+            process.stdout.write(
+              `Sandbox refund verified on ${paid.reference}: one credit, one linked reversal\n`,
+            );
+          }
+        } else {
+          const retry = intent(await send());
+          expect(retry).toMatchObject({
+            id: recovered.id,
+            reference: originalReference,
+            amount: recovered.amount,
+          });
+          expect(['pending', 'abandoned']).toContain(retry.status);
+          expect(retry.authorizationUrl).toBeNull();
+          expect(methods).toEqual(['POST', 'GET']);
+        }
+      },
+      refundCheckout ? 520_000 : submitCard ? 390_000 : 60_000,
+    );
 }

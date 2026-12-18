@@ -385,7 +385,10 @@ export class PaystackProvider implements PaymentProvider, TestCheckoutProvider, 
       kobo(evidence.amount, 'The verified refund amount') !== order.amount.amountMinor
     )
       throw new ProviderError('INVALID_EVENT', 'Refund evidence does not match the checkout and amount');
-    const updatedAt = evidence.updatedAt;
+    const updatedAt =
+      evidence.updatedAt === undefined && evidence.status === 'processed'
+        ? evidence.refunded_at
+        : evidence.updatedAt;
     // Validate the calendar value, but keep the provider's fractional precision for PostgreSQL.
     if (
       typeof updatedAt !== 'string' ||

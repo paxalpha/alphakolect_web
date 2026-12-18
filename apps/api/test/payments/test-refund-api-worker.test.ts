@@ -41,6 +41,100 @@ const checkoutRefunds = (checkoutId: string) => `/v1/merchant/payments/test-chec
 const refundPath = (id: string) => `/v1/merchant/payments/test-refunds/${id}`;
 const json = (data: unknown) => new Response(JSON.stringify({ status: true, data }));
 
+const hosted = process.env.PAYSTACK_REFUND_RECOVERY === 'run';
+const hostedKey = hosted ? (process.env.PAYSTACK_TEST_SECRET_KEY ?? '') : '';
+if (hosted && (!/^sk_test_[A-Za-z0-9]+$/.test(hostedKey) || process.env.PAYMENT_PROVIDER !== 'disabled'))
+  throw new Error('Hosted refund recovery requires a test key and PAYMENT_PROVIDER=disabled');
+
+it.runIf(hosted)(
+  'requeues an existing refund and verifies it with read-only Paystack sandbox calls',
+  async () => {
+    const checkoutId = '01a2871a-4c79-701c-88fe-04bd1727321d';
+    const refundId = checkoutId;
+    const reference = `ak-refund-${refundId}`;
+    const b = await business();
+    const admin = await platformAdmin();
+    await owner.query(
+      `INSERT INTO payments.test_checkout_intents
+       (id, merchant_id, actor_identity_id, request_digest, status, amount_minor, created_at)
+     VALUES ($1, $2, $3, $4, 'successful', 25000, CURRENT_TIMESTAMP)`,
+      [checkoutId, b.merchantId, b.owner.identityId, 'a'.repeat(64)],
+    );
+    await owner.query(
+      `INSERT INTO payments.test_checkout_refunds
+       (id, merchant_id, intent_id, actor_identity_id, request_digest, amount_minor, currency,
+        reason, status, accounting_status, version, created_at, lookup_attempts)
+     VALUES ($1, $2, $1, $3, $4, 25000, 'NGN', 'Reconstructed sandbox fixture',
+             'dispatching', 'none', 1, CURRENT_TIMESTAMP, 12)`,
+      [refundId, b.merchantId, b.owner.identityId, 'b'.repeat(64)],
+    );
+    const sent: string[] = [];
+    const sandbox = new PaystackProvider({
+      secretKey: hostedKey,
+      preferredBank: 'test-bank',
+      walletEmailDomain: 'example.test',
+      fetch: (input, init) => {
+        const url = new URL(String(input));
+        const allowed =
+          (url.pathname === '/refund' && url.searchParams.get('reference') === reference) ||
+          url.pathname === '/refund/19688643';
+        expect([url.origin, init?.method, allowed]).toEqual(['https://api.paystack.co', 'GET', true]);
+        sent.push(url.pathname);
+        return fetch(input, { ...init, redirect: 'error' });
+      },
+    });
+    const body = JSON.stringify({
+      event: 'refund.processed',
+      data: {
+        domain: 'test',
+        currency: 'NGN',
+        amount: '25000',
+        refund_reference: reference,
+        transaction_reference: checkoutId,
+      },
+    });
+    // Locally signed fixture. This checks ingress and deduplication, not provider delivery.
+    const signature = createHmac('sha512', testKey).update(body).digest('hex');
+    const deliver = () =>
+      request(app)
+        .post('/v1/webhooks/paystack/test-refunds')
+        .type('json')
+        .set('x-paystack-signature', signature)
+        .send(body);
+    for (const res of await Promise.all([deliver(), deliver()])) expect(res.status).toBe(200);
+    const inbox = await owner.query(
+      'SELECT scheduled FROM payments.test_refund_notifications WHERE refund_reference = $1',
+      [reference],
+    );
+    expect(inbox.rows).toEqual([{ scheduled: false }]);
+    const requeue = await call(
+      admin.token,
+      'post',
+      `/v1/platform/payments/test-refunds/${refundId}/requeue`,
+      {
+        note: 'Reconcile original Paystack sandbox refund',
+      },
+    ).set('Idempotency-Key', randomUUID());
+    expect(requeue.status, JSON.stringify(requeue.body)).toBe(200);
+    await owner.query(
+      "UPDATE payments.test_checkout_refunds SET lookup_due_at = '1900-01-01' WHERE id = $1",
+      [refundId],
+    );
+    await new TestRefundWorker(workerDb, sandbox).runOnce();
+    const outcome = await call(b.owner.token, 'get', refundPath(refundId));
+    expect(outcome.body).toMatchObject({ status: 'processed', accountingStatus: 'pending' });
+    const evidence = await owner.query(
+      'SELECT provider_refund_id, provider_updated_at FROM payments.test_checkout_refunds WHERE id = $1',
+      [refundId],
+    );
+    expect(evidence.rows).toEqual([
+      { provider_refund_id: '19688643', provider_updated_at: expect.any(Date) },
+    ]);
+    expect(sent).toEqual(['/refund', '/refund/19688643']);
+  },
+  30000,
+);
+
 it('durably deduplicates signed refund hints and audits idempotent operator requeue without a second POST', async () => {
   const { b, checkoutId, submit } = await fixture();
   let posts = 0;
@@ -61,7 +155,7 @@ it('durably deduplicates signed refund hints and audits idempotent operator requ
       currency: 'NGN',
       domain: 'test',
       amount: 15000,
-      updatedAt: '2026-12-18T10:08:00.000Z',
+      refunded_at: '2026-12-18T10:08:00.000Z',
     });
   };
   const refund = TestRefund.parse((await submit()).body);

@@ -69,7 +69,8 @@ function present(row: IntentRow): TestCheckoutIntent {
     reference: row.id,
     amount: { amountMinor: row.amount_minor, currency: 'NGN' },
     status: row.status,
-    authorizationUrl: row.status === 'pending' ? row.authorization_url : null,
+    // Paystack can report an untouched checkout as abandoned while its hosted link is still usable.
+    authorizationUrl: row.status === 'pending' || row.status === 'abandoned' ? row.authorization_url : null,
     feeMinor: row.fee_minor,
   };
 }
@@ -84,8 +85,7 @@ export class TestCheckoutService {
     const digest = createHash('sha256').update(key).digest('hex');
     const intent = await withTenant(this.db, tenant, (tx) => checkoutRepo.reserve(tx, digest, amountMinor));
     requireAccess(intent);
-    if (intent.status === 'failed' || intent.status === 'abandoned' || intent.status === 'reversed')
-      return present(intent);
+    if (intent.status === 'failed' || intent.status === 'reversed') return present(intent);
 
     // Commit the reservation before any network I/O. Even if the process dies immediately after that commit,
     // another process will only verify this reference, because the first POST might already have been accepted.

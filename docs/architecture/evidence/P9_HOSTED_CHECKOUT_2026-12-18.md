@@ -20,3 +20,11 @@ The subsequent rehearsal ran `apps/api/test/payments/test-checkout.test.ts` with
 Desktop Chrome displayed “Payment Successful” for NGN 250 after submitting Paystack's published test card. Retrying the authenticated request with the original key and amount returned `successful` for `01a286f6-7f45-78f3-8f2b-e60837bf5e4f`, the same reference reserved before the lost response. A second retry returned the same result. The harness counted one provider initialization and two verification calls, and the database held one intent, zero wallets and zero journal entries for the fixture merchant.
 
 The recovery check covers confirmation of a payment on the original reference. If initialization loses its response before the caller receives a checkout link, the application can verify the reference but cannot recover that link. The out-of-band link above is for this rehearsal only.
+
+## Recovering the saved link after the API reply is lost
+
+The test-mode discovery probe initialized one checkout, then checked both Paystack's Verify Transaction endpoint by reference and Fetch Transaction endpoint by transaction ID. Both returned HTTP 200, the same test reference and `abandoned` before card entry. Neither returned `authorization_url` or `access_code`. [Paystack Transaction API](https://paystack.com/docs/api/transaction/)
+
+The authenticated rehearsal used `PAYSTACK_HOSTED_CHECKOUT=replay`. AlphaKolect saved the provider's initialization result and the test ignored the API's first reply. The retry returned the exact saved link despite the provider's pre-payment status. Chrome used only the link from that authenticated retry and completed a ₦250 test-card payment. Two more authenticated retries verified `successful` for the original reference, `01a28702-93e1-792e-abd5-e6edc5ddb53d`, with no link in the paid response. The harness observed one initialization, three verification calls, one stored intent, zero wallets and zero journal entries. All seven checkout tests passed.
+
+When Paystack's reply never reaches AlphaKolect, no link has been saved. The service can still reverify the original reference, including after an `abandoned` result, and never sends a second initialization for that intent. Link recovery across that boundary requires a provider-supported way to retrieve or replay the original link.

@@ -86,6 +86,146 @@ describe('merchant test checkout intents', () => {
     expect(rows).toEqual([{ intents: '1', journals: '0', wallets: '0' }]);
   });
 
+  it('posts one sandbox credit and its equal reversal under concurrent retries and lost API replies', async () => {
+    const b = await business();
+    const key = randomUUID();
+    let reference = '';
+    let initializationRequests = 0;
+    let providerStatus = 'success';
+    let releaseLookups: (() => void) | undefined;
+    let lookups = 0;
+    let bothLookups: Promise<void>;
+    const arm = () => {
+      lookups = 0;
+      bothLookups = new Promise<void>((resolve) => {
+        releaseLookups = resolve;
+      });
+    };
+    answer = async (url, init) => {
+      if (init.method === 'POST') {
+        initializationRequests += 1;
+        reference = JSON.parse(String(init.body)).reference;
+        return initialized(reference);
+      }
+      expect(url.pathname).toBe(`/transaction/verify/${reference}`);
+      if (releaseLookups) {
+        lookups += 1;
+        if (lookups === 2) {
+          releaseLookups();
+          releaseLookups = undefined;
+        }
+        await bothLookups;
+      }
+      return verification(reference, providerStatus);
+    };
+
+    expect((await start(b.owner.token, key)).status).toBe(200);
+    const journal = async () =>
+      (
+        await owner.query(
+          `SELECT id, kind, amount_minor, debit_account, credit_account, reverses_entry_id
+           FROM payments.test_checkout_journal WHERE intent_id = $1 ORDER BY kind`,
+          [reference],
+        )
+      ).rows;
+    expect(await journal()).toEqual([]);
+
+    arm();
+    // The caller ignores the first response during each race, then retries after both requests have completed.
+    const [, creditReplay] = await Promise.all([start(b.owner.token, key), start(b.owner.token, key)]);
+    expect(intent(creditReplay)).toMatchObject({ id: reference, status: 'successful' });
+    expect(intent(await start(b.owner.token, key))).toEqual(intent(creditReplay));
+    const [credit] = await journal();
+    expect(await journal()).toEqual([
+      {
+        id: credit.id,
+        kind: 'credit',
+        amount_minor: '25000',
+        debit_account: 'sandbox_provider_clearing',
+        credit_account: 'sandbox_checkout_proceeds',
+        reverses_entry_id: null,
+      },
+    ]);
+
+    providerStatus = 'reversed';
+    arm();
+    const [, reverseReplay] = await Promise.all([start(b.owner.token, key), start(b.owner.token, key)]);
+    expect(intent(reverseReplay)).toMatchObject({ id: reference, status: 'reversed' });
+    providerStatus = 'success';
+    expect(intent(await start(b.owner.token, key))).toEqual(intent(reverseReplay));
+    expect(initializationRequests).toBe(1);
+    expect(await journal()).toEqual([
+      credit,
+      {
+        id: expect.any(String),
+        kind: 'reversal',
+        amount_minor: credit.amount_minor,
+        debit_account: credit.credit_account,
+        credit_account: credit.debit_account,
+        reverses_entry_id: credit.id,
+      },
+    ]);
+
+    const { rows } = await owner.query(
+      `SELECT (SELECT count(*) FROM ledger.journal_entries WHERE merchant_id = $1) AS journals,
+              (SELECT count(*) FROM payments.live_wallets WHERE merchant_id = $1) AS wallets`,
+      [b.merchantId],
+    );
+    expect(rows).toEqual([{ journals: '0', wallets: '0' }]);
+  });
+
+  it('does not invent a credit or reversal when the first verified state is already reversed', async () => {
+    const b = await business();
+    const key = randomUUID();
+    let reference = '';
+    answer = (_url, init) => {
+      if (init.method === 'GET') return verification(reference, 'reversed');
+      reference = JSON.parse(String(init.body)).reference;
+      return initialized(reference);
+    };
+    expect((await start(b.owner.token, key)).status).toBe(200);
+    expect(intent(await start(b.owner.token, key))).toMatchObject({ reference, status: 'reversed' });
+    expect(
+      (await owner.query('SELECT id FROM payments.test_checkout_journal WHERE intent_id = $1', [reference]))
+        .rows,
+    ).toEqual([]);
+  });
+
+  it('rolls back the status change if the checkout credit cannot be written and retries safely', async () => {
+    const b = await business();
+    const key = randomUUID();
+    let reference = '';
+    answer = (_url, init) => {
+      if (init.method === 'GET') return verification(reference);
+      reference = JSON.parse(String(init.body)).reference;
+      return initialized(reference);
+    };
+    expect(intent(await start(b.owner.token, key))).toMatchObject({ reference, status: 'pending' });
+
+    // Only the migration owner can inject the inconsistency. The app's posting must fail atomically.
+    await owner.query(
+      `INSERT INTO payments.test_checkout_journal
+         (merchant_id, intent_id, kind, amount_minor, debit_account, credit_account, created_at)
+       VALUES ($1, $2, 'credit', 25000, 'sandbox_provider_clearing', 'sandbox_checkout_proceeds', now())`,
+      [b.merchantId, reference],
+    );
+    try {
+      expect((await start(b.owner.token, key)).status).toBe(500);
+      const { rows } = await owner.query(
+        'SELECT status, version FROM payments.test_checkout_intents WHERE id = $1',
+        [reference],
+      );
+      expect(rows).toEqual([{ status: 'pending', version: 1 }]);
+    } finally {
+      await owner.query('DELETE FROM payments.test_checkout_journal WHERE intent_id = $1', [reference]);
+    }
+    expect(intent(await start(b.owner.token, key))).toMatchObject({ reference, status: 'successful' });
+    expect(
+      (await owner.query('SELECT kind FROM payments.test_checkout_journal WHERE intent_id = $1', [reference]))
+        .rows,
+    ).toEqual([{ kind: 'credit' }]);
+  });
+
   it('does not reinitialize on concurrent retries, including a lookup that cannot yet see the transaction', async () => {
     const b = await business();
     const key = randomUUID();
@@ -164,6 +304,10 @@ describe('merchant test checkout intents', () => {
       [first.id],
     );
     expect(rows).toEqual([{ status: 'unconfirmed', version: 0, fee_minor: null }]);
+    expect(
+      (await owner.query('SELECT id FROM payments.test_checkout_journal WHERE intent_id = $1', [first.id]))
+        .rows,
+    ).toEqual([]);
     expect(intent(await start(b.owner.token, key))).toMatchObject({
       id: first.id,
       reference,
@@ -227,6 +371,9 @@ describe('merchant test checkout intents', () => {
       ]),
     ).resolves.toEqual([{ outcome: 'forbidden' }]);
     await expect(db.query('SELECT * FROM payments.test_checkout_intents')).rejects.toMatchObject({
+      code: '42501',
+    });
+    await expect(db.query('SELECT * FROM payments.test_checkout_journal')).rejects.toMatchObject({
       code: '42501',
     });
     expectError(await call(b.owner.token, 'get', '/v1/merchant/wallet'), 503, 'PAYMENTS_UNAVAILABLE');

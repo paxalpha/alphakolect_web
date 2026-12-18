@@ -3,6 +3,8 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { unavailablePaymentHandlers } from '../src/modules/payments/routes.js';
 import { createTestApp } from './support/app.js';
+import { requiredHeaders } from './support/ledger.js';
+import { paymentBodies } from './support/payments.js';
 import { tenancyFixtures } from './support/tenancy.js';
 
 // Responses the API actually sends must satisfy the contract schemas (the same schemas the OpenAPI
@@ -18,7 +20,9 @@ describe('payments switched off: every answer is declared by the contract', () =
   const declaring = Object.entries(endpoints).filter(([, e]) => 503 in e.responses);
 
   it('exactly the operations that can answer unavailable declare it', () => {
-    expect(declaring.map(([id]) => id).sort()).toEqual(Object.keys(unavailablePaymentHandlers()).sort());
+    expect(declaring.map(([id]) => id).sort()).toEqual(
+      [...Object.keys(unavailablePaymentHandlers()), 'runTestCheckout'].sort(),
+    );
   });
 
   it('what each of them answers is a status it declares, in the declared shape', async () => {
@@ -27,6 +31,7 @@ describe('payments switched off: every answer is declared by the contract', () =
     const owner = (await business()).owner;
     const admin = await platformAdmin();
     const bodies: Record<string, object> = {
+      runTestCheckout: paymentBodies.runTestCheckout(),
       classifyWalletReceipt: { accountId: nothing },
       resolveUnmatchedTransaction: { resolution: 'dismissed', note: 'Conformance' },
       resolveReconciliationFinding: { note: 'Conformance' },
@@ -42,7 +47,7 @@ describe('payments switched off: every answer is declared by the contract', () =
       // A session is the cookie, with the Origin and the CSRF header on a change; the webhook has none.
       const method = endpoint.method === 'get' ? 'get' : 'post';
       const res = token
-        ? await call(token, method, path, bodies[id])
+        ? await call(token, method, path, bodies[id]).set(requiredHeaders(id))
         : await request(off.app).post(path).send(bodies[id]);
       const declared = (endpoint.responses as Record<number, { schema?: typeof ErrorResponse }>)[res.status];
       expect(declared, `${id} answered ${res.status}, which its contract does not declare`).toBeDefined();

@@ -447,7 +447,11 @@ describe('denial responses: the owner’s wording (R1–R4), each recorded as au
       const world = e.audience === 'platform' ? elsewhere : W;
       const res = await send(id, e, caller.token, world, markerRequestId('policy-allowed'));
       expect(res.status, `${id}: ${JSON.stringify(res.body)}`).not.toBe(403);
-      expect(res.status, id).toBeLessThan(500);
+      if (id === 'runTestCheckout') {
+        expect([res.status, res.body.error?.code]).toEqual([503, 'PAYMENTS_UNAVAILABLE']);
+      } else {
+        expect(res.status, id).toBeLessThan(500);
+      }
     }
   });
 

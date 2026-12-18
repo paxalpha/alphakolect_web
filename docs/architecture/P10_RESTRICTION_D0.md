@@ -41,11 +41,15 @@ Acceptance must prove `unauthenticated`, `forbidden`, `restricted` and `ok` prec
 
 ### D0-02 and D0-03 · Trusted source binding and replay for P10/P4/P5 approval
 
-Propose a durable P10-owned transition record as the source of authority. Its immutable binding records the issuing authority, source reference, merchant, billing restriction type, apply/lift action, approved category scope, expected version and, on lift, the exact restriction ID. A trusted billing path creates or admits this record only for an eligible transition. The synthetic issuer exists only in the isolated test harness. The source UUID is a lookup reference. The server verifies the persisted binding and eligibility before treating it as authority.
+Propose a durable P10-owned transition record as the source of authority. Its immutable binding records the issuing authority, source reference, merchant, billing restriction type, apply/lift action, approved category scope, expected version and, on lift, the exact restriction ID. A trusted billing path establishes the record. The synthetic issuer exists only in the isolated test harness. The source UUID is a lookup reference. Current eligibility applies to fresh transitions only.
 
-The authorized outer definer resolves and locks the eligible source at its reviewed billing-domain footprint before taking the merchant's category 23 state lock, with all earlier authority and merchant locks already acquired. It derives the restriction arguments from that row. The tenancy writer revalidates the bound source via the reviewed internal caller path under the held locks, without new waits. A merchant, action, type, scope, expected version or lift target that disagrees with the source is refused before replay or mutation. The caller graph must name the owner and allowed entry points. App, worker, operator and public direct execution remains denied.
+The authorized outer definer resolves and locks the source by its trusted issuer and reference, without filtering by current eligibility. It uses the reviewed billing-domain footprint before taking the bound merchant's category 23 state lock, with all earlier authority and merchant locks already acquired. The tenancy writer revalidates the source via the reviewed internal caller path under the held locks, without new waits. The caller graph must name the owner and allowed entry points. App, worker, operator and public direct execution remains denied.
 
-Use one durable result per `(issuing_authority, source_ref)`, bound to the immutable transition. Under the state lock, validate the source binding and replay a committed identical result even if the source is now completed and the state version has advanced. A fresh transition requires an eligible source and a matching current version. A conflicting reuse, stale fresh request or duplicate active billing restriction produces no new transition. A lift addresses only the bound restriction ID. Recompute the summary from the remaining active restrictions so lifting billing preserves unrelated restrictions. Commit the restriction record, summary, issuing lifecycle fact where applicable, durable result and success audit together. A failed audit write rolls back the transition.
+Under the held locks, use this order for apply and lift:
+
+1. Validate the immutable source binding against the request, including its original expected version. Refuse a missing, invalid or mismatched source before returning any result.
+2. Look up the durable result keyed by `(issuing_authority, source_ref)`. Return an identical committed result even if the source has completed and the current state version has advanced. A replay adds no mutation or success audit.
+3. For a fresh transition, require current source eligibility and compare the bound expected version with the current state version. Refuse a stale request or duplicate active billing restriction. A lift addresses only its bound restriction ID. Recompute the summary from the remaining active restrictions so lifting billing preserves unrelated restrictions. Commit the restriction record, summary, issuing lifecycle fact where applicable, durable result and success audit together. A failed audit write rolls back the transition.
 
 Acceptance must exercise a lost-response retry after the version advances, conflicting merchant/action/target reuse, a missing or ineligible source, stale fresh requests, concurrent apply and lift, and audit rollback. Verify that lifting billing leaves another active restriction effective and that direct function calls cannot manufacture a trusted source. P10/P4/P5 still need to approve the source table, its eligible states, the trusted caller graph, the outcome signatures and the final lock footprint.
 
@@ -79,8 +83,23 @@ The independent verdict on `3730cce08323555949048f76296aa55215efd4cc` accepts th
 | D0-03 | P10/P4/P5 | Confirm the order: validate the immutable binding, return an identical committed result, then require current eligibility and version only for a fresh transition. Define conflict and stale-request outcomes. | Pending |
 | D0-04 | P4/P10 | Approve how the summary represents all active restrictions, preserves other restrictions on billing lift, and detects and reconciles drift. | Pending |
 | D0-05 | P10/P5 | Approve the protected-operation inventory, S4 authority integration and refusal precedence, unclassified-operation denial, and which scheduled-job checks are included or deferred. | Pending |
-| D0-06 | P4/P5 | Approve the definer owner and caller graph, runtime grants, and direct-call refusal boundaries for app, worker, operator, readonly, and public roles. | Pending |
+| D0-06 | P10/P4/P5 | P10 approves the billing issuer and its permitted callers. P4 approves tenancy lifecycle writers and state ownership. P5 approves authority, grants, definer boundaries, and direct-call denial. | Pending |
 | D0-07 | P4/P5/P10 | Approve exact lock modes and footprints through category 23, index contention, backfill and signup invariants, and cutover after enforcement coverage is complete. | Pending |
 | D0-08 | Project lead and independent reviewer | Confirm migration ownership and dependency landing order, review the reconciled contract, and record project-lead approval of the exact implementation base. Record authorization to code separately. | Pending |
+
+### Written responses
+
+Add a row per responding owner when a decision needs multiple sign-offs. Record only dispositions supported by a written response.
+
+| ID | Responding owner | Reviewed SHA | Disposition | Decision date | Written response | Replacement or blocker |
+| --- | --- | --- | --- | --- | --- | --- |
+| D0-01 | — | — | Pending | — | — | — |
+| D0-02 | — | — | Pending | — | — | — |
+| D0-03 | — | — | Pending | — | — | — |
+| D0-04 | — | — | Pending | — | — | — |
+| D0-05 | — | — | Pending | — | — | — |
+| D0-06 | — | — | Pending | — | — | — |
+| D0-07 | — | — | Pending | — | — | — |
+| D0-08 | — | — | Pending | — | — | — |
 
 Design sources are the [P10 compatibility analysis](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/P10_RESTRICTION_COMPATIBILITY.md), [P10 suspension semantics](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/SUSPENSION_SEMANTICS.md), and [P10 rev 9](https://github.com/paxalpha/alphakolect_web/blob/93538aca7ef3c5420f7c49ba3be07cae895f4c47/docs/architecture/P10_IMPLEMENTATION_PLAN_REV9.md). The existing lock shapes follow the [P5 authority migration](https://github.com/paxalpha/alphakolect_web/blob/bc6d2f96b94083497c33be42c5c5f44946b6b829/packages/db/prisma/migrations/20261013000600_assert_authority/migration.sql).

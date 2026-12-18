@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { TestRefund } from '@alphakolect/contracts';
 import { connectionUrl, createTestDatabase, dropTestDatabase, migrateDeploy } from '@alphakolect/db/testing';
 import { afterAll, expect, it } from 'vitest';
+import request from 'supertest';
 import { PaystackProvider } from '../../src/integrations/payments/paystack-provider.js';
 import { TestRefundWorker } from '../../src/modules/payments/test-refund-worker.js';
 import { createDb } from '../../src/platform/db.js';
@@ -21,8 +22,9 @@ const ownerUrl = connectionUrl('migrator', database);
 const workerDb = createDb(connectionUrl('worker', database));
 afterAll(() => workerDb.close());
 let answer: typeof globalThis.fetch;
+const testKey = 'sk_test_0123456789abcdef'; // gitleaks:allow
 const provider = new PaystackProvider({
-  secretKey: 'sk_test_0123456789abcdef', // gitleaks:allow
+  secretKey: testKey,
   preferredBank: 'test-bank',
   walletEmailDomain: 'example.test',
   fetch: (input, init) => answer(input, init),
@@ -32,12 +34,111 @@ const { app, auth, db } = await createTestApp({
   paymentProvider: null,
   testRefundProvider: provider,
 });
-const { owner, business, call, member } = tenancyFixtures(app, auth, ownerUrl);
+const { owner, business, call, member, platformAdmin } = tenancyFixtures(app, auth, ownerUrl);
 const disabled = await createTestApp({ databaseUrl, paymentProvider: null });
 const disabledFixtures = tenancyFixtures(disabled.app, disabled.auth, ownerUrl);
 const checkoutRefunds = (checkoutId: string) => `/v1/merchant/payments/test-checkouts/${checkoutId}/refunds`;
 const refundPath = (id: string) => `/v1/merchant/payments/test-refunds/${id}`;
 const json = (data: unknown) => new Response(JSON.stringify({ status: true, data }));
+
+it('durably deduplicates signed refund hints and audits idempotent operator requeue without a second POST', async () => {
+  const { b, checkoutId, submit } = await fixture();
+  let posts = 0;
+  let verified = false;
+  let reference = '';
+  answer = async (input, init) => {
+    if (init?.method === 'POST') {
+      posts++;
+      reference = JSON.parse(String(init.body)).reference;
+      throw new Error('Lost refund acceptance');
+    }
+    if (new URL(String(input)).pathname === '/refund') return json(verified ? [{ id: 701, reference }] : []);
+    return json({
+      id: 701,
+      reference,
+      transaction_reference: checkoutId,
+      status: 'processed',
+      currency: 'NGN',
+      domain: 'test',
+      amount: 15000,
+      updatedAt: '2026-12-18T10:08:00.000Z',
+    });
+  };
+  const refund = TestRefund.parse((await submit()).body);
+  const url = '/v1/webhooks/paystack/test-refunds';
+  const hint = {
+    domain: 'test',
+    currency: 'NGN',
+    amount: '15000',
+    refund_reference: reference,
+    transaction_reference: checkoutId,
+    customer: { email: 'never-retain@example.test' },
+  };
+  const raw = (event: string, changes: object = {}) =>
+    JSON.stringify({ event, data: { ...hint, ...changes } }, null, 2);
+  const sign = (body: string) => createHmac('sha512', testKey).update(body).digest('hex');
+  const deliver = (body: string, signature = sign(body)) =>
+    request(app).post(url).type('json').set('x-paystack-signature', signature).send(body);
+  const processed = raw('refund.processed');
+  expect((await deliver(processed + ' ', sign(processed))).status).toBe(401);
+  expect((await deliver(raw('refund.processed', { domain: 'live' }))).status).toBe(200);
+  expect((await deliver(raw('refund.processing', { refund_reference: null }))).status).toBe(200);
+  expect((await deliver(raw('refund.failed', { amount: '15001' }))).status).toBe(200);
+  for (const res of await Promise.all([deliver(processed), deliver(processed)]))
+    expect([res.status, res.body]).toEqual([200, { received: true }]);
+  const { rows: inbox } = await owner.query(
+    'SELECT event_type, scheduled, to_jsonb(n)::text AS stored FROM payments.test_refund_notifications n WHERE checkout_reference = $1',
+    [checkoutId],
+  );
+  expect(inbox).toHaveLength(3);
+  expect(inbox.filter((row) => row.scheduled).map((row) => row.event_type)).toEqual(['refund.processed']);
+  expect(inbox.every((row) => !row.stored.includes('never-retain'))).toBe(true);
+  expect((await call(b.owner.token, 'get', refundPath(refund.id))).body.status).toBe('dispatching');
+
+  const admin = await platformAdmin();
+  const path = `/v1/platform/payments/test-refunds/${refund.id}/requeue`;
+  const requeue = (token = admin.token, note = 'Recheck the original provider reference') =>
+    call(token, 'post', path, { note }).set('Idempotency-Key', 'review-sandbox-refund-01');
+  expect((await requeue(b.owner.token)).status).toBe(403);
+  expectError(await requeue(), 409, 'INVALID_LIFECYCLE_TRANSITION');
+  await owner.query(
+    'UPDATE payments.test_checkout_refunds SET lookup_attempts = 12, lookup_due_at = NULL WHERE id = $1',
+    [refund.id],
+  );
+  await owner.query(
+    "ALTER TABLE payments.test_refund_requeues ADD CONSTRAINT block_test_requeue CHECK (note <> 'Recheck the original provider reference') NOT VALID",
+  );
+  try {
+    expect((await requeue()).status).toBe(500);
+    expect((await call(b.owner.token, 'get', refundPath(refund.id))).body.reconciliation).toBe(
+      'needs-review',
+    );
+  } finally {
+    await owner.query('ALTER TABLE payments.test_refund_requeues DROP CONSTRAINT block_test_requeue');
+  }
+  for (const res of await Promise.all([requeue(), requeue()]))
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  expectError(await requeue(admin.token, 'Altered explanation'), 409, 'IDEMPOTENCY_KEY_REUSED');
+  const { rows } = await owner.query(
+    'SELECT actor_identity_id, note FROM payments.test_refund_requeues WHERE refund_id = $1',
+    [refund.id],
+  );
+  expect(rows).toEqual([
+    { actor_identity_id: admin.identityId, note: 'Recheck the original provider reference' },
+  ]);
+  // The worker alone advances status. Pin this refund first to avoid older test fixtures in the queue.
+  await owner.query("UPDATE payments.test_checkout_refunds SET lookup_due_at = '1900-01-01' WHERE id = $1", [
+    refund.id,
+  ]);
+  verified = true;
+  await new TestRefundWorker(workerDb, provider).runOnce();
+  expect((await deliver(raw('refund.pending'))).status).toBe(200);
+  expect((await call(b.owner.token, 'get', refundPath(refund.id))).body).toMatchObject({
+    status: 'processed',
+    accountingStatus: 'pending',
+  });
+  expect(posts).toBe(1);
+});
 
 async function fixture() {
   const b = await business();

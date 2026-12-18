@@ -26,6 +26,22 @@ export type ExternalSource = Readonly<{ kind: 'external'; description: string }>
 export type ProviderTxStatus = 'pending' | 'successful' | 'failed' | 'reversed';
 
 export type CheckoutOrder = Readonly<{ reference: string; amount: Money }>;
+export type TestRefundOrder = Readonly<{
+  reference: string;
+  checkoutReference: string;
+  amount: Money;
+}>;
+
+export type TestRefundEvidence = Readonly<{
+  providerId: bigint;
+  updatedAt: string;
+  status: 'pending' | 'processing' | 'needs-attention' | 'failed' | 'processed';
+}>;
+
+export interface TestRefundProvider {
+  submitTestRefund(order: TestRefundOrder): Promise<void>;
+  findTestRefund(order: TestRefundOrder): Promise<TestRefundEvidence | null>;
+}
 
 export type CheckoutSession = Readonly<{ reference: string; authorizationUrl: string }>;
 

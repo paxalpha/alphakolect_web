@@ -14,6 +14,9 @@ import {
   type ProviderTxRef,
   type ProviderTxStatus,
   type TestCheckoutProvider,
+  type TestRefundEvidence,
+  type TestRefundOrder,
+  type TestRefundProvider,
   type VaOwner,
   type VaRef,
   type VirtualAccountRef,
@@ -158,7 +161,7 @@ function transferStatus(value: unknown): ProviderTxStatus | 'otp' {
 
 type Answer = Readonly<{ status: number; body: Json }>;
 
-export class PaystackProvider implements PaymentProvider, TestCheckoutProvider {
+export class PaystackProvider implements PaymentProvider, TestCheckoutProvider, TestRefundProvider {
   readonly name = 'paystack';
   /** One pooled balance, no transfer between accounts, and no listing built (P9-3, plan §16). */
   readonly capabilities: PaymentProvider['capabilities'];
@@ -342,6 +345,72 @@ export class PaystackProvider implements PaymentProvider, TestCheckoutProvider {
       status: checkoutStatus(data.status),
       ...(fee === undefined ? {} : { feeMinor: fee }),
     };
+  }
+
+  async submitTestRefund(order: TestRefundOrder): Promise<void> {
+    this.assertTestRefundOrder(order);
+    const res = await this.call('POST', '/refund', {
+      transaction: order.checkoutReference,
+      reference: order.reference,
+      amount: Number(order.amount.amountMinor),
+      currency: order.amount.currency,
+    });
+    // Recover by reference after any ambiguous response. A POST response cannot authorize a reversal.
+    if ((res.status !== 200 && res.status !== 201) || res.body.status !== true)
+      throw new ProviderError('UNKNOWN_OUTCOME', 'Refund submission was not confirmed');
+  }
+
+  async findTestRefund(order: TestRefundOrder): Promise<TestRefundEvidence | null> {
+    this.assertTestRefundOrder(order);
+    const res = await this.call('GET', `/refund?reference=${encodeURIComponent(order.reference)}`);
+    if (res.status !== 200 || res.body.status !== true || !Array.isArray(res.body.data))
+      throw new ProviderError('UNKNOWN_OUTCOME', 'Refund lookup did not return a confirmed result');
+    if (res.body.data.length === 0) return null;
+    const candidate = asJson(res.body.data[0]);
+    const providerId = kobo(candidate.id, 'The refund identifier');
+    if (res.body.data.length !== 1 || candidate.reference !== order.reference || providerId <= 0n)
+      throw new ProviderError('INVALID_EVENT', 'Refund lookup did not identify a unique refund');
+
+    const fetched = await this.call('GET', `/refund/${providerId}`);
+    if (fetched.status !== 200 || fetched.body.status !== true)
+      throw new ProviderError('UNKNOWN_OUTCOME', 'Refund details were not confirmed');
+    const evidence = asJson(fetched.body.data);
+    if (
+      kobo(evidence.id, 'The verified refund identifier') !== providerId ||
+      evidence.reference !== order.reference ||
+      (evidence.transaction_reference ?? asJson(evidence.transaction).reference) !==
+        order.checkoutReference ||
+      evidence.domain !== 'test' ||
+      evidence.currency !== order.amount.currency ||
+      kobo(evidence.amount, 'The verified refund amount') !== order.amount.amountMinor
+    )
+      throw new ProviderError('INVALID_EVENT', 'Refund evidence does not match the checkout and amount');
+    const updatedAt = evidence.updatedAt;
+    // Validate the calendar value, but keep the provider's fractional precision for PostgreSQL.
+    if (
+      typeof updatedAt !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(updatedAt) ||
+      updatedAt.startsWith('0000-') ||
+      !Number.isFinite(Date.parse(updatedAt)) ||
+      new Date(updatedAt).toISOString().slice(0, 19) !== updatedAt.slice(0, 19)
+    )
+      throw new ProviderError('INVALID_EVENT', 'Refund evidence has no valid provider update time');
+    switch (evidence.status) {
+      case 'pending':
+      case 'processing':
+      case 'needs-attention':
+      case 'failed':
+      case 'processed':
+        return { providerId, status: evidence.status, updatedAt };
+      default:
+        throw new ProviderError('UNKNOWN_OUTCOME', 'Unrecognized refund status');
+    }
+  }
+
+  private assertTestRefundOrder(order: TestRefundOrder): void {
+    this.assertTestCheckoutOrder({ reference: order.checkoutReference, amount: order.amount });
+    if (!/^[a-zA-Z0-9_-]{8,64}$/.test(order.reference) || order.amount.amountMinor > 10_000_000_000_000n)
+      throw new ProviderError('INVALID_REQUEST', 'Invalid sandbox refund reference or amount');
   }
 
   private assertTestCheckoutOrder(order: CheckoutOrder): void {

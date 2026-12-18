@@ -2,8 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { TestCheckoutIntent } from '@alphakolect/contracts';
+import { connectionUrl, createTestDatabase, dropTestDatabase, migrateDeploy } from '@alphakolect/db/testing';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { PaystackProvider } from '../../src/integrations/payments/paystack-provider.js';
 import { createTestApp } from '../support/app.js';
 import { expectError, tenancyFixtures } from '../support/tenancy.js';
@@ -11,6 +12,20 @@ import { expectError, tenancyFixtures } from '../support/tenancy.js';
 const path = '/v1/merchant/payments/test-checkout';
 const mailbox = 'checkout@example.test';
 const checkoutUrl = 'https://checkout.paystack.com/synthetic-checkout';
+
+// Wallet worker suites sweep all active merchants in the shared test database.
+// Use a separate migrated database so the no-wallet assertions measure checkout alone.
+const checkoutDatabase = await createTestDatabase();
+try {
+  migrateDeploy(checkoutDatabase);
+} catch (error) {
+  await dropTestDatabase(checkoutDatabase);
+  throw error;
+}
+afterAll(() => dropTestDatabase(checkoutDatabase));
+const databaseUrl = connectionUrl('app', checkoutDatabase);
+const ownerDatabaseUrl = connectionUrl('migrator', checkoutDatabase);
+
 const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status });
 const verification = (reference: string, status = 'success') =>
   json({
@@ -28,10 +43,11 @@ const provider = new PaystackProvider({
   fetch: async (input, init) => answer(new URL(String(input)), init!),
 });
 const { app, auth, db } = await createTestApp({
+  databaseUrl,
   paymentProvider: null,
   testCheckout: { provider, email: mailbox },
 });
-const { owner, business, member, token, call } = tenancyFixtures(app, auth);
+const { owner, business, member, token, call } = tenancyFixtures(app, auth, ownerDatabaseUrl);
 
 const start = (session: string, key: string, amountMinor = '25000') =>
   call(session, 'post', path, { amountMinor }).set('Idempotency-Key', key);
@@ -418,8 +434,8 @@ describe('merchant test checkout intents', () => {
   });
 });
 
-const disabled = await createTestApp({ paymentProvider: null });
-const disabledFixtures = tenancyFixtures(disabled.app, disabled.auth);
+const disabled = await createTestApp({ databaseUrl, paymentProvider: null });
+const disabledFixtures = tenancyFixtures(disabled.app, disabled.auth, ownerDatabaseUrl);
 
 it('refuses test checkout by default even for an authenticated owner', async () => {
   const b = await disabledFixtures.business();
@@ -490,10 +506,11 @@ if (hostedMode === 'run' || submitCard || reconcileRefund) {
   });
 
   const { app: sandboxApp, auth: sandboxAuth } = await createTestApp({
+    databaseUrl,
     paymentProvider: null,
     testCheckout: { provider: sandbox, email: `ak-checkout-${randomUUID()}@${emailDomain}` },
   });
-  const fixtures = tenancyFixtures(sandboxApp, sandboxAuth);
+  const fixtures = tenancyFixtures(sandboxApp, sandboxAuth, ownerDatabaseUrl);
 
   if (reconcileRefund) {
     it('reconciles an existing processed Paystack test refund without sending any POST to Paystack', async () => {

@@ -1194,10 +1194,34 @@ model TestCheckoutIntent {
 
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_intents_merchant_id_fkey")
   actor    Identity @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_intents_actor_identity_id_fkey")
+  journal  TestCheckoutJournal[]
 
   @@unique([merchantId, actorIdentityId, requestDigest], map: "test_checkout_intents_request_key")
   @@unique([merchantId, id], map: "test_checkout_intents_merchant_id_id_key")
   @@map("test_checkout_intents")
+  @@schema("payments")
+}
+
+/// A balanced pair in the isolated test checkout journal, with an optional link to the original credit.
+model TestCheckoutJournal {
+  id              String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId      String   @map("merchant_id") @db.Uuid
+  intentId        String   @map("intent_id") @db.Uuid
+  kind            String
+  amountMinor     BigInt   @map("amount_minor")
+  debitAccount    String   @map("debit_account")
+  creditAccount   String   @map("credit_account")
+  reversesEntryId String?  @map("reverses_entry_id") @db.Uuid
+  createdAt       DateTime @map("created_at") @db.Timestamptz(6)
+
+  intent    TestCheckoutIntent    @relation(fields: [merchantId, intentId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_journal_intent_fkey")
+  original  TestCheckoutJournal?  @relation("TestCheckoutReversal", fields: [merchantId, intentId, amountMinor, reversesEntryId], references: [merchantId, intentId, amountMinor, id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_journal_original_fkey")
+  reversals TestCheckoutJournal[] @relation("TestCheckoutReversal")
+
+  @@unique([merchantId, id], map: "test_checkout_journal_merchant_id_id_key")
+  @@unique([merchantId, intentId, kind], map: "test_checkout_journal_intent_kind_key")
+  @@unique([merchantId, intentId, amountMinor, id], map: "test_checkout_journal_original_key")
+  @@map("test_checkout_journal")
   @@schema("payments")
 }
 

@@ -471,8 +471,9 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'payments.record_test_checkout': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '18:NKU'],
-    writes: ['payments.test_checkout_intents'],
+    // The mutually exclusive credit and reversal paths each insert at most one journal row.
+    planned: ['2:S', 'A3:NKU', '7:S', '18:NKU', '+18'],
+    writes: ['payments.test_checkout_intents', 'payments.test_checkout_journal'],
   },
   'payments.reconcile_wallets': { class: 'reader' },
   'payments.merchant_wallet': { class: 'reader' },

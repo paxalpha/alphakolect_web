@@ -64,6 +64,7 @@ const TABLES = [
   'payments.receipts',
   'payments.reconciliation_findings',
   'payments.test_checkout_intents',
+  'payments.test_checkout_journal',
   'savings.collections',
   'savings.cycles',
   'savings.enrolments',

@@ -186,6 +186,11 @@ const EnvSchema = z.object({
   // 'disabled' is payments switched off: no provider exists, every payment route answers unavailable, and the worker does
   // not start.
   PAYMENT_PROVIDER: z.enum(['fake', 'paystack', 'disabled']).default('fake'),
+  PAYSTACK_TEST_CHECKOUT_KEY: z
+    .string()
+    .regex(/^sk_test_[A-Za-z0-9]{8,}$/, 'must be a Paystack test secret key (sk_test_…)')
+    .optional(),
+  PAYSTACK_TEST_CHECKOUT_EMAIL: z.email().optional(),
   PAYSTACK_SECRET_KEY: z
     .string()
     .regex(/^sk_(test|live)_[A-Za-z0-9]{8,}$/, 'must be a Paystack secret key (sk_test_… or sk_live_…)')
@@ -220,6 +225,20 @@ const LOCAL_DEFAULTS = {
 } as const;
 
 const EnvSchemaWithProductionRules = EnvSchema.superRefine((e, ctx) => {
+  if (e.PAYSTACK_TEST_CHECKOUT_KEY !== undefined || e.PAYSTACK_TEST_CHECKOUT_EMAIL !== undefined) {
+    if (e.NODE_ENV === 'production' || e.PAYMENT_PROVIDER !== 'disabled' || !e.HOST || !isLoopback(e.HOST))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYSTACK_TEST_CHECKOUT_KEY'],
+        message: 'requires a non-production API bound to loopback with PAYMENT_PROVIDER=disabled',
+      });
+    if (!e.PAYSTACK_TEST_CHECKOUT_KEY || !e.PAYSTACK_TEST_CHECKOUT_EMAIL)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYSTACK_TEST_CHECKOUT_EMAIL'],
+        message: 'the test checkout key and sandbox email must be configured together',
+      });
+  }
   if (e.PAYMENT_PROVIDER === 'paystack') {
     for (const name of [
       'PAYSTACK_SECRET_KEY',
@@ -286,6 +305,7 @@ export type Config = Readonly<{
   email: Readonly<{ smtpUrl: string; from: string }>;
   /** Origin of the web app, for links in emails. */
   webAppUrl: string;
+  testCheckout?: Readonly<{ secretKey: string; email: string }>;
   payments: Readonly<{
     provider: 'fake' | 'paystack' | 'disabled';
     paystack?: Readonly<{
@@ -360,6 +380,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       from: e.MAIL_FROM ?? LOCAL_DEFAULTS.MAIL_FROM,
     }),
     webAppUrl: new URL(e.WEB_APP_URL ?? LOCAL_DEFAULTS.WEB_APP_URL).origin,
+    ...(e.PAYSTACK_TEST_CHECKOUT_KEY && e.PAYSTACK_TEST_CHECKOUT_EMAIL
+      ? { testCheckout: { secretKey: e.PAYSTACK_TEST_CHECKOUT_KEY, email: e.PAYSTACK_TEST_CHECKOUT_EMAIL } }
+      : {}),
     payments: Object.freeze({
       provider: e.PAYMENT_PROVIDER,
       ...(e.PAYMENT_PROVIDER === 'paystack'

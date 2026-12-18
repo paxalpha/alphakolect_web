@@ -52,6 +52,32 @@ describe('loadConfig', () => {
     ]);
   });
 
+  it('allows hosted checkout only in a loopback sandbox with the normal payment provider disabled', () => {
+    const sandbox = {
+      ...valid,
+      HOST: '127.0.0.1',
+      PAYMENT_PROVIDER: 'disabled',
+      PAYSTACK_TEST_CHECKOUT_KEY: TEST_KEY,
+      PAYSTACK_TEST_CHECKOUT_EMAIL: 'checkout@example.test',
+    };
+    expect(loadConfig(sandbox).testCheckout).toEqual({ secretKey: TEST_KEY, email: 'checkout@example.test' });
+    for (const override of [
+      { ...production(), NODE_ENV: 'production' },
+      { HOST: '0.0.0.0' },
+      { HOST: undefined },
+      { PAYMENT_PROVIDER: 'fake' },
+      { PAYSTACK_TEST_CHECKOUT_KEY: LIVE_KEY },
+      { PAYSTACK_TEST_CHECKOUT_KEY: undefined },
+      { PAYSTACK_TEST_CHECKOUT_EMAIL: undefined },
+    ]) {
+      const { problems, message } = problemsOf({ ...sandbox, ...override });
+      expect(problems.some((problem) => problem.startsWith('PAYSTACK_TEST_CHECKOUT_'))).toBe(true);
+      expect(message).not.toContain(TEST_KEY);
+      expect(message).not.toContain(LIVE_KEY);
+    }
+    expect(loadConfig({ ...production(), PAYMENT_PROVIDER: 'disabled' }).testCheckout).toBeUndefined();
+  });
+
   it('listens on every interface unless HOST names an address; a name that is no address is refused', () => {
     expect(loadConfig(valid).host).toBeUndefined();
     for (const host of ['127.0.0.1', '::1', '0.0.0.0', 'localhost'])

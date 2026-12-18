@@ -1,5 +1,6 @@
 import { destination } from 'pino';
 import { createPaymentProvider } from './integrations/payments/index.js';
+import { PaystackProvider } from './integrations/payments/paystack-provider.js';
 import { AccessTokens } from './modules/identity/access-tokens.js';
 import { IdentityRepository } from './modules/identity/repository.js';
 import { assertApiConfig, ConfigError, loadConfig, type Config } from './platform/config.js';
@@ -35,6 +36,16 @@ const app = createApp({
   email,
   webAppUrl: config.webAppUrl,
   paymentProvider: createPaymentProvider(config),
+  testCheckout: config.testCheckout
+    ? {
+        email: config.testCheckout.email,
+        provider: new PaystackProvider({
+          secretKey: config.testCheckout.secretKey,
+          preferredBank: 'test-bank',
+          walletEmailDomain: config.testCheckout.email.split('@')[1]!,
+        }),
+      }
+    : undefined,
   mfaEncryption: {
     current: config.auth.mfaEncryptionKey,
     previous: config.auth.previousMfaEncryptionKey,

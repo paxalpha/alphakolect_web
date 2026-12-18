@@ -98,6 +98,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'payments.merchant_wallet(uuid)': APP,
   'payments.reserve_test_checkout(uuid, text, bigint)': APP,
   'payments.record_test_checkout(uuid, uuid, integer, text, text, bigint)': APP,
+  'payments.reserve_test_checkout_refund(uuid, uuid, text, bigint, text, text)': APP,
+  'payments.record_test_checkout_refund(uuid, uuid, integer, text, bigint, timestamp with time zone)': APP,
   'payments.platform_list_findings(uuid, integer, boolean, timestamp with time zone, uuid, text, text, text)':
     APP,
   'payments.platform_list_unmatched(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,

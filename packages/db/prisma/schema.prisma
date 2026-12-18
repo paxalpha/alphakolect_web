@@ -489,6 +489,8 @@ model Identity {
   customers                     Customer[]
   customerAppInvitations        CustomerAppInvitation[]
   testCheckoutIntents            TestCheckoutIntent[]
+  testCheckoutRefunds            TestCheckoutRefund[]
+  testCheckoutRefundEvents       TestCheckoutRefundEvent[]
 
   @@map("identities")
   @@schema("identity")
@@ -1181,6 +1183,7 @@ model PaymentReceipt {
 
 /// An application reference and provider evidence for a Paystack test checkout.
 model TestCheckoutIntent {
+  refundReservationVersion BigInt @default(0) @map("refund_reservation_version")
   id                String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
   merchantId        String   @map("merchant_id") @db.Uuid
   actorIdentityId   String   @map("actor_identity_id") @db.Uuid
@@ -1195,6 +1198,7 @@ model TestCheckoutIntent {
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_intents_merchant_id_fkey")
   actor    Identity @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_intents_actor_identity_id_fkey")
   journal  TestCheckoutJournal[]
+  refunds  TestCheckoutRefund[]
 
   @@unique([merchantId, actorIdentityId, requestDigest], map: "test_checkout_intents_request_key")
   @@unique([merchantId, id], map: "test_checkout_intents_merchant_id_id_key")
@@ -1203,6 +1207,52 @@ model TestCheckoutIntent {
 }
 
 /// A balanced pair in the isolated test checkout journal, with an optional link to the original credit.
+model TestCheckoutRefund {
+  id               String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId       String   @map("merchant_id") @db.Uuid
+  intentId         String   @map("intent_id") @db.Uuid
+  actorIdentityId  String   @map("actor_identity_id") @db.Uuid
+  requestDigest    String   @map("request_digest")
+  amountMinor      BigInt   @map("amount_minor")
+  currency         String
+  reason           String
+  providerRefundId BigInt?  @map("provider_refund_id")
+  providerUpdatedAt DateTime? @map("provider_updated_at") @db.Timestamptz(6)
+  status           String
+  accountingStatus String   @map("accounting_status")
+  version          Int
+  createdAt        DateTime @map("created_at") @db.Timestamptz(6)
+
+  intent TestCheckoutIntent        @relation(fields: [merchantId, intentId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_refunds_intent_fkey")
+  actor  Identity                  @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_refunds_actor_identity_id_fkey")
+  events TestCheckoutRefundEvent[]
+
+  @@unique([merchantId, id], map: "test_checkout_refunds_merchant_id_id_key")
+  @@unique([merchantId, actorIdentityId, requestDigest], map: "test_checkout_refunds_request_key")
+  @@index([merchantId, intentId], map: "test_checkout_refunds_intent_idx")
+  @@map("test_checkout_refunds")
+  @@schema("payments")
+}
+
+model TestCheckoutRefundEvent {
+  id              String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId      String   @map("merchant_id") @db.Uuid
+  refundId        String   @map("refund_id") @db.Uuid
+  status          String
+  version         Int
+  providerUpdatedAt DateTime? @map("provider_updated_at") @db.Timestamptz(6)
+  actorIdentityId String   @map("actor_identity_id") @db.Uuid
+  createdAt       DateTime @map("created_at") @db.Timestamptz(6)
+
+  refund TestCheckoutRefund @relation(fields: [merchantId, refundId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_refund_events_refund_fkey")
+  actor  Identity           @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_refund_events_actor_identity_id_fkey")
+
+  @@unique([merchantId, id], map: "test_checkout_refund_events_merchant_id_id_key")
+  @@index([merchantId, refundId], map: "test_checkout_refund_events_refund_idx")
+  @@map("test_checkout_refund_events")
+  @@schema("payments")
+}
+
 model TestCheckoutJournal {
   id              String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
   merchantId      String   @map("merchant_id") @db.Uuid

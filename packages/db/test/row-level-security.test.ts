@@ -49,6 +49,8 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'payments.receipts',
   'payments.test_checkout_intents',
   'payments.test_checkout_journal',
+  'payments.test_checkout_refund_events',
+  'payments.test_checkout_refunds',
   'audit.audit_events',
   'tenancy.role_permissions',
   'tenancy.merchants',

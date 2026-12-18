@@ -476,6 +476,20 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['payments.test_checkout_intents', 'payments.test_checkout_journal'],
   },
   'payments.reconcile_wallets': { class: 'reader' },
+  'payments.reserve_test_checkout_refund': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '18:NKU', '+18'],
+    writes: [
+      'payments.test_checkout_intents',
+      'payments.test_checkout_refunds',
+      'payments.test_checkout_refund_events',
+    ],
+  },
+  'payments.record_test_checkout_refund': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '18:NKU'],
+    writes: ['payments.test_checkout_refunds', 'payments.test_checkout_refund_events'],
+  },
   'payments.merchant_wallet': { class: 'reader' },
   'payments.list_receipts': { class: 'reader' },
   // operator only: the containment switch (§11.1, P5.5 step 6) — its one row, then #39

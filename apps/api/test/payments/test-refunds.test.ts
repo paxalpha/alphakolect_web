@@ -11,8 +11,9 @@ const { app, db, auth } = await createTestApp({ paymentProvider: null });
 const { owner, business, member } = tenancyFixtures(app, auth);
 const json = (data: unknown) => new Response(JSON.stringify({ status: true, data }));
 const initialProviderTime = '2026-12-18T10:00:00.000Z';
+const syntheticTestKey = 'sk_test_0123456789abcdef'; // gitleaks:allow
 
-function provider(fetch: typeof globalThis.fetch, key = 'sk_test_0123456789abcdef') {
+function provider(fetch: typeof globalThis.fetch, key = syntheticTestKey) {
   return new PaystackProvider({
     secretKey: key,
     preferredBank: 'test-bank',

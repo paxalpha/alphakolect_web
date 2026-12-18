@@ -43,3 +43,6 @@ legacy/current-system/VERIFICATION_CHECKLIST.md:curl-auth-header:115
 # introduced them. Later commits mark them gitleaks:allow; history keeps the fingerprints.
 e487ec85e1a065ab73661e99d7a77f85d10c5e45:apps/api/test/config.test.ts:generic-api-key:120
 e487ec85e1a065ab73661e99d7a77f85d10c5e45:apps/api/test/config.test.ts:generic-api-key:127
+
+# P9 sandbox refunds: the same fabricated Paystack test key used by the mocked checkout tests.
+d67572afe6ce42305233e68a051160b444a08734:apps/api/test/payments/test-refunds.test.ts:stripe-access-token:15

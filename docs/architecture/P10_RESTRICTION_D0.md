@@ -87,6 +87,19 @@ The independent verdict on `3730cce08323555949048f76296aa55215efd4cc` accepts th
 | D0-07 | P4/P5/P10 | Approve exact lock modes and footprints through category 23, index contention, backfill and signup invariants, and cutover after enforcement coverage is complete. | Pending |
 | D0-08 | Project lead and independent reviewer | Confirm migration ownership and dependency landing order, review the reconciled contract, and record project-lead approval of the exact implementation base. Record authorization to code separately. | Pending |
 
+### Delegated owner direction
+
+The owner representative delegated selection of the recommended decisions in writing on 18 December 2026, following review of `5be6b128880658b757ea53949ac89b876637f228`. The selections below fix the owner-side policy and give the technical owners a concrete proposal to review. The written-response table records their actual dispositions when received. Independent design acceptance and project-lead authorization remain separate.
+
+| ID | Owner direction and recommended design for review |
+| --- | --- |
+| D0-01 | Keep the protected S3 read and decision in one statement snapshot. Recommend one typed envelope per call with `outcome` and `items`: success always carries the collection, including `[]` for no matches, and a refusal carries `null`. Select a minimal `402 SUBSCRIPTION_SUSPENDED` response for an otherwise authorized owner or staff member under a billing restriction. The foundation omits balances, invoices, and wallet details from that response. P4/P5 still verify the result shape, reader inventory and scope enforcement. |
+| D0-02, D0-03 | Select the trusted P10 transition as the sole billing source. Use synthetic transitions for the dependency. Require immutable source binding and the exact lift target, then replay a matching committed result before checking fresh eligibility or version. Refuse conflicting source reuse. The technical owners still settle the actual eligible states, signatures and caller graph. |
+| D0-04 | Recompute the blocked-category union from every remaining active restriction in the same transaction as apply or lift. Lifting billing preserves unrelated restrictions. Require drift detection and a reviewed reconciliation path before cutover. |
+| D0-05 | Keep affected reads, writes and jobs under the same policy. Before activation, inventory and classify all reachable operations. An affected scheduled job must enforce its category at the agreed job and business-step boundaries or stay disabled. Defer new billing jobs and preserve existing approved category distinctions. |
+| D0-06, D0-07 | Keep lifecycle writers internal, require an explicit trusted caller graph and direct-call denial tests, and retain the proposed lower-category locks before the category 23 writer lock. Keep S3 free of row-lock waits. Activate enforcement only after backfill, signup, coverage and grant checks pass. P4/P5/P10 still verify the exact footprints and contention behavior. |
+| D0-08 | Retain `bc6d2f96b94083497c33be42c5c5f44946b6b829` as the recommended dependency base candidate. Use a separate dependency PR after technical reconciliation, second independent review and explicit project-lead approval of the exact base and coding scope. |
+
 ### Written responses
 
 Add a row per responding owner when a decision needs multiple sign-offs. Record only dispositions supported by a written response.

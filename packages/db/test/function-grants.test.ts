@@ -100,6 +100,11 @@ const EXPECTED: Record<string, Grantee[]> = {
   'payments.record_test_checkout(uuid, uuid, integer, text, text, bigint)': APP,
   'payments.reserve_test_checkout_refund(uuid, uuid, text, bigint, text, text)': APP,
   'payments.record_test_checkout_refund(uuid, uuid, integer, text, bigint, timestamp with time zone)': APP,
+  'payments.read_test_checkout_refunds(uuid, uuid, uuid, uuid, integer)': APP,
+  'payments.claim_test_refund_lookup()': WORKER,
+  'payments.finish_test_refund_lookup(uuid, uuid, text, text, bigint, timestamp with time zone)': WORKER,
+  'payments.apply_test_checkout_refund_evidence(payments.test_checkout_refunds, uuid, integer, text, bigint, timestamp with time zone)':
+    OWNER_ONLY,
   'payments.platform_list_findings(uuid, integer, boolean, timestamp with time zone, uuid, text, text, text)':
     APP,
   'payments.platform_list_unmatched(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,

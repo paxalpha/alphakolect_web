@@ -490,6 +490,23 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['2:S', 'A3:NKU', '7:S', '18:NKU'],
     writes: ['payments.test_checkout_refunds', 'payments.test_checkout_refund_events'],
   },
+  'payments.apply_test_checkout_refund_evidence': {
+    class: 'operation',
+    // The caller holds the refund row. Binding the globally unique provider ID may still contend.
+    planned: ['18:W'],
+    writes: ['payments.test_checkout_refunds', 'payments.test_checkout_refund_events'],
+  },
+  'payments.read_test_checkout_refunds': { class: 'reader' },
+  'payments.claim_test_refund_lookup': {
+    class: 'operation',
+    planned: [],
+    writes: ['payments.test_checkout_refunds'],
+  },
+  'payments.finish_test_refund_lookup': {
+    class: 'operation',
+    planned: ['18:NKU'],
+    writes: ['payments.test_checkout_refunds', 'payments.test_checkout_refund_events'],
+  },
   'payments.merchant_wallet': { class: 'reader' },
   'payments.list_receipts': { class: 'reader' },
   // operator only: the containment switch (§11.1, P5.5 step 6) — its one row, then #39
@@ -964,6 +981,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'ledger.statement_balances',
   'payments.list_receipts',
   'payments.merchant_wallet',
+  'payments.read_test_checkout_refunds',
   'savings.agent_collections',
   'savings.collection_branch',
   'savings.customer_savings',

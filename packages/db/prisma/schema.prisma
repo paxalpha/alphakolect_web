@@ -1218,6 +1218,11 @@ model TestCheckoutRefund {
   reason           String
   providerRefundId BigInt?  @map("provider_refund_id")
   providerUpdatedAt DateTime? @map("provider_updated_at") @db.Timestamptz(6)
+  lookupAttempts Int @default(0) @map("lookup_attempts")
+  lookupDueAt DateTime? @map("lookup_due_at") @db.Timestamptz(6)
+  lookupLeaseUntil DateTime? @map("lookup_lease_until") @db.Timestamptz(6)
+  lookupLeaseToken String? @map("lookup_lease_token") @db.Uuid
+  lookupResult String? @map("lookup_result")
   status           String
   accountingStatus String   @map("accounting_status")
   version          Int
@@ -1230,6 +1235,7 @@ model TestCheckoutRefund {
   @@unique([merchantId, id], map: "test_checkout_refunds_merchant_id_id_key")
   @@unique([merchantId, actorIdentityId, requestDigest], map: "test_checkout_refunds_request_key")
   @@index([merchantId, intentId], map: "test_checkout_refunds_intent_idx")
+  @@index([merchantId, intentId, id], map: "test_checkout_refunds_intent_page_idx")
   @@map("test_checkout_refunds")
   @@schema("payments")
 }
@@ -1241,11 +1247,11 @@ model TestCheckoutRefundEvent {
   status          String
   version         Int
   providerUpdatedAt DateTime? @map("provider_updated_at") @db.Timestamptz(6)
-  actorIdentityId String   @map("actor_identity_id") @db.Uuid
+  actorIdentityId String?   @map("actor_identity_id") @db.Uuid
   createdAt       DateTime @map("created_at") @db.Timestamptz(6)
 
   refund TestCheckoutRefund @relation(fields: [merchantId, refundId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_refund_events_refund_fkey")
-  actor  Identity           @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_refund_events_actor_identity_id_fkey")
+  actor  Identity?          @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_refund_events_actor_identity_id_fkey")
 
   @@unique([merchantId, id], map: "test_checkout_refund_events_merchant_id_id_key")
   @@index([merchantId, refundId], map: "test_checkout_refund_events_refund_idx")

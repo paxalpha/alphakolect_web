@@ -105,6 +105,23 @@ still verifies queried evidence by reference and provider update time. The
 local test suite simulates signed deliveries. It makes no Paystack dashboard
 or provider webhook configuration changes.
 
+### Read-only Paystack sandbox recovery rehearsal
+
+On 18 December 2026 the test integration returned no webhook endpoints and no
+recorded `refund.processed` webhook events. It did return the existing test refund
+`19688643` for NGN 250 as processed. Both reference lookup and numeric ID lookup
+returned the same refund. Paystack omitted `updatedAt` and supplied
+`refunded_at` at `2026-12-18T03:15:07.000Z`. The adapter accepts that timestamp
+only for verified processed evidence when `updatedAt` is absent.
+
+With `PAYSTACK_REFUND_RECOVERY=run`, a Paystack test key and
+`PAYMENT_PROVIDER=disabled`, the opt-in test reconstructs the exhausted refund
+in disposable PostgreSQL. Two locally signed webhook fixtures yield one inbox
+row. An authorized operator requeues the lookup. The worker then makes two
+real sandbox GETs, records the processed outcome and leaves accounting pending.
+The test rejects all outbound methods other than GET. Provider-origin webhook
+delivery and replay remain unverified because there was no event to resend.
+
 ## Files in this increment
 
 - Database migration and schema

@@ -167,3 +167,75 @@ it('refuses test checkout by default even for an authenticated owner', async () 
     .set('Idempotency-Key', randomUUID());
   expectError(response, 503, 'PAYMENTS_UNAVAILABLE');
 });
+
+// Opt in separately from the DVA sandbox suite. Ordinary CI uses only the mocked provider above.
+if (process.env.PAYSTACK_HOSTED_CHECKOUT === 'run') {
+  const secretKey = process.env.PAYSTACK_TEST_SECRET_KEY ?? '';
+  const emailDomain = process.env.PAYSTACK_TEST_WALLET_EMAIL_DOMAIN ?? '';
+  if (process.env.PAYMENT_PROVIDER !== 'disabled' || !/^sk_test_[A-Za-z0-9]{8,}$/.test(secretKey))
+    throw new Error('Hosted checkout requires PAYMENT_PROVIDER=disabled and a Paystack test key');
+  if (
+    !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(emailDomain) ||
+    /\.(test|invalid|example|localhost|local)$/.test(emailDomain)
+  )
+    throw new Error('Hosted checkout requires a configured synthetic email domain');
+
+  const methods: string[] = [];
+  let originalReference: string | undefined;
+  const sandbox = new PaystackProvider({
+    secretKey,
+    preferredBank: 'test-bank',
+    walletEmailDomain: emailDomain,
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      const method = init?.method;
+      if (url.origin !== 'https://api.paystack.co') throw new Error('Unexpected sandbox API origin');
+      const isInitialize = method === 'POST' && url.pathname === '/transaction/initialize';
+      const isVerify = method === 'GET' && url.pathname === `/transaction/verify/${originalReference}`;
+      if (!isInitialize && !isVerify) throw new Error('Unexpected sandbox request');
+      methods.push(method!);
+      if (isInitialize && methods.length !== 1) throw new Error('Checkout initialized twice');
+      const response = await fetch(input, { ...init, redirect: 'error' });
+      if (!isInitialize || !response.ok) return response;
+      const result = (await response.json()) as {
+        status?: boolean;
+        data?: { reference?: string; authorization_url?: string };
+      };
+      const reference = (JSON.parse(String(init?.body)) as { reference: string }).reference;
+      if (
+        result.status === true &&
+        result.data?.reference === reference &&
+        URL.parse(result.data.authorization_url ?? '')?.origin === 'https://checkout.paystack.com'
+      ) {
+        originalReference = reference;
+      }
+      throw new Error('Discard the successful initialization response before the adapter sees it');
+    },
+  });
+
+  const { app: sandboxApp, auth: sandboxAuth } = await createTestApp({
+    paymentProvider: null,
+    testCheckout: { provider: sandbox, email: `ak-checkout-${randomUUID()}@${emailDomain}` },
+  });
+  const fixtures = tenancyFixtures(sandboxApp, sandboxAuth);
+
+  it('recovers the Paystack hosted sandbox reference without a second initialization', async () => {
+    const b = await fixtures.business();
+    const key = randomUUID();
+    const send = () =>
+      fixtures.call(b.owner.token, 'post', path, { amountMinor: '25000' }).set('Idempotency-Key', key);
+
+    const lost = intent(await send());
+    expect(originalReference).toBeDefined();
+    expect(lost).toMatchObject({
+      reference: originalReference,
+      status: 'unconfirmed',
+      authorizationUrl: null,
+    });
+
+    const recovered = intent(await send());
+    expect(recovered).toMatchObject({ id: lost.id, reference: originalReference, amount: lost.amount });
+    expect(['pending', 'abandoned']).toContain(recovered.status);
+    expect(methods).toEqual(['POST', 'GET']);
+  }, 60_000);
+}

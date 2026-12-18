@@ -221,6 +221,8 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'TestCheckoutService.run #2',
       'TestRefundService.record',
       'TestRefundService.run',
+      'TestRefundWorker.runOnce #1',
+      'TestRefundWorker.runOnce #2',
     ]);
   });
 

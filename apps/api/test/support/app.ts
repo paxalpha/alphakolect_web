@@ -27,7 +27,16 @@ export async function createTestApp({
   databaseUrl = inject('apiDatabaseUrl'),
   ...options
 }: Partial<
-  Pick<AppDeps, 'trustProxy' | 'signupGuard' | 'email' | 'logger' | 'paymentProvider' | 'testCheckout'>
+  Pick<
+    AppDeps,
+    | 'trustProxy'
+    | 'signupGuard'
+    | 'email'
+    | 'logger'
+    | 'paymentProvider'
+    | 'testCheckout'
+    | 'testRefundProvider'
+  >
 > & {
   serverRequestIds?: boolean;
   databaseUrl?: string;

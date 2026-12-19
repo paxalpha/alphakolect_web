@@ -71,3 +71,38 @@ capture and conflicting legacy reversal refusal, audit and journal rollback,
 cross-tenant and permission checks, exact replay and no production-ledger
 changes. A synthetic sandbox rehearsal should verify the journal link and
 provider evidence separately.
+
+## R6 sign-off record
+
+| Sign-off | Disposition | Evidence to record |
+| --- | --- | --- |
+| Accounting approver | Pending | Name, role, reviewed commit, date, written decision, and any conditions for each decision group below. |
+| Project owner | Pending for posting | Name, reviewed commit, date, and written scope approval after accounting review. |
+| R7 implementation | Blocked | Separate authorization after the approved accounting specification is recorded. |
+
+Ask the accounting approver to accept or return changes for these decision groups.
+
+- **Posting basis.** Approve the original sandbox credit as the anchor and
+  verified processed principal as the sole amount posted. Refund `19700088`
+  supplies a processed NGN 250 example. Its current rehearsal ends with
+  accounting pending.
+- **Account pair and cumulative cap.** Approve the debit and credit above.
+  A NGN 250 credit followed by the full NGN 250 reversal nets to zero across
+  the pair. In a separate synthetic example, NGN 100 and NGN 50 refunds
+  against NGN 250 leave NGN 100 of the original pair. Store each posting
+  against its refund and the same original credit.
+- **Fees, timing and exceptions.** Approve exclusion of fees and spendable
+  balances from this template. Pending and failed provider outcomes have no
+  posting. Missing or conflicting original evidence leaves accounting pending
+  for investigation. Amount or linkage errors require a separately reviewed
+  correction procedure.
+- **Approval and reconciliation control.** Identify which accounting role may
+  authorize postings and which role reviews mismatches. Require evidence of the
+  refund ID, capture, currency, principal, and accepted provider timestamp.
+  Reconcile posted totals and audit receipts to the original credit and
+  verified refunds. Record the approver and written sign-off before enabling
+  the operation.
+
+The approved R5 finality rule covers reservation release only. Accounting
+sign-off, production-ledger treatment, settlement and spendable balances
+remain open. [Same-reference refund evidence](P9_SANDBOX_REFUND_LIFECYCLE.md#same-reference-completion-for-refund-19700088)

@@ -115,6 +115,8 @@ import {
   requeueTestRefund,
   listPlatformTestRefunds,
   getPlatformTestRefund,
+  proposeTestRefundFinality,
+  verifyTestRefundFinality,
   resolveReconciliationFinding,
   resolveUnmatchedTransaction,
 } from './endpoints/payments.js';
@@ -262,6 +264,8 @@ export const endpoints = {
   requeueTestRefund,
   listPlatformTestRefunds,
   getPlatformTestRefund,
+  proposeTestRefundFinality,
+  verifyTestRefundFinality,
   resolveReconciliationFinding,
   resolveUnmatchedTransaction,
 } as const;

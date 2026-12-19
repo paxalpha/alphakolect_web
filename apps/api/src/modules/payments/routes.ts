@@ -4,6 +4,8 @@ import type {
   PageQuery,
   ResolveFindingRequest,
   ResolveUnmatchedRequest,
+  RefundFinalityProposal,
+  RefundFinalityReview,
   TestCheckoutRequest,
   TestRefundPageQuery,
   TestRefundRequest,
@@ -69,11 +71,33 @@ export function testRefundRecoveryHandlers(service?: TestRefundRecovery) {
           );
         }
       : unavailable;
+  const finality = (review: boolean): RequestHandler =>
+    service
+      ? async (req, res) => {
+          res.set('Cache-Control', 'no-store');
+          res.json(
+            await service.finality(
+              req.auth!.sessionId,
+              String(req.params.refundId),
+              req.get('Idempotency-Key')!,
+              review
+                ? {
+                    kind: 'review',
+                    confirmationId: String(req.params.confirmationId),
+                    body: req.body as RefundFinalityReview,
+                  }
+                : { kind: 'proposal', body: req.body as RefundFinalityProposal },
+            ),
+          );
+        }
+      : unavailable;
   return {
     receiveTestRefundWebhook,
     requeueTestRefund,
     listPlatformTestRefunds: investigate(false),
     getPlatformTestRefund: investigate(true),
+    proposeTestRefundFinality: finality(false),
+    verifyTestRefundFinality: finality(true),
   };
 }
 

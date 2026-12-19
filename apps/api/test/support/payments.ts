@@ -112,6 +112,13 @@ export const paymentBodies = {
   receivePaystackEvent: () => ({}),
   receiveTestRefundWebhook: () => ({}),
   requeueTestRefund: () => ({ note: 'Matrix requeue' }),
+  proposeTestRefundFinality: () => ({
+    caseReference: 'test-case-01',
+    providerRefundId: '823',
+    evidenceDigest: 'a'.repeat(64),
+    note: 'Matrix',
+  }),
+  verifyTestRefundFinality: () => ({ evidenceDigest: 'a'.repeat(64), note: 'Matrix' }),
 };
 
 export const sandboxRefundEndpointIds: readonly string[] = [
@@ -119,6 +126,10 @@ export const sandboxRefundEndpointIds: readonly string[] = [
   'requeueTestRefund',
   'listTestRefunds',
   'getTestRefund',
+  'listPlatformTestRefunds',
+  'getPlatformTestRefund',
+  'proposeTestRefundFinality',
+  'verifyTestRefundFinality',
 ];
 
 /**

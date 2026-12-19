@@ -491,6 +491,8 @@ model Identity {
   testCheckoutIntents            TestCheckoutIntent[]
   testCheckoutRefunds            TestCheckoutRefund[]
   testRefundRequeues             TestRefundRequeue[]
+  testRefundFinalityProposals    TestRefundFinality[] @relation("TestRefundFinalityProposer")
+  testRefundFinalityReviews      TestRefundFinality[] @relation("TestRefundFinalityVerifier")
   testCheckoutRefundEvents       TestCheckoutRefundEvent[]
 
   @@map("identities")
@@ -1233,6 +1235,8 @@ model TestCheckoutRefund {
   actor  Identity                  @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "test_checkout_refunds_actor_identity_id_fkey")
   events TestCheckoutRefundEvent[]
   requeues TestRefundRequeue[]
+  finality TestRefundFinality[]
+  finalityConflict TestRefundFinalityConflict?
 
   @@unique([merchantId, id], map: "test_checkout_refunds_merchant_id_id_key")
   @@unique([merchantId, actorIdentityId, requestDigest], map: "test_checkout_refunds_request_key")
@@ -1290,6 +1294,44 @@ model TestRefundRequeue {
   @@unique([refundId, actorIdentityId, requestDigest], map: "test_refund_requeues_request_key")
   @@index([refundId, id], map: "test_refund_requeues_refund_page_idx")
   @@map("test_refund_requeues")
+  @@schema("payments")
+}
+
+model TestRefundFinality {
+  id String @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  refundId String @map("refund_id") @db.Uuid
+  providerRefundId BigInt @map("provider_refund_id")
+  providerUpdatedAt DateTime @map("provider_updated_at") @db.Timestamptz(6)
+  caseReference String @map("case_reference")
+  evidenceDigest String @map("evidence_digest")
+  proposedBy String @map("proposed_by") @db.Uuid
+  proposedAt DateTime @map("proposed_at") @db.Timestamptz(6)
+  proposalKey String @map("proposal_key")
+  proposalReason String @map("proposal_reason")
+  verifiedBy String? @map("verified_by") @db.Uuid
+  verificationId String? @map("verification_id") @db.Uuid
+  verifiedAt DateTime? @map("verified_at") @db.Timestamptz(6)
+  verificationKey String? @map("verification_key")
+  verificationReason String? @map("verification_reason")
+  refund TestCheckoutRefund @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  proposer Identity @relation("TestRefundFinalityProposer", fields: [proposedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  verifier Identity? @relation("TestRefundFinalityVerifier", fields: [verifiedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([refundId, proposedBy, proposalKey], map: "test_refund_finality_proposal_key")
+  @@map("test_refund_finality")
+  @@schema("payments")
+}
+
+model TestRefundFinalityConflict {
+  id String @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  refundId String @unique @map("refund_id") @db.Uuid
+  providerRefundId BigInt @map("provider_refund_id")
+  providerUpdatedAt DateTime @map("provider_updated_at") @db.Timestamptz(6)
+  status String
+  detectedAt DateTime @map("detected_at") @db.Timestamptz(6)
+  refund TestCheckoutRefund @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("test_refund_finality_conflicts")
   @@schema("payments")
 }
 

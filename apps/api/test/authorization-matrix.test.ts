@@ -189,6 +189,7 @@ const ELSEWHERE = '01900000-0000-7000-8000-00000000dead';
 const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
   checkoutId: () => '01900000-0000-7000-8000-00000000dead',
   refundId: () => '01900000-0000-7000-8000-00000000dead',
+  confirmationId: () => '01900000-0000-7000-8000-00000000deae',
   branchId: (w) => w.branchId,
   roleId: (w) => w.roleId,
   membershipId: (w) => w.target.membershipId,

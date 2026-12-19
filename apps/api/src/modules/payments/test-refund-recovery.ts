@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { TestRefundPageQuery } from '@alphakolect/contracts';
+import type {
+  RefundFinalityProposal,
+  RefundFinalityReview,
+  TestRefundPageQuery,
+} from '@alphakolect/contracts';
 import { z } from 'zod';
 import type { Db } from '../../platform/db.js';
 import { AppError } from '../../platform/errors.js';
@@ -88,6 +92,56 @@ export class TestRefundRecovery {
         );
       default:
         throw new Error('Unexpected refund requeue outcome');
+    }
+  }
+
+  async finality(
+    sessionId: string,
+    refundId: string,
+    key: string,
+    request:
+      | { kind: 'proposal'; body: RefundFinalityProposal }
+      | { kind: 'review'; confirmationId: string; body: RefundFinalityReview },
+  ) {
+    const digest = createHash('sha256').update(key).digest('hex');
+    const [row] = await this.db.transaction((tx) =>
+      tx.query<{ outcome: string; confirmation_id: string; released: boolean }>(
+        'SELECT * FROM payments.record_test_refund_finality($1, $2, $3, $4, $5, $6, $7, $8)',
+        [
+          sessionId,
+          refundId,
+          request.kind === 'review' ? request.confirmationId : null,
+          request.kind === 'proposal' ? request.body.providerRefundId : null,
+          request.kind === 'proposal' ? request.body.caseReference : null,
+          request.body.evidenceDigest,
+          digest,
+          request.body.note,
+        ],
+      ),
+    );
+    switch (row?.outcome) {
+      case 'ok':
+        return { confirmationId: row.confirmation_id, released: row.released };
+      case 'forbidden':
+        throw new AppError(403, 'FORBIDDEN', 'A different authorized operator must verify finality');
+      case 'not_found':
+        throw new AppError(404, 'NOT_FOUND', 'Sandbox refund or finality proposal not found');
+      case 'invalid':
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid refund finality evidence');
+      case 'key_reused':
+        throw new AppError(
+          409,
+          'IDEMPOTENCY_KEY_REUSED',
+          'This finality action does not match the existing receipt',
+        );
+      case 'conflict':
+        throw new AppError(
+          409,
+          'CONFLICT',
+          'The refund or submitted evidence is no longer eligible for release',
+        );
+      default:
+        throw new Error('Unexpected sandbox refund finality outcome');
     }
   }
 

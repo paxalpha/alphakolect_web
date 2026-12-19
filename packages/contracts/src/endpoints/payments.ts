@@ -480,6 +480,7 @@ const PlatformTestRefund = TestRefund.extend({
   providerRefundId: z.string().nullable(),
   providerUpdatedAt: PlatformRefundTime.nullable(),
   lookupAttempts: z.number().int().min(0).max(12),
+  reservationStatus: z.enum(['held', 'released', 'release-conflict']),
   lastLookupResult: z.string().nullable(),
   nextLookupAt: PlatformRefundTime.nullable(),
 });
@@ -499,6 +500,27 @@ const PlatformRefundEvent = z.discriminatedUnion('kind', [
     scheduledLookup: z.boolean(),
   }),
   refundEvent.extend({ kind: z.literal('requeue'), actorIdentityId: Id, note: z.string() }),
+  refundEvent.extend({
+    kind: z.literal('release-proposal'),
+    caseReference: z.string(),
+    evidenceDigest: z.string(),
+    providerRefundId: z.string(),
+    providerUpdatedAt: PlatformRefundTime,
+    actorIdentityId: Id,
+    reason: z.string(),
+  }),
+  refundEvent.extend({
+    kind: z.literal('release-approved'),
+    confirmationId: Id,
+    actorIdentityId: Id,
+    reason: z.string(),
+  }),
+  refundEvent.extend({
+    kind: z.literal('release-conflict'),
+    status: TestRefund.shape.status,
+    providerRefundId: z.string(),
+    providerUpdatedAt: PlatformRefundTime,
+  }),
 ]);
 export const PlatformTestRefundPage = z.object({
   items: z.array(PlatformTestRefund),
@@ -541,6 +563,55 @@ export const getPlatformTestRefund = defineEndpoint({
     ...platformRefundReadErrors,
     404: error('NOT_FOUND'),
     200: { description: 'Refund and timeline page', schema: PlatformTestRefundDetail },
+  },
+});
+
+const refundFinalityReview = ResolveFindingRequest.extend({
+  evidenceDigest: z.string().regex(/^[a-f0-9]{64}$/),
+});
+const refundFinalityProposal = refundFinalityReview.extend({
+  caseReference: z.string().regex(/^[a-zA-Z0-9_-]{6,80}$/),
+  providerRefundId: z
+    .string()
+    .regex(/^[1-9][0-9]{0,18}$/)
+    .refine((value) => value.length < 19 || value <= '9223372036854775807'),
+});
+export type RefundFinalityReview = z.infer<typeof refundFinalityReview>;
+export type RefundFinalityProposal = z.infer<typeof refundFinalityProposal>;
+const refundFinalityAccess = {
+  method: 'post',
+  authorization: platformPermission('platform.payments.resolve'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  responses: {
+    200: { description: 'Finality receipt', schema: z.object({ confirmationId: Id, released: z.boolean() }) },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('platform.payments.resolve'),
+    404: error('NOT_FOUND'),
+    409: error('CONFLICT; IDEMPOTENCY_KEY_REUSED'),
+    503: paymentsUnavailable,
+  },
+} as const;
+export const proposeTestRefundFinality = defineEndpoint({
+  ...refundFinalityAccess,
+  id: 'proposeTestRefundFinality',
+  path: '/v1/platform/payments/test-refunds/{refundId}/finality',
+  summary: 'Record a written Paystack finality confirmation for independent verification',
+  request: {
+    params: z.object({ refundId: Id }),
+    headers: IdempotencyKeyHeader,
+    body: refundFinalityProposal,
+  },
+});
+export const verifyTestRefundFinality = defineEndpoint({
+  ...refundFinalityAccess,
+  id: 'verifyTestRefundFinality',
+  path: '/v1/platform/payments/test-refunds/{refundId}/finality/{confirmationId}/verify',
+  summary: 'Independently attest to the same evidence and release the failed sandbox reservation',
+  request: {
+    params: z.object({ refundId: Id, confirmationId: Id }),
+    headers: IdempotencyKeyHeader,
+    body: refundFinalityReview,
   },
 });
 

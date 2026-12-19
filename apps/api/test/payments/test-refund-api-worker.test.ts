@@ -719,6 +719,89 @@ it('limits refund investigation to platform payments readers in HTTP and Postgre
   expect((await disabledFixtures.call(disabledAdmin.token, 'get', path)).status).toBe(503);
 });
 
+it('releases capacity once after independent finality review and freezes the capture on contradictory evidence', async () => {
+  const { b, checkoutId, submit } = await fixture();
+  let original = '';
+  let outcome = 'failed';
+  let posts = 0;
+  answer = async (input, init) => {
+    const url = new URL(String(input));
+    if (init?.method === 'POST') {
+      posts++;
+      original ||= JSON.parse(String(init.body)).reference;
+      return json({});
+    }
+    if (url.pathname === '/refund')
+      return json(url.searchParams.get('reference') === original ? [{ id: 823, reference: original }] : []);
+    return json({
+      id: 823,
+      reference: original,
+      transaction_reference: checkoutId,
+      domain: 'test',
+      currency: 'NGN',
+      amount: 15000,
+      status: outcome,
+      updatedAt: outcome === 'failed' ? '2026-12-18T10:00:00.000Z' : '2026-12-18T10:10:00.000Z',
+    });
+  };
+  const refund = TestRefund.parse((await submit()).body);
+  expect(refund.status).toBe('failed');
+  const proposer = await platformAdmin();
+  const verifier = await platformAdmin();
+  const path = `/v1/platform/payments/test-refunds/${refund.id}`;
+  const evidenceDigest = 'a'.repeat(64);
+  const proposed = await call(proposer.token, 'post', `${path}/finality`, {
+    caseReference: 'sandbox-case-823',
+    providerRefundId: '823',
+    evidenceDigest,
+    note: 'Recorded finality evidence',
+  }).set('Idempotency-Key', 'finality-proposal-823');
+  expect(proposed.status, JSON.stringify(proposed.body)).toBe(200);
+  expect(proposed.body.released).toBe(false);
+  const replacement = (amountMinor = '15000') =>
+    call(b.owner.token, 'post', checkoutRefunds(checkoutId), { amountMinor, reason: 'Replacement' }).set(
+      'Idempotency-Key',
+      randomUUID(),
+    );
+  expect((await replacement()).status).toBe(409);
+  const confirm = (token: string, digest = evidenceDigest) =>
+    call(token, 'post', `${path}/finality/${proposed.body.confirmationId}/verify`, {
+      evidenceDigest: digest,
+      note: 'Independently verified the provider confirmation',
+    }).set('Idempotency-Key', 'finality-verification-823');
+  expect((await confirm(proposer.token)).status).toBe(403);
+  expect((await confirm(verifier.token, 'b'.repeat(64))).status).toBe(409);
+  await owner.query(
+    "ALTER TABLE payments.test_refund_finality ADD CONSTRAINT fail_finality_receipt CHECK (verification_reason <> 'Independently verified the provider confirmation') NOT VALID",
+  );
+  try {
+    expect((await confirm(verifier.token)).status).toBe(500);
+    expect((await replacement()).status).toBe(409);
+  } finally {
+    await owner.query('ALTER TABLE payments.test_refund_finality DROP CONSTRAINT fail_finality_receipt');
+  }
+  for (const result of await Promise.all([confirm(verifier.token), confirm(verifier.token)])) {
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    expect(result.body).toEqual({ confirmationId: proposed.body.confirmationId, released: true });
+  }
+  const replacements = await Promise.all([replacement(), replacement()]);
+  expect(replacements.map((r) => r.status).sort()).toEqual([200, 409]);
+  expect(posts).toBe(2);
+  const released = PlatformTestRefundDetail.parse((await call(verifier.token, 'get', path)).body);
+  expect(released.refund).toMatchObject({ status: 'failed', reservationStatus: 'released' });
+  expect(released.events.filter((e) => e.kind === 'release-approved')).toHaveLength(1);
+
+  outcome = 'processed';
+  expect((await submit()).body).toMatchObject({ status: 'failed', accountingStatus: 'none' });
+  expect((await replacement('1')).status).toBe(409);
+  const disputed = PlatformTestRefundDetail.parse((await call(verifier.token, 'get', path)).body);
+  expect(disputed.refund.reservationStatus).toBe('release-conflict');
+  expect(disputed.events).toContainEqual(
+    expect.objectContaining({ kind: 'release-conflict', status: 'processed' }),
+  );
+  expect(posts).toBe(2);
+});
+
 async function fixture() {
   const b = await business();
   const { rows } = await owner.query<{ id: string }>(

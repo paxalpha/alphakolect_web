@@ -67,6 +67,8 @@ const TABLES = [
   'payments.test_checkout_journal',
   'payments.test_checkout_refund_events',
   'payments.test_checkout_refunds',
+  'payments.test_refund_finality',
+  'payments.test_refund_finality_conflicts',
   'payments.test_refund_notifications',
   'payments.test_refund_requeues',
   'savings.collections',

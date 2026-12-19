@@ -144,14 +144,18 @@ const FROZEN: Record<string, unknown> = {
   receivePaystackEvent: { class: 'public' },
   receiveTestRefundWebhook: { class: 'public' },
   requeueTestRefund: perm('platform.payments.resolve'),
+  listPlatformTestRefunds: perm('platform.payments.read'),
+  getPlatformTestRefund: perm('platform.payments.read'),
+  proposeTestRefundFinality: perm('platform.payments.resolve'),
+  verifyTestRefundFinality: perm('platform.payments.resolve'),
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 116 operations, one class each', () => {
+  it('declare exactly the frozen route map: 120 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(116);
+    expect(Object.keys(declared)).toHaveLength(120);
     expect(declared).toEqual(FROZEN);
   });
 

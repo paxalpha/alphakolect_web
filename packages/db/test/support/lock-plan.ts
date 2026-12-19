@@ -487,20 +487,35 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'payments.record_test_checkout_refund': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '18:NKU'],
-    writes: ['payments.test_checkout_refunds', 'payments.test_checkout_refund_events'],
+    planned: ['2:S', 'A3:NKU', '7:S', '18:NKU', '18:NKU', '+18'],
+    writes: [
+      'payments.test_checkout_intents',
+      'payments.test_checkout_refunds',
+      'payments.test_checkout_refund_events',
+      'payments.test_refund_finality_conflicts',
+    ],
   },
   'payments.apply_test_checkout_refund_evidence': {
     class: 'operation',
-    // The caller holds the refund row. Binding the globally unique provider ID may still contend.
-    planned: ['18:W'],
-    writes: ['payments.test_checkout_refunds', 'payments.test_checkout_refund_events'],
+    // The caller holds the capture and refund rows. Evidence can contend on a unique index.
+    planned: ['18:W', '18:W', '+18'],
+    writes: [
+      'payments.test_checkout_intents',
+      'payments.test_checkout_refunds',
+      'payments.test_checkout_refund_events',
+      'payments.test_refund_finality_conflicts',
+    ],
   },
   'payments.read_test_checkout_refunds': { class: 'reader' },
   'payments.platform_read_test_refunds': {
     class: 'operation',
     planned: ['A1:S'],
     writes: ['audit.audit_events'],
+  },
+  'payments.record_test_refund_finality': {
+    class: 'operation',
+    planned: ['A1:S', '18:NKU', '18:NKU', '18:W', '+18'],
+    writes: ['payments.test_checkout_intents', 'payments.test_refund_finality'],
   },
   'payments.store_test_refund_notification': {
     class: 'operation',
@@ -519,8 +534,13 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'payments.finish_test_refund_lookup': {
     class: 'operation',
-    planned: ['18:NKU'],
-    writes: ['payments.test_checkout_refunds', 'payments.test_checkout_refund_events'],
+    planned: ['18:NKU', '18:NKU', '+18'],
+    writes: [
+      'payments.test_checkout_intents',
+      'payments.test_checkout_refunds',
+      'payments.test_checkout_refund_events',
+      'payments.test_refund_finality_conflicts',
+    ],
   },
   'payments.merchant_wallet': { class: 'reader' },
   'payments.list_receipts': { class: 'reader' },

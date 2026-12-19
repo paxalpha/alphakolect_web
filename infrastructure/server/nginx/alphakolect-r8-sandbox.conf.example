@@ -1,0 +1,42 @@
+# R8 approval candidate. Replace the reserved hostname and certificate paths.
+# Install only on the approved sandbox host, with the rehearsal running there.
+server {
+    listen 443 ssl;
+    server_name r8-receiver.example.invalid;
+
+    ssl_certificate     /etc/alphakolect-r8/tls/fullchain.pem;
+    ssl_certificate_key /etc/alphakolect-r8/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    server_tokens off;
+    access_log off;
+    error_log /var/log/nginx/alphakolect-r8.error.log crit;
+    client_max_body_size 64k;
+    set $r8_empty "";
+
+    location = /v1/webhooks/paystack/test-refunds {
+        if ($request_method != POST) { return 404 $r8_empty; }
+        if ($request_uri != /v1/webhooks/paystack/test-refunds) { return 404 $r8_empty; }
+
+        # Use the direct TLS peer. Review any inherited real_ip configuration.
+        allow 52.31.139.75;
+        allow 52.49.173.169;
+        allow 52.214.14.220;
+        deny all;
+
+        proxy_http_version 1.1;
+        proxy_pass_request_headers off;
+        proxy_set_header Host $proxy_host;
+        proxy_set_header Content-Type $http_content_type;
+        proxy_set_header X-Paystack-Signature $http_x_paystack_signature;
+        proxy_set_header Paystack-Signature $http_paystack_signature;
+        proxy_set_header X-Paystack-Source-IP $remote_addr;
+        proxy_set_header Connection "";
+        proxy_request_buffering on;
+        proxy_next_upstream off;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 15s;
+        proxy_pass http://127.0.0.1:14081;
+    }
+
+    location / { return 404 $r8_empty; }
+}

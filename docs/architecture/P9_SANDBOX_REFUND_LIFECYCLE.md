@@ -159,6 +159,38 @@ stored processed evidence for refund `19700088` at
 `2026-12-18T19:15:07.000Z` with accounting pending and no journal effect.
 The combined run is pending receiver approval and configuration.
 
+#### Infrastructure approval candidate
+
+Review the [dedicated nginx vhost](../../infrastructure/server/nginx/alphakolect-r8-sandbox.conf.example).
+It proposes port **14081** on IPv4 loopback, on the same isolated sandbox host
+as the rehearsal process and disposable PostgreSQL. Infrastructure must confirm
+the port is free and supply the approved hostname, valid certificate and
+configuration owner. Use direct TLS ingress to this vhost and verify that no
+inherited address-rewrite rule can trust client-supplied forwarding headers.
+Record the effective mapping and approval before provisioning. The placeholder
+hostname and port do not establish an approved or deployed receiver.
+
+The candidate passed `nginx -t` and local TLS with a disposable certificate in
+an isolated nginx 1.31.2 container. The probes returned empty 404s for health,
+GET on the webhook path, and query-string and encoded path variants. POST from
+an unlisted source returned 403. Public TLS and signed forwarding still need
+verification on the approved sandbox host.
+
+After approval, validate the rendered config with `nginx -t`. Verify public TLS
+and HTTP 404 for `GET /health`, other paths, non-POST methods and variants of the
+webhook URL with a query string. Confirm a POST from an unlisted source gets
+403. On the isolated host, use a signed synthetic fixture to verify unchanged
+body bytes, both signature headers, refusal of altered signatures and the
+replacement of any caller-supplied source header. Confirm access logging is off
+and effective proxy and application logs exclude payloads and signatures.
+
+Run the archived-event rehearsal with `PAYSTACK_REFUND_RECEIVER_ORIGIN` set to
+the approved origin and `PAYSTACK_REFUND_RECEIVER_PORT=14081` if that port is
+approved. The rehearsal registers and removes its temporary test endpoint.
+Both Paystack dashboard test fields stay blank. Record the signed ping, duplicate
+acknowledgements, one inbox row, two refund GETs, zero refund POSTs and accounting
+pending. Remove the temporary vhost and disposable resources after the run.
+
 On 18 December 2026 Paystack created temporary test endpoint `WHK_c2c0ed38` and
 the isolated API returned HTTP 200 to its signed ping. One refund POST reserved
 NGN 250 for the synthetic checkout. Paystack assigned refund `19700088` and

@@ -2,7 +2,7 @@
 
 ## Current programme tracker and handover
 
-The project directs P10 and P12 to take priority while Paystack-specific work is
+The project accepted this operating baseline. P10 and P12 take priority while Paystack-specific work is
 on hold. The historical integration plan below still records the technical
 dependencies. This update changes the work order and preserves each lane's
 review, implementation, and release approvals.
@@ -32,6 +32,30 @@ Accounting posting awaits approval, and live DVA activation awaits confirmation
 of multi-business eligibility. Keep both Paystack test fields blank and live
 payments off. Keep all phase PRs draft and unmerged. Production remains NO-GO
 until the applicable release gates pass.
+
+### Parallel review handoff
+
+- **P10, D0-01 through D0-07.** Record each technical owner's written decision
+  against the current reviewed head. Resolve the S3 database read boundary and
+  refusal contract, S4 authority before mutation, and coverage for scheduled jobs,
+  including unclassified operations and explicitly deferred jobs. Confirm the
+  trusted apply/lift source, replay ordering, grants, and category 23 lock footprint.
+  The existing decision-request comment predates the delegated owner direction;
+  ask reviewers to use the [current decision record at `0391569`](https://github.com/paxalpha/alphakolect_web/blob/0391569ee8b312cb31b13bfbdb92c222a15f889a/docs/architecture/P10_RESTRICTION_D0.md#d0-owner-decision-record).
+  All technical dispositions remain pending. D0-08 records reconciled independent
+  acceptance, exact base approval, and separate authority to start coding.
+- **P12, outbox foundation.** Review the [first-slice scope at `05935cff`](https://github.com/paxalpha/alphakolect_web/blob/05935cffc9e92cdb4ad00fa607807f1552a8e2c2/docs/architecture/P12_IMPLEMENTATION_PLAN.md)
+  and confirm manifest rows J-01, J-02, J-07, J-13, and J-14. Verify the
+  eight-argument enqueue contract, strict deduplication and rollback, tenant
+  isolation, and owner-only execution. Before coding, record independent acceptance,
+  separate project-lead authorization, the exact implementation base, the reviewed
+  category 26/27 map, the P-25 disposition, and the Step 0 guard results with the
+  exact main, P9, P10, and P11 comparison SHAs.
+- **P15, SSH evidence.** The supplied hardening summary reports root password
+  authentication disabled, root key access verified before the change, and
+  non-root password authentication preserved. Post-reload root-key verification
+  remains pending. Track this as server access evidence. P15 acceptance also
+  requires separate deployment, monitoring, backup, restore, and rollback evidence.
 
 ## Historical integration proposal
 

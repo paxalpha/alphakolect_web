@@ -57,6 +57,41 @@ until the applicable release gates pass.
   remains pending. Track this as server access evidence. P15 acceptance also
   requires separate deployment, monitoring, backup, restore, and rollback evidence.
 
+### Exact-head review questions
+
+**P10 D0 technical responses.** Use [draft #52 at `0391569ee8b312cb31b13bfbdb92c222a15f889a`](https://github.com/paxalpha/alphakolect_web/pull/52)
+as the review target. It includes the delegated owner direction. The discussion
+request refers to the earlier draft. No technical responses were present in the
+discussion, submitted reviews, or inline comments when checked.
+
+| Decisions | Written disposition needed |
+| --- | --- |
+| D0-01 | P4 and P5 confirm the exact protected S3 reader entry point, single PostgreSQL statement snapshot, reader inventory, and success/refusal result shape. P10 confirms the proposed billing refusal mapping. |
+| D0-02 and D0-03 | P10, P4, and P5 identify the trusted transition record and allowed callers. Confirm the immutable merchant/action/target binding, replay after completion, stale version handling, and the order of these checks under concurrent retries. |
+| D0-04 | P4 and P10 confirm how the summary combines concurrent restriction types, preserves unrelated restrictions after a lift, and reports drift. |
+| D0-05 | P10 and P5 identify every protected writer and job boundary. Confirm refusal before mutation, deny unclassified operations, and name any job that must remain disabled until coverage is ready. |
+| D0-06 and D0-07 | P10, P4, and P5 confirm the issuer and definer caller graph, narrow grants, direct-call refusal, category 23 lock footprints, contested indexes, and cutover conditions. |
+| D0-08 | After technical reconciliation, the independent reviewer records the verdict. The project lead separately records the exact base, migration ownership, landing order, and authority to start coding. |
+
+Each responding owner should identify their role, reviewed SHA, decision ID,
+date, disposition, and written evidence. Record partial responses by owner and
+leave every unsupported disposition pending.
+
+**P12 outbox-only independent review.** Review [draft #16 at `05935cffc9e92cdb4ad00fa607807f1552a8e2c2`](https://github.com/paxalpha/alphakolect_web/pull/16),
+including plan sections 5.1, 6.5 and 12.1 and the function manifest. No review
+submission or discussion decision was present when checked.
+
+| Topic | Review question and evidence required |
+| --- | --- |
+| First-slice boundary | Confirm J-01, J-02, J-07, J-13 and J-14 with no runtime EXECUTE. Reconcile J-02 and J-07 eventual runtime grants with the first-slice denial, and J-13's manifest coverage of deliveries and notifications with section 12.1's outbox-only retention. |
+| Producer contract | Confirm the eight-argument enqueue signature, unversioned event name plus separate schema version, and tenant identity derived from the producer's locked subject. Decide the dedupe-key namespace and prove that different merchants cannot reuse a key to receive the other's event ID. |
+| Atomicity and concurrency | Accept the test matrix for exact duplicate replay, conflicting payload rollback, dense sequence checks, two-connection enqueue and claim races, expired leases, and bounded retention that preserves live or claimed rows. |
+| Scope and lock gate | Confirm category 26/27 modes and acquisition order with the combined guard. Record P-25 disposition, Step 0 comparisons and the exact accepted base before coding. Keep dispatch, delivery, runtime grants, providers and financial schedules outside the slice. |
+
+The independent reviewer should return an exact-head disposition and identify
+any replacement for an unresolved contract. The project lead records coding
+authorization separately after the prerequisites pass.
+
 ## Historical integration proposal
 
 **Status:** proposal by the parent for the reviewer, 30 November 2026. **Nothing here is authorized**: no migration, merge, deployment, provider operation or branch restructure. It answers the reviewer's request for one explicit sequence before cross-dependent code starts. The branch bases stay as they are (P10 and P15 on `feat/p9-paystack` at `7a80448`; P11 to P14 on `main` at `031e4db`); this plan says what each lane may rely on and when.

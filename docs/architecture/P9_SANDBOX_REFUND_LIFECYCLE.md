@@ -159,16 +159,19 @@ stored processed evidence for refund `19700088` at
 `2026-12-18T19:15:07.000Z` with accounting pending and no journal effect.
 The combined run is pending receiver approval and configuration.
 
-#### Infrastructure approval candidate
+#### Infrastructure approval and preflight
 
 Review the [dedicated nginx vhost](../../infrastructure/server/nginx/alphakolect-r8-sandbox.conf.example).
-It proposes port **14081** on IPv4 loopback, on the same isolated sandbox host
-as the rehearsal process and disposable PostgreSQL. Infrastructure must confirm
-the port is free and supply the approved hostname, valid certificate and
-configuration owner. Use direct TLS ingress to this vhost and verify that no
-inherited address-rewrite rule can trust client-supplied forwarding headers.
-Record the effective mapping and approval before provisioning. The placeholder
-hostname and port do not establish an approved or deployed receiver.
+The project owner approved **`127.0.0.1:14081`** for the webhook-only proxy
+on the isolated sandbox host with the rehearsal process and disposable PostgreSQL.
+Infrastructure still needs to confirm that the port is free on that host.
+
+| Check | Status |
+| --- | --- |
+| Sandbox hostname | Pending. Record the exact approved project-controlled HTTPS origin and the configuration owner. The vhost still contains a placeholder. |
+| Deployment | Pending. Confirm that the dedicated vhost forwards only `POST /v1/webhooks/paystack/test-refunds` to `127.0.0.1:14081`. |
+| Public DNS and TLS | Pending. Verify external reachability and a valid certificate for the approved hostname. |
+| Signed forwarding | Pending. Verify raw-body and signature-header preservation end to end, trusted source handling, and rejection of unrelated paths and methods. |
 
 The candidate passed `nginx -t` and local TLS with a disposable certificate in
 an isolated nginx 1.31.2 container. The probes returned empty 404s for health,
@@ -184,9 +187,11 @@ body bytes, both signature headers, refusal of altered signatures and the
 replacement of any caller-supplied source header. Confirm access logging is off
 and effective proxy and application logs exclude payloads and signatures.
 
-Run the archived-event rehearsal with `PAYSTACK_REFUND_RECEIVER_ORIGIN` set to
-the approved origin and `PAYSTACK_REFUND_RECEIVER_PORT=14081` if that port is
-approved. The rehearsal registers and removes its temporary test endpoint.
+After all pending checks pass, run the archived-event rehearsal with
+`PAYSTACK_REFUND_RECEIVER_ORIGIN` set to the approved origin and
+`PAYSTACK_REFUND_RECEIVER_PORT=14081`. Until then, leave temporary endpoint
+registration and the genuine replay pending. The rehearsal registers and
+removes its temporary test endpoint.
 Both Paystack dashboard test fields stay blank. Record the signed ping, duplicate
 acknowledgements, one inbox row, two refund GETs, zero refund POSTs and accounting
 pending. Remove the temporary vhost and disposable resources after the run.

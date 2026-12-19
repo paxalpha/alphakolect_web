@@ -48,6 +48,8 @@ describe('payments switched off: every answer is declared by the contract', () =
       receivePaystackEvent: {},
       receiveTestRefundWebhook: {},
       requeueTestRefund: paymentBodies.requeueTestRefund(),
+      proposeTestRefundFinality: paymentBodies.proposeTestRefundFinality(),
+      verifyTestRefundFinality: paymentBodies.verifyTestRefundFinality(),
     };
     for (const [id, endpoint] of declaring) {
       const path = endpoint.path.replace(/\{[^}]+\}/g, nothing);

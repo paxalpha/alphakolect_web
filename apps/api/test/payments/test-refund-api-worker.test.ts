@@ -755,7 +755,7 @@ it('releases capacity once after independent finality review and freezes the cap
     providerRefundId: '823',
     evidenceDigest,
     note: 'Recorded finality evidence',
-  }).set('Idempotency-Key', 'finality-proposal-823');
+  }).set('Idempotency-Key', randomUUID());
   expect(proposed.status, JSON.stringify(proposed.body)).toBe(200);
   expect(proposed.body.released).toBe(false);
   const replacement = (amountMinor = '15000') =>
@@ -764,11 +764,12 @@ it('releases capacity once after independent finality review and freezes the cap
       randomUUID(),
     );
   expect((await replacement()).status).toBe(409);
+  const verificationKey = randomUUID();
   const confirm = (token: string, digest = evidenceDigest) =>
     call(token, 'post', `${path}/finality/${proposed.body.confirmationId}/verify`, {
       evidenceDigest: digest,
       note: 'Independently verified the provider confirmation',
-    }).set('Idempotency-Key', 'finality-verification-823');
+    }).set('Idempotency-Key', verificationKey);
   expect((await confirm(proposer.token)).status).toBe(403);
   expect((await confirm(verifier.token, 'b'.repeat(64))).status).toBe(409);
   await owner.query(

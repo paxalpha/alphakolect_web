@@ -1,5 +1,9 @@
 # Reviewed false positives only. Each entry is an exact finding fingerprint, not a pattern.
 
+# Synthetic idempotency values used only in sandbox refund finality tests.
+db5d657265ff3b725336c7213f3cae720c27068e:apps/api/test/payments/test-refund-api-worker.test.ts:generic-api-key:758
+db5d657265ff3b725336c7213f3cae720c27068e:apps/api/test/payments/test-refund-api-worker.test.ts:generic-api-key:771
+
 # --- Legacy status docs (verified 2026-09-26): "Authorization: Bearer <token>"-style curl examples
 # and a truncated JWT header ("eyJhbGciOi..."). Placeholders, not credentials.
 

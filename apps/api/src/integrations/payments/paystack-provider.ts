@@ -4,12 +4,19 @@ import { depositFee } from './deposit-fee.js';
 import {
   ProviderError,
   type BankAccount,
+  type CheckoutOrder,
+  type CheckoutSession,
+  type CheckoutVerification,
   type Page,
   type PaymentProvider,
   type ProviderEvent,
   type ProviderTransaction,
   type ProviderTxRef,
   type ProviderTxStatus,
+  type TestCheckoutProvider,
+  type TestRefundEvidence,
+  type TestRefundOrder,
+  type TestRefundProvider,
   type VaOwner,
   type VaRef,
   type VirtualAccountRef,
@@ -96,6 +103,24 @@ const text = (value: unknown): string | undefined =>
   (typeof value === 'string' && value.length > 0) || typeof value === 'number' ? String(value) : undefined;
 
 /** A transaction's status. Anything unrecognised is not final: it is looked at again, and never credited. */
+function checkoutStatus(value: unknown): CheckoutVerification['status'] {
+  switch (value) {
+    case 'success':
+      return 'successful';
+    case 'failed':
+    case 'abandoned':
+    case 'reversed':
+      return value;
+    case 'ongoing':
+    case 'pending':
+    case 'processing':
+    case 'queued':
+      return 'pending';
+    default:
+      throw new ProviderError('UNKNOWN_OUTCOME', 'Unrecognized checkout status');
+  }
+}
+
 function transactionStatus(value: unknown): ProviderTxStatus {
   switch (String(value ?? '').toLowerCase()) {
     case 'success':
@@ -136,7 +161,7 @@ function transferStatus(value: unknown): ProviderTxStatus | 'otp' {
 
 type Answer = Readonly<{ status: number; body: Json }>;
 
-export class PaystackProvider implements PaymentProvider {
+export class PaystackProvider implements PaymentProvider, TestCheckoutProvider, TestRefundProvider {
   readonly name = 'paystack';
   /** One pooled balance, no transfer between accounts, and no listing built (P9-3, plan §16). */
   readonly capabilities: PaymentProvider['capabilities'];
@@ -273,7 +298,147 @@ export class PaystackProvider implements PaymentProvider {
   // ── money arriving ────────────────────────────────────────────────────────────────
 
   /** The transaction by its reference, as Paystack names it: what the worker confirms an event with (P9-2). */
-  async getTransaction(providerTxId: string): Promise<ProviderTransaction> {
+  async initializeTestCheckout(order: CheckoutOrder & Readonly<{ email: string }>): Promise<CheckoutSession> {
+    this.assertTestCheckoutOrder(order);
+    if (!/^[^\s@]+@[^\s@]+$/.test(order.email))
+      throw new ProviderError('INVALID_REQUEST', 'A checkout email is required');
+
+    const res = await this.call('POST', '/transaction/initialize', {
+      email: order.email,
+      amount: order.amount.amountMinor.toString(),
+      currency: order.amount.currency,
+      reference: order.reference,
+    });
+    const data = asJson(res.body.data);
+    const url = URL.parse(text(data.authorization_url) ?? '');
+    // Even a refusal can be about an already-used reference. Verify the same reference to recover.
+    if (
+      (res.status !== 200 && res.status !== 201) ||
+      res.body.status !== true ||
+      data.reference !== order.reference ||
+      url?.origin !== 'https://checkout.paystack.com' ||
+      url.username ||
+      url.password ||
+      url.pathname === '/'
+    )
+      throw new ProviderError('UNKNOWN_OUTCOME', 'No confirmed checkout session for this reference');
+    return { reference: order.reference, authorizationUrl: url.href };
+  }
+
+  async verifyTestCheckout(order: CheckoutOrder): Promise<CheckoutVerification> {
+    this.assertTestCheckoutOrder(order);
+    const data = await this.verifiedTransaction(order.reference);
+    if (
+      data.domain !== 'test' ||
+      data.currency !== order.amount.currency ||
+      data.channel === 'dedicated_nuban' ||
+      kobo(data.amount, 'The checkout amount') !== order.amount.amountMinor
+    )
+      throw new ProviderError('INVALID_EVENT', 'Checkout verification does not match the order');
+
+    const fee = data.fees == null ? undefined : kobo(data.fees, 'The checkout fee');
+    if (fee !== undefined && fee > order.amount.amountMinor)
+      throw new ProviderError('INVALID_EVENT', 'The checkout fee exceeds the amount');
+    return {
+      reference: order.reference,
+      amount: order.amount,
+      status: checkoutStatus(data.status),
+      ...(fee === undefined ? {} : { feeMinor: fee }),
+    };
+  }
+
+  async submitTestRefund(order: TestRefundOrder): Promise<void> {
+    this.assertTestRefundOrder(order);
+    const res = await this.call('POST', '/refund', {
+      transaction: order.checkoutReference,
+      reference: order.reference,
+      amount: Number(order.amount.amountMinor),
+      currency: order.amount.currency,
+    });
+    // Recover by reference after any ambiguous response. A POST response cannot authorize a reversal.
+    if ((res.status !== 200 && res.status !== 201) || res.body.status !== true)
+      throw new ProviderError('UNKNOWN_OUTCOME', 'Refund submission was not confirmed');
+  }
+
+  async findTestRefund(order: TestRefundOrder): Promise<TestRefundEvidence | null> {
+    this.assertTestRefundOrder(order);
+    const res = await this.call('GET', `/refund?reference=${encodeURIComponent(order.reference)}`);
+    if (res.status !== 200 || res.body.status !== true || !Array.isArray(res.body.data))
+      throw new ProviderError('UNKNOWN_OUTCOME', 'Refund lookup did not return a confirmed result');
+    if (res.body.data.length === 0) return null;
+    const candidate = asJson(res.body.data[0]);
+    const providerId = kobo(candidate.id, 'The refund identifier');
+    if (res.body.data.length !== 1 || candidate.reference !== order.reference || providerId <= 0n)
+      throw new ProviderError('INVALID_EVENT', 'Refund lookup did not identify a unique refund');
+
+    const fetched = await this.call('GET', `/refund/${providerId}`);
+    if (fetched.status !== 200 || fetched.body.status !== true)
+      throw new ProviderError('UNKNOWN_OUTCOME', 'Refund details were not confirmed');
+    const evidence = asJson(fetched.body.data);
+    if (
+      kobo(evidence.id, 'The verified refund identifier') !== providerId ||
+      evidence.reference !== order.reference ||
+      (evidence.transaction_reference ?? asJson(evidence.transaction).reference) !==
+        order.checkoutReference ||
+      evidence.domain !== 'test' ||
+      evidence.currency !== order.amount.currency ||
+      kobo(evidence.amount, 'The verified refund amount') !== order.amount.amountMinor
+    )
+      throw new ProviderError('INVALID_EVENT', 'Refund evidence does not match the checkout and amount');
+    const updatedAt =
+      evidence.updatedAt === undefined && evidence.status === 'processed'
+        ? evidence.refunded_at
+        : evidence.updatedAt;
+    // Pending sandbox evidence can omit its update time. Do not use createdAt:
+    // it can predate a provider retry and cannot order the new observation.
+    if (
+      updatedAt == null &&
+      (evidence.status === 'pending' ||
+        evidence.status === 'processing' ||
+        evidence.status === 'needs-attention' ||
+        evidence.status === 'failed')
+    )
+      throw new ProviderError('UNKNOWN_OUTCOME', 'Refund evidence does not yet have a provider update time');
+    // Validate the calendar value, but keep the provider's fractional precision for PostgreSQL.
+    if (
+      typeof updatedAt !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(updatedAt) ||
+      updatedAt.startsWith('0000-') ||
+      !Number.isFinite(Date.parse(updatedAt)) ||
+      new Date(updatedAt).toISOString().slice(0, 19) !== updatedAt.slice(0, 19)
+    )
+      throw new ProviderError('INVALID_EVENT', 'Refund evidence has no valid provider update time');
+    switch (evidence.status) {
+      case 'pending':
+      case 'processing':
+      case 'needs-attention':
+      case 'failed':
+      case 'processed':
+        return { providerId, status: evidence.status, updatedAt };
+      default:
+        throw new ProviderError('UNKNOWN_OUTCOME', 'Unrecognized refund status');
+    }
+  }
+
+  private assertTestRefundOrder(order: TestRefundOrder): void {
+    this.assertTestCheckoutOrder({ reference: order.checkoutReference, amount: order.amount });
+    if (!/^[a-zA-Z0-9_-]{8,64}$/.test(order.reference) || order.amount.amountMinor > 10_000_000_000_000n)
+      throw new ProviderError('INVALID_REQUEST', 'Invalid sandbox refund reference or amount');
+  }
+
+  private assertTestCheckoutOrder(order: CheckoutOrder): void {
+    if (!this.config.secretKey.startsWith('sk_test_'))
+      throw new ProviderError('UNSUPPORTED', 'Hosted checkout requires a Paystack test key');
+    if (
+      !REFERENCE_FORM.test(order.reference) ||
+      order.amount.currency !== 'NGN' ||
+      order.amount.amountMinor <= 0n ||
+      order.amount.amountMinor > 999_999_999_999_999_999n
+    )
+      throw new ProviderError('INVALID_REQUEST', 'Invalid checkout reference or naira amount');
+  }
+
+  private async verifiedTransaction(providerTxId: string): Promise<Json> {
     const res = await this.call('GET', `/transaction/verify/${encodeURIComponent(providerTxId)}`);
     // Not found rejects an event in the end: an outage, an expired key or a rate limit must not reject real money.
     if (this.statesNotFound(res, [400, 404], /not found/i))
@@ -287,6 +452,11 @@ export class PaystackProvider implements PaymentProvider {
     const reference = text(data.reference);
     if (reference !== providerTxId)
       throw new ProviderError('UNKNOWN_OUTCOME', 'The lookup named another transaction');
+    return data;
+  }
+
+  async getTransaction(providerTxId: string): Promise<ProviderTransaction> {
+    const data = await this.verifiedTransaction(providerTxId);
     if (data.currency !== 'NGN') throw new ProviderError('INVALID_EVENT', 'Not a payment in naira');
     const amount = kobo(data.amount, 'The amount');
     // Only a deposit into a dedicated account is credited, so only its fee is required (and refused when unusable).
@@ -300,7 +470,7 @@ export class PaystackProvider implements PaymentProvider {
       data.channel === 'dedicated_nuban' ? text(authorization.receiver_bank_account_number) : undefined;
     return {
       providerTxId,
-      reference,
+      reference: providerTxId,
       status: transactionStatus(data.status),
       amount: ngn(amount),
       feeMinor: fee,
@@ -345,14 +515,14 @@ export class PaystackProvider implements PaymentProvider {
    * parsed and written out again.
    */
   verifyNotification(
-    body: string,
+    body: string | Buffer,
     headers: Readonly<Record<string, string | string[] | undefined>>,
   ): boolean {
     const first = (name: string) => {
       const v = headers[name];
       return Array.isArray(v) ? v[0] : v;
     };
-    const bytes = Buffer.from(body, 'utf8');
+    const bytes = typeof body === 'string' ? Buffer.from(body, 'utf8') : body;
     const signing = this.config.webhookSigningSecret;
     const signed = first('paystack-signature');
     if (signing && signed && this.signedWithTime(bytes, signed, signing)) return true;

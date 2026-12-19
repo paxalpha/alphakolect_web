@@ -1,0 +1,57 @@
+-- An untouched Paystack checkout can return abandoned before its link is used.
+-- Preserve the existing writer's privileges and locking while allowing later verification.
+CREATE OR REPLACE FUNCTION payments.record_test_checkout(
+  p_session_id uuid, p_intent_id uuid, p_version integer,
+  p_status text, p_authorization_url text, p_fee_minor bigint
+)
+RETURNS TABLE (outcome text, intent payments.test_checkout_intents)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_identity uuid;
+  v_role uuid;
+  v_intent payments.test_checkout_intents%ROWTYPE;
+BEGIN
+  SELECT s.merchant_id, s.membership_id, s.identity_id, s.role_id
+    INTO v_merchant, v_actor, v_identity, v_role
+    FROM identity.validate_session(p_session_id) s WHERE s.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::payments.test_checkout_intents;
+    RETURN;
+  END IF;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_role], NULL);
+  SELECT * INTO v_intent FROM payments.test_checkout_intents i
+   WHERE i.id = p_intent_id AND i.merchant_id = v_merchant AND i.actor_identity_id = v_identity
+   FOR NO KEY UPDATE;
+  IF tenancy.assert_authority(p_session_id, 'merchant.checkout.test') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::payments.test_checkout_intents;
+    RETURN;
+  END IF;
+  IF v_intent.id IS NULL THEN
+    RETURN QUERY SELECT 'not_found', NULL::payments.test_checkout_intents;
+    RETURN;
+  END IF;
+
+  IF p_authorization_url IS NOT NULL AND v_intent.authorization_url IS NULL THEN
+    UPDATE payments.test_checkout_intents i
+       SET authorization_url = p_authorization_url,
+           status = CASE WHEN i.status = 'unconfirmed' THEN 'pending' ELSE i.status END,
+           version = i.version + 1
+     WHERE i.id = v_intent.id
+     RETURNING * INTO v_intent;
+  ELSIF p_authorization_url IS NULL AND v_intent.version = p_version AND (
+    v_intent.status IN ('unconfirmed', 'pending', 'abandoned') OR
+    (v_intent.status = 'successful' AND p_status IN ('successful', 'reversed'))
+  ) THEN
+    UPDATE payments.test_checkout_intents i
+       SET status = p_status, fee_minor = COALESCE(p_fee_minor, i.fee_minor), version = i.version + 1
+     WHERE i.id = v_intent.id
+     RETURNING * INTO v_intent;
+  END IF;
+  RETURN QUERY SELECT 'ok', v_intent;
+END
+$fn$;

@@ -131,6 +131,10 @@ const FROZEN: Record<string, unknown> = {
   getMerchantWallet: perm('merchant.wallet.read'),
   listWalletReceipts: perm('merchant.wallet.read'),
   classifyWalletReceipt: perm('merchant.wallet.classify'),
+  runTestCheckout: perm('merchant.checkout.test'),
+  requestTestRefund: perm('merchant.checkout.test'),
+  listTestRefunds: perm('merchant.checkout.test'),
+  getTestRefund: perm('merchant.checkout.test'),
   listPlatformWallets: perm('platform.payments.read'),
   listPlatformUnmatched: perm('platform.payments.read'),
   listPlatformFindings: perm('platform.payments.read'),
@@ -138,14 +142,20 @@ const FROZEN: Record<string, unknown> = {
   resolveReconciliationFinding: perm('platform.payments.resolve'),
   createPlatformWallet: perm('platform.wallet.create'),
   receivePaystackEvent: { class: 'public' },
+  receiveTestRefundWebhook: { class: 'public' },
+  requeueTestRefund: perm('platform.payments.resolve'),
+  listPlatformTestRefunds: perm('platform.payments.read'),
+  getPlatformTestRefund: perm('platform.payments.read'),
+  proposeTestRefundFinality: perm('platform.payments.resolve'),
+  verifyTestRefundFinality: perm('platform.payments.resolve'),
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 110 operations, one class each', () => {
+  it('declare exactly the frozen route map: 120 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(110);
+    expect(Object.keys(declared)).toHaveLength(120);
     expect(declared).toEqual(FROZEN);
   });
 

@@ -1,5 +1,6 @@
 import { destination } from 'pino';
 import { createPaymentProvider } from './integrations/payments/index.js';
+import { PaystackProvider } from './integrations/payments/paystack-provider.js';
 import { AccessTokens } from './modules/identity/access-tokens.js';
 import { IdentityRepository } from './modules/identity/repository.js';
 import { assertApiConfig, ConfigError, loadConfig, type Config } from './platform/config.js';
@@ -29,12 +30,27 @@ const config = readConfig();
 const logger = createLogger(config, destination({ dest: 1, sync: true }));
 const db = createDb(config.databaseUrl);
 const email = new SmtpEmailSender(config.email.smtpUrl, config.email.from);
+const sandboxProvider = config.testCheckout
+  ? new PaystackProvider({
+      secretKey: config.testCheckout.secretKey,
+      preferredBank: 'test-bank',
+      walletEmailDomain: config.testCheckout.email.split('@')[1]!,
+    })
+  : undefined;
 const app = createApp({
   logger,
   db,
   email,
   webAppUrl: config.webAppUrl,
   paymentProvider: createPaymentProvider(config),
+  testCheckout:
+    config.testCheckout && sandboxProvider
+      ? {
+          email: config.testCheckout.email,
+          provider: sandboxProvider,
+        }
+      : undefined,
+  testRefundProvider: config.testRefundsEnabled ? sandboxProvider : undefined,
   mfaEncryption: {
     current: config.auth.mfaEncryptionKey,
     previous: config.auth.previousMfaEncryptionKey,

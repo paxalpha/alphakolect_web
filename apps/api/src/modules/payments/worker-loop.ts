@@ -8,7 +8,7 @@
 import type { PaymentsWorker } from './worker-tasks.js';
 
 export type WorkerLoopDeps = Readonly<{
-  worker: Pick<PaymentsWorker, 'runOnce' | 'reconcile'>;
+  worker: Pick<PaymentsWorker, 'runOnce'> & Partial<Pick<PaymentsWorker, 'reconcile'>>;
   logger: { error: (obj: object, msg: string) => void; info: (obj: object, msg: string) => void };
   /** Time between passes of the tasks that run often. */
   passMs: number;
@@ -49,7 +49,7 @@ export async function runWorkerLoop(deps: WorkerLoopDeps): Promise<void> {
       // Evidence that a pass completed, one line each: its number, which only goes up, and how long it took. Nothing about what it did,
       // so no customer, amount or credential can reach the log through it.
       logger.info({ pass, durationMs: now() - started }, 'Worker pass completed');
-      if (now() - lastReconcile >= reconcileMs) {
+      if (worker.reconcile && now() - lastReconcile >= reconcileMs) {
         lastReconcile = now();
         const reconcileStarted = now();
         await worker.reconcile();

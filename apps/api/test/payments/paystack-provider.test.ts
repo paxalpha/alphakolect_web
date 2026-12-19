@@ -65,6 +65,124 @@ const customer = (extra: object = {}) => ({
 });
 const notFound = (message = 'Customer not found') => json({ status: false, message }, 404);
 
+describe('test checkout', () => {
+  const order = { reference: 'checkout-order-01', amount: ngn(25_000n) };
+  const email = 'checkout@example.test';
+  const checkoutUrl = 'https://checkout.paystack.com/synthetic-checkout';
+  const initialized = (extra: object = {}) =>
+    json({
+      status: true,
+      data: { authorization_url: checkoutUrl, reference: order.reference, ...extra },
+    });
+  const verified = (extra: object = {}) =>
+    json({
+      status: true,
+      data: {
+        domain: 'test',
+        reference: order.reference,
+        amount: 25_000,
+        currency: 'NGN',
+        channel: 'card',
+        status: 'success',
+        fees: 375,
+        ...extra,
+      },
+    });
+
+  it('initializes with the stored reference and integer kobo', async () => {
+    const { p, seen } = provider(() => initialized());
+    await expect(p.initializeTestCheckout({ ...order, email })).resolves.toEqual({
+      reference: order.reference,
+      authorizationUrl: checkoutUrl,
+    });
+    expect(seen).toEqual([
+      {
+        url: 'https://api.paystack.co/transaction/initialize',
+        method: 'POST',
+        headers: { Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/json' },
+        body: { email, amount: '25000', currency: 'NGN', reference: order.reference },
+      },
+    ]);
+  });
+
+  it('recovers a lost initialize response by lookup without sending a second POST', async () => {
+    const { p, seen } = provider((call) => {
+      if (call.method === 'POST') throw new Error('Response lost');
+      return verified();
+    });
+    await expect(p.initializeTestCheckout({ ...order, email })).rejects.toMatchObject({
+      code: 'UNKNOWN_OUTCOME',
+    });
+    await expect(p.verifyTestCheckout(order)).resolves.toEqual({
+      ...order,
+      status: 'successful',
+      feeMinor: 375n,
+    });
+    expect(seen.map((call) => [call.method, new URL(call.url).pathname])).toEqual([
+      ['POST', '/transaction/initialize'],
+      ['GET', `/transaction/verify/${order.reference}`],
+    ]);
+  });
+
+  it('preserves an uncertain outcome when initialization refuses the reference', async () => {
+    const { p } = provider(() => json({ status: false, message: 'Duplicate reference' }, 400));
+    await expect(p.initializeTestCheckout({ ...order, email })).rejects.toMatchObject({
+      code: 'UNKNOWN_OUTCOME',
+    });
+  });
+
+  it.each([
+    { reference: 'another-order' },
+    { authorization_url: 'https://checkout.paystack.com.example.test/fake' },
+    { authorization_url: 'http://checkout.paystack.com/insecure' },
+  ])('refuses an initialization response with an invalid binding %o', async (extra) => {
+    const { p } = provider(() => initialized(extra));
+    await expect(p.initializeTestCheckout({ ...order, email })).rejects.toMatchObject({
+      code: 'UNKNOWN_OUTCOME',
+    });
+  });
+
+  it.each([
+    ['abandoned', 'abandoned'],
+    ['failed', 'failed'],
+    ['ongoing', 'pending'],
+    ['pending', 'pending'],
+    ['processing', 'pending'],
+    ['queued', 'pending'],
+    ['reversed', 'reversed'],
+  ])('maps a provider status of %s to %s', async (status, expected) => {
+    const { p } = provider(() => verified({ status, fees: null }));
+    await expect(p.verifyTestCheckout(order)).resolves.toEqual({ ...order, status: expected });
+  });
+
+  it.each([
+    [{ reference: 'another-order' }, 'UNKNOWN_OUTCOME'],
+    [{ status: 'new_status' }, 'UNKNOWN_OUTCOME'],
+    [{ domain: 'live' }, 'INVALID_EVENT'],
+    [{ currency: 'USD' }, 'INVALID_EVENT'],
+    [{ amount: 24_999 }, 'INVALID_EVENT'],
+    [{ channel: 'dedicated_nuban' }, 'INVALID_EVENT'],
+    [{ fees: 25_001 }, 'INVALID_EVENT'],
+  ] as const)('refuses verification with invalid evidence %o', async (extra, code) => {
+    const { p } = provider(() => verified(extra));
+    await expect(p.verifyTestCheckout(order)).rejects.toMatchObject({ code });
+  });
+
+  it('preserves a stated zero fee as evidence', async () => {
+    const { p } = provider(() => verified({ fees: 0 }));
+    await expect(p.verifyTestCheckout(order)).resolves.toMatchObject({ feeMinor: 0n });
+  });
+
+  it('refuses non-test credentials before issuing either request', async () => {
+    const { p, seen } = provider(() => initialized(), { secretKey: 'live-key-placeholder' });
+    await expect(p.initializeTestCheckout({ ...order, email })).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+    });
+    await expect(p.verifyTestCheckout(order)).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    expect(seen).toEqual([]);
+  });
+});
+
 describe('wallets', () => {
   it('finds one by its alias: the customer on our domain, and the account it holds', async () => {
     const { p, seen } = provider(() => json(customer({ dedicated_account: account })));

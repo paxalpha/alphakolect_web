@@ -24,11 +24,24 @@ export const TEST_MFA_KEY = { kid: 'test-mfa', key: randomBytes(32) };
  */
 export async function createTestApp({
   serverRequestIds = false,
+  databaseUrl = inject('apiDatabaseUrl'),
   ...options
-}: Partial<Pick<AppDeps, 'trustProxy' | 'signupGuard' | 'email' | 'logger' | 'paymentProvider'>> & {
+}: Partial<
+  Pick<
+    AppDeps,
+    | 'trustProxy'
+    | 'signupGuard'
+    | 'email'
+    | 'logger'
+    | 'paymentProvider'
+    | 'testCheckout'
+    | 'testRefundProvider'
+  >
+> & {
   serverRequestIds?: boolean;
+  databaseUrl?: string;
 } = {}) {
-  const db = createDb(inject('apiDatabaseUrl'));
+  const db = createDb(databaseUrl);
   afterAll(() => db.close());
   const auth: AuthDeps = {
     accessTokens: await AccessTokens.create({

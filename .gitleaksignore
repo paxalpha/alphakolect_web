@@ -1,5 +1,9 @@
 # Reviewed false positives only. Each entry is an exact finding fingerprint, not a pattern.
 
+# Synthetic idempotency values used only in sandbox refund finality tests.
+db5d657265ff3b725336c7213f3cae720c27068e:apps/api/test/payments/test-refund-api-worker.test.ts:generic-api-key:758
+db5d657265ff3b725336c7213f3cae720c27068e:apps/api/test/payments/test-refund-api-worker.test.ts:generic-api-key:771
+
 # --- Legacy status docs (verified 2026-09-26): "Authorization: Bearer <token>"-style curl examples
 # and a truncated JWT header ("eyJhbGciOi..."). Placeholders, not credentials.
 
@@ -43,3 +47,6 @@ legacy/current-system/VERIFICATION_CHECKLIST.md:curl-auth-header:115
 # introduced them. Later commits mark them gitleaks:allow; history keeps the fingerprints.
 e487ec85e1a065ab73661e99d7a77f85d10c5e45:apps/api/test/config.test.ts:generic-api-key:120
 e487ec85e1a065ab73661e99d7a77f85d10c5e45:apps/api/test/config.test.ts:generic-api-key:127
+
+# P9 sandbox refunds: the same fabricated Paystack test key used by the mocked checkout tests.
+d67572afe6ce42305233e68a051160b444a08734:apps/api/test/payments/test-refunds.test.ts:stripe-access-token:15

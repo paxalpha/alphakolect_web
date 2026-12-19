@@ -53,6 +53,7 @@ const CATALOG: ReadonlyArray<readonly [string, 'merchant' | 'platform', boolean]
   // P9: payments (the owner's answers of 2026-10-26, Q8, Q6)
   ['merchant.wallet.read', 'merchant', true],
   ['merchant.wallet.classify', 'merchant', true],
+  ['merchant.checkout.test', 'merchant', false],
   ['platform.payments.read', 'platform', true],
   ['platform.payments.resolve', 'platform', true],
   ['platform.wallet.create', 'platform', false],

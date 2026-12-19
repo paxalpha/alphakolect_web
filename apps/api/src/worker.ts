@@ -1,7 +1,9 @@
 import { destination } from 'pino';
 import { createPaymentProvider } from './integrations/payments/index.js';
+import { PaystackProvider } from './integrations/payments/paystack-provider.js';
 import { runWorkerLoop } from './modules/payments/worker-loop.js';
 import { PaymentsWorker } from './modules/payments/worker-tasks.js';
+import { TestRefundWorker } from './modules/payments/test-refund-worker.js';
 import { ConfigError, loadConfig, type Config } from './platform/config.js';
 import { createDb } from './platform/db.js';
 import { createLogger } from './platform/logger.js';
@@ -31,7 +33,8 @@ if (!config.workerDatabaseUrl) {
   process.exit(1);
 }
 const provider = createPaymentProvider(config);
-if (!provider) {
+const testRefunds = config.testRefundsEnabled ? config.testCheckout : undefined;
+if (!provider && !testRefunds) {
   // Fail closed, and say so: a worker with payments disabled has nothing it may do, so it does not run at all. It ends
   // with 78 (EX_CONFIG: the configuration says not to run), apart from a failure's 1, so a supervisor can be told not to
   // restart it (systemd: RestartPreventExitStatus=78).
@@ -41,7 +44,16 @@ if (!provider) {
   process.exit(78);
 }
 const db = createDb(config.workerDatabaseUrl);
-const worker = new PaymentsWorker({ db, provider, logger });
+const worker = provider
+  ? new PaymentsWorker({ db, provider, logger })
+  : new TestRefundWorker(
+      db,
+      new PaystackProvider({
+        secretKey: testRefunds!.secretKey,
+        preferredBank: 'test-bank',
+        walletEmailDomain: testRefunds!.email.split('@')[1]!,
+      }),
+    );
 
 const stopping = new AbortController();
 const stop = (signal: NodeJS.Signals) => {
@@ -51,7 +63,7 @@ const stop = (signal: NodeJS.Signals) => {
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 
-logger.info({ provider: config.payments.provider }, 'Worker running');
+logger.info({ provider: provider?.name ?? 'paystack-sandbox-refunds' }, 'Worker running');
 await runWorkerLoop({
   worker,
   logger,

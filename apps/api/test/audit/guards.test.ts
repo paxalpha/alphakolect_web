@@ -270,6 +270,10 @@ const INVENTORY: Record<
     class: 'sensitive_read',
     writer: 'payments.platform_list_findings',
   },
+  'platform.test_refunds_read/success': {
+    class: 'sensitive_read',
+    writer: 'payments.platform_read_test_refunds',
+  },
   ...Object.fromEntries(
     [
       ...[

@@ -244,6 +244,8 @@ describe('the merchant challenge', () => {
 const DOES_NOT_FORCE = [
   'merchant.audit.read',
   'merchant.branches.read',
+  // Reserved to owners, who already require a second factor through their existing authority.
+  'merchant.checkout.test',
   'merchant.customers.assign',
   'merchant.customers.manage',
   'merchant.customers.read',

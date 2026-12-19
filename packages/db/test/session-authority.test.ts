@@ -25,6 +25,7 @@ const MERCHANT = [
   'merchant.audit.read',
   'merchant.branches.manage',
   'merchant.branches.read',
+  'merchant.checkout.test',
   'merchant.customers.anonymise',
   'merchant.customers.assign',
   'merchant.customers.manage',

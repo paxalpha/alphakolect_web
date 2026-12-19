@@ -63,6 +63,11 @@ const KEYED = new Set([
   'createWithdrawal',
   'createTargetTransfer',
   'recordCollection',
+  'runTestCheckout',
+  'requestTestRefund',
+  'requeueTestRefund',
+  'proposeTestRefundFinality',
+  'verifyTestRefundFinality',
 ]);
 
 /** The headers an endpoint requires before any check can answer it: a fresh Idempotency-Key on a posting command. */

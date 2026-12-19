@@ -29,6 +29,7 @@ export const PERMISSIONS = [
   'merchant.withdrawals.create',
   'merchant.wallet.read',
   'merchant.wallet.classify',
+  'merchant.checkout.test',
   'platform.merchants.read',
   'platform.audit.read',
   'platform.merchants.lifecycle',

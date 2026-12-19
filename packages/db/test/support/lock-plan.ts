@@ -464,7 +464,84 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['payments.live_wallets', 'audit.audit_events'],
   },
   'payments.template_accounts': { class: 'reader' },
+  'payments.reserve_test_checkout': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '+18'],
+    writes: ['payments.test_checkout_intents'],
+  },
+  'payments.record_test_checkout': {
+    class: 'operation',
+    // The mutually exclusive credit and reversal paths each insert at most one journal row.
+    planned: ['2:S', 'A3:NKU', '7:S', '18:NKU', '+18'],
+    writes: ['payments.test_checkout_intents', 'payments.test_checkout_journal'],
+  },
   'payments.reconcile_wallets': { class: 'reader' },
+  'payments.reserve_test_checkout_refund': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '18:NKU', '+18'],
+    writes: [
+      'payments.test_checkout_intents',
+      'payments.test_checkout_refunds',
+      'payments.test_checkout_refund_events',
+    ],
+  },
+  'payments.record_test_checkout_refund': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '18:NKU', '18:NKU', '+18'],
+    writes: [
+      'payments.test_checkout_intents',
+      'payments.test_checkout_refunds',
+      'payments.test_checkout_refund_events',
+      'payments.test_refund_finality_conflicts',
+    ],
+  },
+  'payments.apply_test_checkout_refund_evidence': {
+    class: 'operation',
+    // The caller holds the capture and refund rows. Evidence can contend on a unique index.
+    planned: ['18:W', '18:W', '+18'],
+    writes: [
+      'payments.test_checkout_intents',
+      'payments.test_checkout_refunds',
+      'payments.test_checkout_refund_events',
+      'payments.test_refund_finality_conflicts',
+    ],
+  },
+  'payments.read_test_checkout_refunds': { class: 'reader' },
+  'payments.platform_read_test_refunds': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'payments.record_test_refund_finality': {
+    class: 'operation',
+    planned: ['A1:S', '18:NKU', '18:NKU', '18:W', '+18'],
+    writes: ['payments.test_checkout_intents', 'payments.test_refund_finality'],
+  },
+  'payments.store_test_refund_notification': {
+    class: 'operation',
+    planned: ['18:NKU', '+18'],
+    writes: ['payments.test_checkout_refunds', 'payments.test_refund_notifications'],
+  },
+  'payments.requeue_test_refund_lookup': {
+    class: 'operation',
+    planned: ['A1:S', '18:NKU', '+18'],
+    writes: ['payments.test_checkout_refunds', 'payments.test_refund_requeues'],
+  },
+  'payments.claim_test_refund_lookup': {
+    class: 'operation',
+    planned: [],
+    writes: ['payments.test_checkout_refunds'],
+  },
+  'payments.finish_test_refund_lookup': {
+    class: 'operation',
+    planned: ['18:NKU', '18:NKU', '+18'],
+    writes: [
+      'payments.test_checkout_intents',
+      'payments.test_checkout_refunds',
+      'payments.test_checkout_refund_events',
+      'payments.test_refund_finality_conflicts',
+    ],
+  },
   'payments.merchant_wallet': { class: 'reader' },
   'payments.list_receipts': { class: 'reader' },
   // operator only: the containment switch (§11.1, P5.5 step 6) — its one row, then #39
@@ -939,6 +1016,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'ledger.statement_balances',
   'payments.list_receipts',
   'payments.merchant_wallet',
+  'payments.read_test_checkout_refunds',
   'savings.agent_collections',
   'savings.collection_branch',
   'savings.customer_savings',
@@ -971,6 +1049,8 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
   'payments.platform_list_unmatched':
     'a platform read, cross-tenant by design: platform.payments.read under the reader’s lock, and recorded (P9)',
   'payments.platform_list_findings':
+    'a platform read, cross-tenant by design: platform.payments.read under the reader’s lock, and recorded (P9)',
+  'payments.platform_read_test_refunds':
     'a platform read, cross-tenant by design: platform.payments.read under the reader’s lock, and recorded (P9)',
   'payments.reconcile_wallets':
     'the worker’s reconciliation (TA-11, P9): every active wallet with its books balance, cross-tenant by design; it takes no session and returns no personal detail',
@@ -1023,6 +1103,7 @@ export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.wallets_read/success': 'payments.platform_list_wallets',
   'platform.unmatched_read/success': 'payments.platform_list_unmatched',
   'platform.findings_read/success': 'payments.platform_list_findings',
+  'platform.test_refunds_read/success': 'payments.platform_read_test_refunds',
 };
 
 /**

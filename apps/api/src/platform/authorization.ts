@@ -92,6 +92,7 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   // P9: the Live wallet and payments (the owner's answers of 2026-10-26, Q8, Q6)
   'merchant.wallet.read': ASK_THE_OWNER,
   'merchant.wallet.classify': ASK_THE_OWNER,
+  'merchant.checkout.test': OWNER_ONLY,
   'platform.payments.read': ASK_A_SUPER_ADMIN,
   'platform.payments.resolve': ASK_A_SUPER_ADMIN,
   'platform.wallet.create': SUPER_ADMIN_ONLY,

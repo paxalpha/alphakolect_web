@@ -9,7 +9,12 @@ import { requiredQuery } from './support/required-query.js';
 import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } from './support/ledger.js';
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from './support/customers.js';
 import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from './support/savings.js';
-import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from './support/payments.js';
+import {
+  paymentBodies,
+  paymentResources,
+  PAYMENTS_SNAPSHOT_SQL,
+  sandboxRefundEndpointIds,
+} from './support/payments.js';
 import { BRANCH_RESOLVED_ENDPOINTS } from '../src/platform/http/routes.js';
 
 // The authorization matrix (P5.9; P5 plan §10 P5.9, §13 exit criterion 2): every permission endpoint of the registry,
@@ -182,6 +187,9 @@ async function setUp() {
 // or handed over: they pass both layers and are answered further on (404).
 const ELSEWHERE = '01900000-0000-7000-8000-00000000dead';
 const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
+  checkoutId: () => '01900000-0000-7000-8000-00000000dead',
+  refundId: () => '01900000-0000-7000-8000-00000000dead',
+  confirmationId: () => '01900000-0000-7000-8000-00000000deae',
   branchId: (w) => w.branchId,
   roleId: (w) => w.roleId,
   membershipId: (w) => w.target.membershipId,
@@ -315,6 +323,11 @@ describe('the authorization matrix (P5.9): every permission endpoint, every acto
     const res = await send(id, e, W.actors[actor], W, allowed);
     const detail = `${id} as ${actor}: ${res.status} ${JSON.stringify(res.body)}`;
     if (allowed) {
+      if (id === 'runTestCheckout' || sandboxRefundEndpointIds.includes(id)) {
+        expect(res.status, detail).toBe(503);
+        expect(res.body.error.code, detail).toBe('PAYMENTS_UNAVAILABLE');
+        return;
+      }
       expect([401, 403], detail).not.toContain(res.status);
       expect(res.status, detail).toBeLessThan(500);
       return;

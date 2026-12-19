@@ -104,11 +104,33 @@ export async function paymentResources(owner: pg.Client, merchantId: string): Pr
 
 /** Valid request bodies of the payments commands. */
 export const paymentBodies = {
+  runTestCheckout: () => ({ amountMinor: '25000' }),
+  requestTestRefund: () => ({ amountMinor: '25000', reason: 'Matrix' }),
   classifyWalletReceipt: (w: { payments: PaymentResources }) => ({ accountId: w.payments.capitalId }),
   resolveUnmatchedTransaction: () => ({ resolution: 'dismissed', note: 'Matrix' }),
   resolveReconciliationFinding: () => ({ note: 'Matrix' }),
   receivePaystackEvent: () => ({}),
+  receiveTestRefundWebhook: () => ({}),
+  requeueTestRefund: () => ({ note: 'Matrix requeue' }),
+  proposeTestRefundFinality: () => ({
+    caseReference: 'test-case-01',
+    providerRefundId: '823',
+    evidenceDigest: 'a'.repeat(64),
+    note: 'Matrix',
+  }),
+  verifyTestRefundFinality: () => ({ evidenceDigest: 'a'.repeat(64), note: 'Matrix' }),
 };
+
+export const sandboxRefundEndpointIds: readonly string[] = [
+  'requestTestRefund',
+  'requeueTestRefund',
+  'listTestRefunds',
+  'getTestRefund',
+  'listPlatformTestRefunds',
+  'getPlatformTestRefund',
+  'proposeTestRefundFinality',
+  'verifyTestRefundFinality',
+];
 
 /**
  * The business's payments rows, for the snapshots that prove a refused call changed nothing: what a command could change,
@@ -121,4 +143,5 @@ export const PAYMENTS_SNAPSHOT_SQL = `
   'transactions', (SELECT json_agg(t ORDER BY t.id) FROM payments.provider_transactions t
                      JOIN payments.live_wallets w ON w.id = t.wallet_id WHERE w.merchant_id = $1),
   'findings', (SELECT json_agg(json_build_array(f.id, f.status) ORDER BY f.id) FROM payments.reconciliation_findings f
-                 JOIN payments.live_wallets w ON w.id = f.wallet_id WHERE w.merchant_id = $1)`;
+                 JOIN payments.live_wallets w ON w.id = f.wallet_id WHERE w.merchant_id = $1),
+  'testCheckouts', (SELECT json_agg(i ORDER BY i.id) FROM payments.test_checkout_intents i WHERE i.merchant_id = $1)`;

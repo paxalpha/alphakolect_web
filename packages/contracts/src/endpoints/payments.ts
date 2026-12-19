@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorResponse, Id, Money, PageQuery } from '../primitives.js';
+import { AmountMinor, ErrorResponse, Id, IdempotencyKeyHeader, Money, PageQuery } from '../primitives.js';
 import { defineEndpoint } from '../registry.js';
 import { Timestamp } from './merchant.js';
 
@@ -200,6 +200,121 @@ const pageRefused = {
   ...forbidden('platform.payments.read'),
 };
 
+export const TestCheckoutRequest = z.strictObject({
+  amountMinor: AmountMinor.refine(
+    (value) => /^[1-9][0-9]{0,13}$/.test(value) && BigInt(value) <= 10_000_000_000_000n,
+    'must be a positive amount within the supported range',
+  ),
+});
+export type TestCheckoutRequest = z.infer<typeof TestCheckoutRequest>;
+
+export const TestCheckoutIntent = z.object({
+  id: Id,
+  reference: Id,
+  amount: Money,
+  status: z.enum(['unconfirmed', 'pending', 'successful', 'abandoned', 'failed', 'reversed']),
+  authorizationUrl: z.url().nullable(),
+  feeMinor: AmountMinor.nullable(),
+});
+export type TestCheckoutIntent = z.infer<typeof TestCheckoutIntent>;
+
+export const runTestCheckout = defineEndpoint({
+  id: 'runTestCheckout',
+  method: 'post',
+  path: '/v1/merchant/payments/test-checkout',
+  authorization: { class: 'permission', permission: 'merchant.checkout.test', branchScope: 'merchant_wide' },
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Start a sandbox checkout or verify the same intent by retrying with the original key and amount',
+  request: { headers: IdempotencyKeyHeader, body: TestCheckoutRequest },
+  responses: {
+    200: {
+      description: 'Current test checkout evidence, including an unconfirmed outcome',
+      schema: TestCheckoutIntent,
+    },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.checkout.test'),
+    404: error('NOT_FOUND'),
+    409: error('IDEMPOTENCY_KEY_REUSED'),
+    503: paymentsUnavailable,
+  },
+});
+
+export const TestRefundRequest = TestCheckoutRequest.extend({ reason: z.string().trim().min(1).max(500) });
+export type TestRefundRequest = z.infer<typeof TestRefundRequest>;
+
+export const TestRefund = z.object({
+  id: Id,
+  checkoutId: Id,
+  reference: z.string(),
+  amount: Money,
+  reason: z.string(),
+  status: z.enum([
+    'requested',
+    'dispatching',
+    'submitted',
+    'pending',
+    'processing',
+    'needs-attention',
+    'failed',
+    'processed',
+  ]),
+  accountingStatus: z.enum(['none', 'pending', 'posted']),
+  reconciliation: z.enum(['pending', 'needs-review', 'complete']),
+});
+export type TestRefund = z.infer<typeof TestRefund>;
+
+const TestRefundPageQuery = z.object({
+  before: Id.optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type TestRefundPageQuery = z.infer<typeof TestRefundPageQuery>;
+const TestRefundPage = z.object({ items: z.array(TestRefund), nextBefore: Id.nullable() });
+const testRefundAccess = {
+  authorization: { class: 'permission', permission: 'merchant.checkout.test', branchScope: 'merchant_wide' },
+  audience: 'merchant',
+  security: ['cookieSession'],
+} as const;
+const checkoutRefundsPath = '/v1/merchant/payments/test-checkouts/{checkoutId}/refunds';
+const checkoutRefundsParams = z.object({ checkoutId: Id });
+const testRefundResponses = {
+  200: { description: 'Current sandbox refund', schema: TestRefund },
+  400: error('VALIDATION_ERROR; INVALID_REQUEST'),
+  ...forbidden('merchant.checkout.test'),
+  404: error('NOT_FOUND'),
+  503: paymentsUnavailable,
+};
+
+export const requestTestRefund = defineEndpoint({
+  ...testRefundAccess,
+  id: 'requestTestRefund',
+  method: 'post',
+  path: checkoutRefundsPath,
+  summary: 'Request a sandbox refund or recover the existing request with its original key',
+  request: { params: checkoutRefundsParams, headers: IdempotencyKeyHeader, body: TestRefundRequest },
+  responses: { ...testRefundResponses, 409: error('CONFLICT; IDEMPOTENCY_KEY_REUSED') },
+});
+
+export const listTestRefunds = defineEndpoint({
+  ...testRefundAccess,
+  id: 'listTestRefunds',
+  method: 'get',
+  path: checkoutRefundsPath,
+  summary: 'List sandbox refunds for the owner’s checkout',
+  request: { params: checkoutRefundsParams, query: TestRefundPageQuery },
+  responses: { ...testRefundResponses, 200: { description: 'Refund page', schema: TestRefundPage } },
+});
+
+export const getTestRefund = defineEndpoint({
+  ...testRefundAccess,
+  id: 'getTestRefund',
+  method: 'get',
+  path: '/v1/merchant/payments/test-refunds/{refundId}',
+  summary: 'Read the stored outcome of a sandbox refund',
+  request: { params: z.object({ refundId: Id }) },
+  responses: testRefundResponses,
+});
+
 export const getMerchantWallet = defineEndpoint({
   id: 'getMerchantWallet',
   method: 'get',
@@ -352,6 +467,188 @@ export const createPlatformWallet = defineEndpoint({
     201: { description: 'Requested', schema: PlatformWalletRequested },
     ...forbidden('platform.wallet.create'),
     409: error('ALREADY_EXISTS'),
+  },
+});
+
+const PlatformRefundTime = z.iso.datetime({ offset: true });
+const PlatformTestRefund = TestRefund.extend({
+  merchantId: Id,
+  actorIdentityId: Id,
+  captureAmount: Money,
+  captureStatus: TestCheckoutIntent.shape.status,
+  createdAt: PlatformRefundTime,
+  providerRefundId: z.string().nullable(),
+  providerUpdatedAt: PlatformRefundTime.nullable(),
+  lookupAttempts: z.number().int().min(0).max(12),
+  reservationStatus: z.enum(['held', 'released', 'release-conflict']),
+  lastLookupResult: z.string().nullable(),
+  nextLookupAt: PlatformRefundTime.nullable(),
+});
+const refundEvent = z.object({ id: Id, at: PlatformRefundTime });
+const PlatformRefundEvent = z.discriminatedUnion('kind', [
+  refundEvent.extend({
+    kind: z.literal('state'),
+    status: TestRefund.shape.status,
+    version: z.number().int(),
+    providerUpdatedAt: PlatformRefundTime.nullable(),
+    actorIdentityId: Id.nullable(),
+  }),
+  refundEvent.extend({
+    kind: z.literal('notification'),
+    eventType: z.string(),
+    digest: z.string().regex(/^[a-f0-9]{64}$/),
+    scheduledLookup: z.boolean(),
+  }),
+  refundEvent.extend({ kind: z.literal('requeue'), actorIdentityId: Id, note: z.string() }),
+  refundEvent.extend({
+    kind: z.literal('release-proposal'),
+    caseReference: z.string(),
+    evidenceDigest: z.string(),
+    providerRefundId: z.string(),
+    providerUpdatedAt: PlatformRefundTime,
+    actorIdentityId: Id,
+    reason: z.string(),
+  }),
+  refundEvent.extend({
+    kind: z.literal('release-approved'),
+    confirmationId: Id,
+    actorIdentityId: Id,
+    reason: z.string(),
+  }),
+  refundEvent.extend({
+    kind: z.literal('release-conflict'),
+    status: TestRefund.shape.status,
+    providerRefundId: z.string(),
+    providerUpdatedAt: PlatformRefundTime,
+  }),
+]);
+export const PlatformTestRefundPage = z.object({
+  items: z.array(PlatformTestRefund),
+  nextBefore: Id.nullable(),
+});
+export const PlatformTestRefundDetail = z.object({
+  refund: PlatformTestRefund,
+  events: z.array(PlatformRefundEvent),
+  nextBefore: Id.nullable(),
+});
+const platformRefundRead = {
+  authorization: platformPermission('platform.payments.read'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  method: 'get',
+} as const;
+const platformRefundReadErrors = {
+  400: error('VALIDATION_ERROR'),
+  ...forbidden('platform.payments.read'),
+  503: paymentsUnavailable,
+};
+export const listPlatformTestRefunds = defineEndpoint({
+  ...platformRefundRead,
+  id: 'listPlatformTestRefunds',
+  path: '/v1/platform/payments/test-refunds',
+  summary: 'List stored sandbox refunds across businesses for investigation',
+  request: { query: TestRefundPageQuery },
+  responses: {
+    ...platformRefundReadErrors,
+    200: { description: 'One page', schema: PlatformTestRefundPage },
+  },
+});
+export const getPlatformTestRefund = defineEndpoint({
+  ...platformRefundRead,
+  id: 'getPlatformTestRefund',
+  path: '/v1/platform/payments/test-refunds/{refundId}',
+  summary: 'Inspect a sandbox refund and one page of its investigation timeline',
+  request: { params: z.object({ refundId: Id }), query: TestRefundPageQuery },
+  responses: {
+    ...platformRefundReadErrors,
+    404: error('NOT_FOUND'),
+    200: { description: 'Refund and timeline page', schema: PlatformTestRefundDetail },
+  },
+});
+
+const refundFinalityReview = ResolveFindingRequest.extend({
+  evidenceDigest: z.string().regex(/^[a-f0-9]{64}$/),
+});
+const refundFinalityProposal = refundFinalityReview.extend({
+  caseReference: z.string().regex(/^[a-zA-Z0-9_-]{6,80}$/),
+  providerRefundId: z
+    .string()
+    .regex(/^[1-9][0-9]{0,18}$/)
+    .refine((value) => value.length < 19 || value <= '9223372036854775807'),
+});
+export type RefundFinalityReview = z.infer<typeof refundFinalityReview>;
+export type RefundFinalityProposal = z.infer<typeof refundFinalityProposal>;
+const refundFinalityAccess = {
+  method: 'post',
+  authorization: platformPermission('platform.payments.resolve'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  responses: {
+    200: { description: 'Finality receipt', schema: z.object({ confirmationId: Id, released: z.boolean() }) },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('platform.payments.resolve'),
+    404: error('NOT_FOUND'),
+    409: error('CONFLICT; IDEMPOTENCY_KEY_REUSED'),
+    503: paymentsUnavailable,
+  },
+} as const;
+export const proposeTestRefundFinality = defineEndpoint({
+  ...refundFinalityAccess,
+  id: 'proposeTestRefundFinality',
+  path: '/v1/platform/payments/test-refunds/{refundId}/finality',
+  summary: 'Record a written Paystack finality confirmation for independent verification',
+  request: {
+    params: z.object({ refundId: Id }),
+    headers: IdempotencyKeyHeader,
+    body: refundFinalityProposal,
+  },
+});
+export const verifyTestRefundFinality = defineEndpoint({
+  ...refundFinalityAccess,
+  id: 'verifyTestRefundFinality',
+  path: '/v1/platform/payments/test-refunds/{refundId}/finality/{confirmationId}/verify',
+  summary: 'Independently attest to the same evidence and release the failed sandbox reservation',
+  request: {
+    params: z.object({ refundId: Id, confirmationId: Id }),
+    headers: IdempotencyKeyHeader,
+    body: refundFinalityReview,
+  },
+});
+
+export const requeueTestRefund = defineEndpoint({
+  id: 'requeueTestRefund',
+  method: 'post',
+  path: '/v1/platform/payments/test-refunds/{refundId}/requeue',
+  authorization: platformPermission('platform.payments.resolve'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Requeue an exhausted sandbox refund lookup',
+  request: { params: z.object({ refundId: Id }), headers: IdempotencyKeyHeader, body: ResolveFindingRequest },
+  responses: {
+    200: { description: 'Lookup requeued', schema: z.object({ refundId: Id, requeued: z.literal(true) }) },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('platform.payments.resolve'),
+    404: error('NOT_FOUND'),
+    409: error('INVALID_LIFECYCLE_TRANSITION; IDEMPOTENCY_KEY_REUSED'),
+    503: paymentsUnavailable,
+  },
+});
+
+export const receiveTestRefundWebhook = defineEndpoint({
+  id: 'receiveTestRefundWebhook',
+  method: 'post',
+  path: '/v1/webhooks/paystack/test-refunds',
+  authorization: { class: 'public' },
+  audience: 'public',
+  summary: 'Record a signed sandbox refund notification and schedule a provider lookup',
+  request: { body: z.looseObject({}) },
+  responses: {
+    200: { description: 'Received', schema: z.object({ received: z.literal(true) }) },
+    400: error('VALIDATION_ERROR'),
+    401: error('UNAUTHENTICATED'),
+    413: error('PAYLOAD_TOO_LARGE'),
+    429: rateLimited,
+    503: paymentsUnavailable,
   },
 });
 

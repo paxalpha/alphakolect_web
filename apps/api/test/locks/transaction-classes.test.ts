@@ -156,6 +156,7 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'PaymentsService.platformWallets',
       'PlatformMerchantListService.members',
       'PlatformMerchantListService.merchants',
+      'TestRefundRecovery.investigate',
     ]);
     expect(byClass('T2')).toEqual(
       expect.arrayContaining(['PasswordService.completeSetup', 'SessionService.refresh']),
@@ -217,6 +218,15 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'SavingsService.record',
       'SavingsService.setGoal',
       'SavingsService.updatePackage',
+      'TestCheckoutService.run #1',
+      'TestCheckoutService.run #2',
+      'TestRefundRecovery.finality',
+      'TestRefundRecovery.receive',
+      'TestRefundRecovery.requeue',
+      'TestRefundService.record',
+      'TestRefundService.run',
+      'TestRefundWorker.runOnce #1',
+      'TestRefundWorker.runOnce #2',
     ]);
   });
 

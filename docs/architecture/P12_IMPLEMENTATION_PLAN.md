@@ -6,7 +6,7 @@
 |---|---|
 | Lane | `docs/architecture/lanes/P12_LANE.md` (orientation only; this plan is the authority for P12) |
 | Branch / PR | `feat/p12-platform-services`, draft PR #16, base `main` |
-| Base | `main` at `031e4db` (merge of PR #11, P9 on TransactPay, head `10d7243`) |
+| Base | Current main candidate `bc6d2f96b94083497c33be42c5c5f44946b6b829`; approval pending. See [Batch 1 review baseline](#1211-batch-1-review-baseline-and-dependency-evidence). |
 | Inputs | `RESTRUCTURING_MAP.md` P12 row, §7.2 item 6 (scheduled purge), §8 (provider choices); `TARGET_ARCHITECTURE.md` §13 KYC, §14 notifications, §15 documents, §19, §20, §22, §27 (S7); `TARGET_ARCHITECTURE_REVIEW.md` TA-10, TA-11, section E (P12: outbox retries, poison messages, retention, alerts); `BUSINESS_RULES.md` 3, 9.1, 11; ADR-14 D1, D12; ADR-16 (audit, sensitive reads); the P5, P7, P9, P10 and P11 plans (what each hands to P12); `CURRENT_SYSTEM_INVENTORY.md` §1.16, §1.17 and the support, KYC and tier rows; the code in `apps/api/src/platform/email.ts` and `smtp-email-sender.ts` |
 | Exit (RESTRUCTURING_MAP) | Upload tests (type, size, signed-URL expiry); a limit-enforcement test |
 
@@ -668,7 +668,7 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 1. The independent reviewer's verdict approving P12's plan for this slice, and the project lead's authorization of implementation.
 2. Wave 0's **lock-order guard map** with categories 26 and 27, by reviewed change, and **P-25 resolved or its risk accepted by its owner**: until then a green guard is not evidence.
 3. Step 0 run and recorded: the guard against the tips of `main`, P9, P10 and P11, with each SHA.
-4. The base stated: `main` at the commit then current (today `031e4db`); if the D-11 integration branch exists, the slice is merged there only after its own review and green CI.
+4. The project lead approves the exact implementation base after reviewing the current-main candidate and dependency evidence in §12.1.1. Any later landing requires its own review and green CI.
 5. The signatures of manifest rows J-01, J-02, J-07, J-13 and J-14 accepted by the reviewer, with the eight-argument contract unchanged by P10, P9 or P15.
 6. CI needs nothing new (the existing PostgreSQL service); no provider, storage, mail, role grant, identity data or other lane's unmerged code.
 
@@ -689,6 +689,23 @@ Each step's own plan note (files, migration name, tests) goes in its first commi
 | Support, announcements and FAQs | Q5 and Q7; S11b for any business operation while restricted |
 | The audit purge reminder | the scheduler and P12's registry rows only; the purge itself stays an operator command |
 | Identity collection | all four conditions of §1.1 |
+
+### 12.1.1 Batch 1 review baseline and dependency evidence
+
+**Disposition.** This section supersedes the historical base and relevant Batch 1 dependency notes in §22.2. Draft [PR #16](https://github.com/paxalpha/alphakolect_web/pull/16) at `05935cffc9e92cdb4ad00fa607807f1552a8e2c2` is the source review snapshot. Its merge base with current main is `cc6d387087a38961da72d3f2edb33f24bc16d32d` (94 ahead, 288 behind at comparison). `031e4db` is the earlier plan baseline. Use current main `bc6d2f96b94083497c33be42c5c5f44946b6b829` as the comparison and implementation-base candidate. The project lead must approve the exact base after review. The documentation branch stays on its existing history.
+
+| Input | Verified reference | Batch 1 dependency |
+| --- | --- | --- |
+| Main | `bc6d2f96b94083497c33be42c5c5f44946b6b829`. The worker entry point, email port, bootstrap roles and audit purge host exist. | Existing PostgreSQL and guard baseline. Worker wiring, email and audit purge integration are later scope. |
+| P9 | Draft [#53](https://github.com/paxalpha/alphakolect_web/pull/53) at `8f1eaf972b73655a6bf31e310f8a43549ae0dee6`. Dependency contract last changed at `c67cd0c4c11205fa0f398cbe00240aff58140432`; cross-phase contract at `a06e5f633bb36ed54fbf411dcd80262cd8cb1b83`. The historical Paystack branch tip `99830db4ef9b91274c1e60a5226a7ea70ab35d54` is already an ancestor of main. | The limit hook is still described as planned. The P9 pins are planning and comparison inputs. Batch 1 calls no P9 hook and requires no provider adapter, checkout or settlement implementation. |
+| P10 | Billing recovery draft [#14](https://github.com/paxalpha/alphakolect_web/pull/14) at `93538aca7ef3c5420f7c49ba3be07cae895f4c47`. Billing plan last changed at `32454f73cf31fbae6d61644f5a20585b8fe8f965`; registry at `2aa2e7b1e4fde55dd2d02e2bda74098bb30b8c3f`. Restriction D0 draft [#52](https://github.com/paxalpha/alphakolect_web/pull/52) at `0391569ee8b312cb31b13bfbdb92c222a15f889a`. | Registry and restriction semantics are planning inputs. Registry annotations call for a separate event name and version and withdraw the rank-encoded sequence. Confirm the producer-by-producer dense sequence allocation and locked tenant source before adopting P10 producers. Batch 1 uses a harness producer and requires neither the WAT migration nor restriction implementation. D0 requires its own written decisions. |
+| P11 | Draft [#15](https://github.com/paxalpha/alphakolect_web/pull/15) branch at `bd952035f2bd9386f61c1573c58926483ce33942`. Plan last changed at `b7cd0c0380c7fb20c1666675fe7f363bd2e84e7f`; Slice A gate record at the branch tip. | Scheduler-only `loans.verify_balances` and maturity integration are later dependencies. P11 categories 20 and 21 remain catalogue comparison inputs. Slice A remains blocked. |
+
+**Lock-order evidence.** [PR #24](https://github.com/paxalpha/alphakolect_web/pull/24) merged the P-25 catalogue-read fix into the candidate main. Its analysis and classification blobs are `f7b916f2f2e289cb97b22eece0cedcccb602de69` and `41304c583003262e9eadf41e62bb7fda1dc64ac2`. Main's executable map reaches category 18. [P14's pinned evidence](https://github.com/paxalpha/alphakolect_web/blob/6225a7dc6ad10b2c97af049995637f5c74483c09/docs/validation/P25_LOCK_CATALOGUE_EVIDENCE.md) records a disposable tree `8161241392c7ba9ba8c03990ba9a18261e9ba8a7` with WAT, settlement and platform grants, 205 classified functions and zero guard findings. It does not cover P10 categories 19 and 23, P11 categories 20 and 21, or P12 categories 26 and 27. P-25 stays open at 53/50 qualifying attempts. Independent closure review and an approved combined catalogue are outstanding.
+
+**Step 0 remains pending.** Review the category 26 relay-state modes and category 27 outbox acquisitions, including the sequence, dedupe and event row and index waits. Check that writers take category 27 last, relay paths acquire 26 before 27 where both are involved, and that bounded purge does not introduce an opposing order. Record the accepted lock map and guard inputs at the exact main, P9, P10 and P11 revisions selected above. Record executable findings separately from planned footprints for functions absent from those trees. Capture the exact combined tree and schema coverage, including how future `jobs` functions will be brought into the executable guard. Review the evidence and record the required P-25 disposition before treating Step 0 as passed.
+
+**Independent review request.** At this reconciliation head, rule on the candidate base and each comparison pin, the category 26/27 map and evidence gaps, and §12.1's J-01, J-02, J-07, J-13 and J-14 scope. Confirm tenant-bound dedupe and canonical payload equality, resolve J-02's stale-epoch contract, and reconcile future J-02/J-07 runtime grants with owner-only invocation in this slice. Verify that J-13 is outbox-only and J-14 preserves the dedupe TTL and hold safeguards. Record acceptance, required changes, or blockers against the exact reviewed SHA. Technical acceptance and project-lead authorization are separate gates. Paystack remains paused, live payments stay off, and draft PRs remain unmerged.
 
 ## 13. Closure and release
 
@@ -1449,6 +1466,8 @@ Exact-once delivery to a person is not achievable without the provider's help. T
 The owner decides S11b; **nothing is inferred** (standing rule). P10 prepares that owner form with the narrow option, the suspension notice only, as the default until it is answered.
 
 ### 22.2 Pins (register §5, CF-13, X-20 and the pin register), by path and last-change commit
+
+**Historical snapshot.** See [§12.1.1](#1211-batch-1-review-baseline-and-dependency-evidence) for the current Batch 1 comparison base, dependency pins and lock-order evidence.
 
 **The register is `docs/architecture/CROSS_PHASE_PIN_REGISTER.md`** (P9 `598c93b`; last change `274db8959f9d820aaf04b6ea4861220ed2d7d614`, generated by the parent from `git log -1 --format=%H -- <path>` on each branch). This plan cites it and records here only what P12 relies on, **re-read from `git log` at the heads below**, not copied. Heads read on 4 December 2026: P9 `598c93b`, P10 `a750de6`, P11 `21034bd`, P15 `2375fe1`. Only the parts named in each row were read. **P12's own tree is `main` at `031e4db` plus this lane's documents**; each row says whether the path is **present or absent in this branch**. Nothing is rebased and no branch structure changes. P12 re-pins to these heads on the parent's instruction of 4 December; **whether the reviewer has seen them is not known to this lane.**
 

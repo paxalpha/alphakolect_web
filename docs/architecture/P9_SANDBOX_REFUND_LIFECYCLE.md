@@ -171,6 +171,21 @@ reserved and no accounting effect. The replay rehearsal sent zero refund POSTs.
 Both temporary endpoints were removed. The recorded event payload confirmed that
 the caller reference can be in `reference` even when `refund_reference` is null.
 
+### Same-reference completion for refund 19700088
+
+Paystack returned one matching test refund for
+`ak-refund-01a28a80-ebf2-7510-a085-24f082d058b9`. Both the reference lookup
+and refund ID lookup agreed on `processed` and
+`refunded_at=2026-12-18T19:15:07.000Z`. Both omitted `updatedAt`.
+
+The GET-only rehearsal reconstructed the original checkout
+`01a28702-93e1-792e-abd5-e6edc5ddb53d` and an exhausted refund in disposable
+PostgreSQL. An authorized operator requeued the lookup. The worker made exactly
+two Paystack requests, GET by the original reference and GET by refund ID.
+It stored ID `19700088` and the provider's processed timestamp. The refund
+became `processed` with accounting `pending`. The NGN 250 refund fully consumed
+the checkout's NGN 250 capacity. The rehearsal sent zero refund POSTs.
+
 ## Files in this increment
 
 - Database migration and schema

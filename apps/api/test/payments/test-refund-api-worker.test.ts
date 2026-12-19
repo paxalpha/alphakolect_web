@@ -436,11 +436,22 @@ const hostedKey = hosted ? (process.env.PAYSTACK_TEST_SECRET_KEY ?? '') : '';
 if (hosted && (!/^sk_test_[A-Za-z0-9]+$/.test(hostedKey) || process.env.PAYMENT_PROVIDER !== 'disabled'))
   throw new Error('Hosted refund recovery requires a test key and PAYMENT_PROVIDER=disabled');
 
-it.runIf(hosted)(
-  'requeues an existing refund and verifies it with read-only Paystack sandbox calls',
-  async () => {
-    const checkoutId = '01a2871a-4c79-701c-88fe-04bd1727321d';
-    const refundId = checkoutId;
+it.runIf(hosted).each([
+  {
+    checkoutId: '01a2871a-4c79-701c-88fe-04bd1727321d',
+    refundId: '01a2871a-4c79-701c-88fe-04bd1727321d',
+    providerId: '19688643',
+    refundedAt: '2026-12-18T03:15:07.000Z',
+  },
+  {
+    checkoutId: '01a28702-93e1-792e-abd5-e6edc5ddb53d',
+    refundId: '01a28a80-ebf2-7510-a085-24f082d058b9',
+    providerId: '19700088',
+    refundedAt: '2026-12-18T19:15:07.000Z',
+  },
+])(
+  'requeues Paystack refund $providerId with read-only sandbox calls',
+  async ({ checkoutId, refundId, providerId, refundedAt }) => {
     const reference = `ak-refund-${refundId}`;
     const b = await business();
     const admin = await platformAdmin();
@@ -454,9 +465,9 @@ it.runIf(hosted)(
       `INSERT INTO payments.test_checkout_refunds
        (id, merchant_id, intent_id, actor_identity_id, request_digest, amount_minor, currency,
         reason, status, accounting_status, version, created_at, lookup_attempts)
-     VALUES ($1, $2, $1, $3, $4, 25000, 'NGN', 'Reconstructed sandbox fixture',
+       VALUES ($1, $2, $5, $3, $4, 25000, 'NGN', 'Reconstructed sandbox fixture',
              'dispatching', 'none', 1, CURRENT_TIMESTAMP, 12)`,
-      [refundId, b.merchantId, b.owner.identityId, 'b'.repeat(64)],
+      [refundId, b.merchantId, b.owner.identityId, 'b'.repeat(64), checkoutId],
     );
     const sent: string[] = [];
     const sandbox = new PaystackProvider({
@@ -467,7 +478,7 @@ it.runIf(hosted)(
         const url = new URL(String(input));
         const allowed =
           (url.pathname === '/refund' && url.searchParams.get('reference') === reference) ||
-          url.pathname === '/refund/19688643';
+          url.pathname === `/refund/${providerId}`;
         expect([url.origin, init?.method, allowed]).toEqual(['https://api.paystack.co', 'GET', true]);
         sent.push(url.pathname);
         return fetch(input, { ...init, redirect: 'error' });
@@ -518,9 +529,17 @@ it.runIf(hosted)(
       [refundId],
     );
     expect(evidence.rows).toEqual([
-      { provider_refund_id: '19688643', provider_updated_at: expect.any(Date) },
+      { provider_refund_id: providerId, provider_updated_at: new Date(refundedAt) },
     ]);
-    expect(sent).toEqual(['/refund', '/refund/19688643']);
+    const capacity = await owner.query(
+      `SELECT (c.amount_minor - sum(r.amount_minor))::text AS remaining
+         FROM payments.test_checkout_intents c
+         JOIN payments.test_checkout_refunds r ON r.intent_id = c.id
+        WHERE c.id = $1 GROUP BY c.id`,
+      [checkoutId],
+    );
+    expect(capacity.rows).toEqual([{ remaining: '0' }]);
+    expect(sent).toEqual(['/refund', `/refund/${providerId}`]);
   },
   30000,
 );

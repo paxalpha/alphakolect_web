@@ -1,5 +1,40 @@
 # Cross-phase integration plan, P9 to P15
 
+## Current programme tracker and handover
+
+The project directs P10 and P12 to take priority while Paystack-specific work is
+on hold. The historical integration plan below still records the technical
+dependencies. This update changes the work order and preserves each lane's
+review, implementation, and release approvals.
+
+| Lane | Current position and next action |
+| --- | --- |
+| P9 | **Paystack-specific work on hold.** Preserve the internal payment architecture, adapter boundary, and sandbox checkout and refund evidence. Keep [draft #53 at `8f1eaf97`](https://github.com/paxalpha/alphakolect_web/pull/53) and [settlement draft #36](https://github.com/paxalpha/alphakolect_web/pull/36) available for later review. P9 remains open. |
+| P10 | **Priority, design review.** In [draft #52 at `0391569`](https://github.com/paxalpha/alphakolect_web/pull/52), collect attributable P10/P4/P5 technical dispositions for D0-01 through D0-07 against the exact reviewed head. Reconcile the contract and obtain a second independent review. D0-08 still requires explicit base approval and separate implementation authorization. |
+| P12 | **Priority, in parallel with P10.** Take the provider-independent outbox foundation in [draft #16 at `05935cff`](https://github.com/paxalpha/alphakolect_web/pull/16) to independent review. The lane requires separate project-lead authorization before coding, a reviewed category 26/27 map, and resolution or authorized risk disposition of P-25 before relying on the guard. |
+| P11 | **Slice A blocked.** Keep [draft #15](https://github.com/paxalpha/alphakolect_web/pull/15) in planning. Resume when its entry gates are satisfied, including the approved P10 enforcement dependency and the exact resulting base. Reconcile applicable P12 job dependencies before enabling loan and investment schedules. |
+| P13 | Continue payments-disabled frontend integration and verification wherever the API contract is stable. Use [draft #43](https://github.com/paxalpha/alphakolect_web/pull/43) as the integration evidence baseline. Keep provider-dependent journeys gated. |
+| P14 | Continue legacy parity, business-rule traceability, and the P-25 closure package in [draft #18](https://github.com/paxalpha/alphakolect_web/pull/18). P-25 remains open at 53/50 qualifying attempts. WP-5/WP-6 remain blocked. |
+| P15 | Continue review of backup, restore, rollback, monitoring and runtime-role controls in [draft #19](https://github.com/paxalpha/alphakolect_web/pull/19). Deployment and cutover require separate approval. |
+
+For P12's first review, verify the transactional enqueue boundary, same-key
+replay, rejection of a changed payload under the same key, and producer rollback
+on enqueue failure. Keep this slice review free of provider adapters, runtime
+grants, financial schedules, and identity collection. Later P12 provider or
+identity decisions retain their own gates. P0–P8 remain subject to any outstanding
+integration and acceptance checks.
+
+Pause Paystack DNS, ingress setup, endpoint registration, replay, DVA and other
+provider operations. Retain the approved R8 hostname and port in #53. Resume
+only when provider integration is needed and the scope is authorized, starting
+from the recorded DNS target, deployment, public TLS and signed-forwarding gaps.
+Accounting posting awaits approval, and live DVA activation awaits confirmation
+of multi-business eligibility. Keep both Paystack test fields blank and live
+payments off. Keep all phase PRs draft and unmerged. Production remains NO-GO
+until the applicable release gates pass.
+
+## Historical integration proposal
+
 **Status:** proposal by the parent for the reviewer, 30 November 2026. **Nothing here is authorized**: no migration, merge, deployment, provider operation or branch restructure. It answers the reviewer's request for one explicit sequence before cross-dependent code starts. The branch bases stay as they are (P10 and P15 on `feat/p9-paystack` at `7a80448`; P11 to P14 on `main` at `031e4db`); this plan says what each lane may rely on and when.
 
 ## 1. Dependencies that must exist before a caller is built

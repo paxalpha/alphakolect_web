@@ -238,6 +238,7 @@ export const AUDIT_CATALOG = [
   sensitiveRead('platform.wallets_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.unmatched_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.findings_read', { limit: { type: 'integer' }, continued: flag }),
+  sensitiveRead('platform.test_refunds_read', { limit: { type: 'integer' }, continued: flag }),
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.merchant_list_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.merchant_members_read', { limit: { type: 'integer' }, continued: flag }),

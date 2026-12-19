@@ -1271,6 +1271,7 @@ model TestRefundNotification {
   scheduled Boolean
   receivedAt DateTime @map("received_at") @db.Timestamptz(6)
 
+  @@index([checkoutReference, refundReference, id], map: "test_refund_notifications_reference_idx")
   @@map("test_refund_notifications")
   @@schema("payments")
 }
@@ -1287,6 +1288,7 @@ model TestRefundRequeue {
   actor Identity @relation(fields: [actorIdentityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([refundId, actorIdentityId, requestDigest], map: "test_refund_requeues_request_key")
+  @@index([refundId, id], map: "test_refund_requeues_refund_page_idx")
   @@map("test_refund_requeues")
   @@schema("payments")
 }

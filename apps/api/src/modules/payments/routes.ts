@@ -55,7 +55,26 @@ export function testRefundRecoveryHandlers(service?: TestRefundRecovery) {
         );
       }
     : unavailable;
-  return { receiveTestRefundWebhook, requeueTestRefund };
+  const investigate = (detail: boolean): RequestHandler =>
+    service
+      ? async (req, res) => {
+          res.set('Cache-Control', 'no-store');
+          res.json(
+            await service.investigate(
+              req.auth!.sessionId,
+              detail ? String(req.params.refundId) : null,
+              req.query as unknown as TestRefundPageQuery,
+              String(req.id),
+            ),
+          );
+        }
+      : unavailable;
+  return {
+    receiveTestRefundWebhook,
+    requeueTestRefund,
+    listPlatformTestRefunds: investigate(false),
+    getPlatformTestRefund: investigate(true),
+  };
 }
 
 export function testCheckoutHandler(service?: TestCheckoutService): RequestHandler {

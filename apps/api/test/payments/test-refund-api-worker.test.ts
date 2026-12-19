@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { TestRefund } from '@alphakolect/contracts';
+import { PlatformTestRefundDetail, PlatformTestRefundPage, TestRefund } from '@alphakolect/contracts';
 import { connectionUrl, createTestDatabase, dropTestDatabase, migrateDeploy } from '@alphakolect/db/testing';
 import { afterAll, expect, it } from 'vitest';
 import request from 'supertest';
@@ -648,7 +648,75 @@ it('durably deduplicates signed refund hints and audits idempotent operator requ
     status: 'processed',
     accountingStatus: 'pending',
   });
+  const investigation = `/v1/platform/payments/test-refunds/${refund.id}`;
+  const detail = await call(admin.token, 'get', `${investigation}?limit=50`);
+  expect(detail.status, JSON.stringify(detail.body)).toBe(200);
+  const { refund: inspected, events } = PlatformTestRefundDetail.parse(detail.body);
+  expect(inspected).toMatchObject({
+    id: refund.id,
+    merchantId: b.merchantId,
+    providerRefundId: '701',
+    accountingStatus: 'pending',
+    lookupAttempts: 1,
+    lastLookupResult: 'recorded',
+  });
+  expect(events.filter((event) => event.kind === 'requeue')).toHaveLength(1);
+  expect(
+    events.filter((event) => event.kind === 'notification' && event.eventType === 'refund.pending'),
+  ).toHaveLength(2);
+  expect(
+    events.filter((event) => event.kind === 'notification' && event.eventType === 'refund.processed'),
+  ).toHaveLength(1);
+  expect(events).toContainEqual(expect.objectContaining({ kind: 'state', status: 'processed' }));
+  expect(JSON.stringify(detail.body)).not.toContain('never-retain');
+  const firstPage = PlatformTestRefundDetail.parse(
+    (await call(admin.token, 'get', `${investigation}?limit=1`)).body,
+  );
+  const nextPage = PlatformTestRefundDetail.parse(
+    (await call(admin.token, 'get', `${investigation}?limit=1&before=${firstPage.nextBefore}`)).body,
+  );
+  expect(firstPage.events[0]?.id).not.toBe(nextPage.events[0]?.id);
   expect(posts).toBe(1);
+});
+
+it('limits refund investigation to platform payments readers in HTTP and PostgreSQL', async () => {
+  const first = await fixture();
+  const second = await fixture();
+  answer = async (_input, init) => json(init?.method === 'POST' ? {} : []);
+  const refunds = [
+    TestRefund.parse((await first.submit()).body),
+    TestRefund.parse((await second.submit()).body),
+  ];
+  answer = async () => {
+    throw new Error('An investigation must not contact Paystack');
+  };
+  const admin = await platformAdmin();
+  const path = '/v1/platform/payments/test-refunds';
+  const support = await platformAdmin('support');
+  expect((await call(support.token, 'get', path)).status).toBe(403);
+  const page = PlatformTestRefundPage.parse((await call(admin.token, 'get', `${path}?limit=50`)).body);
+  expect(page.items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: refunds[0]!.id, merchantId: first.b.merchantId }),
+      expect.objectContaining({ id: refunds[1]!.id, merchantId: second.b.merchantId }),
+    ]),
+  );
+  const denied = await db.transaction((tx) =>
+    tx.query('SELECT outcome, payload FROM payments.platform_read_test_refunds($1, $2, NULL, 20, NULL)', [
+      first.b.owner.sessionId,
+      refunds[1]!.id,
+    ]),
+  );
+  expect(denied).toEqual([{ outcome: 'forbidden', payload: null }]);
+  const audit = await owner.query(
+    "SELECT actor_identity_id FROM audit.audit_events WHERE action = 'platform.test_refunds_read' AND actor_identity_id = $1",
+    [admin.identityId],
+  );
+  expect(audit.rows).toEqual([{ actor_identity_id: admin.identityId }]);
+  expect((await call(first.b.owner.token, 'get', path)).status).toBeGreaterThanOrEqual(400);
+  expect((await call(admin.token, 'get', `${path}/01a28a80-ebf2-7510-a085-24f082d058bc`)).status).toBe(404);
+  const disabledAdmin = await disabledFixtures.platformAdmin();
+  expect((await disabledFixtures.call(disabledAdmin.token, 'get', path)).status).toBe(503);
 });
 
 async function fixture() {

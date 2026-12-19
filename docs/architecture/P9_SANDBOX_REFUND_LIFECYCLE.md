@@ -186,6 +186,24 @@ It stored ID `19700088` and the provider's processed timestamp. The refund
 became `processed` with accounting `pending`. The NGN 250 refund fully consumed
 the checkout's NGN 250 capacity. The rehearsal sent zero refund POSTs.
 
+## Platform investigation
+
+`GET /v1/platform/payments/test-refunds` lists refunds across merchants in
+descending ID order. The detail route adds the original checkout amount
+and status, the accepted provider ID and timestamp, and the latest lookup
+outcome, attempt count and due time. Its cursor pages through state changes,
+matching signed notification receipts and audited requeues.
+
+The database enforces `platform.payments.read` under the platform membership
+lock and commits a sensitive-read audit record before returning results.
+Platform requeue still requires `platform.payments.resolve`. Neither reader
+contacts Paystack or exposes raw webhook bodies, signatures, session values or
+idempotency keys. A notification row represents a unique body digest and
+reports whether that body advanced lookup scheduling. Repeated deliveries of
+one digest remain one receipt. Notifications lacking a refund reference cannot
+be attributed to an individual refund. Inbox retention and alert ownership
+remain separate operational decisions.
+
 ## Files in this increment
 
 - Database migration and schema

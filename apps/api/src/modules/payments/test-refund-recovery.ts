@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { TestRefundPageQuery } from '@alphakolect/contracts';
 import { z } from 'zod';
 import type { Db } from '../../platform/db.js';
 import { AppError } from '../../platform/errors.js';
@@ -87,6 +88,30 @@ export class TestRefundRecovery {
         );
       default:
         throw new Error('Unexpected refund requeue outcome');
+    }
+  }
+
+  async investigate(
+    sessionId: string,
+    refundId: string | null,
+    page: TestRefundPageQuery,
+    requestId: string,
+  ) {
+    const [row] = await this.db.transaction((tx) =>
+      tx.query<{ outcome: string; payload: unknown }>(
+        'SELECT * FROM payments.platform_read_test_refunds($1, $2, $3, $4, $5)',
+        [sessionId, refundId, page.before ?? null, page.limit, requestId],
+      ),
+    );
+    switch (row?.outcome) {
+      case 'ok':
+        return row.payload;
+      case 'forbidden':
+        throw new AppError(403, 'FORBIDDEN', 'The session cannot inspect refunds');
+      case 'not_found':
+        throw new AppError(404, 'NOT_FOUND', 'Sandbox refund not found');
+      default:
+        throw new Error('Unexpected sandbox refund investigation outcome');
     }
   }
 }

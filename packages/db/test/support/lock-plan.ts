@@ -497,6 +497,11 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['payments.test_checkout_refunds', 'payments.test_checkout_refund_events'],
   },
   'payments.read_test_checkout_refunds': { class: 'reader' },
+  'payments.platform_read_test_refunds': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
   'payments.store_test_refund_notification': {
     class: 'operation',
     planned: ['18:NKU', '+18'],
@@ -1025,6 +1030,8 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
     'a platform read, cross-tenant by design: platform.payments.read under the reader’s lock, and recorded (P9)',
   'payments.platform_list_findings':
     'a platform read, cross-tenant by design: platform.payments.read under the reader’s lock, and recorded (P9)',
+  'payments.platform_read_test_refunds':
+    'a platform read, cross-tenant by design: platform.payments.read under the reader’s lock, and recorded (P9)',
   'payments.reconcile_wallets':
     'the worker’s reconciliation (TA-11, P9): every active wallet with its books balance, cross-tenant by design; it takes no session and returns no personal detail',
 };
@@ -1076,6 +1083,7 @@ export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.wallets_read/success': 'payments.platform_list_wallets',
   'platform.unmatched_read/success': 'payments.platform_list_unmatched',
   'platform.findings_read/success': 'payments.platform_list_findings',
+  'platform.test_refunds_read/success': 'payments.platform_read_test_refunds',
 };
 
 /**

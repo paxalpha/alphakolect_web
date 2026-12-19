@@ -470,6 +470,80 @@ export const createPlatformWallet = defineEndpoint({
   },
 });
 
+const PlatformRefundTime = z.iso.datetime({ offset: true });
+const PlatformTestRefund = TestRefund.extend({
+  merchantId: Id,
+  actorIdentityId: Id,
+  captureAmount: Money,
+  captureStatus: TestCheckoutIntent.shape.status,
+  createdAt: PlatformRefundTime,
+  providerRefundId: z.string().nullable(),
+  providerUpdatedAt: PlatformRefundTime.nullable(),
+  lookupAttempts: z.number().int().min(0).max(12),
+  lastLookupResult: z.string().nullable(),
+  nextLookupAt: PlatformRefundTime.nullable(),
+});
+const refundEvent = z.object({ id: Id, at: PlatformRefundTime });
+const PlatformRefundEvent = z.discriminatedUnion('kind', [
+  refundEvent.extend({
+    kind: z.literal('state'),
+    status: TestRefund.shape.status,
+    version: z.number().int(),
+    providerUpdatedAt: PlatformRefundTime.nullable(),
+    actorIdentityId: Id.nullable(),
+  }),
+  refundEvent.extend({
+    kind: z.literal('notification'),
+    eventType: z.string(),
+    digest: z.string().regex(/^[a-f0-9]{64}$/),
+    scheduledLookup: z.boolean(),
+  }),
+  refundEvent.extend({ kind: z.literal('requeue'), actorIdentityId: Id, note: z.string() }),
+]);
+export const PlatformTestRefundPage = z.object({
+  items: z.array(PlatformTestRefund),
+  nextBefore: Id.nullable(),
+});
+export const PlatformTestRefundDetail = z.object({
+  refund: PlatformTestRefund,
+  events: z.array(PlatformRefundEvent),
+  nextBefore: Id.nullable(),
+});
+const platformRefundRead = {
+  authorization: platformPermission('platform.payments.read'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  method: 'get',
+} as const;
+const platformRefundReadErrors = {
+  400: error('VALIDATION_ERROR'),
+  ...forbidden('platform.payments.read'),
+  503: paymentsUnavailable,
+};
+export const listPlatformTestRefunds = defineEndpoint({
+  ...platformRefundRead,
+  id: 'listPlatformTestRefunds',
+  path: '/v1/platform/payments/test-refunds',
+  summary: 'List stored sandbox refunds across businesses for investigation',
+  request: { query: TestRefundPageQuery },
+  responses: {
+    ...platformRefundReadErrors,
+    200: { description: 'One page', schema: PlatformTestRefundPage },
+  },
+});
+export const getPlatformTestRefund = defineEndpoint({
+  ...platformRefundRead,
+  id: 'getPlatformTestRefund',
+  path: '/v1/platform/payments/test-refunds/{refundId}',
+  summary: 'Inspect a sandbox refund and one page of its investigation timeline',
+  request: { params: z.object({ refundId: Id }), query: TestRefundPageQuery },
+  responses: {
+    ...platformRefundReadErrors,
+    404: error('NOT_FOUND'),
+    200: { description: 'Refund and timeline page', schema: PlatformTestRefundDetail },
+  },
+});
+
 export const requeueTestRefund = defineEndpoint({
   id: 'requeueTestRefund',
   method: 'post',

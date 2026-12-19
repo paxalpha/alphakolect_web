@@ -133,25 +133,31 @@ reference of an unrefunded NGN 250 synthetic test capture. The case checks the
 environment, the synthetic customer prefix and the existing refund list before
 it registers an endpoint.
 
-The rehearsal defaults to `cloudflared`. Set `PAYSTACK_REFUND_TUNNEL` to a
-Cloudflare Tunnel executable path or to `ssh` for localhost.run. For SSH,
-verify the ED25519 fingerprint against the
-[localhost.run security documentation](https://localhost.run/docs/security)
-and put that host key in `alphakolect-lhr-known-hosts` in the system temporary
-directory.
-
-The temporary HTTPS endpoint exposes only the signed test-refund POST route.
-Cloudflare Tunnel also checks Paystack's published source addresses. The SSH
-tunnel uses signature verification for sender authentication.
+Set `PAYSTACK_REFUND_RECEIVER_ORIGIN` to the approved project-controlled HTTPS
+origin and `PAYSTACK_REFUND_RECEIVER_PORT` to the loopback port reserved for the
+rehearsal proxy. The approved receiver must forward only
+`POST /v1/webhooks/paystack/test-refunds` through project-controlled transport
+to that port. It must preserve the body bytes and signature headers, replace
+any incoming `X-Paystack-Source-IP` with the verified connecting address, and
+keep payloads and signatures out of logs. Other paths must return an empty 404.
+The local proxy enforces Paystack's source allowlist and the application
+verifies the signature. The test starts no public tunnel.
 Once Paystack confirms a signed ping, the case submits one refund through the
 authenticated merchant API. It checks the genuine refund event and its Paystack
 resend against the same checkout, verifies the inbox deduplicates that delivery,
 and checks that operator requeue and client retry make no second refund POST.
-The case deletes its endpoint and stops the tunnel on exit. If execution stops
+The case deletes its test registration and closes its local listeners on exit. If execution stops
 after a submission, use the printed refund reference for read-only recovery.
 Set `PAYSTACK_REFUND_WEBHOOK_REPLAY` to the recorded test event ID to attempt
 provider delivery again using the same refund. This mode refuses every refund
 POST and exercises operator requeue even if Paystack cannot replay the event.
+For the combined R8 rehearsal, use checkout
+`01a28702-93e1-792e-abd5-e6edc5ddb53d` and event
+`6b2581430eb4b3fe765fa755`. It requires two signed acknowledgements for the
+same digest, one inbox entry, two refund GETs after operator requeue, and
+stored processed evidence for refund `19700088` at
+`2026-12-18T19:15:07.000Z` with accounting pending and no journal effect.
+The combined run is pending receiver approval and configuration.
 
 On 18 December 2026 Paystack created temporary test endpoint `WHK_c2c0ed38` and
 the isolated API returned HTTP 200 to its signed ping. One refund POST reserved

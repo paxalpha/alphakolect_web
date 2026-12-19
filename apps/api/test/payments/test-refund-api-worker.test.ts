@@ -1,8 +1,5 @@
-import { spawn } from 'node:child_process';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PlatformTestRefundDetail, PlatformTestRefundPage, TestRefund } from '@alphakolect/contracts';
 import { connectionUrl, createTestDatabase, dropTestDatabase, migrateDeploy } from '@alphakolect/db/testing';
@@ -69,10 +66,10 @@ const genuineApp = genuineProvider
   : null;
 const genuineFixtures = genuineApp ? tenancyFixtures(genuineApp.app, genuineApp.auth, ownerUrl) : null;
 
-async function listenOnLoopback(server: Server): Promise<string> {
+async function listenOnLoopback(server: Server, port = 0): Promise<string> {
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
+    server.listen(port, '127.0.0.1', resolve);
   });
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Expected a loopback port');
@@ -87,6 +84,23 @@ it.runIf(genuineWebhookRun)(
       throw new Error('Choose a synthetic checkout UUIDv7 for this test');
     const refundAmount = '25000';
     const webhookPath = '/v1/webhooks/paystack/test-refunds';
+    const receiverOrigin = process.env.PAYSTACK_REFUND_RECEIVER_ORIGIN;
+    if (!receiverOrigin)
+      throw new Error('Set PAYSTACK_REFUND_RECEIVER_ORIGIN to the approved HTTPS receiver');
+    const receiver = new URL(receiverOrigin);
+    const proxyPort = Number(process.env.PAYSTACK_REFUND_RECEIVER_PORT);
+    if (
+      receiver.protocol !== 'https:' ||
+      receiver.username ||
+      receiver.password ||
+      receiver.pathname !== '/' ||
+      receiver.search ||
+      receiver.hash ||
+      !Number.isInteger(proxyPort) ||
+      proxyPort < 1024 ||
+      proxyPort > 65535
+    )
+      throw new Error('Configure the approved HTTPS receiver origin and its loopback proxy port');
     const replayId = process.env.PAYSTACK_REFUND_WEBHOOK_REPLAY;
     if (replayId && !/^[\da-f]{24}$/.test(replayId)) throw new Error('Choose a Paystack test event ID');
     type Delivery = {
@@ -136,6 +150,7 @@ it.runIf(genuineWebhookRun)(
     });
     expect(capture.customer?.email).toMatch(/^ak-checkout-/);
     expect(Number.isSafeInteger(capture.id)).toBe(true);
+    if (replayId === '6b2581430eb4b3fe765fa755') expect(capture.status).toBe('reversed');
     const priorEvent = replayId
       ? ((await providerApi(`/integration/webhooks/events/${replayId}`)) as EventDetail)
       : undefined;
@@ -161,7 +176,7 @@ it.runIf(genuineWebhookRun)(
       [checkoutId, b.merchantId, b.owner.identityId, 'c'.repeat(64)],
     );
     let posts = 0;
-    let lookups = 0;
+    const lookupPaths: string[] = [];
     genuineRefundFetch = async (input, init) => {
       const url = new URL(String(input));
       expect(url.origin).toBe('https://api.paystack.co');
@@ -175,7 +190,7 @@ it.runIf(genuineWebhookRun)(
       } else {
         expect(init?.method).toBe('GET');
         expect(url.pathname).toMatch(/^\/refund(?:\/\d+)?$/);
-        lookups++;
+        lookupPaths.push(url.pathname + url.search);
       }
       return fetch(input, { ...init, redirect: 'error' });
     };
@@ -193,11 +208,11 @@ it.runIf(genuineWebhookRun)(
       });
     });
     const upstream = await listenOnLoopback(server);
-    const sshTunnel = process.env.PAYSTACK_REFUND_TUNNEL === 'ssh';
     const proxy = createWebhookProxy({
       upstream,
       path: webhookPath,
-      ...(sshTunnel ? {} : { allowedSources: PAYSTACK_SOURCES }),
+      allowedSources: PAYSTACK_SOURCES,
+      sourceHeader: 'x-paystack-source-ip',
     });
     const gatewayStatuses = new Set<number>();
     proxy.on('request', (req, res) => {
@@ -205,7 +220,6 @@ it.runIf(genuineWebhookRun)(
         res.once('finish', () => gatewayStatuses.add(res.statusCode));
       }
     });
-    let tunnel: ReturnType<typeof spawn> | undefined;
     let endpoint: string | undefined;
     let registrationAttempted = false;
     let publicProbe = 'no response';
@@ -221,60 +235,8 @@ it.runIf(genuineWebhookRun)(
       throw new Error('Timed out waiting for the sandbox rehearsal');
     }
     try {
-      const local = await listenOnLoopback(proxy);
-      const binary = process.env.PAYSTACK_REFUND_TUNNEL ?? 'cloudflared';
-      const args = sshTunnel
-        ? [
-            '-o',
-            'BatchMode=yes',
-            '-o',
-            'StrictHostKeyChecking=yes',
-            '-o',
-            `UserKnownHostsFile=${join(tmpdir(), 'alphakolect-lhr-known-hosts')}`,
-            '-o',
-            'HostKeyAlgorithms=ssh-ed25519',
-            '-o',
-            'IdentityFile=none',
-            '-o',
-            'IdentityAgent=none',
-            '-o',
-            'ExitOnForwardFailure=yes',
-            '-T',
-            '-R',
-            `80:${new URL(local).host}`,
-            'nokey@localhost.run',
-            '--',
-            '--output',
-            'json',
-          ]
-        : ['tunnel', '--url', local, '--no-autoupdate', '--protocol', 'http2'];
-      tunnel = spawn(binary, args, { windowsHide: true });
-      const publicUrl = await new Promise<string>((resolve, reject) => {
-        const timeout = setTimeout(
-          () => reject(new Error('Webhook-only tunnel did not announce a URL')),
-          30000,
-        );
-        const fail = (error: Error) => {
-          clearTimeout(timeout);
-          reject(error);
-        };
-        tunnel!.once('error', fail);
-        tunnel!.once('exit', () => fail(new Error('Webhook-only tunnel exited')));
-        let output = '';
-        const readAnnouncement = (chunk: Buffer) => {
-          output = (output + chunk.toString()).slice(-16384);
-          const pattern = sshTunnel
-            ? /(https:\/\/[a-z0-9-]+\.(?:app\.)?lhr\.life)/
-            : /\|\s+(https:\/\/[a-z0-9-]+\.trycloudflare\.com)\s+\|/;
-          const match = pattern.exec(output);
-          if (match) {
-            clearTimeout(timeout);
-            resolve(match[1]!);
-          }
-        };
-        tunnel!.stderr?.on('data', readAnnouncement);
-        tunnel!.stdout?.on('data', readAnnouncement);
-      });
+      await listenOnLoopback(proxy, proxyPort);
+      const publicUrl = receiver.origin;
       await poll(async () => {
         const res = await fetch(publicUrl + '/health', {
           redirect: 'error',
@@ -283,7 +245,7 @@ it.runIf(genuineWebhookRun)(
         publicProbe = res ? String(res.status) : 'connection failed';
         return res?.status === 404 && (await res.text()) === '' ? true : undefined;
       }, 30000).catch(() => {
-        throw new Error(`Webhook-only tunnel did not reach the local proxy (${publicProbe})`);
+        throw new Error(`Approved receiver did not reach the local proxy (${publicProbe})`);
       });
       registrationAttempted = true;
       const created = (await providerApi(endpointPath, 'POST', {
@@ -390,18 +352,41 @@ it.runIf(genuineWebhookRun)(
         })
         .set('Idempotency-Key', randomUUID());
       expect(requeue.status).toBe(200);
-      const lookupsBeforeRequeue = lookups;
+      const lookupsBeforeRequeue = lookupPaths.length;
       await new TestRefundWorker(workerDb, genuineProvider!).runOnce();
       const result = await owner.query(
-        'SELECT lookup_attempts, lookup_result, status, accounting_status FROM payments.test_checkout_refunds WHERE id = $1',
+        'SELECT lookup_attempts, lookup_result, status, accounting_status, provider_refund_id, provider_updated_at FROM payments.test_checkout_refunds WHERE id = $1',
         [refundId],
       );
-      expect(lookups).toBeGreaterThan(lookupsBeforeRequeue);
+      expect(lookupPaths.length).toBeGreaterThan(lookupsBeforeRequeue);
       expect(result.rows[0]).toMatchObject({
         lookup_attempts: 1,
-        lookup_result: expect.stringMatching(/^(observed|unavailable)$/),
+        lookup_result: expect.stringMatching(/^(recorded|unchanged|unavailable)$/),
         accounting_status: result.rows[0]?.status === 'processed' ? 'pending' : 'none',
       });
+      if (existingRefundId && capture.status === 'reversed') {
+        const row = result.rows[0];
+        expect(row).toMatchObject({
+          lookup_result: 'recorded',
+          status: 'processed',
+          accounting_status: 'pending',
+          provider_refund_id: expect.stringMatching(/^[1-9]\d*$/),
+          provider_updated_at: expect.any(Date),
+        });
+        expect(lookupPaths.slice(lookupsBeforeRequeue)).toEqual([
+          '/refund?reference=ak-refund-' + existingRefundId,
+          '/refund/' + row.provider_refund_id,
+        ]);
+        if (replayId === '6b2581430eb4b3fe765fa755') {
+          expect(row.provider_refund_id).toBe('19700088');
+          expect(row.provider_updated_at).toEqual(new Date('2026-12-18T19:15:07.000Z'));
+        }
+        const journal = await owner.query(
+          'SELECT kind FROM payments.test_checkout_journal WHERE intent_id = $1',
+          [checkoutId],
+        );
+        expect(journal.rows).toEqual([]);
+      }
       if (!existingRefundId) expect((await submit()).status).toBe(200);
       expect(posts).toBe(existingRefundId ? 0 : 1);
       process.stdout.write(
@@ -422,7 +407,6 @@ it.runIf(genuineWebhookRun)(
           process.stdout.write(`Removed temporary test webhook endpoint ${endpoint}\n`);
         }
       } finally {
-        tunnel?.kill();
         proxy.close();
         server.close();
       }

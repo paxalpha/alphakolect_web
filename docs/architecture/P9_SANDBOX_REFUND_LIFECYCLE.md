@@ -166,20 +166,19 @@ The project owner approved **`127.0.0.1:14081`** for the webhook-only proxy
 on the isolated sandbox host with the rehearsal process and disposable PostgreSQL.
 Infrastructure still needs to confirm that the port is free on that host.
 
-**Proposed HTTPS origin for infrastructure approval**
-`https://r8-webhooks-sandbox.alphakolect.com`. This uses the project domain
-named in the [target architecture](TARGET_ARCHITECTURE.md) and reserves a
-distinct hostname for the temporary webhook receiver. Infrastructure must
-confirm domain control and authorize the DNS record, certificate, isolated host,
-and configuration owner before provisioning. Keep the nginx example's
-placeholder until that approval is recorded.
+The project owner approved **`https://r8-webhooks-sandbox.alphakolect.com`**
+as the R8 sandbox origin. Infrastructure still needs to confirm domain control,
+publish the DNS record, assign the isolated host and configuration owner, and
+provision the certificate and proxy. The nginx example retains its placeholder.
 
 | Check | Status |
 | --- | --- |
-| Sandbox hostname | Proposed, approval pending. Record the final HTTPS origin and configuration owner. |
+| Sandbox hostname | Approved by the project owner. Configuration owner and host assignment are pending. |
+| Public DNS | Blocked by `NXDOMAIN`. Google and Cloudflare public resolvers both returned no A record with DNS status 3. Publish the record and verify consistent public resolution. |
 | Deployment | Pending. Confirm that the dedicated vhost forwards only `POST /v1/webhooks/paystack/test-refunds` to `127.0.0.1:14081`. |
-| Public DNS and TLS | Pending. Verify external reachability and a valid certificate for the approved hostname. |
+| Public TLS | Unverified. The HTTPS probe stopped at DNS resolution before contacting a receiver. |
 | Signed forwarding | Pending. Verify raw-body and signature-header preservation end to end, trusted source handling, and rejection of unrelated paths and methods. |
+| Genuine replay | Pending. No temporary Paystack endpoint has been registered for this run. |
 
 The candidate passed `nginx -t` and local TLS with a disposable certificate in
 an isolated nginx 1.31.2 container. The probes returned empty 404s for health,
@@ -187,8 +186,8 @@ GET on the webhook path, and query-string and encoded path variants. POST from
 an unlisted source returned 403. Public TLS and signed forwarding still need
 verification on the approved sandbox host.
 
-After approval, capture the following preflight evidence before registering a
-Paystack test endpoint.
+After provisioning, capture the following preflight evidence before registering
+a Paystack test endpoint.
 
 1. **Public DNS and TLS.** Resolve the approved hostname from an external
    client and confirm it reaches the isolated sandbox ingress. Connect by

@@ -166,9 +166,17 @@ The project owner approved **`127.0.0.1:14081`** for the webhook-only proxy
 on the isolated sandbox host with the rehearsal process and disposable PostgreSQL.
 Infrastructure still needs to confirm that the port is free on that host.
 
+**Proposed HTTPS origin for infrastructure approval**
+`https://r8-webhooks-sandbox.alphakolect.com`. This uses the project domain
+named in the [target architecture](TARGET_ARCHITECTURE.md) and reserves a
+distinct hostname for the temporary webhook receiver. Infrastructure must
+confirm domain control and authorize the DNS record, certificate, isolated host,
+and configuration owner before provisioning. Keep the nginx example's
+placeholder until that approval is recorded.
+
 | Check | Status |
 | --- | --- |
-| Sandbox hostname | Pending. Record the exact approved project-controlled HTTPS origin and the configuration owner. The vhost still contains a placeholder. |
+| Sandbox hostname | Proposed, approval pending. Record the final HTTPS origin and configuration owner. |
 | Deployment | Pending. Confirm that the dedicated vhost forwards only `POST /v1/webhooks/paystack/test-refunds` to `127.0.0.1:14081`. |
 | Public DNS and TLS | Pending. Verify external reachability and a valid certificate for the approved hostname. |
 | Signed forwarding | Pending. Verify raw-body and signature-header preservation end to end, trusted source handling, and rejection of unrelated paths and methods. |
@@ -179,13 +187,29 @@ GET on the webhook path, and query-string and encoded path variants. POST from
 an unlisted source returned 403. Public TLS and signed forwarding still need
 verification on the approved sandbox host.
 
-After approval, validate the rendered config with `nginx -t`. Verify public TLS
-and HTTP 404 for `GET /health`, other paths, non-POST methods and variants of the
-webhook URL with a query string. Confirm a POST from an unlisted source gets
-403. On the isolated host, use a signed synthetic fixture to verify unchanged
-body bytes, both signature headers, refusal of altered signatures and the
-replacement of any caller-supplied source header. Confirm access logging is off
-and effective proxy and application logs exclude payloads and signatures.
+After approval, capture the following preflight evidence before registering a
+Paystack test endpoint.
+
+1. **Public DNS and TLS.** Resolve the approved hostname from an external
+   client and confirm it reaches the isolated sandbox ingress. Connect by
+   hostname with certificate verification enabled. Check the certificate name,
+   chain, and expiry. Confirm `GET /health` returns an empty 404 over HTTPS.
+2. **Route and source restrictions.** Confirm that `127.0.0.1:14081` is
+   available, run `nginx -t` against the rendered config, and verify the
+   matching POST is the only route forwarded to that port. Wrong methods,
+   unrelated paths, and query variants must return 404. A matching POST from an
+   unlisted peer must return 403, including with a caller-supplied
+   `X-Paystack-Source-IP`. Confirm the effective config derives the forwarded
+   source from the verified TLS peer.
+3. **Signed forwarding.** In a disposable preflight copy of the vhost, allow
+   only the controlled fixture sender. Send synthetic requests through TLS to
+   the webhook-only proxy and sandbox verifier. Compare the raw-body digest
+   before and after forwarding and verify both signature headers arrive
+   unchanged. A valid signed fixture must receive HTTP 200. A changed body or
+   invalid signature must be refused without creating an inbox record.
+   Confirm access logging is off and effective proxy and app logs exclude
+   bodies, signatures, and credentials. Discard the fixture copy and verify
+   the receiver's effective allowlist before any Paystack registration.
 
 After all pending checks pass, run the archived-event rehearsal with
 `PAYSTACK_REFUND_RECEIVER_ORIGIN` set to the approved origin and

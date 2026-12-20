@@ -730,7 +730,26 @@ Draft [#55 at `c6ac959a0b22411f6e8865846d781e72953a6772`](https://github.com/pax
 
 **R6 · Grants.** All five functions are owner-only in Batch 1. No PUBLIC or runtime EXECUTE, including app, worker, platform, core jobs, operator, read-only and an arbitrary role. Verify effective privileges directly and through role membership. J-02 platform access and J-07 platform/operator read access are per-function future proposals under P15 review. J-01, J-13 and J-14 retain owner paths. No automatic task scheduling or worker invocation is enabled by the migration.
 
-**Review disposition.** Request a second exact-head review of these corrections and the stated bounds. P-25 remains open. The reviewed guard mapping, executable Step 0 results, accepted dependency pins and exact base, and project-lead coding authorization are outstanding. P10/P4/P5 decisions remain required for the real producer and protected-execution integrations. Paystack remains paused, live payments remain off, and accounting posting remains blocked.
+**Review disposition.** Request a second exact-head review of these corrections and the stated bounds. P-25 remains open. The reviewed guard mapping, acceptance of the Step 0 rehearsal in §12.1.3, accepted dependency pins and exact base, and project-lead coding authorization are outstanding. P10/P4/P5 decisions remain required for the real producer and protected-execution integrations. Paystack remains paused, live payments remain off, and accounting posting remains blocked.
+
+### 12.1.3 Step 0 catalogue rehearsal for independent review
+
+The §12.1.1 inputs were checked against the proposed #55 map at `c6ac959a0b22411f6e8865846d781e72953a6772`. These are local Git **tree** IDs after test overlays. The branch heads remain the input pins. Each run used a fresh loopback PostgreSQL 16.15 database and Vitest 3.2.7. Counts cover migration SQL files and entries in the lock plan's CLASSES map.
+
+| Input | Tested tree | Migrations | Classes | Guard | Concurrent DDL |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Main with #55 | `d2990f5754d0784c5f0e7f45dc9b1fe46e2cf60b` | 60 | 198 | 42/42 | 2/2 |
+| P9 #53 | `a087d8050436a2f49727c29a07bf4786c3f962e7` | 69 | 210 | 42/42 | 2/2 |
+| P10 #14 | `82fad8e6453b518e9373de07ebb2d1a848cdfca9` | 58 | 193 | 42/42 | absent |
+| P10 #52 | `6942891a1914cffb6838ee783b45308c63b3b6b1` | 60 | 198 | 42/42 | 2/2 |
+| P11 #15 | `c66e0551e527177f261e9d593bf412e4853eaa5d` | 58 | 193 | 42/42 | absent |
+| Extended P14 candidate | `06473dad63d400e9994d52652319428dc68e84b0` | 72 | 217 | 42/42 | 2/2 |
+
+**Reproduction.** In separate disposable trees, apply the main-to-#55 diff under `packages/db/test` by three-way application, retaining each lane's classifications and existing controls. For #14 and #15 first substitute main's `test/support/lock-analysis.ts` to include #24's catalogue-read fix. Both lack the concurrent DDL suite and the two second-factor migrations added since their planning baseline. #52 and #55 with the map applied have identical database package contents.
+
+For the extended tree start at the local P14 candidate in §12.1.1 (tree `361dc3b349e1bec98f894262be1c28a1f8faac84`). Before adding #55, overlay only the main-to-#53 changes in `packages/db` under `prisma/migrations`, `test/lock-order-guard.test.ts`, `test/support/lock-analysis.ts` and `test/support/lock-plan.ts`. Retain both settlement and refund classifications and both merchant-scope exemptions at the two lock-plan conflicts, settlement first. Check the resulting lock-plan blob `2abf639471f43f0c3251a266f45ccdd464b39e2f` and migrations tree `65c38fb4b5088b94e42a46d5b068ffeaa648f95f`. From the DB package run Vitest on `test/lock-order-guard.test.ts` and, where present, `test/lock-analysis-concurrent-ddl.test.ts`.
+
+**Limits.** The guard scans identity, tenancy, audit, util, ledger, customers, savings, payments and jobs. Categories 26/27 are rollback-only probes. The combined rehearsal covers the existing WAT, settlement, platform grants and sandbox migration definitions without provider calls. It cannot prove missing billing, restriction, loan or outbox implementations. Require independent acceptance of the tree and map, verify real producer, FK, trigger, index and purge waits when available, and keep P-25 open. These runs add no qualifying CI attempts and grant no runtime access or implementation authority.
 
 ## 13. Closure and release
 

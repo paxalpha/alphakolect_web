@@ -74,7 +74,7 @@ it('P12 Step 0: recognises relay and outbox waits and flags unresolved enqueue p
   try {
     await owner.query(`
       CREATE TABLE jobs.relay_state (id integer PRIMARY KEY);
-      CREATE TABLE jobs.subject_sequences (id integer PRIMARY KEY);
+      CREATE TABLE jobs.subject_sequences (id integer PRIMARY KEY, last_sequence integer NOT NULL DEFAULT 0);
       CREATE TABLE jobs.dedupe_keys (id integer PRIMARY KEY);
       CREATE TABLE jobs.outbox_events (id integer PRIMARY KEY);
       CREATE FUNCTION jobs.probe_relay_first() RETURNS void LANGUAGE plpgsql AS $$
@@ -86,6 +86,22 @@ it('P12 Step 0: recognises relay and outbox waits and flags unresolved enqueue p
       BEGIN
         PERFORM 1 FROM jobs.outbox_events WHERE id = 1 FOR NO KEY UPDATE;
         PERFORM 1 FROM jobs.relay_state WHERE id = 1 FOR SHARE;
+      END $$;
+      CREATE FUNCTION jobs.probe_existing_sequence() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM jobs.subject_sequences WHERE id = 1 FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.dedupe_keys WHERE id = 1;
+        UPDATE jobs.subject_sequences SET last_sequence = 2 WHERE id = 1;
+        INSERT INTO jobs.dedupe_keys (id) VALUES (1);
+        INSERT INTO jobs.outbox_events (id) VALUES (1);
+      END $$;
+      CREATE FUNCTION jobs.probe_first_sequence() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM jobs.subject_sequences WHERE id = 1 FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.dedupe_keys WHERE id = 1;
+        INSERT INTO jobs.subject_sequences (id, last_sequence) VALUES (1, 1);
+        INSERT INTO jobs.dedupe_keys (id) VALUES (1);
+        INSERT INTO jobs.outbox_events (id) VALUES (1);
       END $$;
       CREATE FUNCTION jobs.probe_sequence_update() RETURNS void LANGUAGE plpgsql AS $$
       BEGIN
@@ -104,6 +120,14 @@ it('P12 Step 0: recognises relay and outbox waits and flags unresolved enqueue p
         ...CLASSES,
         'jobs.probe_relay_first': { class: 'identity', writes: [] },
         'jobs.probe_relay_last': { class: 'identity', writes: [] },
+        'jobs.probe_existing_sequence': {
+          class: 'identity',
+          writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events'],
+        },
+        'jobs.probe_first_sequence': {
+          class: 'identity',
+          writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events'],
+        },
         'jobs.probe_sequence_update': { class: 'identity', writes: [] },
         'jobs.probe_sequence_insert_then_wait': { class: 'identity', writes: ['jobs.subject_sequences'] },
       },
@@ -114,6 +138,10 @@ it('P12 Step 0: recognises relay and outbox waits and flags unresolved enqueue p
     expect(forProbe('jobs.probe_relay_first')).toEqual([]);
     expect(checked.footprints.get('jobs.probe_relay_first')).toEqual(['26:S', '27:NKU']);
     expect(forProbe('jobs.probe_relay_last').map((finding) => finding.kind)).toEqual(['order']);
+    expect(forProbe('jobs.probe_existing_sequence')).toEqual([]);
+    expect(checked.footprints.get('jobs.probe_existing_sequence')).toEqual(['27:NKU', '+27', '+27']);
+    expect(forProbe('jobs.probe_first_sequence')).toEqual([]);
+    expect(checked.footprints.get('jobs.probe_first_sequence')).toEqual(['27:NKU', '+27', '+27', '+27']);
     expect(forProbe('jobs.probe_sequence_update').map((finding) => finding.kind)).toEqual(['L1']);
     expect(checked.footprints.get('jobs.probe_sequence_insert_then_wait')).toEqual(['+27', '27:NKU']);
     expect(forProbe('jobs.probe_sequence_insert_then_wait').map((finding) => finding.kind)).toEqual(['L3']);

@@ -80,6 +80,11 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'payments.receipts': 18,
   'payments.payment_orders': 18,
   'payments.reconciliation_findings': 18,
+  // P12 Batch 1 (§12.1.2): relay state precedes outbox waits.
+  'jobs.relay_state': 26,
+  'jobs.subject_sequences': 27,
+  'jobs.dedupe_keys': 27,
+  'jobs.outbox_events': 27,
 };
 
 /** The lock helpers (migration 20261013000900): one sorted acquisition of a category per call. */

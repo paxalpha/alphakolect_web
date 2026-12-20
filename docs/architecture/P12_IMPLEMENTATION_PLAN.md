@@ -1485,6 +1485,12 @@ If neither the logs nor the provider can say what was sent after T (a gap), the 
 
 **J02-E1 acceptance.** Restore 500 epoch-4 events into held epoch 5. Assert zero claims while held. Reconcile 20 as sent, quarantine 10 unresolved and clear 470 due unsent events. After release, concurrent bounded claims must cover exactly those 470 distinct IDs once before expiry. Verify unchanged creation epochs, epoch-5 leases and rejection of old tokens even before their original expiry. Simulate recovery decisions in the owner harness and repeat with external evidence during delivery acceptance.
 
+**J02-E1 rehearsal · passed locally against the scenario at `53e25b6a`.** In a network-isolated PostgreSQL 16.15 container, the owner fixture dumped 500 epoch-4 rows with unexpired leases and restored them into a second database. It used a file outside the database to advance the held relay to epoch 5. The held claim returned zero. The fixture marked 20 rows sent and quarantined 10 before release.
+
+Six overlapping transactions using `FOR NO KEY UPDATE SKIP LOCKED` claimed 100, 100, 100, 100, 70 and 0 rows. All 470 eligible IDs received distinct fresh epoch-5 tokens. All 500 creation epochs remained 4. An immediate repeat claimed zero. Old tokens completed zero rows both before and after reclaim despite unexpired leases. One valid completion succeeded once and its duplicate failed.
+
+The final run exited successfully after shell line-ending fixes. This synthetic harness did not exercise installed J-02 functions, independent epoch storage or external delivery records. Repeat against the approved schema and reconcile external sent keys before delivery acceptance. Independent review and P-25 remain open.
+
 Replay of the same key within and beyond the event row's retention; purge then retry inside `dedupe_ttl` creates nothing; delivery uniqueness under double dispatch; a simulated restore (truncate rows newer than T, bump the epoch) with the relay refusing to claim while held; reconciliation from a supplied list of sent keys; the `retry` and `hold` policies after a gap; a log-capture test that the sent-key line carries hashes and ids only.
 
 ### 21.4 Limits stated

@@ -43,7 +43,17 @@ import {
 // and tables in a schema of their own and show each kind of violation fails the guard — and that a conforming copy
 // passes, so the failures are not noise.
 
-const SCHEMAS = ['identity', 'tenancy', 'audit', 'util', 'ledger', 'customers', 'savings', 'payments'];
+const SCHEMAS = [
+  'identity',
+  'tenancy',
+  'audit',
+  'util',
+  'ledger',
+  'customers',
+  'savings',
+  'payments',
+  'jobs',
+];
 const fixture = JSON.parse(
   readFileSync(new URL('./fixtures/lock-baseline-5d8904b.json', import.meta.url), 'utf8'),
 ) as { commit: string; functions: FnRow[] };
@@ -57,6 +67,60 @@ beforeAll(async () => {
   catalog = await loadCatalog(owner, SCHEMAS);
 });
 afterAll(() => owner.end());
+
+it('P12 Step 0: recognises relay and outbox waits and flags unresolved enqueue paths', async () => {
+  // Catalogue probes for the proposed lock map. All probe objects are rolled back.
+  await owner.query('BEGIN');
+  try {
+    await owner.query(`
+      CREATE TABLE jobs.relay_state (id integer PRIMARY KEY);
+      CREATE TABLE jobs.subject_sequences (id integer PRIMARY KEY);
+      CREATE TABLE jobs.dedupe_keys (id integer PRIMARY KEY);
+      CREATE TABLE jobs.outbox_events (id integer PRIMARY KEY);
+      CREATE FUNCTION jobs.probe_relay_first() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM jobs.relay_state WHERE id = 1 FOR SHARE;
+        PERFORM 1 FROM jobs.outbox_events WHERE id = 1 FOR NO KEY UPDATE;
+      END $$;
+      CREATE FUNCTION jobs.probe_relay_last() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM jobs.outbox_events WHERE id = 1 FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.relay_state WHERE id = 1 FOR SHARE;
+      END $$;
+      CREATE FUNCTION jobs.probe_sequence_update() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM jobs.subject_sequences WHERE id = 1 FOR UPDATE;
+      END $$;
+      CREATE FUNCTION jobs.probe_sequence_insert_then_wait() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        INSERT INTO jobs.subject_sequences (id) VALUES (1) ON CONFLICT DO NOTHING;
+        PERFORM 1 FROM jobs.dedupe_keys WHERE id = 1 FOR NO KEY UPDATE;
+      END $$;
+    `);
+    const withProbes = await loadCatalog(owner, SCHEMAS);
+    const checked = analyse(
+      withProbes,
+      {
+        ...CLASSES,
+        'jobs.probe_relay_first': { class: 'identity', writes: [] },
+        'jobs.probe_relay_last': { class: 'identity', writes: [] },
+        'jobs.probe_sequence_update': { class: 'identity', writes: [] },
+        'jobs.probe_sequence_insert_then_wait': { class: 'identity', writes: ['jobs.subject_sequences'] },
+      },
+      SCHEMAS,
+    );
+    const forProbe = (name: string) => checked.findings.filter((finding) => finding.fn === name);
+
+    expect(forProbe('jobs.probe_relay_first')).toEqual([]);
+    expect(checked.footprints.get('jobs.probe_relay_first')).toEqual(['26:S', '27:NKU']);
+    expect(forProbe('jobs.probe_relay_last').map((finding) => finding.kind)).toEqual(['order']);
+    expect(forProbe('jobs.probe_sequence_update').map((finding) => finding.kind)).toEqual(['L1']);
+    expect(checked.footprints.get('jobs.probe_sequence_insert_then_wait')).toEqual(['+27', '27:NKU']);
+    expect(forProbe('jobs.probe_sequence_insert_then_wait').map((finding) => finding.kind)).toEqual(['L3']);
+  } finally {
+    await owner.query('ROLLBACK');
+  }
+});
 
 describe('enforcing mode (R34): no finding at all', () => {
   it('analyses every function of the four schemas (sanity: it is looking at the real code)', () => {

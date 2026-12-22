@@ -234,12 +234,20 @@ export class PlatformStaffService {
   }
 
   async permissionCatalogue(auth: AuthContext, ctx: RequestContext) {
-    const rows = await this.deps.db.transaction((tx) =>
-      tx.query<{ outcome: string; identifier: string; description: string }>(
+    // Fail closed: the database answers 'forbidden' or rows that are all 'ok'. Anything else, no rows included, is an
+    // error, thrown inside the transaction so that the success record written with the read is rolled back.
+    const rows = await this.deps.db.transaction(async (tx) => {
+      const answer = await tx.query<{ outcome: string; identifier: string; description: string }>(
         `SELECT outcome, identifier, description FROM identity.read_platform_grant_catalogue($1, $2, $3, $4)`,
         [auth.sessionId, ctx.ip, ctx.userAgent, ctx.requestId],
-      ),
-    );
+      );
+      if (
+        answer[0]?.outcome !== 'forbidden' &&
+        (!answer.length || answer.some((row) => row.outcome !== 'ok'))
+      )
+        throw new Error('the database gave no permission catalogue');
+      return answer;
+    });
     if (rows[0]?.outcome === 'forbidden') {
       await this.deps.audit.recordBestEffort({
         ...this.event(auth, null, ctx),

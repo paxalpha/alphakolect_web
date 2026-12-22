@@ -354,6 +354,10 @@ export const AUDIT_CATALOG = [
   bestEffort('platform.wallets_read', 'denied', { reason }),
   bestEffort('platform.unmatched_read', 'denied', { reason }),
   bestEffort('platform.findings_read', 'denied', { reason }),
+  bestEffort('billing.price_set', 'denied', { reason }),
+  bestEffort('billing.subscription_started', 'denied', { reason }),
+  bestEffort('billing.custom_price_set', 'denied', { reason }),
+  bestEffort('billing.invoice_issued', 'denied', { reason }),
   bestEffort('platform.billing_subscriptions_read', 'denied', { reason }),
   bestEffort('platform.billing_invoices_read', 'denied', { reason }),
   ...(

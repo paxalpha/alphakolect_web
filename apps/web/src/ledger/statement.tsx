@@ -9,13 +9,19 @@ import { More } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { LedgerPeriodForm, type Period } from './period-form';
 
-export function AccountStatement({ accountId }: { accountId: string }) {
-  const [period, setPeriod] = useState<Period>();
+export function AccountStatement({
+  accountId,
+  initialPeriod,
+}: {
+  accountId: string;
+  initialPeriod?: Period;
+}) {
+  const [period, setPeriod] = useState<Period | undefined>(initialPeriod);
   return (
     <>
       <a href="/ledger">Chart of accounts</a>
       <h1>Account statement</h1>
-      <LedgerPeriodForm action="View statement" onSubmit={setPeriod} />
+      <LedgerPeriodForm action="View statement" onSubmit={setPeriod} initialPeriod={initialPeriod} />
       {period ? <StatementResults accountId={accountId} period={period} /> : null}
     </>
   );

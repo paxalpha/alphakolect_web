@@ -7,9 +7,11 @@ export type Period = { from: string; to: string };
 export function LedgerPeriodForm({
   action,
   onSubmit,
+  initialPeriod,
 }: {
   action: string;
   onSubmit: (period: Period) => void;
+  initialPeriod?: Period;
 }) {
   const [invalid, setInvalid] = useState(false);
 
@@ -27,11 +29,11 @@ export function LedgerPeriodForm({
     <form onSubmit={submit}>
       <label>
         From
-        <input type="date" name="from" required />
+        <input type="date" name="from" defaultValue={initialPeriod?.from} required />
       </label>
       <label>
         To
-        <input type="date" name="to" required />
+        <input type="date" name="to" defaultValue={initialPeriod?.to} required />
       </label>
       {invalid ? (
         <p className="state state-error" role="alert">

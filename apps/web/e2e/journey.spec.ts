@@ -63,6 +63,28 @@ test('from a new customer to an approved collection on their balance', async ({
   );
   await expect(page.getByText('No collections are awaiting approval.')).toBeVisible();
 
+  await page.getByRole('button', { name: 'Review approved hand-in' }).click();
+  const reconciliation = section(page, 'Hand-in reconciliation');
+  await expect(
+    reconciliation
+      .getByRole('status')
+      .filter({ hasText: 'The linked collections match the approved count.' }),
+  ).toBeVisible();
+  await expect(reconciliation).toContainText('Cash matched at approvalNGN 1,000.00');
+  await expect(reconciliation).toContainText('Fees recorded at approvalNGN 10.00');
+  const linkedCollections = reconciliation.getByRole('table', { name: 'Linked collections' });
+  await expect(linkedCollections.getByRole('row')).toHaveCount(2);
+  const collectionReference = await linkedCollections.getByRole('rowheader').innerText();
+  await reconciliation.getByRole('link', { name: 'Review Cash at office statement' }).click();
+  const cashStatement = section(page, 'Statement results');
+  await expect(cashStatement).toContainText('1200 Cash at office');
+  await cashStatement.getByRole('link', { name: 'Cash collection confirmed' }).click();
+  const cashJournal = section(page, 'Journal entry details');
+  await expect(cashJournal).toContainText(collectionReference);
+  await expect(cashJournal.getByRole('row').filter({ hasText: 'Cash at office' })).toContainText(
+    'NGN 1,000.00',
+  );
+
   await page.goto(customerUrl);
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 990.00');
   await expect(section(page, 'Savings')).toContainText('Recorded, awaiting approvalNGN 0.00');

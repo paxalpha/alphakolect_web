@@ -275,8 +275,22 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await expect(page.getByRole('row')).toHaveCount(0);
   await page.goto('/remittances');
   await expect(refused.first()).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Remittances' }),
+  ).toHaveCount(0);
   await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
   await expect(page.getByRole('row')).toHaveCount(0);
+
+  // Approval authority alone gives no access to the records needed by the browser workflow.
+  await allow('merchant.remittances.approve');
+  await enterSignIn(page, clerk);
+  await setUpFactor(page);
+  await page.goto('/remittances');
+  await expect(refused.first()).toContainText('Ask a business owner for savings read permission');
+  await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
+  for (const path of ['/v1/merchant/collections?status=recorded', '/v1/merchant/remittances']) {
+    expect((await call(page, 'GET', path)).status).toBe(403);
+  }
 
   // May also read savings: sees them, and still can change nothing.
   await allow(
@@ -334,6 +348,26 @@ test('a staff member is offered, shown and allowed only what their role permits'
     const answer = await call(page, method, path, body);
     expect([path, answer.status]).toEqual([path, 403]);
   }
+
+  await allow('merchant.savings.read', 'merchant.remittances.approve');
+  await page.goto('/remittances');
+  await expect(
+    section(page, 'Approve a hand-in').getByRole('checkbox', { name: /NGN 500\.00/ }),
+  ).toBeVisible();
+  await section(page, 'Past remittances').getByRole('button', { name: 'Review hand-in' }).first().click();
+  const evidence = section(page, 'Hand-in reconciliation');
+  await expect(evidence.getByRole('table', { name: 'Linked collections' })).toBeVisible();
+  await expect(evidence.getByRole('link', { name: 'Review Cash at office statement' })).toHaveCount(0);
+  await expect(evidence.getByRole('link', { name: saver.name })).toHaveCount(0);
+  expect((await call(page, 'GET', `/v1/merchant/customers/${saver.customerId}`)).status).toBe(403);
+  const accounts = await listed<{ accountId: string; code: string }>(owner, '/v1/merchant/ledger/accounts');
+  const cashAccount = accounts.find((account) => account.code === '1200')!;
+  const statementPath = `/v1/merchant/ledger/accounts/${cashAccount.accountId}/statement?from=2020-01-01&to=2099-12-31`;
+  const statement = await call(owner, 'GET', statementPath);
+  expect(statement.status).toBe(200);
+  const entry = (statement.body as { items: { entryId: string }[] }).items[0]!;
+  expect((await call(page, 'GET', statementPath)).status).toBe(403);
+  expect((await call(page, 'GET', `/v1/merchant/ledger/entries/${entry.entryId}`)).status).toBe(403);
   await theirs.close();
   expect(await statusOf(waiting)).toBe('recorded');
 });
@@ -615,7 +649,57 @@ test('an agent records a collection on their page, once, and a reload ends the s
 
   // The manager sees it where they approve.
   await owner.goto('/remittances');
-  await expect(owner.getByRole('checkbox', { name: /NGN 650\.00/ })).toHaveCount(1);
+  const selected = owner.getByRole('checkbox', { name: /NGN 650\.00/ });
+  await expect(selected).toHaveCount(1);
+  const beforeApproval = (await remittances()).length;
+  const balanceBefore = await savingsOf(saver.customerId);
+  const target = /\/v1\/merchant\/remittances(?:\?.*)?$/;
+  const approvalBodies: unknown[] = [];
+  await owner.route(target, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    approvalBodies.push(route.request().postDataJSON());
+    if (approvalBodies.length === 1) return route.abort();
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    await route.abort();
+  });
+  try {
+    await selected.check();
+    await owner.getByLabel(/Cash counted/).fill('650');
+    await owner.getByRole('button', { name: 'Review approval' }).click();
+    await confirm(owner).click();
+    await expect(owner.getByRole('alert').filter({ hasText: 'approval outcome is unknown' })).toBeVisible();
+    await expect(confirm(owner)).toHaveCount(0);
+    await expect(owner.getByRole('button', { name: 'Review approval' })).toHaveCount(0);
+
+    const approval = section(owner, 'Approve a hand-in');
+    const retry = approval.getByRole('button', { name: 'Resubmit the same hand-in' });
+    const check = approval.getByRole('button', { name: 'Check submitted hand-in' });
+    await expect(retry).toHaveCount(0);
+    expect(await remittances()).toHaveLength(beforeApproval);
+    expect(await savingsOf(saver.customerId)).toEqual(balanceBefore);
+    await check.click();
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect(check).toBeEnabled();
+    await expect(retry).toHaveCount(0);
+    const submitted = (approvalBodies[0] as { collectionIds: string[] }).collectionIds;
+    await expect(approval).toContainText(submitted[0]!);
+    await check.click();
+    const evidence = section(owner, 'Hand-in reconciliation');
+    await expect(
+      evidence.getByRole('status').filter({ hasText: 'The linked collections match the approved count.' }),
+    ).toBeVisible();
+    const reference = await evidence.getByRole('rowheader').innerText();
+    expect([reference]).toEqual(submitted);
+    expect(approvalBodies).toEqual([approvalBodies[0], approvalBodies[0]]);
+    expect(await remittances()).toHaveLength(beforeApproval + 1);
+    const after = await savingsOf(saver.customerId);
+    expect(BigInt(after.savings) - BigInt(balanceBefore.savings)).toBe(64_350n);
+    expect(BigInt(balanceBefore.awaiting) - BigInt(after.awaiting)).toBe(65_000n);
+  } finally {
+    await owner.unroute(target);
+  }
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();

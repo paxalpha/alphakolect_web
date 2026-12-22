@@ -1,4 +1,5 @@
 import {
+  AccountStatement,
   AgentCollection,
   AgentCollectionList,
   Collection,
@@ -6,6 +7,7 @@ import {
   CustomerCollectionList,
   CustomerSavings,
   Enrolment,
+  LedgerAccountList,
   Remittance,
   RemittanceList,
   SavingsMovement,
@@ -161,6 +163,53 @@ describe('collections and remittances (BR-3, 5.3, 5.6, 6.1, 6.2; D1; TA-13)', ()
     expect(remittances.items).toHaveLength(1);
     const mine = AgentCollectionList.parse((await bearer('get', '/v1/agent/collections', agent.token)).body);
     expect(mine.items.map((i) => i.status)).toEqual(['approved']);
+  });
+
+  it('commits one remittance and cash journal line across concurrent approvals and a later replay', async () => {
+    const { b, agent, customerId } = await saver();
+    const collection = AgentCollection.parse((await record(agent.token, customerId, '300000')).body);
+    const approve = () =>
+      call(b.owner.token, 'post', '/v1/merchant/remittances', {
+        agentMembershipId: agent.membershipId,
+        collectionIds: [collection.collectionId],
+        cashMinor: '300000',
+      });
+    // The endpoint protects the transition under database locks. A repeat returns 409.
+    const results = await Promise.all([approve(), approve()]);
+    expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+    expectError(
+      results.find((result) => result.status === 409)!,
+      409,
+      'INVALID_LIFECYCLE_TRANSITION',
+    );
+    expectError(await approve(), 409, 'INVALID_LIFECYCLE_TRANSITION');
+
+    const list = RemittanceList.parse((await call(b.owner.token, 'get', '/v1/merchant/remittances')).body);
+    expect(list.items).toEqual([Remittance.parse(results.find((result) => result.status === 201)!.body)]);
+    const savings = CustomerSavings.parse(
+      (await call(b.owner.token, 'get', `/v1/merchant/customers/${customerId}/savings`)).body,
+    );
+    expect(savings).toMatchObject({
+      savings: { amountMinor: '200000' },
+      awaitingConfirmation: { amountMinor: '0' },
+    });
+    const accounts = LedgerAccountList.parse(
+      (await call(b.owner.token, 'get', '/v1/merchant/ledger/accounts')).body,
+    );
+    const cash = accounts.items.find((item) => item.code === '1200')!;
+    const statement = AccountStatement.parse(
+      (
+        await call(
+          b.owner.token,
+          'get',
+          `/v1/merchant/ledger/accounts/${cash.accountId}/statement?from=2020-01-01&to=2099-12-31`,
+        )
+      ).body,
+    );
+    expect(statement.items).toMatchObject([
+      { entryType: 'collection.cash_confirmed', side: 'debit', amount: { amountMinor: '300000' } },
+    ]);
+    expect(statement.closingBalance.amountMinor).toBe('300000');
   });
 
   it('D1: another agent’s customer is not found; a cash total that differs is refused', async () => {

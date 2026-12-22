@@ -138,7 +138,7 @@ it('P12 Step 0: recognises relay and outbox waits and flags the wrong orders', a
     // the counter's insert is a write to the row already locked; the event's generated id is not contested
     expect(checked.footprints.get('jobs.probe_existing_sequence')).toEqual(['27:NKU', '+27']);
     expect(forProbe('jobs.probe_first_sequence')).toEqual([]);
-    expect(checked.footprints.get('jobs.probe_first_sequence')).toEqual(['27:NKU', '+27']);
+    expect(checked.footprints.get('jobs.probe_first_sequence')).toEqual(['27:NKU', '+27', '+27']);
     expect(forProbe('jobs.probe_sequence_update').map((finding) => finding.kind)).toEqual(['L1']);
     expect(checked.footprints.get('jobs.probe_sequence_insert_then_wait')).toEqual(['+27', '27:NKU']);
     expect(forProbe('jobs.probe_sequence_insert_then_wait').map((finding) => finding.kind)).toEqual(['L3']);

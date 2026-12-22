@@ -681,11 +681,13 @@ describe('the scoped grant editor refuses bad input, changes nothing and records
     const { admin, target } = await actors();
     const other = await member('super_admin');
     await setStatus(admin.session, target.membershipId, 'deactivate');
+    // Deactivation removes the grants; the snapshot is the true one, so only the target's state can refuse.
+    expect(await grantsOf(target.membershipId)).toEqual([]);
     const wanted = ['platform.merchants.read'];
-    await refused(app, admin.session, target.membershipId, wanted, HELD, 'invalid_transition');
+    await refused(app, admin.session, target.membershipId, wanted, [], 'invalid_transition');
     await refused(app, admin.session, other.membershipId, wanted, [], 'not_found');
     await refused(app, admin.session, admin.membershipId, wanted, [], 'not_found');
-    expect(await grantsOf(target.membershipId)).toEqual(HELD);
+    expect(await grantsOf(target.membershipId)).toEqual([]);
     expect(await grantsOf(other.membershipId)).toEqual([]);
   });
 });

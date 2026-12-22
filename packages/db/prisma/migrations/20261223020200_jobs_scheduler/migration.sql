@@ -54,3 +54,25 @@ REVOKE ALL ON jobs.task_catalog, jobs.schedules
 
 -- ── why the relay was last held ──
 ALTER TABLE jobs.relay_state ADD COLUMN reason text;
+
+-- ── J-16: hold the relay ──
+-- Nothing is claimed, completed or purged until a release. The epoch rises, so every lease taken before is void, also
+-- after the release. Holding a held relay raises the epoch again. Returns the new epoch.
+CREATE FUNCTION jobs.relay_hold(p_reason text)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_reason text := btrim(coalesce(p_reason, ''));
+  v_epoch bigint;
+BEGIN
+  IF v_reason = '' OR length(v_reason) > 200 THEN
+    RAISE EXCEPTION 'JOBS_HOLD_REJECTED: give a reason of at most 200 characters' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT r.epoch INTO v_epoch FROM jobs.relay_state r WHERE r.id = 1 FOR NO KEY UPDATE;
+  UPDATE jobs.relay_state SET state = 'held', epoch = v_epoch + 1, reason = v_reason, changed_at = now() WHERE id = 1;
+  RETURN v_epoch + 1;
+END
+$function$;

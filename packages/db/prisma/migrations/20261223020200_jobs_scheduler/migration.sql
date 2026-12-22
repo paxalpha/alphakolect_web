@@ -217,3 +217,32 @@ BEGIN
   RETURN QUERY SELECT v_outcome, p_subject_id, v_count;
 END
 $function$;
+
+-- ── J-12: record the run and schedule the next ──
+-- A result is an outcome code and a count: an id, a name or an amount is refused by the closed shape.
+CREATE FUNCTION jobs.record_schedule_run(p_task text, p_lease_token uuid, p_result jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_token uuid;
+  v_every integer;
+BEGIN
+  PERFORM jobs.assert_payload(
+    '{"outcome": {"type": "string", "required": true, "max": 40}, "processed": {"type": "integer"}}'::jsonb, p_result);
+  IF (p_result ->> 'outcome') !~ '^[a-z][a-z_]{1,39}$' THEN
+    RAISE EXCEPTION 'JOBS_PAYLOAD_REJECTED: the outcome must be a code' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT s.lease_token, s.every_seconds INTO v_token, v_every FROM jobs.schedules s WHERE s.task = p_task
+    FOR NO KEY UPDATE;
+  IF NOT FOUND OR p_lease_token IS NULL OR v_token IS DISTINCT FROM p_lease_token THEN
+    RAISE EXCEPTION 'JOBS_SCHEDULE_STALE' USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+  UPDATE jobs.schedules
+     SET last_run_at = now(), last_result = p_result, next_run_at = now() + make_interval(secs => v_every),
+         lease_until = NULL, lease_token = NULL
+   WHERE task = p_task;
+END
+$function$;

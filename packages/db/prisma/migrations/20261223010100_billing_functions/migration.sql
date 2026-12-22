@@ -1,0 +1,451 @@
+-- P10 slice 1: the permissions, the activity events and the functions of billing. The app holds no privilege on a
+-- billing table: every read and command is one of these, called with the caller's session, which takes the business or
+-- the platform member from it and decides the permission inside (ADR-16). Dates are WAT (util.wat_date, ADR-11).
+-- No function here posts to the ledger or calls a provider. Lock order: the actor (1), the businesses (2), billing (19).
+-- Forward-only; earlier migrations untouched.
+
+INSERT INTO identity.permission_catalog (identifier, scope, grantable, description) VALUES
+  ('merchant.subscription.read', 'merchant', true,
+   'See the subscription: price, trial, billing date, invoices and the amount owed'),
+  ('platform.billing.read', 'platform', true,
+   'See every business''s billing: state, invoices, amount owed, and what billing would charge'),
+  ('platform.billing.prices', 'platform', true,
+   'Set new prices and the date they start'),
+  ('platform.billing.custom_price', 'platform', true,
+   'Set the price of a business with 21 or more agents'),
+  ('platform.billing.manage', 'platform', true,
+   'Start a business''s subscription and issue the invoices that are due');
+
+INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
+  ('billing.price_set', 'success', 'atomic', 'A',
+   '{"minAgents": {"type": "integer"}, "maxAgents": {"type": "integer"}, "priceMinor": {"type": "string", "max": 20}, "effectiveFrom": {"type": "string", "max": 10}}'),
+  ('billing.subscription_started', 'success', 'atomic', 'A', '{"trialEndsOn": {"type": "string", "max": 10}}'),
+  ('billing.custom_price_set', 'success', 'atomic', 'A', '{"priceMinor": {"type": "string", "max": 20}}'),
+  ('billing.invoice_issued', 'success', 'atomic', 'A',
+   '{"amountMinor": {"type": "string", "max": 20}, "billingOn": {"type": "string", "max": 10}}'),
+  ('platform.billing_subscriptions_read', 'success', 'sensitive_read', NULL,
+   '{"limit": {"type": "integer"}, "continued": {"type": "boolean"}}'),
+  ('platform.billing_subscriptions_read', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}'),
+  ('platform.billing_invoices_read', 'success', 'sensitive_read', NULL,
+   '{"limit": {"type": "integer"}, "continued": {"type": "boolean"}}'),
+  ('platform.billing_invoices_read', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}');
+
+-- The same day of the month, a month later: the anchor day, or the month's last day when it is shorter (Q3).
+CREATE FUNCTION billing.next_billing_date(p_from date, p_anchor integer)
+RETURNS date
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp
+AS $fn$
+  SELECT m.first + least(p_anchor, extract(day FROM (m.first + interval '1 month' - interval '1 day'))::integer) - 1
+    FROM (SELECT (date_trunc('month', p_from) + interval '1 month')::date AS first) m
+$fn$;
+
+-- BR-10.6a and its note: the agents who signed in to the mobile app, or recorded a collection, in the 15 days before the
+-- billing date (the fifteenth day itself does not count, and neither does the billing date).
+CREATE FUNCTION billing.active_agents(p_merchant_id uuid, p_billing_on date)
+RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+  SELECT count(*)::integer
+    FROM tenancy.merchant_memberships mm
+   WHERE mm.merchant_id = p_merchant_id AND mm.kind = 'agent'
+     AND (EXISTS (SELECT 1 FROM identity.sessions s
+                   WHERE s.merchant_membership_id = mm.id AND s.audience = 'agent'
+                     AND s.created_at > util.wat_midnight(p_billing_on - 15)
+                     AND s.created_at < util.wat_midnight(p_billing_on))
+       OR EXISTS (SELECT 1 FROM savings.collections c
+                   WHERE c.merchant_id = p_merchant_id AND c.agent_membership_id = mm.id
+                     AND c.created_at > util.wat_midnight(p_billing_on - 15)
+                     AND c.created_at < util.wat_midnight(p_billing_on)))
+$fn$;
+
+CREATE FUNCTION billing.platform_list_plans(p_session_id uuid)
+RETURNS TABLE (id uuid, min_agents integer, max_agents integer, price_minor bigint, effective_from date)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+  SELECT p.id, p.min_agents, p.max_agents, p.price_minor, p.effective_from
+    FROM identity.session_authority(p_session_id) s
+    CROSS JOIN billing.plans p
+   WHERE s.audience = 'platform' AND 'platform.billing.read' = ANY (s.permissions)
+   ORDER BY p.effective_from DESC, p.min_agents;
+$fn$;
+
+CREATE FUNCTION billing.create_price(p_session_id uuid, p_min_agents integer, p_max_agents integer, p_price_minor bigint,
+  p_effective_from date, p_ip text DEFAULT NULL, p_user_agent text DEFAULT NULL, p_request_id text DEFAULT NULL)
+RETURNS TABLE (outcome text, id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_id uuid;
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  IF tenancy.assert_authority(p_session_id, 'platform.billing.prices') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  -- Q8, BR-12.2: a price starts at least 30 days from today, so businesses are told in advance.
+  IF p_min_agents IS NULL OR p_max_agents IS NULL OR p_min_agents < 1 OR p_max_agents < p_min_agents
+     OR p_max_agents > 20 OR p_price_minor IS NULL OR p_price_minor < 1
+     OR p_effective_from IS NULL OR p_effective_from < util.wat_date() + 30 THEN
+    RETURN QUERY SELECT 'invalid', NULL::uuid;
+    RETURN;
+  END IF;
+  INSERT INTO billing.plans (min_agents, max_agents, price_minor, effective_from)
+  VALUES (p_min_agents, p_max_agents, p_price_minor, p_effective_from)
+  ON CONFLICT (min_agents, effective_from) DO NOTHING
+  RETURNING billing.plans.id INTO v_id;
+  IF v_id IS NULL THEN
+    RETURN QUERY SELECT 'already_exists', NULL::uuid;
+    RETURN;
+  END IF;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (NULL, v_actor_identity, 'platform', v_actor, 'billing.price_set', 'billing_plan', v_id::text, 'success',
+          p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('minAgents', p_min_agents, 'maxAgents', p_max_agents, 'priceMinor', p_price_minor::text,
+                             'effectiveFrom', p_effective_from::text));
+  RETURN QUERY SELECT 'ok', v_id;
+END
+$fn$;
+
+CREATE FUNCTION billing.start_subscription(p_session_id uuid, p_merchant_id uuid,
+  p_ip text DEFAULT NULL, p_user_agent text DEFAULT NULL, p_request_id text DEFAULT NULL)
+RETURNS TABLE (outcome text, id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_created timestamptz;
+  v_status text;
+  v_verified timestamptz;
+  v_today date := util.wat_date();
+  v_trial_ends date;
+  v_next date;
+  v_id uuid;
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  SELECT m.created_at, m.status INTO v_created, v_status FROM tenancy.merchants m WHERE m.id = p_merchant_id FOR SHARE;
+  IF tenancy.assert_authority(p_session_id, 'platform.billing.manage') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  IF v_status IS NULL THEN
+    RETURN QUERY SELECT 'not_found', NULL::uuid;
+    RETURN;
+  END IF;
+  -- Only a business that confirmed its email is real (BR-2.2), and a deactivated one is not billed (G1).
+  SELECT i.email_verified_at INTO v_verified
+    FROM tenancy.merchant_memberships mm JOIN identity.identities i ON i.id = mm.identity_id
+   WHERE mm.merchant_id = p_merchant_id AND mm.kind = 'owner';
+  IF v_status <> 'active' OR v_verified IS NULL THEN
+    RETURN QUERY SELECT 'invalid_status', NULL::uuid;
+    RETURN;
+  END IF;
+  -- Q1 and BR-2.5's note: 90 days from the day the email was confirmed. Q12: nothing is billed back.
+  v_trial_ends := util.wat_date(greatest(v_created, v_verified)) + 90;
+  v_next := greatest(v_trial_ends, v_today);
+  INSERT INTO billing.subscriptions (merchant_id, status, trial_ends_on, anchor_day, next_invoice_on)
+  VALUES (p_merchant_id, CASE WHEN v_trial_ends > v_today THEN 'trial' ELSE 'active' END, v_trial_ends,
+          extract(day FROM v_next)::integer, v_next)
+  ON CONFLICT (merchant_id) DO NOTHING
+  RETURNING billing.subscriptions.id INTO v_id;
+  IF v_id IS NULL THEN
+    RETURN QUERY SELECT 'already_exists', NULL::uuid;
+    RETURN;
+  END IF;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (p_merchant_id, v_actor_identity, 'platform', v_actor, 'billing.subscription_started', 'billing_subscription',
+          v_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('trialEndsOn', v_trial_ends::text));
+  RETURN QUERY SELECT 'ok', v_id;
+END
+$fn$;
+
+CREATE FUNCTION billing.set_custom_price(p_session_id uuid, p_merchant_id uuid, p_price_minor bigint,
+  p_ip text DEFAULT NULL, p_user_agent text DEFAULT NULL, p_request_id text DEFAULT NULL)
+RETURNS TABLE (outcome text, id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_id uuid;
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  SELECT s.id INTO v_id FROM billing.subscriptions s WHERE s.merchant_id = p_merchant_id FOR NO KEY UPDATE;
+  IF tenancy.assert_authority(p_session_id, 'platform.billing.custom_price') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  IF v_id IS NULL THEN
+    RETURN QUERY SELECT 'not_found', NULL::uuid;
+    RETURN;
+  END IF;
+  IF p_price_minor IS NULL OR p_price_minor < 1 THEN
+    RETURN QUERY SELECT 'invalid', NULL::uuid;
+    RETURN;
+  END IF;
+  UPDATE billing.subscriptions s SET custom_price_minor = p_price_minor, updated_at = now() WHERE s.id = v_id;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (p_merchant_id, v_actor_identity, 'platform', v_actor, 'billing.custom_price_set', 'billing_subscription',
+          v_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('priceMinor', p_price_minor::text));
+  RETURN QUERY SELECT 'ok', v_id;
+END
+$fn$;
+
+-- Issue every invoice that is due today or earlier. Repeating it issues nothing: one invoice for a business and date.
+-- A date while the business is deactivated, or with 21 or more agents and no custom price, is not billed (G1, F3).
+CREATE FUNCTION billing.issue_invoices(p_session_id uuid,
+  p_ip text DEFAULT NULL, p_user_agent text DEFAULT NULL, p_request_id text DEFAULT NULL)
+RETURNS TABLE (outcome text, issued integer)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_today date := util.wat_date();
+  v_sub record;
+  v_on date;
+  v_following date;
+  v_agents integer;
+  v_price bigint;
+  v_invoice uuid;
+  v_count integer := 0;
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', 0;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  PERFORM 1 FROM tenancy.merchants m
+    WHERE m.id IN (SELECT s.merchant_id FROM billing.subscriptions s
+                    WHERE s.next_invoice_on <= v_today AND s.status <> 'cancelled')
+    ORDER BY m.id FOR SHARE;
+  PERFORM 1 FROM billing.subscriptions s
+    WHERE s.next_invoice_on <= v_today AND s.status <> 'cancelled'
+    ORDER BY s.id FOR NO KEY UPDATE;
+  IF tenancy.assert_authority(p_session_id, 'platform.billing.manage') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', 0;
+    RETURN;
+  END IF;
+  FOR v_sub IN
+    SELECT s.id, s.merchant_id, s.anchor_day, s.next_invoice_on, s.custom_price_minor, m.status AS merchant_status
+      FROM billing.subscriptions s JOIN tenancy.merchants m ON m.id = s.merchant_id
+     WHERE s.next_invoice_on <= v_today AND s.status <> 'cancelled'
+     ORDER BY s.id
+  LOOP
+    v_on := v_sub.next_invoice_on;
+    WHILE v_on <= v_today LOOP
+      v_following := billing.next_billing_date(v_on, v_sub.anchor_day);
+      IF v_sub.merchant_status <> 'deactivated' THEN
+        v_agents := billing.active_agents(v_sub.merchant_id, v_on);
+        v_price := NULL;
+        IF v_agents >= 21 THEN
+          v_price := v_sub.custom_price_minor;
+        ELSE
+          -- Q4: with no active agent the lowest band.
+          SELECT p.price_minor INTO v_price FROM billing.plans p
+           WHERE p.min_agents <= greatest(v_agents, 1) AND p.max_agents >= greatest(v_agents, 1)
+             AND p.effective_from <= v_on
+           ORDER BY p.effective_from DESC, p.min_agents DESC LIMIT 1;
+        END IF;
+        IF v_price IS NOT NULL THEN
+          v_invoice := NULL;
+          INSERT INTO billing.invoices (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
+          VALUES (v_sub.merchant_id, v_sub.id, v_on, v_following - 1, v_agents, v_price)
+          ON CONFLICT (subscription_id, billing_on) DO NOTHING
+          RETURNING billing.invoices.id INTO v_invoice;
+          IF v_invoice IS NOT NULL THEN
+            v_count := v_count + 1;
+            INSERT INTO audit.audit_events
+              (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id,
+               outcome, ip, user_agent, request_id, summary)
+            VALUES (v_sub.merchant_id, v_actor_identity, 'platform', v_actor, 'billing.invoice_issued',
+                    'billing_invoice', v_invoice::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+                    jsonb_build_object('amountMinor', v_price::text, 'billingOn', v_on::text));
+          END IF;
+        END IF;
+      END IF;
+      v_on := v_following;
+    END LOOP;
+    UPDATE billing.subscriptions s
+       SET next_invoice_on = v_on, status = CASE WHEN s.status = 'trial' THEN 'active' ELSE s.status END,
+           updated_at = now()
+     WHERE s.id = v_sub.id;
+  END LOOP;
+  RETURN QUERY SELECT 'ok', v_count;
+END
+$fn$;
+
+CREATE FUNCTION billing.platform_list_subscriptions(p_session_id uuid, p_limit integer,
+  p_after_created_at timestamptz DEFAULT NULL, p_after_id uuid DEFAULT NULL,
+  p_ip text DEFAULT NULL, p_user_agent text DEFAULT NULL, p_request_id text DEFAULT NULL)
+RETURNS TABLE (outcome text, id uuid, merchant_id uuid, merchant_name text, status text, trial_ends_on date,
+  next_invoice_on date, custom_price_minor bigint, owed_minor bigint, created_at timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+BEGIN
+  IF p_limit IS NULL OR p_limit < 1 OR p_limit > 100 THEN
+    RAISE EXCEPTION 'page size out of range' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF (p_after_created_at IS NULL) <> (p_after_id IS NULL) THEN
+    RAISE EXCEPTION 'a cursor position has both its timestamp and its id' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::date, NULL::date,
+                        NULL::bigint, NULL::bigint, NULL::timestamptz;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  IF tenancy.assert_authority(p_session_id, 'platform.billing.read') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::date, NULL::date,
+                        NULL::bigint, NULL::bigint, NULL::timestamptz;
+    RETURN;
+  END IF;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (NULL, v_actor_identity, 'platform', v_actor, 'platform.billing_subscriptions_read', NULL, NULL, 'success',
+          p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('limit', p_limit, 'continued', p_after_id IS NOT NULL));
+  RETURN QUERY
+  SELECT 'ok', s.id, s.merchant_id, m.name, s.status, s.trial_ends_on, s.next_invoice_on, s.custom_price_minor,
+         coalesce((SELECT sum(i.amount_minor) FROM billing.invoices i
+                    WHERE i.merchant_id = s.merchant_id AND i.status = 'issued'), 0)::bigint,
+         s.created_at
+    FROM billing.subscriptions s JOIN tenancy.merchants m ON m.id = s.merchant_id
+   WHERE p_after_id IS NULL OR (s.created_at, s.id) < (p_after_created_at, p_after_id)
+   ORDER BY s.created_at DESC, s.id DESC
+   LIMIT p_limit + 1;
+END
+$fn$;
+
+CREATE FUNCTION billing.platform_list_invoices(p_session_id uuid, p_limit integer,
+  p_after_created_at timestamptz DEFAULT NULL, p_after_id uuid DEFAULT NULL,
+  p_ip text DEFAULT NULL, p_user_agent text DEFAULT NULL, p_request_id text DEFAULT NULL)
+RETURNS TABLE (outcome text, id uuid, merchant_id uuid, merchant_name text, billing_on date, period_end date,
+  agents_counted integer, amount_minor bigint, status text, created_at timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+BEGIN
+  IF p_limit IS NULL OR p_limit < 1 OR p_limit > 100 THEN
+    RAISE EXCEPTION 'page size out of range' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF (p_after_created_at IS NULL) <> (p_after_id IS NULL) THEN
+    RAISE EXCEPTION 'a cursor position has both its timestamp and its id' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::date, NULL::date, NULL::integer,
+                        NULL::bigint, NULL::text, NULL::timestamptz;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  IF tenancy.assert_authority(p_session_id, 'platform.billing.read') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::date, NULL::date, NULL::integer,
+                        NULL::bigint, NULL::text, NULL::timestamptz;
+    RETURN;
+  END IF;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (NULL, v_actor_identity, 'platform', v_actor, 'platform.billing_invoices_read', NULL, NULL, 'success',
+          p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('limit', p_limit, 'continued', p_after_id IS NOT NULL));
+  RETURN QUERY
+  SELECT 'ok', i.id, i.merchant_id, m.name, i.billing_on, i.period_end, i.agents_counted, i.amount_minor, i.status,
+         i.created_at
+    FROM billing.invoices i JOIN tenancy.merchants m ON m.id = i.merchant_id
+   WHERE p_after_id IS NULL OR (i.created_at, i.id) < (p_after_created_at, p_after_id)
+   ORDER BY i.created_at DESC, i.id DESC
+   LIMIT p_limit + 1;
+END
+$fn$;
+
+CREATE FUNCTION billing.merchant_subscription(p_session_id uuid)
+RETURNS TABLE (status text, trial_ends_on date, next_invoice_on date, owed_minor bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+  SELECT b.status, b.trial_ends_on, b.next_invoice_on,
+         coalesce((SELECT sum(i.amount_minor) FROM billing.invoices i
+                    WHERE i.merchant_id = b.merchant_id AND i.status = 'issued'), 0)::bigint
+    FROM identity.session_authority(p_session_id) s
+    JOIN billing.subscriptions b ON b.merchant_id = s.merchant_id
+   WHERE s.audience = 'merchant' AND 'merchant.subscription.read' = ANY (s.permissions);
+$fn$;
+
+CREATE FUNCTION billing.merchant_invoices(p_session_id uuid, p_limit integer,
+  p_after_created_at timestamptz DEFAULT NULL, p_after_id uuid DEFAULT NULL)
+RETURNS TABLE (id uuid, billing_on date, period_end date, agents_counted integer, amount_minor bigint, status text,
+  created_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+  SELECT i.id, i.billing_on, i.period_end, i.agents_counted, i.amount_minor, i.status, i.created_at
+    FROM identity.session_authority(p_session_id) s
+    JOIN billing.invoices i ON i.merchant_id = s.merchant_id
+   WHERE s.audience = 'merchant' AND 'merchant.subscription.read' = ANY (s.permissions)
+     AND (p_after_id IS NULL OR (i.created_at, i.id) < (p_after_created_at, p_after_id))
+   ORDER BY i.created_at DESC, i.id DESC
+   LIMIT least(greatest(p_limit, 1), 100) + 1;
+$fn$;
+
+REVOKE ALL ON FUNCTION billing.next_billing_date(date, integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.active_agents(uuid, date) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.platform_list_plans(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.create_price(uuid, integer, integer, bigint, date, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.start_subscription(uuid, uuid, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.set_custom_price(uuid, uuid, bigint, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.issue_invoices(uuid, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.platform_list_subscriptions(uuid, integer, timestamptz, uuid, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.platform_list_invoices(uuid, integer, timestamptz, uuid, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.merchant_subscription(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.merchant_invoices(uuid, integer, timestamptz, uuid) FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION billing.platform_list_plans(uuid) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION billing.create_price(uuid, integer, integer, bigint, date, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION billing.start_subscription(uuid, uuid, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION billing.set_custom_price(uuid, uuid, bigint, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION billing.issue_invoices(uuid, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION billing.platform_list_subscriptions(uuid, integer, timestamptz, uuid, text, text, text)
+  TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION billing.platform_list_invoices(uuid, integer, timestamptz, uuid, text, text, text)
+  TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION billing.merchant_subscription(uuid) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION billing.merchant_invoices(uuid, integer, timestamptz, uuid) TO alphakolect_app;

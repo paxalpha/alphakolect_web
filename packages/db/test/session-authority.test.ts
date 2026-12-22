@@ -43,12 +43,17 @@ const MERCHANT = [
   'merchant.roles.manage',
   'merchant.roles.read',
   'merchant.savings.read',
+  'merchant.subscription.read',
   'merchant.wallet.classify',
   'merchant.wallet.read',
   'merchant.withdrawals.create',
 ];
 const PLATFORM = [
   'platform.audit.read',
+  'platform.billing.custom_price',
+  'platform.billing.manage',
+  'platform.billing.prices',
+  'platform.billing.read',
   'platform.merchants.lifecycle',
   'platform.merchants.read',
   'platform.merchants.transfer_ownership',

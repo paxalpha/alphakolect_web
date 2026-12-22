@@ -275,6 +275,15 @@ const INVENTORY: Record<
     class: 'sensitive_read',
     writer: 'payments.platform_list_findings',
   },
+  // P10: billing (pattern A)
+  'billing.price_set/success': { class: 'atomic', pattern: 'A', writer: 'billing.create_price' },
+  'billing.subscription_started/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.start_subscription',
+  },
+  'billing.custom_price_set/success': { class: 'atomic', pattern: 'A', writer: 'billing.set_custom_price' },
+  'billing.invoice_issued/success': { class: 'atomic', pattern: 'A', writer: 'billing.issue_invoices' },
   ...Object.fromEntries(
     [
       ...[
@@ -367,6 +376,8 @@ const INVENTORY: Record<
         'platform.wallets_read',
         'platform.unmatched_read',
         'platform.findings_read',
+        'platform.billing_subscriptions_read',
+        'platform.billing_invoices_read',
       ].map((i) => `${i}/denied`),
       // P5.4: the policy middleware's refusal
       'authz.denied/denied',

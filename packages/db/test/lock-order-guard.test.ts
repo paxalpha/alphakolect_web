@@ -43,7 +43,17 @@ import {
 // and tables in a schema of their own and show each kind of violation fails the guard — and that a conforming copy
 // passes, so the failures are not noise.
 
-const SCHEMAS = ['identity', 'tenancy', 'audit', 'util', 'ledger', 'customers', 'savings', 'payments'];
+const SCHEMAS = [
+  'identity',
+  'tenancy',
+  'audit',
+  'util',
+  'ledger',
+  'customers',
+  'savings',
+  'payments',
+  'billing',
+];
 const fixture = JSON.parse(
   readFileSync(new URL('./fixtures/lock-baseline-5d8904b.json', import.meta.url), 'utf8'),
 ) as { commit: string; functions: FnRow[] };

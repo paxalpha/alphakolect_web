@@ -873,7 +873,45 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'util.wat_date': { class: 'reader' },
   'util.wat_midnight': { class: 'reader' },
 
+  // ── billing (P10): the actor (1), the businesses (2), then billing (19); nothing posts to the ledger ──
+  'billing.create_price': {
+    class: 'operation',
+    planned: ['A1:S', '+19'],
+    writes: ['billing.plans', 'audit.audit_events'],
+  },
+  'billing.start_subscription': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '+19'],
+    writes: ['billing.subscriptions', 'audit.audit_events'],
+  },
+  'billing.set_custom_price': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU'],
+    writes: ['billing.subscriptions', 'audit.audit_events'],
+  },
+  'billing.issue_invoices': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '19:NKU', '+19'],
+    writes: ['billing.invoices', 'billing.subscriptions', 'audit.audit_events'],
+  },
+  'billing.platform_list_subscriptions': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'billing.platform_list_invoices': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'billing.platform_list_plans': { class: 'reader' },
+  'billing.merchant_subscription': { class: 'reader' },
+  'billing.merchant_invoices': { class: 'reader' },
+  'billing.next_billing_date': { class: 'reader' },
+  'billing.active_agents': { class: 'reader' },
+
   // ── trigger functions (L4) ──
+  'billing.protect_invoice': { class: 'trigger' },
   'audit.protect_event_catalog': { class: 'trigger' },
   'audit.validate_event': { class: 'trigger' },
   'identity.check_grantable_permission': { class: 'trigger' },
@@ -1018,6 +1056,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'a collection command’s answer: the collection the command holds and wrote, returned by that definer command',
   'savings.summary_of':
     'a customer’s savings summary, called by the savings reads once they have resolved the customer from the session',
+  'billing.active_agents':
+    'the billable agents of one business at a billing date (BR-10.6a), called only by billing.issue_invoices for the business it holds',
   'ledger.assert_entry_balanced':
     'the commit-time balance check of one entry (P1), called by its constraint trigger with the entry being written',
 };
@@ -1037,6 +1077,8 @@ export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.wallets_read/success': 'payments.platform_list_wallets',
   'platform.unmatched_read/success': 'payments.platform_list_unmatched',
   'platform.findings_read/success': 'payments.platform_list_findings',
+  'platform.billing_subscriptions_read/success': 'billing.platform_list_subscriptions',
+  'platform.billing_invoices_read/success': 'billing.platform_list_invoices',
 };
 
 /**

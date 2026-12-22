@@ -51,3 +51,6 @@ INSERT INTO jobs.schedules (task, every_seconds) VALUES
 
 REVOKE ALL ON jobs.task_catalog, jobs.schedules
   FROM PUBLIC, alphakolect_app, alphakolect_worker, alphakolect_readonly, alphakolect_core_jobs;
+
+-- ── why the relay was last held ──
+ALTER TABLE jobs.relay_state ADD COLUMN reason text;

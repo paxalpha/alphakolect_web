@@ -600,6 +600,109 @@ describe('the scoped grant editor', () => {
   });
 });
 
+// The same editor, given bad input directly in SQL (not through the API, whose contract would stop most of it first).
+describe('the scoped grant editor refuses bad input, changes nothing and records no success', () => {
+  const WRITE = 'SELECT outcome FROM identity.edit_platform_grants($1, $2, $3, $4, NULL, NULL, $5)';
+  const HELD = ['platform.audit.read'];
+  const successes = async (requestId: string) =>
+    (await eventsOf(requestId)).filter((e) => e.outcome === 'success');
+
+  async function actors() {
+    const admin = await member('super_admin');
+    const target = await member('support', HELD);
+    return { admin, target };
+  }
+
+  async function refused(
+    db: pg.Client,
+    sessionId: string,
+    membershipId: string,
+    permissions: (string | null)[] | null,
+    expected: (string | null)[] | null,
+    outcome: string,
+  ) {
+    const { requestId } = ctx();
+    const result = await db.query(WRITE, [sessionId, membershipId, permissions, expected, requestId]);
+    const label = JSON.stringify({ permissions, expected });
+    expect(result.rows[0]?.outcome, label).toBe(outcome);
+    expect(await successes(requestId), label).toEqual([]);
+  }
+
+  it('NULL, NULL elements, duplicates, unknown and ungrantable identifiers', async () => {
+    const { admin, target } = await actors();
+    const wanted = ['platform.merchants.read'];
+    const bad: (string | null)[][] = [
+      [null],
+      ['platform.merchants.read', null],
+      ['platform.merchants.read', 'platform.merchants.read'],
+      ['platform.unknown.read'],
+      ['platform.merchants.lifecycle'],
+      ['platform.staff.manage'],
+      ['platform.payments.read'],
+      ['merchant.profile.read'],
+    ];
+    for (const permissions of [null, ...bad])
+      await refused(app, admin.session, target.membershipId, permissions, HELD, 'invalid_permissions');
+    // p_expected is the caller's snapshot: malformed is invalid, and anything that is not what is held is stale.
+    for (const expected of [null, [null], [...HELD, null], [...HELD, ...HELD]])
+      await refused(app, admin.session, target.membershipId, wanted, expected, 'invalid_permissions');
+    for (const expected of [['platform.unknown.read'], ['platform.merchants.lifecycle']])
+      await refused(app, admin.session, target.membershipId, wanted, expected, 'stale_permissions');
+    expect(await grantsOf(target.membershipId)).toEqual(HELD);
+  });
+
+  it('a retired identifier, and more than 32 that would each be accepted', async () => {
+    const { admin, target } = await actors();
+    const retired = 'platform.editor_retired.read';
+    const many = Array.from(
+      { length: 33 },
+      (_, i) => `platform.editor_fixture_${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}.read`,
+    );
+    // Catalogue rows that exist only inside this transaction, so the function is called on the same connection.
+    await owner.query('BEGIN');
+    try {
+      await owner.query(
+        `INSERT INTO identity.permission_catalog (identifier, scope, grantable, status, description)
+         SELECT x, 'platform', true, CASE WHEN x = $2 THEN 'retired' ELSE 'active' END, 'Test fixture.'
+           FROM unnest($1::text[]) x`,
+        [[...many, retired], retired],
+      );
+      await refused(owner, admin.session, target.membershipId, [retired], HELD, 'invalid_permissions');
+      await refused(owner, admin.session, target.membershipId, HELD, [retired], 'stale_permissions');
+      await refused(owner, admin.session, target.membershipId, many, HELD, 'invalid_permissions');
+      await refused(owner, admin.session, target.membershipId, HELD, many, 'invalid_permissions');
+      expect(await grantsOf(target.membershipId)).toEqual(HELD);
+      // Control: 32 of the same identifiers are accepted, so it is the count that refused 33.
+      const { requestId } = ctx();
+      const ok = await owner.query(WRITE, [
+        admin.session,
+        target.membershipId,
+        many.slice(0, 32),
+        HELD,
+        requestId,
+      ]);
+      expect(ok.rows[0]?.outcome).toBe('ok');
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    expect(await grantsOf(target.membershipId)).toEqual(HELD);
+  });
+
+  it('a deactivated target and a super admin target', async () => {
+    const { admin, target } = await actors();
+    const other = await member('super_admin');
+    await setStatus(admin.session, target.membershipId, 'deactivate');
+    // Deactivation removes the grants; the snapshot is the true one, so only the target's state can refuse.
+    expect(await grantsOf(target.membershipId)).toEqual([]);
+    const wanted = ['platform.merchants.read'];
+    await refused(app, admin.session, target.membershipId, wanted, [], 'invalid_transition');
+    await refused(app, admin.session, other.membershipId, wanted, [], 'not_found');
+    await refused(app, admin.session, admin.membershipId, wanted, [], 'not_found');
+    expect(await grantsOf(target.membershipId)).toEqual([]);
+    expect(await grantsOf(other.membershipId)).toEqual([]);
+  });
+});
+
 describe('the team (identity.list_platform_staff, a B1 reader)', () => {
   it('newest first, each with their grants; the super admin is not listed; one member by id; a page ends with one row more', async () => {
     const admin = await member('super_admin');

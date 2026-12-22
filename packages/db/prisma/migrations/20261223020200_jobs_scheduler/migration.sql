@@ -28,3 +28,26 @@ INSERT INTO jobs.task_catalog (task, internal_function, kind, max_per_run, gate,
   ('jobs.purge_dedupe_keys', 'jobs.purge_dedupe_keys(integer)', 'destructive', 5000,
    'keys past their TTL whose event is gone, relay running', 'jobs'),
   ('jobs.purge_reminder_state', 'jobs.purge_reminder_state()', 'read', 1, NULL, 'audit');
+
+-- ── one schedule row per task ──
+CREATE TABLE jobs.schedules (
+  task          text NOT NULL,
+  every_seconds integer NOT NULL,
+  next_run_at   timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  lease_until   timestamptz(6),
+  lease_token   uuid,
+  last_run_at   timestamptz(6),
+  last_result   jsonb,
+  CONSTRAINT schedules_pkey PRIMARY KEY (task),
+  CONSTRAINT schedules_task_fkey FOREIGN KEY (task) REFERENCES jobs.task_catalog (task)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT schedules_interval_valid CHECK (every_seconds BETWEEN 60 AND 2678400),
+  CONSTRAINT schedules_lease_both CHECK ((lease_until IS NULL) = (lease_token IS NULL))
+);
+INSERT INTO jobs.schedules (task, every_seconds) VALUES
+  ('jobs.purge_terminal', 86400),
+  ('jobs.purge_dedupe_keys', 86400),
+  ('jobs.purge_reminder_state', 86400);
+
+REVOKE ALL ON jobs.task_catalog, jobs.schedules
+  FROM PUBLIC, alphakolect_app, alphakolect_worker, alphakolect_readonly, alphakolect_core_jobs;

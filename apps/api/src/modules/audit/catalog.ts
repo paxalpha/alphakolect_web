@@ -254,6 +254,7 @@ export const AUDIT_CATALOG = [
   }),
   sensitiveRead('platform.billing_subscriptions_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.billing_invoices_read', { limit: { type: 'integer' }, continued: flag }),
+  sensitiveRead('platform.billing_unbilled_read', { limit: { type: 'integer' }, continued: flag }),
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.merchant_list_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.merchant_members_read', { limit: { type: 'integer' }, continued: flag }),
@@ -360,6 +361,7 @@ export const AUDIT_CATALOG = [
   bestEffort('billing.invoice_issued', 'denied', { reason }),
   bestEffort('platform.billing_subscriptions_read', 'denied', { reason }),
   bestEffort('platform.billing_invoices_read', 'denied', { reason }),
+  bestEffort('platform.billing_unbilled_read', 'denied', { reason }),
   ...(
     [
       'savings.package_created',

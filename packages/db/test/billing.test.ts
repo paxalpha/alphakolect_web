@@ -337,7 +337,7 @@ describe('who may see what', () => {
   it('the platform lists need the read grant, and every read is recorded', async () => {
     const reader = await platformMember('support', ['platform.billing.read']);
     const without = await platformMember('support', ['platform.merchants.read']);
-    for (const fn of ['platform_list_subscriptions', 'platform_list_invoices']) {
+    for (const fn of ['platform_list_subscriptions', 'platform_list_invoices', 'platform_list_unbilled']) {
       const { rows } = await app.query(`SELECT outcome FROM billing.${fn}($1, 1)`, [without]);
       expect(rows.map((r) => r.outcome)).toEqual(['forbidden']);
       await app.query(`SELECT outcome FROM billing.${fn}($1, 1)`, [reader]);
@@ -348,6 +348,7 @@ describe('who may see what', () => {
     expect(rows.map((r) => r.action)).toEqual([
       'platform.billing_invoices_read',
       'platform.billing_subscriptions_read',
+      'platform.billing_unbilled_read',
     ]);
   });
 
@@ -407,6 +408,21 @@ const periodsOf = async (merchantId: string) =>
   ).rows;
 
 describe('a date is decided by what was true on it, however late it is issued (F3, G1)', () => {
+  it('lists an unbilled date and its reason for the platform team (Q9)', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, 21);
+    await start(admin, b.merchantId);
+    expect(await issue(admin)).toMatchObject({ outcome: 'ok' });
+    const { rows } = await app.query(
+      `SELECT merchant_id, billing_on::text AS billing_on, reason FROM billing.platform_list_unbilled($1, 100)`,
+      [admin],
+    );
+    expect(rows.filter((r) => r.merchant_id === b.merchantId)).toEqual([
+      { merchant_id: b.merchantId, billing_on: await today(), reason: 'awaiting_price' },
+    ]);
+  });
+
   it('21 agents with no price on the date stays unbilled, though a price is set before the issue', async () => {
     const admin = await platformMember('super_admin');
     const b = await business(100);

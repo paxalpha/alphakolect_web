@@ -904,6 +904,11 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['A1:S'],
     writes: ['audit.audit_events'],
   },
+  'billing.platform_list_unbilled': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
   'billing.platform_list_plans': { class: 'reader' },
   'billing.merchant_subscription': { class: 'reader' },
   'billing.merchant_invoices': { class: 'reader' },
@@ -1017,6 +1022,8 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'billing.platform_list_invoices':
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
+  'billing.platform_list_unbilled':
+    'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'identity.validate_session':
     'the session resolution itself: it derives the business from the session row, for every audience',
   'tenancy.platform_list_merchants':
@@ -1087,6 +1094,7 @@ export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.findings_read/success': 'payments.platform_list_findings',
   'platform.billing_subscriptions_read/success': 'billing.platform_list_subscriptions',
   'platform.billing_invoices_read/success': 'billing.platform_list_invoices',
+  'platform.billing_unbilled_read/success': 'billing.platform_list_unbilled',
 };
 
 /**

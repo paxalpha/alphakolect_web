@@ -382,6 +382,7 @@ const INVENTORY: Record<
         'billing.invoice_issued',
         'platform.billing_subscriptions_read',
         'platform.billing_invoices_read',
+        'platform.billing_unbilled_read',
       ].map((i) => `${i}/denied`),
       // P5.4: the policy middleware's refusal
       'authz.denied/denied',

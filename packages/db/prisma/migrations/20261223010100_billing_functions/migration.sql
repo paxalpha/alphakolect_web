@@ -32,7 +32,10 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
   ('platform.billing_subscriptions_read', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}'),
   ('platform.billing_invoices_read', 'success', 'sensitive_read', NULL,
    '{"limit": {"type": "integer"}, "continued": {"type": "boolean"}}'),
-  ('platform.billing_invoices_read', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}');
+  ('platform.billing_invoices_read', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}'),
+  ('platform.billing_unbilled_read', 'success', 'sensitive_read', NULL,
+   '{"limit": {"type": "integer"}, "continued": {"type": "boolean"}}'),
+  ('platform.billing_unbilled_read', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}');
 
 -- The same day of the month, a month later: the anchor day, or the month's last day when it is shorter (Q3).
 CREATE FUNCTION billing.next_billing_date(p_from date, p_anchor integer)
@@ -471,6 +474,50 @@ BEGIN
 END
 $fn$;
 
+-- The dates that gave no invoice, and why (F3, G1): where a business awaiting its price is found (Q9).
+CREATE FUNCTION billing.platform_list_unbilled(p_session_id uuid, p_limit integer,
+  p_after_created_at timestamptz DEFAULT NULL, p_after_id uuid DEFAULT NULL,
+  p_ip text DEFAULT NULL, p_user_agent text DEFAULT NULL, p_request_id text DEFAULT NULL)
+RETURNS TABLE (outcome text, id uuid, merchant_id uuid, merchant_name text, billing_on date, reason text,
+  created_at timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+BEGIN
+  IF p_limit IS NULL OR p_limit < 1 OR p_limit > 100 THEN
+    RAISE EXCEPTION 'page size out of range' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF (p_after_created_at IS NULL) <> (p_after_id IS NULL) THEN
+    RAISE EXCEPTION 'a cursor position has both its timestamp and its id' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::date, NULL::text, NULL::timestamptz;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  IF tenancy.assert_authority(p_session_id, 'platform.billing.read') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::date, NULL::text, NULL::timestamptz;
+    RETURN;
+  END IF;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (NULL, v_actor_identity, 'platform', v_actor, 'platform.billing_unbilled_read', NULL, NULL, 'success',
+          p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('limit', p_limit, 'continued', p_after_id IS NOT NULL));
+  RETURN QUERY
+  SELECT 'ok', d.id, d.merchant_id, m.name, d.billing_on, d.reason, d.created_at
+    FROM billing.periods d JOIN tenancy.merchants m ON m.id = d.merchant_id
+   WHERE d.outcome = 'unbilled' AND (p_after_id IS NULL OR (d.created_at, d.id) < (p_after_created_at, p_after_id))
+   ORDER BY d.created_at DESC, d.id DESC
+   LIMIT p_limit + 1;
+END
+$fn$;
+
 CREATE FUNCTION billing.merchant_subscription(p_session_id uuid)
 RETURNS TABLE (status text, trial_ends_on date, next_invoice_on date, owed_minor bigint)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
@@ -507,6 +554,7 @@ REVOKE ALL ON FUNCTION billing.set_custom_price(uuid, uuid, bigint, text, text, 
 REVOKE ALL ON FUNCTION billing.issue_invoices(uuid, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION billing.platform_list_subscriptions(uuid, integer, timestamptz, uuid, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION billing.platform_list_invoices(uuid, integer, timestamptz, uuid, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.platform_list_unbilled(uuid, integer, timestamptz, uuid, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION billing.merchant_subscription(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION billing.merchant_invoices(uuid, integer, timestamptz, uuid) FROM PUBLIC;
 
@@ -518,6 +566,8 @@ GRANT EXECUTE ON FUNCTION billing.issue_invoices(uuid, text, text, text) TO alph
 GRANT EXECUTE ON FUNCTION billing.platform_list_subscriptions(uuid, integer, timestamptz, uuid, text, text, text)
   TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION billing.platform_list_invoices(uuid, integer, timestamptz, uuid, text, text, text)
+  TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION billing.platform_list_unbilled(uuid, integer, timestamptz, uuid, text, text, text)
   TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION billing.merchant_subscription(uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION billing.merchant_invoices(uuid, integer, timestamptz, uuid) TO alphakolect_app;

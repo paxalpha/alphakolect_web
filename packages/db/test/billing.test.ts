@@ -47,10 +47,10 @@ async function business(daysAgo = 0) {
     verification,
   ]);
   await app.query(`SELECT identity.verify_email($1)`, [verification]);
-  await owner.query(`UPDATE tenancy.merchants SET created_at = now() - make_interval(days => $2) WHERE id = $1`, [
-    s.merchant_id,
-    daysAgo,
-  ]);
+  await owner.query(
+    `UPDATE tenancy.merchants SET created_at = now() - make_interval(days => $2) WHERE id = $1`,
+    [s.merchant_id, daysAgo],
+  );
   await owner.query(
     `UPDATE identity.identities SET email_verified_at = now() - make_interval(days => $2) WHERE id = $1`,
     [s.identity_id, daysAgo],
@@ -205,7 +205,12 @@ describe('invoices (BR-10, BR-11)', () => {
     expect(await start(admin, b.merchantId)).toBe('ok');
     expect((await issue(admin)).outcome).toBe('ok');
     const expected = [
-      expect.objectContaining({ billing_on: await today(), agents_counted: agents, amount, status: 'issued' }),
+      expect.objectContaining({
+        billing_on: await today(),
+        agents_counted: agents,
+        amount,
+        status: 'issued',
+      }),
     ];
     expect(await invoicesOf(b.merchantId)).toEqual(expected);
     await issue(admin);
@@ -217,8 +222,11 @@ describe('invoices (BR-10, BR-11)', () => {
     const b = await business(100);
     await start(admin, b.merchantId);
     const entries = async () =>
-      (await one(`SELECT count(*)::int AS n FROM ledger.journal_entries WHERE merchant_id = $1`, [b.merchantId]))
-        .n as number;
+      (
+        await one(`SELECT count(*)::int AS n FROM ledger.journal_entries WHERE merchant_id = $1`, [
+          b.merchantId,
+        ])
+      ).n as number;
     const before = await entries();
     await issue(admin);
     expect(await invoicesOf(b.merchantId)).toHaveLength(1);
@@ -263,8 +271,13 @@ describe('invoices (BR-10, BR-11)', () => {
     await start(admin, unpriced.merchantId);
     await start(admin, priced.merchantId);
     expect(
-      (await call(`SELECT outcome FROM billing.set_custom_price($1, $2, $3)`, [admin, priced.merchantId, 9000000]))
-        .outcome,
+      (
+        await call(`SELECT outcome FROM billing.set_custom_price($1, $2, $3)`, [
+          admin,
+          priced.merchantId,
+          9000000,
+        ])
+      ).outcome,
     ).toBe('ok');
     await issue(admin);
     expect(await invoicesOf(unpriced.merchantId)).toEqual([]);
@@ -276,7 +289,8 @@ describe('invoices (BR-10, BR-11)', () => {
 
 describe('prices (BR-12.2)', () => {
   const price = async (s: string, from: string) =>
-    (await call(`SELECT outcome FROM billing.create_price($1, 1, 3, 600000, $2)`, [s, from])).outcome as string;
+    (await call(`SELECT outcome FROM billing.create_price($1, 1, 3, 600000, $2)`, [s, from]))
+      .outcome as string;
 
   it('a price starts at least 30 days ahead, and one band has one price a date', async () => {
     const admin = await platformMember('super_admin');
@@ -304,7 +318,9 @@ describe('who may see what', () => {
 
     const { rows } = await app.query(`SELECT * FROM billing.merchant_invoices($1, 50)`, [mine.session]);
     expect(rows).toHaveLength(1);
-    const ids = await owner.query(`SELECT id FROM billing.invoices WHERE merchant_id = $1`, [mine.merchantId]);
+    const ids = await owner.query(`SELECT id FROM billing.invoices WHERE merchant_id = $1`, [
+      mine.merchantId,
+    ]);
     expect(rows[0].id).toBe(ids.rows[0].id);
     const sub = await call(`SELECT owed_minor::text AS owed FROM billing.merchant_subscription($1)`, [
       mine.session,

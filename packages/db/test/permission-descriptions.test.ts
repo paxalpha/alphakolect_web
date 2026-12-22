@@ -59,7 +59,8 @@ const APPROVED: Record<string, string> = {
     "See the business's Live wallet: its account number, balance and the money received.",
   'merchant.wallet.classify': 'Record what money received in the Live wallet was for.',
   // P10: the owner approved this wording on 2026-11-11 (docs/business/P10_OWNER_BILLING.md on the P10 branch)
-  'merchant.subscription.read': 'See the subscription: price, trial, billing date, invoices and the amount owed',
+  'merchant.subscription.read':
+    'See the subscription: price, trial, billing date, invoices and the amount owed',
 };
 
 describe('the merchant permission descriptions (O13)', () => {
@@ -105,13 +106,13 @@ describe('the merchant permission descriptions (O13)', () => {
       },
       {
         identifier: 'platform.billing.manage',
-        description: 'Start a business\'s subscription and issue the invoices that are due',
+        description: "Start a business's subscription and issue the invoices that are due",
       },
       { identifier: 'platform.billing.prices', description: 'Set new prices and the date they start' },
       {
         identifier: 'platform.billing.read',
         description:
-          'See every business\'s billing: state, invoices, amount owed, and what billing would charge',
+          "See every business's billing: state, invoices, amount owed, and what billing would charge",
       },
       {
         identifier: 'platform.merchants.read',

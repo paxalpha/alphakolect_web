@@ -47,6 +47,9 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   // P9: payments, through the payments.* functions alone (B1)
   'payments.live_wallets',
   'payments.receipts',
+  // P10: billing, through the billing.* functions alone
+  'billing.subscriptions',
+  'billing.invoices',
   'audit.audit_events',
   'tenancy.role_permissions',
   'tenancy.merchants',

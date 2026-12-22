@@ -80,6 +80,10 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'payments.receipts': 18,
   'payments.payment_orders': 18,
   'payments.reconciliation_findings': 18,
+  // P10: billing after payments; prices, then subscriptions, then invoices
+  'billing.plans': 19,
+  'billing.subscriptions': 19,
+  'billing.invoices': 19,
 };
 
 /** The lock helpers (migration 20261013000900): one sorted acquisition of a category per call. */

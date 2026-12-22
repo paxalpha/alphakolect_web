@@ -1437,7 +1437,7 @@ const CASES: Case[] = [
         },
         changed: async () =>
           (await count(
-            `SELECT count(*)::int AS n FROM billing.subscriptions WHERE id = $1 AND custom_price_minor = 9000000`,
+            `SELECT count(*)::int AS n FROM billing.custom_prices WHERE subscription_id = $1 AND price_minor = 9000000`,
             [id],
           )) === 1,
       };

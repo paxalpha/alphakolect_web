@@ -96,3 +96,28 @@ BEGIN
   RETURN 'released';
 END
 $function$;
+
+-- ── J-15: is the audit purge due, and is a report copy awaited ──
+-- Reads only; the purge itself stays an operator command on the operator's machine (§4.7). 'due' from the first weekday
+-- of the month in Lagos for seven days, so a scheduler that was down that day still says it. A public holiday counts as
+-- a weekday.
+CREATE FUNCTION jobs.purge_reminder_state()
+ RETURNS TABLE(due boolean, copy_awaited boolean, copy_waiting_days integer)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_today date := (now() AT TIME ZONE 'Africa/Lagos')::date;
+  v_first date;
+BEGIN
+  v_first := date_trunc('month', v_today)::date;
+  v_first := v_first + CASE extract(isodow FROM v_first)::integer WHEN 6 THEN 2 WHEN 7 THEN 1 ELSE 0 END;
+  RETURN QUERY SELECT
+    v_today BETWEEN v_first AND v_first + 6,
+    EXISTS (SELECT 1 FROM audit.purge_report_requests q WHERE q.state = 'open'),
+    coalesce((SELECT floor(extract(epoch FROM now() - min(p.confirmed_at)) / 86400)::integer
+                FROM audit.purge_reports p
+               WHERE p.delivered_at IS NULL AND p.withdrawn_at IS NULL AND p.lost_at IS NULL), 0);
+END
+$function$;

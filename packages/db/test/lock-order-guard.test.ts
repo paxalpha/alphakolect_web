@@ -135,9 +135,10 @@ it('P12 Step 0: recognises relay and outbox waits and flags the wrong orders', a
     expect(checked.footprints.get('jobs.probe_relay_first')).toEqual(['26:S', '27:NKU']);
     expect(forProbe('jobs.probe_relay_last').map((finding) => finding.kind)).toEqual(['order']);
     expect(forProbe('jobs.probe_existing_sequence')).toEqual([]);
-    expect(checked.footprints.get('jobs.probe_existing_sequence')).toEqual(['27:NKU', '+27', '+27']);
+    // the counter's insert is a write to the row already locked; the event's generated id is not contested
+    expect(checked.footprints.get('jobs.probe_existing_sequence')).toEqual(['27:NKU', '+27']);
     expect(forProbe('jobs.probe_first_sequence')).toEqual([]);
-    expect(checked.footprints.get('jobs.probe_first_sequence')).toEqual(['27:NKU', '+27', '+27', '+27']);
+    expect(checked.footprints.get('jobs.probe_first_sequence')).toEqual(['27:NKU', '+27']);
     expect(forProbe('jobs.probe_sequence_update').map((finding) => finding.kind)).toEqual(['L1']);
     expect(checked.footprints.get('jobs.probe_sequence_insert_then_wait')).toEqual(['+27', '27:NKU']);
     expect(forProbe('jobs.probe_sequence_insert_then_wait').map((finding) => finding.kind)).toEqual(['L3']);
@@ -201,6 +202,7 @@ describe('enforcing mode (R34): no finding at all', () => {
       'identity.platform_memberships(identity_id)',
       'identity.totp_credentials(identity_id)',
       // P12: the outbox — a subject's counter, and an event's scoped dedupe key
+      'jobs.dedupe_keys(event_id)',
       'jobs.dedupe_keys(scope_key, event_name, schema_version, dedupe_key)',
       'jobs.subject_sequences(subject_key)',
       // P6: a ledger opened with its system accounts and their projections (at signup; one platform ledger)

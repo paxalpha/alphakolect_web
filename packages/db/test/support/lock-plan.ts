@@ -891,7 +891,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // P12: the outbox (categories 26, then 27; docs/architecture/P12_IMPLEMENTATION_PLAN.md §6.5, §12.1.2). Owner-only.
   'jobs.enqueue_event': {
     class: 'operation',
-    planned: ['27:NKU', '+27', '+27', '+27'],
+    planned: ['27:NKU', '+27'],
     writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events'],
   },
   'jobs.relay_state': {

@@ -246,3 +246,16 @@ BEGIN
    WHERE task = p_task;
 END
 $function$;
+
+-- ── who may execute ──
+-- Owner-only unless granted here.
+REVOKE ALL ON FUNCTION jobs.relay_hold(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION jobs.relay_release(bigint) FROM PUBLIC;
+REVOKE ALL ON FUNCTION jobs.purge_reminder_state() FROM PUBLIC;
+REVOKE ALL ON FUNCTION jobs.claim_schedule(integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION jobs.run_scheduled_task(text, uuid, integer, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION jobs.record_schedule_run(text, uuid, jsonb) FROM PUBLIC;
+GRANT USAGE ON SCHEMA jobs TO alphakolect_core_jobs;
+GRANT EXECUTE ON FUNCTION jobs.claim_schedule(integer) TO alphakolect_core_jobs;
+GRANT EXECUTE ON FUNCTION jobs.run_scheduled_task(text, uuid, integer, uuid) TO alphakolect_core_jobs;
+GRANT EXECUTE ON FUNCTION jobs.record_schedule_run(text, uuid, jsonb) TO alphakolect_core_jobs;

@@ -138,7 +138,8 @@ BEGIN
   END IF;
   INSERT INTO billing.plans (min_agents, max_agents, price_minor, effective_from)
   VALUES (p_min_agents, p_max_agents, p_price_minor, p_effective_from)
-  ON CONFLICT (min_agents, effective_from) DO NOTHING
+  -- No target: an overlapping band (the exclusion constraint) is refused like the same band twice.
+  ON CONFLICT DO NOTHING
   RETURNING billing.plans.id INTO v_id;
   IF v_id IS NULL THEN
     RETURN QUERY SELECT 'already_exists', NULL::uuid;
@@ -333,7 +334,7 @@ BEGIN
           SELECT p.price_minor INTO v_price FROM billing.plans p
            WHERE p.min_agents <= greatest(v_agents, 1) AND p.max_agents >= greatest(v_agents, 1)
              AND p.effective_from <= v_on
-           ORDER BY p.effective_from DESC, p.min_agents DESC LIMIT 1;
+           ORDER BY p.effective_from DESC LIMIT 1;
         END IF;
         IF v_price IS NULL THEN
           v_reason := 'awaiting_price';

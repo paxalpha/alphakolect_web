@@ -301,10 +301,16 @@ describe('prices (BR-12.2)', () => {
     expect(await band(4, 6)).toBe('already_exists');
     expect(await band(6, 10)).toBe('ok');
     const later = await plus(3701);
-    expect((await Promise.all([band(1, 8, later), band(8, 20, later)])).sort()).toEqual([
-      'already_exists',
-      'ok',
-    ]);
+    const other = await connectAs('app');
+    try {
+      const [mine, theirs] = await Promise.all([
+        band(1, 8, later),
+        other.query(`SELECT outcome FROM billing.create_price($1, 8, 20, 600000, $2)`, [admin, later]),
+      ]);
+      expect([mine, theirs.rows[0].outcome].sort()).toEqual(['already_exists', 'ok']);
+    } finally {
+      await other.end();
+    }
   });
 
   it('keeps exactly one price in force for every count from 1 to 20, on any date', async () => {

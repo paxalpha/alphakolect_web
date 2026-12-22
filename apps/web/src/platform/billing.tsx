@@ -83,8 +83,8 @@ function IssueInvoices() {
         disabled={change.disabled}
         onClick={() =>
           void change.run(async () => {
-            const { issued } = await unwrap(api().POST('/v1/platform/billing/invoices/issue'));
-            return `Invoices issued: ${issued}.`;
+            const { issued, unbilled } = await unwrap(api().POST('/v1/platform/billing/invoices/issue'));
+            return `Invoices issued: ${issued}. Dates left unbilled: ${unbilled}.`;
           })
         }
       >

@@ -213,17 +213,17 @@ export class BillingService {
     }
   }
 
-  async issueInvoices(auth: AuthContext, ctx: RequestContext): Promise<{ issued: number }> {
+  async issueInvoices(auth: AuthContext, ctx: RequestContext): Promise<{ issued: number; unbilled: number }> {
     const r = await this.deps.db.transaction(async (tx) => {
-      const [row] = await tx.query<{ outcome: string; issued: number }>(
-        `SELECT outcome, issued FROM billing.issue_invoices($1, $2, $3, $4)`,
+      const [row] = await tx.query<{ outcome: string; issued: number; unbilled: number }>(
+        `SELECT outcome, issued, unbilled FROM billing.issue_invoices($1, $2, $3, $4)`,
         [auth.sessionId, ctx.ip, ctx.userAgent, ctx.requestId],
       );
       return row!;
     });
     if (r.outcome === 'forbidden')
       throw await this.refused(auth, 'billing.invoice_issued', 'platform.billing.manage', null, ctx);
-    return { issued: r.issued };
+    return { issued: r.issued, unbilled: r.unbilled };
   }
 
   async platformSubscriptions(

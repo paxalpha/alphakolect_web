@@ -110,7 +110,13 @@ export const StartedSubscription = z.object({ subscriptionId: Id }).meta({ id: '
 export const CustomPriceRequest = z.object({ priceMinor: PositiveAmount }).meta({ id: 'CustomPriceRequest' });
 export type CustomPriceRequest = z.infer<typeof CustomPriceRequest>;
 
-export const IssuedInvoices = z.object({ issued: z.number().int() }).meta({ id: 'IssuedInvoices' });
+export const IssuedInvoices = z
+  .object({
+    issued: z.number().int(),
+    /** Dates that were due and left unbilled, each listed with its reason. */
+    unbilled: z.number().int(),
+  })
+  .meta({ id: 'IssuedInvoices' });
 
 const merchantRead = {
   class: 'permission',
@@ -238,7 +244,7 @@ export const issueBillingInvoices = defineEndpoint({
   security: ['cookieSession'],
   summary: 'Issue every invoice due today or earlier; repeating it issues nothing more',
   responses: {
-    200: { description: 'How many were issued', schema: IssuedInvoices },
+    200: { description: 'How many dates were invoiced and how many left unbilled', schema: IssuedInvoices },
     ...forbidden('platform.billing.manage'),
   },
 });

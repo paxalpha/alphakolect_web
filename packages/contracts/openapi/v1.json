@@ -247,7 +247,7 @@
         ],
         "responses": {
           "200": {
-            "description": "How many were issued",
+            "description": "How many dates were invoiced and how many left unbilled",
             "content": {
               "application/json": {
                 "schema": {
@@ -11866,10 +11866,16 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "unbilled": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
-          "issued"
+          "issued",
+          "unbilled"
         ],
         "additionalProperties": false
       },

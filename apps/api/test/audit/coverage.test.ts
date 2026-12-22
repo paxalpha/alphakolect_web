@@ -14,6 +14,7 @@ import { ledgerBodies, ledgerResources } from '../support/ledger.js';
 import { customerOf, uniquePhone } from '../support/customers.js';
 import { savingsResources } from '../support/savings.js';
 import { paymentResources } from '../support/payments.js';
+import { withIssuing } from '../support/billing.js';
 import { completeSecondStep } from '../support/second-factor.js';
 import { TEST_PASSWORD, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
 
@@ -1450,15 +1451,17 @@ const CASES: Case[] = [
       const b = await fx.business();
       const admin = await fx.platformAdmin();
       // Whatever else is due is issued first, so the marked request issues this business's invoice alone.
-      await fx.call(admin.token, 'post', '/v1/platform/billing/invoices/issue').expect(200);
-      await billingSubscription(admin.token, b.merchantId);
-      await owner.query(
-        `UPDATE billing.subscriptions SET next_invoice_on = util.wat_date() WHERE merchant_id = $1`,
-        [b.merchantId],
-      );
-      const res = await fx
-        .call(admin.token, 'post', '/v1/platform/billing/invoices/issue')
-        .set('X-Request-ID', rid);
+      const res = await withIssuing(owner, async () => {
+        await fx.call(admin.token, 'post', '/v1/platform/billing/invoices/issue').expect(200);
+        await billingSubscription(admin.token, b.merchantId);
+        await owner.query(
+          `UPDATE billing.subscriptions SET next_invoice_on = util.wat_date() WHERE merchant_id = $1`,
+          [b.merchantId],
+        );
+        return await fx
+          .call(admin.token, 'post', '/v1/platform/billing/invoices/issue')
+          .set('X-Request-ID', rid);
+      });
       const invoice = await one(`SELECT id FROM billing.invoices WHERE merchant_id = $1`, [b.merchantId]);
       return {
         res,

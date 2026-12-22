@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { AUTH_COOKIES, CSRF_HEADER, endpoints, type EndpointContract } from '@alphakolect/contracts';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -11,6 +11,7 @@ import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from './support/cu
 import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from './support/savings.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from './support/payments.js';
 import { BRANCH_RESOLVED_ENDPOINTS } from '../src/platform/http/routes.js';
+import { BILLING_SNAPSHOT_SQL, withIssuing } from './support/billing.js';
 
 // The authorization matrix (P5.9; P5 plan §10 P5.9, §13 exit criterion 2): every permission endpoint of the registry,
 // called by every kind of actor, the expected answer computed from the endpoint's declaration — its class, audience and
@@ -203,6 +204,15 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...customerBodies,
   ...savingsBodies,
   ...paymentBodies,
+  createBillingPrice: () => ({
+    minAgents: 1,
+    maxAgents: 3,
+    priceMinor: '500000',
+    // A date no other case uses: one price for a band and a date.
+    effectiveFrom: new Date(Date.now() + randomInt(40, 30_000) * 86_400_000).toISOString().slice(0, 10),
+  }),
+  startBillingSubscription: (w) => ({ merchantId: w.merchantId }),
+  setBillingCustomPrice: () => ({ priceMinor: '9000000' }),
   updateMerchantProfile: () => ({ name: `Matrix ${randomBytes(3).toString('hex')}` }),
   createBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
   updateBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
@@ -259,7 +269,8 @@ const snapshot = async (merchantId: string, platformMembershipId: string) =>
          ${LEDGER_SNAPSHOT_SQL},
          ${CUSTOMERS_SNAPSHOT_SQL},
          ${SAVINGS_SNAPSHOT_SQL},
-         ${PAYMENTS_SNAPSHOT_SQL}
+         ${PAYMENTS_SNAPSHOT_SQL},
+         ${BILLING_SNAPSHOT_SQL}
        )::text AS s`,
       [merchantId, platformMembershipId],
     )
@@ -313,7 +324,8 @@ describe('the authorization matrix (P5.9): every permission endpoint, every acto
     const want = expected(actor, e);
     const allowed = want === 'allowed';
     const before = allowed ? '' : await snapshot(W.merchantId, W.support.membershipId);
-    const res = await send(id, e, W.actors[actor], W, allowed);
+    const call = () => send(id, e, W.actors[actor], W, allowed).then((r) => r);
+    const res = id === 'issueBillingInvoices' ? await withIssuing(owner, call) : await call();
     const detail = `${id} as ${actor}: ${res.status} ${JSON.stringify(res.body)}`;
     if (allowed) {
       expect([401, 403], detail).not.toContain(res.status);

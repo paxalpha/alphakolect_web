@@ -1379,6 +1379,7 @@ model BillingCustomPrice {
   subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "custom_prices_subscription_fkey")
 
   @@index([subscriptionId, setAt], map: "custom_prices_subscription_idx")
+  @@unique([merchantId, id], map: "custom_prices_merchant_id_id_key")
   @@map("custom_prices")
   @@schema("billing")
 }
@@ -1400,6 +1401,7 @@ model BillingPeriod {
 
   @@unique([subscriptionId, billingOn], map: "periods_date_key")
   @@index([createdAt, id], map: "periods_created_idx")
+  @@unique([merchantId, id], map: "periods_merchant_id_id_key")
   @@map("periods")
   @@schema("billing")
 }
@@ -1414,6 +1416,7 @@ model BillingLifecycleEntry {
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "lifecycle_history_merchant_fkey")
 
   @@index([merchantId, changedAt], map: "lifecycle_history_merchant_idx")
+  @@unique([merchantId, id], map: "lifecycle_history_merchant_id_id_key")
   @@map("lifecycle_history")
   @@schema("billing")
 }

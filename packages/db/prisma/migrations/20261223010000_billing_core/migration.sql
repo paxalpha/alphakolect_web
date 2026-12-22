@@ -92,6 +92,7 @@ CREATE TABLE billing.custom_prices (
   price_minor     bigint NOT NULL,
   set_at          timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT custom_prices_pkey PRIMARY KEY (id),
+  CONSTRAINT custom_prices_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT custom_prices_positive CHECK (price_minor > 0),
   CONSTRAINT custom_prices_subscription_fkey FOREIGN KEY (merchant_id, subscription_id)
     REFERENCES billing.subscriptions (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT
@@ -133,6 +134,7 @@ CREATE TABLE billing.periods (
   decided_as_of   timestamptz(6) NOT NULL,
   created_at      timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT periods_pkey PRIMARY KEY (id),
+  CONSTRAINT periods_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT periods_outcome_valid CHECK (
     (outcome = 'invoiced' AND invoice_id IS NOT NULL AND reason IS NULL)
     OR (outcome = 'unbilled' AND invoice_id IS NULL AND reason IS NOT NULL
@@ -156,6 +158,7 @@ CREATE TABLE billing.lifecycle_history (
   deactivated boolean NOT NULL,
   changed_at  timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT lifecycle_history_pkey PRIMARY KEY (id),
+  CONSTRAINT lifecycle_history_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT lifecycle_history_merchant_fkey FOREIGN KEY (merchant_id)
     REFERENCES tenancy.merchants (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );

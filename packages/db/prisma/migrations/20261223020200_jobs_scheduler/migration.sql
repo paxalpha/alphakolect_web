@@ -121,3 +121,31 @@ BEGIN
                WHERE p.delivered_at IS NULL AND p.withdrawn_at IS NULL AND p.lost_at IS NULL), 0);
 END
 $function$;
+
+-- ── J-10: claim one due task ──
+-- SKIP LOCKED: two schedulers never hold one task, and neither waits. An expired lease is claimed again.
+CREATE FUNCTION jobs.claim_schedule(p_lease_seconds integer)
+ RETURNS TABLE(task text, lease_token uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+#variable_conflict use_column
+BEGIN
+  IF p_lease_seconds IS NULL OR p_lease_seconds < 1 OR p_lease_seconds > 900 THEN
+    RAISE EXCEPTION 'JOBS_CLAIM_REJECTED: the lease is 1 to 900 seconds' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN QUERY
+  WITH due AS (
+    SELECT s.task FROM jobs.schedules s JOIN jobs.task_catalog c ON c.task = s.task
+     WHERE c.enabled AND s.next_run_at <= now() AND (s.lease_until IS NULL OR s.lease_until <= now())
+     ORDER BY s.next_run_at, s.task
+     LIMIT 1
+       FOR NO KEY UPDATE OF s SKIP LOCKED)
+  UPDATE jobs.schedules s
+     SET lease_until = now() + make_interval(secs => p_lease_seconds), lease_token = util.uuid_v7()
+    FROM due
+   WHERE s.task = due.task
+  RETURNING s.task, s.lease_token;
+END
+$function$;

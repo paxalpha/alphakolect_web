@@ -135,7 +135,7 @@ describe('Part 2 retention database contract', () => {
     expect(deletedIds).not.toContain(boundaryId);
     expect(deletedIds).not.toContain(youngId);
     const { rows } = await operator.query<{ id: string }>(
-      `SELECT id FROM audit.audit_events WHERE id = ANY($1::uuid[])`,
+      `SELECT id FROM audit.audit_events WHERE id = ANY($1::uuid[]) ORDER BY occurred_at`,
       [[oldId, boundaryId, youngId]],
     );
     expect(rows.map((row) => row.id)).toEqual([boundaryId, youngId]);

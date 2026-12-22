@@ -100,13 +100,14 @@ async function member(b: Business, kind: 'staff' | 'agent', permissions: string[
   };
 }
 
-/** Agents who signed in two days ago, so they count at today's billing date. */
-async function activeAgents(b: Business, n: number) {
+/** Agents who signed in `daysAgo` days ago: two, to count at today's billing date. */
+async function activeAgents(b: Business, n: number, daysAgo = 2) {
   for (let i = 0; i < n; i++) {
     const a = await member(b, 'agent');
-    await owner.query(`UPDATE identity.sessions SET created_at = now() - interval '2 days' WHERE id = $1`, [
-      a.session,
-    ]);
+    await owner.query(
+      `UPDATE identity.sessions SET created_at = now() - make_interval(days => $2) WHERE id = $1`,
+      [a.session, daysAgo],
+    );
   }
 }
 
@@ -364,5 +365,125 @@ describe('who may see what', () => {
   it('the app holds no privilege on the billing tables', async () => {
     for (const t of ['billing.plans', 'billing.subscriptions', 'billing.invoices'])
       await expectSqlState(app.query(`SELECT 1 FROM ${t} LIMIT 1`), SQLSTATE.insufficientPrivilege);
+  });
+});
+
+/** A subscription started `daysAgo + 5` days ago whose next billing date is `daysAgo` days old: a late issue. */
+async function overdue(admin: string, merchantId: string, daysAgo: number) {
+  expect(await start(admin, merchantId)).toBe('ok');
+  await owner.query(
+    `UPDATE billing.subscriptions
+        SET next_invoice_on = util.wat_date() - $2::int,
+            anchor_day = extract(day FROM util.wat_date() - $2::int)::int,
+            created_at = now() - make_interval(days => $2::int + 5)
+      WHERE merchant_id = $1`,
+    [merchantId, daysAgo],
+  );
+}
+/** A custom price as it was set `daysAgo` days ago. */
+const pricedSince = (merchantId: string, priceMinor: number, daysAgo: number) =>
+  owner.query(
+    `INSERT INTO billing.custom_prices (merchant_id, subscription_id, price_minor, set_at)
+     SELECT merchant_id, id, $2, now() - make_interval(days => $3::int)
+       FROM billing.subscriptions WHERE merchant_id = $1`,
+    [merchantId, priceMinor, daysAgo],
+  );
+const setPrice = async (admin: string, merchantId: string, priceMinor: number) =>
+  (await call(`SELECT outcome FROM billing.set_custom_price($1, $2, $3)`, [admin, merchantId, priceMinor]))
+    .outcome as string;
+/** A deactivation or reactivation as it was recorded `daysAgo` days ago. */
+const recorded = (merchantId: string, deactivated: boolean, daysAgo: number) =>
+  owner.query(
+    `INSERT INTO billing.lifecycle_history (merchant_id, deactivated, changed_at)
+     VALUES ($1, $2, now() - make_interval(days => $3::int))`,
+    [merchantId, deactivated, daysAgo],
+  );
+const lifecycle = async (admin: string, merchantId: string, action: 'deactivate' | 'reactivate') =>
+  (
+    await call(`SELECT outcome FROM tenancy.set_merchant_status($1, $2, $3, $4)`, [
+      admin,
+      merchantId,
+      action,
+      'billing test',
+    ])
+  ).outcome as string;
+const periodsOf = async (merchantId: string) =>
+  (
+    await owner.query(
+      `SELECT billing_on::text AS billing_on, outcome, reason, amount_minor::text AS amount
+         FROM billing.periods WHERE merchant_id = $1 ORDER BY billing_on`,
+      [merchantId],
+    )
+  ).rows;
+
+describe('a date is decided by what was true on it, however late it is issued (F3, G1)', () => {
+  it('21 agents with no price on the date stays unbilled, though a price is set before the issue', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, 21, 7);
+    await overdue(admin, b.merchantId, 5);
+    expect(await setPrice(admin, b.merchantId, 9000000)).toBe('ok');
+    await issue(admin);
+    expect(await periodsOf(b.merchantId)).toEqual([
+      { billing_on: await plus(-5), outcome: 'unbilled', reason: 'awaiting_price', amount: null },
+    ]);
+  });
+
+  it('a custom price changed after the date does not reprice it', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, 21, 7);
+    await overdue(admin, b.merchantId, 5);
+    await pricedSince(b.merchantId, 9000000, 8);
+    expect(await setPrice(admin, b.merchantId, 8000000)).toBe('ok');
+    await issue(admin);
+    expect(await periodsOf(b.merchantId)).toEqual([
+      expect.objectContaining({ outcome: 'invoiced', amount: '9000000' }),
+    ]);
+  });
+
+  it('active on the date and deactivated afterwards: still invoiced', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await overdue(admin, b.merchantId, 5);
+    expect(await lifecycle(admin, b.merchantId, 'deactivate')).toBe('ok');
+    await issue(admin);
+    expect(await periodsOf(b.merchantId)).toEqual([expect.objectContaining({ outcome: 'invoiced' })]);
+  });
+
+  it('deactivated on the date and reactivated afterwards: never billed for it', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await overdue(admin, b.merchantId, 5);
+    await recorded(b.merchantId, true, 7);
+    await recorded(b.merchantId, false, 3);
+    await issue(admin);
+    expect(await periodsOf(b.merchantId)).toEqual([
+      { billing_on: await plus(-5), outcome: 'unbilled', reason: 'deactivated', amount: null },
+    ]);
+  });
+
+  it('the lifecycle records each deactivation and reactivation with its time', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business();
+    expect(await lifecycle(admin, b.merchantId, 'deactivate')).toBe('ok');
+    expect(await lifecycle(admin, b.merchantId, 'reactivate')).toBe('ok');
+    const { rows } = await owner.query(
+      `SELECT deactivated FROM billing.lifecycle_history WHERE merchant_id = $1 ORDER BY changed_at`,
+      [b.merchantId],
+    );
+    expect(rows).toEqual([{ deactivated: true }, { deactivated: false }]);
+  });
+
+  it('a first date on the day the subscription starts is decided at the start: a later price is too late', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, 21);
+    expect(await start(admin, b.merchantId)).toBe('ok');
+    expect(await setPrice(admin, b.merchantId, 9000000)).toBe('ok');
+    await issue(admin);
+    expect(await periodsOf(b.merchantId)).toEqual([
+      expect.objectContaining({ outcome: 'unbilled', reason: 'awaiting_price' }),
+    ]);
   });
 });

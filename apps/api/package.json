@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "worker": "node --env-file-if-exists=.env dist/worker.js",
+    "jobs": "node --env-file-if-exists=.env.jobs dist/jobs-worker.js",
     "typecheck": "pnpm --filter @alphakolect/contracts client:generate && tsc --noEmit",
     "test": "pnpm --filter @alphakolect/contracts client:generate && vitest run",
     "secrets:local": "tsx scripts/generate-local-secrets.ts",

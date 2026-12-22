@@ -98,6 +98,7 @@ export const HELPERS: Readonly<Record<string, string>> = {
   'ledger.lock_projections': 'ledger.balance_projection',
   'savings.lock_enrolments': 'savings.enrolments',
   'savings.lock_collections': 'savings.collections',
+  'billing.lock_subscriptions': 'billing.subscriptions',
 };
 
 /**

@@ -43,6 +43,38 @@ AS $fn$
     FROM (SELECT (date_trunc('month', p_from) + interval '1 month')::date AS first) m
 $fn$;
 
+-- Category 19: one sorted acquisition of the subscriptions a command holds (L5; TA-13).
+CREATE FUNCTION billing.lock_subscriptions(p_share uuid[], p_no_key_update uuid[])
+RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_row    record;
+  v_locked integer := 0;
+BEGIN
+  FOR v_row IN
+    SELECT x.id, bool_or(x.nku) AS nku
+      FROM (SELECT unnest(p_share) AS id, false AS nku
+            UNION ALL
+            SELECT unnest(p_no_key_update), true) x
+     WHERE x.id IS NOT NULL
+     GROUP BY x.id
+     ORDER BY x.id
+  LOOP
+    IF v_row.nku THEN
+      PERFORM 1 FROM billing.subscriptions t WHERE t.id = v_row.id FOR NO KEY UPDATE;
+    ELSE
+      PERFORM 1 FROM billing.subscriptions t WHERE t.id = v_row.id FOR SHARE;
+    END IF;
+    IF FOUND THEN
+      v_locked := v_locked + 1;
+    END IF;
+  END LOOP;
+  RETURN v_locked;
+END
+$fn$;
+REVOKE ALL ON FUNCTION billing.lock_subscriptions(uuid[], uuid[]) FROM PUBLIC;
+
 -- BR-10.6a and its note: the agents who signed in to the mobile app, or recorded a collection, in the 15 days before the
 -- billing date (the fifteenth day itself does not count, and neither does the billing date).
 CREATE FUNCTION billing.active_agents(p_merchant_id uuid, p_billing_on date)
@@ -241,6 +273,7 @@ DECLARE
   v_price bigint;
   v_invoice uuid;
   v_count integer := 0;
+  v_due uuid[];
 BEGIN
   SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
     FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
@@ -249,13 +282,13 @@ BEGIN
     RETURN;
   END IF;
   PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
-  PERFORM 1 FROM tenancy.merchants m
-    WHERE m.id IN (SELECT s.merchant_id FROM billing.subscriptions s
-                    WHERE s.next_invoice_on <= v_today AND s.status <> 'cancelled')
-    ORDER BY m.id FOR SHARE;
-  PERFORM 1 FROM billing.subscriptions s
-    WHERE s.next_invoice_on <= v_today AND s.status <> 'cancelled'
-    ORDER BY s.id FOR NO KEY UPDATE;
+  -- The due subscriptions are fixed here: one started while this runs waits for the next call, and none is billed
+  -- without being held.
+  v_due := ARRAY(SELECT s.id FROM billing.subscriptions s
+                  WHERE s.next_invoice_on <= v_today AND s.status <> 'cancelled');
+  PERFORM tenancy.lock_merchants(
+    ARRAY(SELECT s.merchant_id FROM billing.subscriptions s WHERE s.id = ANY (v_due)), NULL);
+  PERFORM billing.lock_subscriptions(NULL, v_due);
   IF tenancy.assert_authority(p_session_id, 'platform.billing.manage') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden', 0;
     RETURN;
@@ -263,7 +296,7 @@ BEGIN
   FOR v_sub IN
     SELECT s.id, s.merchant_id, s.anchor_day, s.next_invoice_on, s.custom_price_minor, m.status AS merchant_status
       FROM billing.subscriptions s JOIN tenancy.merchants m ON m.id = s.merchant_id
-     WHERE s.next_invoice_on <= v_today AND s.status <> 'cancelled'
+     WHERE s.id = ANY (v_due) AND s.next_invoice_on <= v_today AND s.status <> 'cancelled'
      ORDER BY s.id
   LOOP
     v_on := v_sub.next_invoice_on;

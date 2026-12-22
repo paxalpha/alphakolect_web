@@ -379,6 +379,23 @@ describe('retry, backoff and dead-letter', () => {
     expect(await row(event_id)).toMatchObject({ state: 'dead', error_code: 'attempts_exhausted' });
   });
 
+  it('never hands out a seventh attempt, however many are spent at once', async () => {
+    await enqueue(owner, { merchantId: A, subject: 'spent:1', key: 'spent:1' });
+    await enqueue(owner, { merchantId: A, subject: 'spent:2', key: 'spent:2' });
+    await owner.query(
+      `UPDATE jobs.outbox_events SET attempts = 6, claimed_epoch = (SELECT epoch FROM jobs.relay_state),
+              lease_token = util.uuid_v7(), lease_until = now() - interval '1 second'`,
+    );
+    // a batch of one dead-letters one: the other must not be claimed in its place
+    expect(await claim(owner, 1)).toEqual([]);
+    expect(await claim(owner, 1)).toEqual([]);
+    const { rows } = await owner.query(`SELECT state, attempts FROM jobs.outbox_events`);
+    expect(rows).toEqual([
+      { state: 'dead', attempts: 6 },
+      { state: 'dead', attempts: 6 },
+    ]);
+  });
+
   it('keeps codes only, never free text', async () => {
     await enqueue(owner, { merchantId: A });
     const [c] = await claim(owner);

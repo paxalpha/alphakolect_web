@@ -525,3 +525,38 @@ describe('a date is decided by what was true on it, however late it is issued (F
     ]);
   });
 });
+
+describe('late and concurrent issuing', () => {
+  it('decides every overdue date at once, each by its own day', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await overdue(admin, b.merchantId, 75);
+    // Deactivated over the first overdue date alone.
+    await recorded(b.merchantId, true, 80);
+    await recorded(b.merchantId, false, 60);
+    await issue(admin);
+    const rows = await periodsOf(b.merchantId);
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    expect(rows.map((r) => r.outcome)).toEqual(['unbilled', ...rows.slice(1).map(() => 'invoiced')]);
+    expect(new Set(rows.map((r) => r.billing_on)).size).toBe(rows.length);
+    expect((await subscriptionOf(b.merchantId)).next_invoice_on > (await today())).toBe(true);
+  });
+
+  it('two people pressing the button at once give one row and one invoice for a date', async () => {
+    const [first, second] = [await platformMember('super_admin'), await platformMember('super_admin')];
+    const b = await business(100);
+    await overdue(first, b.merchantId, 5);
+    const other = await connectAs('app');
+    try {
+      const results = await Promise.all([
+        issue(first),
+        other.query(`SELECT outcome FROM billing.issue_invoices($1)`, [second]),
+      ]);
+      expect(results[0].outcome).toBe('ok');
+    } finally {
+      await other.end();
+    }
+    expect(await periodsOf(b.merchantId)).toHaveLength(1);
+    expect(await invoicesOf(b.merchantId)).toHaveLength(1);
+  });
+});

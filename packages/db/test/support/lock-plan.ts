@@ -876,7 +876,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // ── billing (P10): the actor (1), the businesses (2), then billing (19); nothing posts to the ledger ──
   'billing.create_price': {
     class: 'operation',
-    planned: ['A1:S', '+19'],
+    planned: ['A1:S', '19:NKU', '+19'],
     writes: ['billing.plans', 'audit.audit_events'],
   },
   'billing.start_subscription': {

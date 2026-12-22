@@ -21,11 +21,7 @@ CREATE TABLE billing.plans (
   CONSTRAINT plans_pkey PRIMARY KEY (id),
   CONSTRAINT plans_band_valid CHECK (min_agents >= 1 AND max_agents BETWEEN min_agents AND 20),
   CONSTRAINT plans_price_positive CHECK (price_minor > 0),
-  CONSTRAINT plans_band_date_key UNIQUE (min_agents, effective_from),
-  -- No two bands from the same start date share an agent count (ranges alone, so no extension is needed).
-  CONSTRAINT plans_band_overlap EXCLUDE USING gist (
-    daterange(effective_from, effective_from, '[]') WITH &&,
-    int4range(min_agents, max_agents, '[]') WITH &&)
+  CONSTRAINT plans_band_date_key UNIQUE (min_agents, effective_from)
 );
 
 -- BR-10.1: the bands and prices, in kobo.

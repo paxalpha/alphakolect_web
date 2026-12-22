@@ -136,10 +136,18 @@ BEGIN
     RETURN QUERY SELECT 'invalid', NULL::uuid;
     RETURN;
   END IF;
+  -- One price change at a time: the first seeded band is the row they queue on, so two overlapping bands cannot both
+  -- pass the check below.
+  PERFORM 1 FROM billing.plans p WHERE p.min_agents = 1 AND p.effective_from = DATE '2026-01-01' FOR NO KEY UPDATE;
+  -- No two bands from the same start date share an agent count.
+  IF EXISTS (SELECT 1 FROM billing.plans p WHERE p.effective_from = p_effective_from
+                AND p.min_agents <= p_max_agents AND p.max_agents >= p_min_agents) THEN
+    RETURN QUERY SELECT 'already_exists', NULL::uuid;
+    RETURN;
+  END IF;
   INSERT INTO billing.plans (min_agents, max_agents, price_minor, effective_from)
   VALUES (p_min_agents, p_max_agents, p_price_minor, p_effective_from)
-  -- No target: an overlapping band (the exclusion constraint) is refused like the same band twice.
-  ON CONFLICT DO NOTHING
+  ON CONFLICT (min_agents, effective_from) DO NOTHING
   RETURNING billing.plans.id INTO v_id;
   IF v_id IS NULL THEN
     RETURN QUERY SELECT 'already_exists', NULL::uuid;

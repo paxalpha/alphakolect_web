@@ -60,6 +60,7 @@ model Merchant {
   targetGoals        TargetGoal[]
   liveWallets        LiveWallet[]
   billingSubscription BillingSubscription?
+  billingLifecycle    BillingLifecycleEntry[]
   paymentReceipts    PaymentReceipt[]
   branches          Branch[]
   roles             Role[]
@@ -1363,6 +1364,20 @@ model BillingSubscription {
   @@index([nextInvoiceOn], map: "subscriptions_due_idx")
   @@index([createdAt, id], map: "subscriptions_created_idx")
   @@map("subscriptions")
+  @@schema("billing")
+}
+
+/// P10: each deactivation and reactivation of a business, appended by the lifecycle function.
+model BillingLifecycleEntry {
+  id          String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId  String   @map("merchant_id") @db.Uuid
+  deactivated Boolean
+  changedAt   DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "lifecycle_history_merchant_fkey")
+
+  @@index([merchantId, changedAt], map: "lifecycle_history_merchant_idx")
+  @@map("lifecycle_history")
   @@schema("billing")
 }
 

@@ -486,3 +486,93 @@ GRANT EXECUTE ON FUNCTION billing.platform_list_invoices(uuid, integer, timestam
   TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION billing.merchant_subscription(uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION billing.merchant_invoices(uuid, integer, timestamptz, uuid) TO alphakolect_app;
+
+-- P4's lifecycle function, unchanged but for the history row each change now writes (G1).
+CREATE OR REPLACE FUNCTION tenancy.set_merchant_status(p_session_id uuid, p_merchant_id uuid, p_action text, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, status text, actor_identity_id uuid, actor_membership_id uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor_identity uuid;
+  v_actor_membership uuid;
+  v_owner_verified boolean;
+  v_owner uuid;
+  v_status text;
+  v_found boolean;
+  v_new text;
+  v_reason text := btrim(p_reason);
+BEGIN
+  IF p_action NOT IN ('deactivate', 'reactivate') THEN
+    RAISE EXCEPTION 'unknown lifecycle action' USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- Unlocked lookup (§7.2): the session's platform membership (the actor). Then the footprint — the actor (S, category
+  -- 1, first), the merchant (NKU), the owner's identity (S) — and the authority, from the resolver, under those locks.
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor_membership
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor_identity IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::text, NULL::uuid, NULL::uuid;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor_membership], NULL);
+  SELECT m.status INTO v_status FROM tenancy.merchants m WHERE m.id = p_merchant_id FOR NO KEY UPDATE;
+  v_found := FOUND;
+  -- The owner's verification decides where a reactivation lands (BR-2.2). With the merchant held, its owner cannot
+  -- change (an ownership transfer locks the merchant first): the owner's identity is locked after it, by id.
+  SELECT mm.identity_id INTO v_owner FROM tenancy.merchant_memberships mm
+   WHERE mm.merchant_id = p_merchant_id AND mm.kind = 'owner';
+  SELECT i.email_verified_at IS NOT NULL INTO v_owner_verified FROM identity.identities i
+   WHERE i.id = v_owner FOR SHARE;
+  IF tenancy.assert_authority(p_session_id, 'platform.merchants.lifecycle') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::text, NULL::uuid, NULL::uuid;
+    RETURN;
+  END IF;
+  IF NOT v_found THEN
+    RETURN QUERY SELECT 'not_found', NULL::text, v_actor_identity, v_actor_membership;
+    RETURN;
+  END IF;
+
+  IF p_action = 'deactivate' THEN
+    IF v_status NOT IN ('active', 'pending_verification') THEN
+      RETURN QUERY SELECT 'invalid_transition', v_status, v_actor_identity, v_actor_membership;
+      RETURN;
+    END IF;
+    IF v_reason IS NULL OR char_length(v_reason) NOT BETWEEN 1 AND 500 THEN
+      RETURN QUERY SELECT 'invalid_reason', v_status, v_actor_identity, v_actor_membership;
+      RETURN;
+    END IF;
+    v_new := 'deactivated';
+    UPDATE tenancy.merchants
+       SET status = v_new, deactivated_at = now(), deactivation_reason = v_reason, updated_at = now()
+     WHERE id = p_merchant_id;
+    INSERT INTO billing.lifecycle_history (merchant_id, deactivated) VALUES (p_merchant_id, true);
+    INSERT INTO audit.audit_events
+      (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+       ip, user_agent, request_id, summary)
+    VALUES (p_merchant_id, v_actor_identity, 'platform', v_actor_membership, 'platform.merchant_deactivated',
+            'merchant', p_merchant_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+            jsonb_build_object('status', v_new, 'reason', v_reason));
+  ELSE
+    IF v_status <> 'deactivated' THEN
+      RETURN QUERY SELECT 'invalid_transition', v_status, v_actor_identity, v_actor_membership;
+      RETURN;
+    END IF;
+    -- Never verifies anything: an unverified owner's business goes back to pending_verification (BR-2.2).
+    v_new := CASE WHEN coalesce(v_owner_verified, false) THEN 'active' ELSE 'pending_verification' END;
+    UPDATE tenancy.merchants
+       SET status = v_new, deactivated_at = NULL, deactivation_reason = NULL, updated_at = now()
+     WHERE id = p_merchant_id;
+    INSERT INTO billing.lifecycle_history (merchant_id, deactivated) VALUES (p_merchant_id, false);
+    INSERT INTO audit.audit_events
+      (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+       ip, user_agent, request_id, summary)
+    VALUES (p_merchant_id, v_actor_identity, 'platform', v_actor_membership, 'platform.merchant_reactivated',
+            'merchant', p_merchant_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+            jsonb_build_object('status', v_new));
+  END IF;
+
+  RETURN QUERY SELECT 'ok', v_new, v_actor_identity, v_actor_membership;
+END
+$function$;

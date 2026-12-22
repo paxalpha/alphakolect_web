@@ -37,6 +37,7 @@ const TABLES = [
   'audit.purge_run_pages',
   'audit.purge_runs',
   'billing.invoices',
+  'billing.lifecycle_history',
   'billing.plans',
   'billing.subscriptions',
   'customers.app_invitations',

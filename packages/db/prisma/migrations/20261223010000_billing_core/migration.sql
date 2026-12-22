@@ -96,14 +96,46 @@ REVOKE ALL ON FUNCTION billing.protect_invoice() FROM PUBLIC;
 CREATE TRIGGER invoices_protect BEFORE UPDATE OR DELETE ON billing.invoices
   FOR EACH ROW EXECUTE FUNCTION billing.protect_invoice();
 
+-- What billing was decided from is never rewritten: history is appended to, and nothing else.
+CREATE FUNCTION billing.protect_history() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RAISE EXCEPTION 'billing: history is append-only' USING ERRCODE = 'restrict_violation';
+END
+$fn$;
+REVOKE ALL ON FUNCTION billing.protect_history() FROM PUBLIC;
+
+-- G1: every deactivation and reactivation with its time, written by the lifecycle function in the same transaction.
+-- tenancy.merchants keeps only the latest one. A business with no row at or before a moment was not deactivated then:
+-- no billing date is earlier than the day its subscription started, which is after this migration.
+CREATE TABLE billing.lifecycle_history (
+  id          uuid NOT NULL DEFAULT util.uuid_v7(),
+  merchant_id uuid NOT NULL,
+  deactivated boolean NOT NULL,
+  changed_at  timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT lifecycle_history_pkey PRIMARY KEY (id),
+  CONSTRAINT lifecycle_history_merchant_fkey FOREIGN KEY (merchant_id)
+    REFERENCES tenancy.merchants (id) ON DELETE RESTRICT ON UPDATE RESTRICT
+);
+CREATE INDEX lifecycle_history_merchant_idx ON billing.lifecycle_history (merchant_id, changed_at);
+CREATE TRIGGER lifecycle_history_protect BEFORE UPDATE OR DELETE ON billing.lifecycle_history
+  FOR EACH ROW EXECUTE FUNCTION billing.protect_history();
+-- Businesses that are deactivated when this runs.
+INSERT INTO billing.lifecycle_history (merchant_id, deactivated, changed_at)
+SELECT m.id, true, coalesce(m.deactivated_at, CURRENT_TIMESTAMP) FROM tenancy.merchants m WHERE m.status = 'deactivated';
+
 -- Row-level security on the tenant tables; the app holds no privilege on any billing table.
 ALTER TABLE billing.subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE billing.invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE billing.lifecycle_history ENABLE ROW LEVEL SECURITY;
 CREATE POLICY subscriptions_app_own_tenant ON billing.subscriptions TO alphakolect_app
   USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
 CREATE POLICY invoices_app_own_tenant ON billing.invoices TO alphakolect_app
   USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
+CREATE POLICY lifecycle_history_app_own_tenant ON billing.lifecycle_history TO alphakolect_app
+  USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
+CREATE POLICY lifecycle_history_readonly_all ON billing.lifecycle_history FOR SELECT TO alphakolect_readonly USING (true);
 CREATE POLICY subscriptions_readonly_all ON billing.subscriptions FOR SELECT TO alphakolect_readonly USING (true);
 CREATE POLICY invoices_readonly_all ON billing.invoices FOR SELECT TO alphakolect_readonly USING (true);
-REVOKE ALL ON billing.plans, billing.subscriptions, billing.invoices FROM alphakolect_app;
-GRANT SELECT ON billing.plans, billing.subscriptions, billing.invoices TO alphakolect_readonly;
+REVOKE ALL ON billing.plans, billing.subscriptions, billing.invoices, billing.lifecycle_history FROM alphakolect_app;
+GRANT SELECT ON billing.plans, billing.subscriptions, billing.invoices, billing.lifecycle_history TO alphakolect_readonly;

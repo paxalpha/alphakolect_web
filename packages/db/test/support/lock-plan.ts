@@ -49,7 +49,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'tenancy.set_merchant_status': {
     class: 'operation',
     planned: ['A1:S', '2:NKU', '6:S'],
-    writes: ['tenancy.merchants', 'audit.audit_events'],
+    writes: ['tenancy.merchants', 'billing.lifecycle_history', 'audit.audit_events'],
   },
   'tenancy.transfer_ownership': {
     class: 'operation',
@@ -912,6 +912,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.lock_subscriptions': { class: 'helper' },
 
   // ── trigger functions (L4) ──
+  'billing.protect_history': { class: 'trigger' },
   'billing.protect_invoice': { class: 'trigger' },
   'audit.protect_event_catalog': { class: 'trigger' },
   'audit.validate_event': { class: 'trigger' },

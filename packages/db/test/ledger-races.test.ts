@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The ledger's two-connection races (P6 plan §6: TA-4, TA-5, TA-6 and the non-negative rule under concurrency),
 // staged and repeated 50 times each, as lock-races.test.ts stages P5's. The first transaction holds its footprint; the
@@ -100,6 +101,7 @@ async function business() {
   const ledgerId = (
     await owner.query(`SELECT id FROM ledger.ledgers WHERE merchant_id = $1`, [s.merchant_id])
   ).rows[0].id as string;
+  await giveSecondFactor(s.identity_id);
   const session = (
     await a1.query(
       `SELECT * FROM identity.create_session($1, 'merchant', $2, 'full', $3, 86400, 1209600, NULL, NULL)`,

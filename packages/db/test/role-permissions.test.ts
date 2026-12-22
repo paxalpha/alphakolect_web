@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // tenancy.set_role_permissions (P5.6; P5 plan §10 P5.6, §7.2 footprint row, §8.1 #21, D5′, D6; the owner's answers O13,
 // O14). The only app-reachable writer of a grant table: the owner replaces a role's permission set; the database decides
@@ -29,6 +30,7 @@ const ctx = () => ({
 const one = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
 
 async function session(identityId: string, membershipId: string) {
+  await giveSecondFactor(identityId);
   const {
     rows: [s],
   } = await app.query(

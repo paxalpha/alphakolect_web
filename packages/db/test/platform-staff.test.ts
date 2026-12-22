@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The platform team (P5.7; P5 plan §7.4, §7.5, §10 P5.7; §8.1 #30, #31, #32, #37; owner decisions D4, O8(a), O8(b)).
 // identity.create_platform_staff, identity.set_platform_staff_status and identity.set_platform_grants are the super
@@ -98,6 +99,7 @@ async function merchantOwner() {
   const membershipId = (
     await one(`SELECT id FROM tenancy.merchant_memberships WHERE identity_id = $1`, [s.identity_id])
   ).id as string;
+  await giveSecondFactor(s.identity_id);
   const {
     rows: [m],
   } = await app.query(
@@ -547,6 +549,43 @@ describe('a staff member’s grants (#32)', () => {
     const admin = await member('super_admin');
     expect(await resolved(admin.session)).toEqual(ALL_PLATFORM);
     expect(await grantsOf(admin.membershipId)).toEqual([]);
+  });
+});
+
+describe('the scoped grant editor', () => {
+  it('refuses enrolment-only sessions and does not select or assign retired grants', async () => {
+    const admin = await member('super_admin');
+    const target = await member('support');
+    const enrolment = await session(admin.identityId, admin.membershipId, 'mfa_enrollment');
+    const read = 'SELECT * FROM identity.read_platform_grant_catalogue($1, NULL, NULL, $2)';
+    const write = 'SELECT * FROM identity.edit_platform_grants($1, $2, $3, $4, NULL, NULL, $5)';
+    expect((await app.query(read, [enrolment, ctx().requestId])).rows[0]?.outcome).toBe('forbidden');
+    expect(
+      (await app.query(write, [enrolment, target.membershipId, [], [], ctx().requestId])).rows[0]?.outcome,
+    ).toBe('forbidden');
+
+    await owner.query('BEGIN');
+    try {
+      const retired = 'platform.editor_fixture.read';
+      await owner.query(
+        `INSERT INTO identity.permission_catalog (identifier, scope, grantable, status, description)
+         VALUES ($1, 'platform', true, 'retired', 'Retired fixture.')`,
+        [retired],
+      );
+      const visible = await owner.query(read, [admin.session, ctx().requestId]);
+      expect(visible.rows.map((row) => row.identifier)).toEqual(GRANTABLE);
+      const result = await owner.query(write, [
+        admin.session,
+        target.membershipId,
+        [retired],
+        [],
+        ctx().requestId,
+      ]);
+      expect(result.rows[0]?.outcome).toBe('invalid_permissions');
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    expect(await grantsOf(target.membershipId)).toEqual([]);
   });
 });
 

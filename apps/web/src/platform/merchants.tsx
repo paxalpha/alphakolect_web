@@ -1,0 +1,142 @@
+'use client';
+
+import { useState } from 'react';
+import { api } from '../api/client';
+import { unwrap } from '../api/errors';
+import { More, useCursorPages } from '../ui/pages';
+import { Empty, Failure, Loading } from '../ui/states';
+import { MerchantLifecycle } from './merchant-lifecycle';
+import { usePlatformPermission } from './platform-session';
+
+const labels = { active: 'Active', pending_verification: 'Pending verification', deactivated: 'Deactivated' };
+
+export function PlatformMerchants() {
+  const mayRead = usePlatformPermission('platform.merchants.read');
+  return (
+    <>
+      <h1>Businesses</h1>
+      {mayRead ? <MerchantDirectory /> : <p role="alert">Your role cannot view platform businesses.</p>}
+    </>
+  );
+}
+
+function MerchantDirectory() {
+  const [selected, setSelected] = useState<string>();
+  const mayAudit = usePlatformPermission('platform.audit.read');
+  const mayChangeLifecycle = usePlatformPermission('platform.merchants.lifecycle');
+  const { query, items } = useCursorPages(['platform-businesses'], (cursor) =>
+    unwrap(api().GET('/v1/platform/merchants', { params: { query: { cursor } } })),
+  );
+  const business = items.find((item) => item.merchantId === selected);
+
+  if (query.isPending) return <Loading what="businesses" />;
+  if (query.isError && !items.length)
+    return <Failure error={query.error} retry={() => void query.refetch()} />;
+  if (!items.length) return <Empty>No businesses to show.</Empty>;
+  return (
+    <>
+      <div className="table">
+        <table aria-label="Platform businesses">
+          <thead>
+            <tr>
+              <th scope="col">Business</th>
+              <th scope="col">Status</th>
+              <th scope="col">Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.merchantId}>
+                <th scope="row">{item.name}</th>
+                <td>{labels[item.status]}</td>
+                <td>
+                  <button
+                    type="button"
+                    aria-label={`View ${item.name}`}
+                    onClick={() => setSelected(item.merchantId)}
+                  >
+                    View business
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <More query={query} />
+      {business ? (
+        <section aria-label="Business details" key={business.merchantId}>
+          <h2>{business.name}</h2>
+          <dl>
+            <dt>Business reference</dt>
+            <dd>{business.merchantId}</dd>
+            <dt>Status</dt>
+            <dd>{labels[business.status]}</dd>
+            <dt>Created</dt>
+            <dd>
+              <time dateTime={business.createdAt}>{business.createdAt.slice(0, 10)} UTC</time>
+            </dd>
+          </dl>
+          {mayAudit ? (
+            <p>
+              <a href={`/platform/audit?merchantId=${business.merchantId}`}>Audit this business</a>
+            </p>
+          ) : null}
+          {mayChangeLifecycle ? (
+            <MerchantLifecycle
+              business={business}
+              refresh={async () => {
+                await query.refetch({ throwOnError: true });
+              }}
+            />
+          ) : null}
+          <Members merchantId={business.merchantId} />
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+function Members({ merchantId }: { merchantId: string }) {
+  const { query, items } = useCursorPages(['platform-business-members', merchantId], (cursor) =>
+    unwrap(
+      api().GET('/v1/platform/merchants/{merchantId}/members', {
+        params: { path: { merchantId }, query: { cursor } },
+      }),
+    ),
+  );
+  return (
+    <section aria-label="Business members">
+      <h3>Members</h3>
+      {query.isPending ? (
+        <Loading what="business members" />
+      ) : query.isError && !items.length ? (
+        <Failure error={query.error} retry={() => void query.refetch()} />
+      ) : !items.length ? (
+        <Empty>No members to show.</Empty>
+      ) : (
+        <div className="table">
+          <table aria-label="Business members">
+            <thead>
+              <tr>
+                <th scope="col">Email</th>
+                <th scope="col">Membership</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.membershipId}>
+                  <th scope="row">{item.email}</th>
+                  <td>{item.kind}</td>
+                  <td>{item.status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <More query={query} />
+    </section>
+  );
+}

@@ -23,7 +23,7 @@ export const Session = z
     membershipId: Id,
     /** The tenant of a merchant, agent or customer session; null for platform sessions. */
     merchantId: Id.nullable(),
-    /** 'mfa_enrollment': a platform identity that must set up TOTP before anything else (D8). */
+    /** 'mfa_enrollment': an identity that must set up TOTP before anything else (D8; merchant owners and administrators). */
     scope: z.enum(['full', 'mfa_enrollment']),
   })
   .meta({ id: 'Session', description: 'The signed-in session (no tokens: those are in HttpOnly cookies)' });
@@ -202,6 +202,9 @@ export const selectLoginMembership = defineEndpoint({
     400: error('VALIDATION_ERROR'),
     401: error(
       'INVALID_OR_EXPIRED_TOKEN — no valid challenge, or the choice is not (or no longer) available: the challenge is used up either way; sign in again',
+    ),
+    403: error(
+      'MFA_REQUIRED: this account has a second factor; an MFA challenge cookie is set, continue at /v1/auth/mfa/verify',
     ),
     429: rateLimited,
   },
@@ -486,8 +489,9 @@ export const beginTotpEnrollment = defineEndpoint({
   method: 'post',
   path: '/v1/auth/mfa/totp/enrollment',
   authorization: { class: 'self' },
-  audience: 'platform',
-  summary: 'Start TOTP enrolment: a new secret for an authenticator app',
+  audience: 'authenticated',
+  summary:
+    'Start TOTP enrolment from the enrolment-only session: a new secret for an authenticator app (platform and merchant)',
   security: ['cookieSession'],
   sessionScope: 'mfa_enrollment',
   responses: {
@@ -496,7 +500,37 @@ export const beginTotpEnrollment = defineEndpoint({
       schema: TotpEnrollment,
       headers: NoStore,
     },
+    403: error('PASSWORD_CONFIRMATION_REQUIRED: a full session uses /v1/auth/mfa/totp/enrollment/password'),
     409: error('MFA_ALREADY_ENROLLED'),
+  },
+});
+
+export const ConfirmPasswordRequest = z
+  .object({ password: z.string().min(1).max(1024) })
+  .meta({ id: 'ConfirmPasswordRequest' });
+
+export type ConfirmPasswordRequest = z.infer<typeof ConfirmPasswordRequest>;
+
+/** Optional enrolment by a signed-in merchant user: the password again, so a stolen cookie cannot enrol. */
+export const beginTotpEnrollmentWithPassword = defineEndpoint({
+  id: 'beginTotpEnrollmentWithPassword',
+  method: 'post',
+  path: '/v1/auth/mfa/totp/enrollment/password',
+  authorization: { class: 'self' },
+  audience: 'merchant',
+  summary: 'Start TOTP enrolment from a full merchant session, confirming the password',
+  security: ['cookieSession'],
+  request: { body: ConfirmPasswordRequest },
+  responses: {
+    200: {
+      description: 'A new, unconfirmed secret (replaces any earlier unconfirmed one)',
+      schema: TotpEnrollment,
+      headers: NoStore,
+    },
+    400: error('VALIDATION_ERROR'),
+    401: error('INVALID_CREDENTIALS'),
+    409: error('MFA_ALREADY_ENROLLED'),
+    429: rateLimited,
   },
 });
 
@@ -505,8 +539,9 @@ export const confirmTotpEnrollment = defineEndpoint({
   method: 'post',
   path: '/v1/auth/mfa/totp/confirm',
   authorization: { class: 'self' },
-  audience: 'platform',
-  summary: 'Confirm TOTP enrolment with a code; the enrolment session becomes a full session',
+  audience: 'authenticated',
+  summary:
+    'Confirm TOTP enrolment with a code; the current session is replaced by a full session (platform and merchant)',
   security: ['cookieSession'],
   sessionScope: 'mfa_enrollment',
   request: { body: ConfirmTotpRequest },
@@ -539,7 +574,7 @@ export const verifyMfa = defineEndpoint({
   path: '/v1/auth/mfa/verify',
   authorization: { class: 'capability', capability: 'mfa_challenge' },
   audience: 'public',
-  summary: 'Second login step for platform accounts (uses the MFA challenge cookie set by login)',
+  summary: 'Second login step (uses the MFA challenge cookie set by sign-in; platform and merchant)',
   request: { body: VerifyMfaRequest },
   responses: {
     200: { description: 'Signed in', schema: MfaVerified, headers: SetCookie },

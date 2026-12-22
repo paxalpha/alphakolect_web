@@ -1,6 +1,7 @@
 import {
   AUTH_COOKIES,
   type ChangePasswordRequest,
+  type ConfirmPasswordRequest,
   type ConfirmTotpRequest,
   type ForgotPasswordRequest,
   type LoginRequest,
@@ -39,7 +40,12 @@ import {
   setSessionCookies,
   type CookieSettings,
 } from './cookies.js';
-import type { IssuedTokens, RequestContext, SessionService } from './sessions.js';
+import {
+  SecondFactorRequired,
+  type IssuedTokens,
+  type RequestContext,
+  type SessionService,
+} from './sessions.js';
 import type { RateLimiter } from './rate-limits.js';
 import type { IdentityRepository } from './repository.js';
 import { hashReceivedToken, newOpaqueToken } from './tokens.js';
@@ -202,6 +208,15 @@ export function mfaHandlers({ mfa, cookies }: { mfa: MfaService; cookies: Cookie
     res.set('Cache-Control', 'no-store').json(body);
   };
 
+  const beginTotpEnrollmentWithPassword: RequestHandler = async (req, res) => {
+    const body: TotpEnrollment = await mfa.beginEnrollmentWithPassword(
+      req.auth!,
+      (req.body as ConfirmPasswordRequest).password,
+      contextOf(req),
+    );
+    res.set('Cache-Control', 'no-store').json(body);
+  };
+
   const confirmTotpEnrollment: RequestHandler = async (req, res) => {
     const { issued, recoveryCodes } = await mfa.confirmEnrollment(
       req.auth!,
@@ -231,7 +246,7 @@ export function mfaHandlers({ mfa, cookies }: { mfa: MfaService; cookies: Cookie
     }
   };
 
-  return { beginTotpEnrollment, confirmTotpEnrollment, verifyMfa };
+  return { beginTotpEnrollment, beginTotpEnrollmentWithPassword, confirmTotpEnrollment, verifyMfa };
 }
 
 /**
@@ -279,11 +294,17 @@ export function selectionHandlers({
     const hash = await challengeHash(req);
     // The challenge is single use: the cookie goes whatever happens next.
     clearSelectionChallengeCookie(res, cookies);
-    const issued = await sessions.selectMembership(
-      hash,
-      (req.body as SelectMembershipRequest).selectionId,
-      contextOf(req),
-    );
+    let issued;
+    try {
+      issued = await sessions.selectMembership(
+        hash,
+        (req.body as SelectMembershipRequest).selectionId,
+        contextOf(req),
+      );
+    } catch (err) {
+      if (err instanceof SecondFactorRequired) setMfaChallengeCookie(res, cookies, err.challengeToken);
+      throw err;
+    }
     setCookiesFor(res, cookies, issued.tokens, newOpaqueToken().raw);
     const body: MembershipSelected = { status: 'authenticated', session: issued.session };
     res.json(body);

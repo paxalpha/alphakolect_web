@@ -5,6 +5,7 @@ import {
   CurrentSession,
   ErrorResponse,
   LoginResponse,
+  MfaVerified,
   PERMISSIONS,
   Session,
   type LoginRequest,
@@ -21,6 +22,7 @@ import { newOpaqueToken } from '../../src/modules/identity/tokens.js';
 import { totpStep } from '../../src/modules/identity/totp.js';
 import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
 import { databaseWindow, inOneWindow } from '../support/rate-limit-window.js';
+import { completeSecondStep, enrolSecondFactor } from '../support/second-factor.js';
 
 // /v1/auth login, refresh, logout and session through the real app and database (ADR-14; P3 exit criteria 3, 5,
 // 6, 7, 8, 10, 11).
@@ -68,6 +70,18 @@ async function superAdmin({ totp }: { totp: boolean }) {
     );
   }
   return { email, identityId: id as string };
+}
+
+/**
+ * A full merchant session as a real owner gets one since the merchant second factor: the password step answers with
+ * a challenge, and the code (here a recovery code of the fixture's factor) opens the session.
+ */
+async function fullSession(m: { email: string; identityId: string }) {
+  await enrolSecondFactor(repo, m.identityId);
+  const first = await login({ email: m.email, password: PASSWORD, audience: 'merchant' });
+  const second = await completeSecondStep(app, m.identityId, first);
+  expect(second.status, JSON.stringify(second.body)).toBe(200);
+  return second;
 }
 
 /**
@@ -162,12 +176,51 @@ function expectNoSecretsInBody(res: request.Response) {
 }
 
 describe('POST /v1/auth/login — merchant owner', () => {
-  it('signs in with session cookies only, a contract-conformant body, and an audit event', async () => {
+  it('asks an owner without a second factor to set one up, with an enrolment-only session (MERCHANT_MFA)', async () => {
     const m = await merchantOwner();
     const res = await login({ email: m.email.toUpperCase(), password: PASSWORD, audience: 'merchant' });
-
     expect(res.status).toBe(200);
     expect(LoginResponse.parse(res.body)).toEqual({
+      status: 'mfa_enrollment_required',
+      session: {
+        identityId: m.identityId,
+        audience: 'merchant',
+        membershipId: expect.any(String),
+        merchantId: m.merchantId,
+        scope: 'mfa_enrollment',
+      },
+    });
+    expect(await auditRows(res.headers['x-request-id'])).toEqual([
+      expect.objectContaining({
+        action: 'auth.login',
+        outcome: 'success',
+        summary: { stage: 'mfa_enrollment_required' },
+      }),
+    ]);
+  });
+
+  it('signs in with session cookies only, a contract-conformant body, and an audit event', async () => {
+    const m = await merchantOwner();
+    await enrolSecondFactor(repo, m.identityId);
+    const first = await login({ email: m.email.toUpperCase(), password: PASSWORD, audience: 'merchant' });
+    // The password step gives no session: a challenge cookie and the stage in the audit record.
+    expect(first.status).toBe(200);
+    expect(LoginResponse.parse(first.body)).toEqual({ status: 'mfa_required' });
+    expect([...setCookies(first).keys()]).toEqual([MFA_CHALLENGE_COOKIE]);
+    expect(await auditRows(first.headers['x-request-id'])).toEqual([
+      {
+        action: 'auth.login',
+        outcome: 'success',
+        merchant_id: null,
+        actor_identity_id: m.identityId,
+        actor_audience: 'merchant',
+        summary: { stage: 'mfa_required' },
+      },
+    ]);
+
+    const res = await completeSecondStep(app, m.identityId, first);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(MfaVerified.parse(res.body)).toEqual({
       status: 'authenticated',
       session: {
         identityId: m.identityId,
@@ -179,19 +232,20 @@ describe('POST /v1/auth/login — merchant owner', () => {
     });
     const cookies = setCookies(res);
     expect([...cookies.keys()].sort()).toEqual(
-      [AUTH_COOKIES.access, AUTH_COOKIES.csrf, AUTH_COOKIES.refresh].sort(),
+      [AUTH_COOKIES.access, AUTH_COOKIES.csrf, AUTH_COOKIES.refresh, MFA_CHALLENGE_COOKIE].sort(),
     );
+    expect(cookies.get(MFA_CHALLENGE_COOKIE)!.value).toBe(''); // the challenge is cleared
     expectMaxAge(cookies.get(AUTH_COOKIES.refresh)!.raw, 86400); // D5 merchant idle timeout
     expectNoSecretsInBody(res);
 
     expect(await auditRows(res.headers['x-request-id'])).toEqual([
       {
-        action: 'auth.login',
+        action: 'auth.mfa_verify',
         outcome: 'success',
         merchant_id: m.merchantId,
         actor_identity_id: m.identityId,
         actor_audience: 'merchant',
-        summary: { stage: 'authenticated' },
+        summary: { method: 'recovery_code' },
       },
     ]);
 
@@ -416,8 +470,7 @@ describe('POST /v1/auth/login — platform super admin (D8, exit criterion 7)', 
 
 describe('POST /v1/auth/refresh (exit criterion 5)', () => {
   const signedIn = async () => {
-    const m = await merchantOwner();
-    return jarOf(await login({ email: m.email, password: PASSWORD, audience: 'merchant' }));
+    return jarOf(await fullSession(await merchantOwner()));
   };
 
   it('rotates the refresh token and issues a new access token, keeping the CSRF token', async () => {
@@ -435,8 +488,7 @@ describe('POST /v1/auth/refresh (exit criterion 5)', () => {
 
   it('audits every successful refresh, lightly and without any token (P3.5 review)', async () => {
     const m = await merchantOwner();
-    const signin = await login({ email: m.email, password: PASSWORD, audience: 'merchant' });
-    const jar = jarOf(signin);
+    const jar = jarOf(await fullSession(m));
     const res = await refresh(jar);
     const [row] = await auditRows(res.headers['x-request-id']);
     expect(row).toEqual({
@@ -518,7 +570,7 @@ describe('POST /v1/auth/refresh (exit criterion 5)', () => {
 describe('POST /v1/auth/logout (exit criterion 6)', () => {
   it('revokes the session, clears cookies, audits, and the old access token stops working at once', async () => {
     const m = await merchantOwner();
-    const jar = jarOf(await login({ email: m.email, password: PASSWORD, audience: 'merchant' }));
+    const jar = jarOf(await fullSession(m));
 
     const res = await logout(jar);
     expect(res.status).toBe(204);
@@ -535,7 +587,7 @@ describe('POST /v1/auth/logout (exit criterion 6)', () => {
 
   it('requires the CSRF header like any cookie-authenticated state change', async () => {
     const m = await merchantOwner();
-    const jar = jarOf(await login({ email: m.email, password: PASSWORD, audience: 'merchant' }));
+    const jar = jarOf(await fullSession(m));
     const res = await logout(jar, { csrf: false });
     expect(res.status).toBe(403);
     expect((await getSession(jar)).status).toBe(200);

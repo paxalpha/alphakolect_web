@@ -44,7 +44,8 @@ legacy/current-system/VERIFICATION_CHECKLIST.md:curl-auth-header:115
 e487ec85e1a065ab73661e99d7a77f85d10c5e45:apps/api/test/config.test.ts:generic-api-key:120
 e487ec85e1a065ab73661e99d7a77f85d10c5e45:apps/api/test/config.test.ts:generic-api-key:127
 
-# Reviewed false positives from draft #53 history: two synthetic refund idempotency keys and a fabricated test credential.
+# Reviewed false positives from draft #53 history (the scan covers every branch): two synthetic refund idempotency keys
+# and a made-up test-mode key, a counting sequence shorter than a real one.
 db5d657265ff3b725336c7213f3cae720c27068e:apps/api/test/payments/test-refund-api-worker.test.ts:generic-api-key:758
 db5d657265ff3b725336c7213f3cae720c27068e:apps/api/test/payments/test-refund-api-worker.test.ts:generic-api-key:771
 d67572afe6ce42305233e68a051160b444a08734:apps/api/test/payments/test-refunds.test.ts:stripe-access-token:15

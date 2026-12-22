@@ -134,11 +134,11 @@ describe('identity invariants enforced by PostgreSQL', () => {
       );
     });
     await inOwnerTx(async () => {
-      // an MFA-enrolment session is only possible for the platform audience
+      // an MFA-enrolment session is only possible for the web audiences (merchant added with its second factor)
       await expectSqlState(
         owner.query(
           `INSERT INTO identity.sessions (identity_id, audience, merchant_membership_id, scope, absolute_expires_at)
-           VALUES ($1, 'merchant', $2, 'mfa_enrollment', now() + interval '1 day')`,
+           VALUES ($1, 'agent', $2, 'mfa_enrollment', now() + interval '1 day')`,
           [FIXTURE.A.ownerIdentityId, FIXTURE.A.ownerMembershipId],
         ),
         SQLSTATE.checkViolation,

@@ -25,6 +25,7 @@ import {
 import {
   acceptInvitation,
   beginTotpEnrollment,
+  beginTotpEnrollmentWithPassword,
   changePassword,
   completeAccountSetup,
   confirmTotpEnrollment,
@@ -111,6 +112,8 @@ import {
 } from './endpoints/payments.js';
 import {
   createPlatformStaff,
+  editPlatformStaffPermissions,
+  listPlatformStaffPermissionCatalogue,
   deactivatePlatformStaff,
   listPlatformMerchantMembers,
   listPlatformMerchants,
@@ -150,6 +153,7 @@ export const endpoints = {
   completeAccountSetup,
   changePassword,
   beginTotpEnrollment,
+  beginTotpEnrollmentWithPassword,
   confirmTotpEnrollment,
   verifyMfa,
   listLoginMemberships,
@@ -178,6 +182,8 @@ export const endpoints = {
   listPlatformMerchants,
   listPlatformMerchantMembers,
   listPlatformStaff,
+  listPlatformStaffPermissionCatalogue,
+  editPlatformStaffPermissions,
   createPlatformStaff,
   deactivatePlatformStaff,
   reactivatePlatformStaff,

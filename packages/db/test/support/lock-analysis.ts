@@ -138,6 +138,8 @@ export type FnRow = {
   definer: boolean;
   executors: string[];
   def: string;
+  /** The catalogue row's own id, to name a function whose definition cannot be read. */
+  oid?: string;
 };
 type TriggerRow = { table: string; name: string; fn: string; events: string[] };
 type IndexRow = { table: string; name: string; columns: string[]; expression: boolean; partial: boolean };
@@ -160,14 +162,31 @@ export const FUNCTION_QUERY = `
          coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname) FROM pg_roles r
                     WHERE has_function_privilege(r.oid, p.oid, 'EXECUTE')
                       AND r.rolname IN ('alphakolect_app', 'alphakolect_worker', 'alphakolect_readonly')), '{}'::text[]) AS executors,
-         pg_get_functiondef(p.oid) AS def
+         pg_get_functiondef(p.oid) AS def, p.oid::text AS oid
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_language l ON l.oid = p.prolang
    WHERE n.nspname = ANY ($1) AND p.prokind = 'f'
    ORDER BY 1, 2, 3`;
 
+/**
+ * Every function the catalogue lists must come with its definition. The rows come from the query's snapshot, but
+ * pg_get_functiondef looks each function up again, in the catalogue as it is at that moment: a function dropped in
+ * between has no definition any more (P-25). Skipping it would analyse a catalogue that never existed, so the read
+ * fails and names it.
+ */
+function assertReadable(functions: FnRow[]): void {
+  const unreadable = functions.filter((f) => f.def === null);
+  if (unreadable.length === 0) return;
+  const names = unreadable.map((f) => `${f.schema}.${f.name} (oid ${f.oid})`).join(', ');
+  throw new Error(
+    `lock analysis: no definition for ${unreadable.length} listed function(s): ${names}. ` +
+      'The catalogue was changed while it was being read.',
+  );
+}
+
 /** Reads what the analysis needs from the catalog: the functions of `schemas`, and the tables of every schema. */
 export async function loadCatalog(client: pg.Client, schemas: string[]): Promise<Catalog> {
   const functions = (await client.query<FnRow>(FUNCTION_QUERY, [schemas])).rows;
+  assertReadable(functions);
   const triggers = (
     await client.query<TriggerRow>(`
       SELECT tn.nspname || '.' || c.relname AS table, t.tgname AS name, fn.nspname || '.' || f.proname AS fn,

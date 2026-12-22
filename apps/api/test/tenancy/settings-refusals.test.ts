@@ -11,6 +11,7 @@ import { createDb } from '../../src/platform/db.js';
 import { AppError } from '../../src/platform/errors.js';
 import type { TenantContext } from '../../src/platform/tenant.js';
 import { auditRows, failAuditInsert, markerRequestId } from '../support/audit.js';
+import { enrolSecondFactor } from '../support/second-factor.js';
 
 // The settings writers' refusal contract (P5 plan §8.2a rules 2, 4, 5; P5.5 step 4), at the service. Through HTTP the
 // policy middleware refuses first (authz.denied), so a refusal by the database alone happens only when a permission is
@@ -77,19 +78,20 @@ beforeAll(async () => {
       [merchantId, staffIdentity, roleId],
     )
   ).id as string;
-  const session = async (identityId: string, membershipId: string) =>
-    (
-      await identity.createSession({
-        identityId,
-        audience: 'merchant',
-        membershipId,
-        scope: 'full',
-        refreshHash: newOpaqueToken().hash,
-        lifetime: { idleSeconds: 86400, absoluteSeconds: 1209600 },
-        ip: null,
-        userAgent: null,
-      })
-    ).session_id;
+  const session = async (identityId: string, membershipId: string) => {
+    await enrolSecondFactor(identity, identityId);
+    const created = await identity.createSession({
+      identityId,
+      audience: 'merchant',
+      membershipId,
+      scope: 'full',
+      refreshHash: newOpaqueToken().hash,
+      lifetime: { idleSeconds: 86400, absoluteSeconds: 1209600 },
+      ip: null,
+      userAgent: null,
+    });
+    return created.session_id;
+  };
   const context = async (
     identityId: string,
     membershipId: string,

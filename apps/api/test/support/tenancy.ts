@@ -9,6 +9,7 @@ import { hashPassword } from '../../src/modules/identity/passwords.js';
 import type { IdentityRepository } from '../../src/modules/identity/repository.js';
 import { newOpaqueToken } from '../../src/modules/identity/tokens.js';
 import { TEST_WEB_ORIGIN } from './app.js';
+import { enrolSecondFactor } from './second-factor.js';
 
 // Tenancy fixtures for API tests (P4): businesses, members of each kind and platform admins, each with a live
 // session token as the API would hold it after sign-in. Rows the app may not write are created as the table owner.
@@ -27,6 +28,7 @@ export function tenancyFixtures(
   afterAll(() => owner.end());
 
   async function token(identityId: string, audience: SessionAudience, membershipId: string) {
+    if (audience === 'merchant') await enrolSecondFactor(auth.identity, identityId);
     const s = await auth.identity.createSession({
       identityId,
       audience,

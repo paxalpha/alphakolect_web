@@ -68,6 +68,9 @@ jobs:
       # The two-connection suites (P5 plan §9.3): their own command, part of every gate, 50 runs per race.
       - run: pnpm test:concurrency
       - run: pnpm build # includes the contracts' independent typecheck consumer
+        env:
+          # The web app refuses to build without knowing where it forwards /v1 (apps/web/src/env.ts). Not a secret.
+          API_ORIGIN: http://127.0.0.1:4000
 
       - name: API refuses to boot without required configuration
         run: |

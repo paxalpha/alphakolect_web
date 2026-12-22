@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The two-connection tests of §7.2 (P5.5): staged races between functions that touch the same rows, repeated 50
 // times each. A deadlock (SQLSTATE 40P01) in any run fails — PostgreSQL's detector aborting a transaction is a defect,
@@ -68,6 +69,7 @@ const inTransaction = (c: pg.Client, p: Promise<pg.QueryResult>): Promise<Settle
   });
 
 async function session(identityId: string, audience: string, membershipId: string) {
+  await giveSecondFactor(identityId);
   const [idle, absolute] = audience === 'platform' ? [3600, 43200] : [86400, 1209600];
   const {
     rows: [s],

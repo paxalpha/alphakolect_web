@@ -3,7 +3,7 @@ import { AUTH_COOKIES, CSRF_HEADER, endpoints, type EndpointContract } from '@al
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
-import { tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
+import { TEST_PASSWORD, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
 import { requiredQuery } from '../support/required-query.js';
 import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } from '../support/ledger.js';
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from '../support/customers.js';
@@ -82,7 +82,16 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
   setRolePermissions: () => ({ permissions: [] }),
   assignMember: (t) => ({ roleId: t.roleId, branchId: null }),
   createInvitation: () => ({ email: uniqueEmail('matrix'), kind: 'agent' }),
+  // The caller's own password (merchant second factor, docs/mvp/MERCHANT_MFA.md).
+  beginTotpEnrollmentWithPassword: () => ({ password: TEST_PASSWORD }),
 };
+
+/**
+ * Every fixture caller already holds a confirmed second factor (the fixtures enrol through the product's path, since
+ * the database refuses a full session of an owner without one), so the one self endpoint that starts an enrolment
+ * answers them 409, never a secret — and nothing of any tenant either way.
+ */
+const ALREADY_ENROLLED: ReadonlyArray<keyof typeof endpoints> = ['beginTotpEnrollmentWithPassword'];
 
 const TENANT_ENDPOINTS = (
   Object.entries(endpoints) as Array<[keyof typeof endpoints, EndpointContract]>
@@ -205,7 +214,14 @@ describe('another tenant’s resources are not found (T15)', () => {
 describe('collections show nothing of another tenant', () => {
   it.each(withoutParams)('%s: no identifier, email or name of B in A’s answer', async (id, e) => {
     const res = await send(id, e, callerFor(e, A), () => '', A);
-    expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+    if (ALREADY_ENROLLED.includes(id)) {
+      expect(answer(res), JSON.stringify(res.body)).toMatchObject({
+        status: 409,
+        code: 'MFA_ALREADY_ENROLLED',
+      });
+    } else {
+      expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+    }
     const text = JSON.stringify(res.body);
     const markers = [
       B.merchantId,
@@ -258,6 +274,9 @@ describe('same tenant, wrong kind (T9)', () => {
   // else. Any endpoint that opens to them fails here until its branch scope is decided (and tested) — P5 policies.
   it('staff reach only their own membership without a grant; agents their membership, their own customers (P7-6) and their collections (P8)', () => {
     expect(merchantEndpoints.filter(([, e]) => !forbids(e)).map(([id]) => id)).toEqual([
+      // The merchant second factor: a member starts their own enrolment, with their own password (self class; it
+      // reads and writes only the caller's identity, never branch-scoped or tenant data).
+      'beginTotpEnrollmentWithPassword',
       'getCurrentMembership',
     ]);
     expect(TENANT_ENDPOINTS.filter(([, e]) => e.audience === 'agent').map(([id]) => id)).toEqual([
@@ -277,6 +296,12 @@ describe('same tenant, wrong kind (T9)', () => {
       const res = await send(id, e, { kind: 'cookie', token: A.staff.token }, (p) => RESOLVERS[p]!(A), A);
       if (forbids(e)) {
         expect(answer(res), JSON.stringify(res.body)).toMatchObject({ status: 403, code: 'FORBIDDEN' });
+        expect(await snapshot(A.merchantId)).toBe(before);
+      } else if (ALREADY_ENROLLED.includes(id)) {
+        expect(answer(res), JSON.stringify(res.body)).toMatchObject({
+          status: 409,
+          code: 'MFA_ALREADY_ENROLLED',
+        });
         expect(await snapshot(A.merchantId)).toBe(before);
       } else {
         expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);

@@ -39,6 +39,7 @@ const FROZEN: Record<string, unknown> = {
   getSession: SELF,
   changePassword: SELF,
   beginTotpEnrollment: SELF,
+  beginTotpEnrollmentWithPassword: SELF,
   confirmTotpEnrollment: SELF,
   getCurrentMembership: SELF,
   getAgentMembership: SELF,
@@ -68,6 +69,8 @@ const FROZEN: Record<string, unknown> = {
   transferOwnership: perm('platform.merchants.transfer_ownership'),
   // P5.7 (ADR-16's frozen contracts): the platform team, super admin only
   listPlatformStaff: perm('platform.staff.manage'),
+  listPlatformStaffPermissionCatalogue: perm('platform.staff.manage'),
+  editPlatformStaffPermissions: perm('platform.staff.manage'),
   createPlatformStaff: perm('platform.staff.manage'),
   deactivatePlatformStaff: perm('platform.staff.manage'),
   reactivatePlatformStaff: perm('platform.staff.manage'),
@@ -140,11 +143,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 109 operations, one class each', () => {
+  it('declare exactly the frozen route map: 112 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(109);
+    expect(Object.keys(declared)).toHaveLength(112);
     expect(declared).toEqual(FROZEN);
   });
 

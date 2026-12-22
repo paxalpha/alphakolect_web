@@ -12,6 +12,7 @@ import {
 } from '../../src/modules/tenancy/repository.js';
 import { createDb } from '../../src/platform/db.js';
 import { withTenant, type TenantContext, type TenantTx } from '../../src/platform/tenant.js';
+import { enrolSecondFactor } from '../support/second-factor.js';
 
 // The tenancy scoped repository against the real database as alphakolect_app (ADR-15 T13–T15): another merchant's
 // rows are not found — read or written — and every function refuses a query object withTenant did not open. Since
@@ -45,6 +46,7 @@ async function merchant(name: string): Promise<TenantContext> {
   } = await owner.query(`SELECT id FROM tenancy.merchant_memberships WHERE identity_id = $1`, [
     s.identity_id,
   ]);
+  await enrolSecondFactor(identity, s.identity_id!);
   const session = await identity.createSession({
     identityId: s.identity_id!,
     audience: 'merchant',

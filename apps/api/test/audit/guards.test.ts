@@ -53,7 +53,7 @@ const INVENTORY: Record<
   'auth.mfa_enrollment_started/success': {
     class: 'atomic',
     pattern: 'B',
-    writer: 'MfaService.beginEnrollment',
+    writer: 'MfaService.newSecret',
   },
   'auth.mfa_enrollment_confirmed/success': {
     class: 'atomic',
@@ -70,6 +70,11 @@ const INVENTORY: Record<
     class: 'atomic',
     pattern: 'A',
     writer: 'identity.bootstrap_super_admin',
+  },
+  'platform.second_factor_reset/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'identity.reset_second_factor',
   },
   'platform.authorization_containment_set/success': {
     class: 'atomic',
@@ -93,6 +98,11 @@ const INVENTORY: Record<
     writer: 'identity.set_platform_staff_status',
   },
   'platform.grants_set/success': { class: 'atomic', pattern: 'A', writer: 'identity.set_platform_grants' },
+  'platform.grants_edited/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'identity.edit_platform_grants',
+  },
   'platform.audit_purged/success': { class: 'atomic', pattern: 'A', writer: 'audit.purge_expired_events' },
   'platform.request_metadata_cleared/success': {
     class: 'atomic',
@@ -278,6 +288,7 @@ const INVENTORY: Record<
       ...[
         'auth.password_reset',
         'auth.account_setup',
+        'auth.mfa_enrollment_started',
         'auth.mfa_enrollment_confirmed',
         'auth.mfa_verify',
         'auth.invitation_accepted',
@@ -312,9 +323,11 @@ const INVENTORY: Record<
         'staff_deactivated',
         'staff_reactivated',
         'grants_set',
+        'grants_edited',
       ].flatMap((i) => [`platform.${i}/denied`, `platform.${i}/failure`]),
       // P5.7: a refused sensitive read (a refusal by the database)
       'platform.merchant_list_read/denied',
+      'platform.grant_catalogue_read/denied',
       'platform.merchant_members_read/denied',
       // P5.8: a refused activity-record read (a refusal by the database)
       'merchant.audit_read/denied',

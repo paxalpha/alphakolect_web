@@ -118,6 +118,17 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['A1:S+NKU', '9:W', '+9'],
     writes: ['identity.platform_membership_grants', 'audit.audit_events'],
   },
+  'identity.edit_platform_grants': {
+    class: 'operation',
+    planned: ['A1:S+NKU', '9:W', '+9'],
+    writes: ['identity.platform_membership_grants', 'audit.audit_events'],
+  },
+  'identity.read_platform_grant_catalogue': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'identity.editable_platform_permissions': { class: 'reader' },
   // sensitive reads (P5.7, §7.2 rows #35 and #36): the actor's platform membership (S) — the authority lock — then the
   // read event, then the rows (one SELECT, no row locks)
   'tenancy.platform_list_merchants': {
@@ -611,6 +622,19 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['audit.purge_reports', 'audit.purge_run_events', 'audit.purge_run_pages', 'audit.audit_events'],
   },
   // operator only (§7.4, rev 14)
+  // the pilot's locked-out reset (docs/operations/SECOND_FACTOR_RESET.md), operator only: open challenges, the identity,
+  // its factor and recovery codes, then its sessions
+  'identity.reset_second_factor': {
+    class: 'operation',
+    planned: ['5:W', '6:NKU', '6:W', '6:W', '10:W'],
+    writes: [
+      'identity.mfa_challenges',
+      'identity.recovery_codes',
+      'identity.totp_credentials',
+      'identity.sessions',
+      'audit.audit_events',
+    ],
+  },
   'identity.bootstrap_super_admin': {
     class: 'operation',
     planned: ['6:NKU', '+6', '+1'],
@@ -660,6 +684,11 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     categories: [5, 6],
     writes: ['identity.mfa_challenges'],
   },
+  'identity.take_second_factor_challenge': {
+    class: 'flow',
+    categories: [5, 6],
+    writes: ['identity.mfa_challenges'],
+  },
   'identity.consume_recovery_code': {
     class: 'flow',
     categories: [5, 6],
@@ -683,6 +712,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'identity.issue_one_time_token': { class: 'identity', writes: ['identity.one_time_tokens'] },
   'identity.create_session': { class: 'identity', writes: ['identity.sessions', 'identity.refresh_tokens'] },
   'identity.create_mfa_challenge': { class: 'identity', writes: ['identity.mfa_challenges'] },
+  'identity.begin_merchant_second_factor': { class: 'identity', writes: ['identity.mfa_challenges'] },
   'identity.signup_merchant_owner': {
     class: 'identity',
     writes: [
@@ -792,6 +822,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'identity.login_identity': { class: 'reader' },
   'identity.mfa_credential': { class: 'reader' },
   'identity.permissions_of': { class: 'reader' },
+  'identity.second_factor_confirmed': { class: 'reader' },
+  'identity.second_factor_required': { class: 'reader' },
   'identity.selection_choices': { class: 'reader' },
   'identity.session_authority': { class: 'reader' },
   'identity.session_limits': { class: 'reader' },
@@ -968,6 +1000,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
   'identity.eligible_memberships': 'the login flow’s list of the memberships an identity may choose from',
   'identity.permissions_of':
     'the permissions of a membership session_authority or assert_authority has already resolved from the session',
+  'identity.second_factor_required':
+    'whether a membership must sign in with a second factor; called by the session and sign-in definer functions with a membership they already hold',
   'ledger.verify_projections':
     'the operator’s nightly check of every projection against its lines (§3.4, P12): all businesses by design',
   'customers.customer_result':
@@ -993,6 +1027,7 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
  * one of these functions).
  */
 export const SENSITIVE_READS: Readonly<Record<string, string>> = {
+  'platform.grant_catalogue_read/success': 'identity.read_platform_grant_catalogue',
   'platform.merchant_list_read/success': 'tenancy.platform_list_merchants',
   'platform.merchant_members_read/success': 'tenancy.platform_list_merchant_members',
   'merchant.audit_read/success': 'audit.read_merchant_events',
@@ -1053,6 +1088,7 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "identity.create_platform_staff: p_role not in ('support', 'verification', 'finance')",
   "identity.set_platform_staff_status: v_target.role = 'super_admin'",
   "identity.set_platform_grants: v_target.role = 'super_admin'",
+  "identity.edit_platform_grants: v_target.role = 'super_admin'",
   "identity.list_platform_staff: pm.role <> 'super_admin'",
   // the platform's record (#34, P5.8): the address and device shown to the super admin only (D9, F3) — after
   // tenancy.assert_authority has granted platform.audit.read

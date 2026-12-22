@@ -19,6 +19,7 @@ import { authenticate, knownPermissions } from '../../src/platform/http/authenti
 import { errorHandler } from '../../src/platform/http/error-handler.js';
 import { honourRequestId } from '../support/request-id.js';
 import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
+import { enrolSecondFactor } from '../support/second-factor.js';
 
 // The authentication middleware (ADR-14 D6, D7; P3 exit criteria 6, 9, 10) against real sessions in the real
 // database. Synthetic endpoints isolate each rule.
@@ -91,6 +92,7 @@ async function session(
   scope: 'full' | 'mfa_enrollment',
   lifetime: { idleSeconds: number; absoluteSeconds: number },
 ): Promise<Session> {
+  if (audience === 'merchant' && scope === 'full') await enrolSecondFactor(auth.identity, identityId);
   const s = await auth.identity.createSession({
     identityId,
     audience,

@@ -1,0 +1,44 @@
+# The pilot database on a SHARED server (docs/mvp/SERVER_DEPLOYMENT.md). It has its own compose project, volume, network and
+# port, so it cannot meet anything the older application runs. Nothing here publishes a port beyond this server's loopback.
+#
+#   docker compose --env-file /etc/alphakolect-pilot/database.env -f infrastructure/server/compose.yaml up -d --wait
+#
+# The operations scripts (backup, restore, export) read this file when ALPHAKOLECT_COMPOSE_FILE names it.
+name: alphakolect-pilot
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: alphakolect-pilot-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: alphakolect
+      POSTGRES_USER: alphakolect
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD is not set}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is not set}
+      DB_WORKER_PASSWORD: ${DB_WORKER_PASSWORD:?DB_WORKER_PASSWORD is not set}
+      DB_READONLY_PASSWORD: ${DB_READONLY_PASSWORD:?DB_READONLY_PASSWORD is not set}
+    ports:
+      - '127.0.0.1:${PILOT_DB_PORT:-15436}:5432'
+    volumes:
+      - pilot-postgres16-data:/var/lib/postgresql/data
+      - ../postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ../../packages/db/sql/bootstrap:/alphakolect/bootstrap:ro
+    # Limits, so a fault here cannot starve the other application on this server.
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 300
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U alphakolect -d alphakolect']
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pilot-postgres16-data:

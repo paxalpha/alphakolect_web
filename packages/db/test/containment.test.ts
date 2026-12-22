@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // The containment switch (P5 plan §11.1, R30; P5.5 step 6). While a flag is set, the resolver and every write-time
 // re-check ignore every grant row of that kind; the owner's and the super admin's fixed sets are unaffected. Set and
@@ -37,6 +38,7 @@ afterEach(async () => {
 });
 
 async function session(identityId: string, audience: string, membershipId: string) {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
   const [idle, absolute] = audience === 'platform' ? [3600, 43200] : [86400, 1209600];
   const {
     rows: [s],

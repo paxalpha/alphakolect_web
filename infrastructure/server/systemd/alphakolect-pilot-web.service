@@ -1,0 +1,37 @@
+# The pilot web app. It listens on 127.0.0.1 at WEB_PORT (web.env); the proxy is the way in. Installed as /etc/systemd/system/alphakolect-pilot-web.service.
+# Its own user, directory and limits; it touches nothing that belongs to the older application.
+[Unit]
+Description=AlphaKolect pilot web app
+After=network-online.target alphakolect-pilot-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=akpilot
+Group=akpilot
+WorkingDirectory=/opt/alphakolect-pilot/current/apps/web
+# Holds API_ORIGIN (without it the web app stops at start), WEB_PORT and WEB_TRUSTED_PROXIES, all read at start.
+EnvironmentFile=/etc/alphakolect-pilot/web.env
+# Node 24 is kept under the pilot's own folder, so the server's own Node (if any) is never touched.
+ExecStart=/opt/alphakolect-pilot/tools/node/bin/node server/main.mjs
+Restart=on-failure
+RestartSec=5
+# Limits, so a fault here cannot starve the older application.
+MemoryMax=768M
+CPUQuota=100%
+TasksMax=200
+LimitNOFILE=4096
+# Hardening: read-only system, no home, no new privileges, a private /tmp.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SyslogIdentifier=alphakolect-pilot-web
+
+[Install]
+WantedBy=multi-user.target

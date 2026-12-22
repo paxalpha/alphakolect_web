@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // P4.7 (ADR-15 T12, "Agent refresh"): identity.rotate_refresh_token takes the audiences the calling endpoint serves.
 // A token of another audience is 'invalid' with no side effect — not rotated, and not even reuse-revoked — so a web
@@ -64,6 +65,7 @@ async function business() {
     absolute: number,
   ) => {
     const refresh = hash();
+    if (audience === 'merchant') await giveSecondFactor(identityId);
     const {
       rows: [r],
     } = await app.query(`SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, $5, $6, NULL, NULL)`, [

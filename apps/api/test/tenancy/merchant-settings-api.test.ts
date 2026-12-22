@@ -17,6 +17,7 @@ import type { SessionAudience } from '../../src/modules/identity/access-tokens.j
 import { hashPassword } from '../../src/modules/identity/passwords.js';
 import { newOpaqueToken } from '../../src/modules/identity/tokens.js';
 import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
+import { enrolSecondFactor } from '../support/second-factor.js';
 
 // P4.4 through the real app and database: the caller's membership, the business profile, branches and roles
 // (ADR-15 T3, T5, T7â€“T9, T14, T15). The tenant is only ever the session's; another merchant's items are 404 exactly
@@ -32,6 +33,7 @@ const CSRF = 'csrf-token-for-the-test';
 const uniqueEmail = (tag: string) => `${tag}-${randomBytes(5).toString('hex')}@example.test`;
 
 async function sessionToken(identityId: string, audience: SessionAudience, membershipId: string) {
+  if (audience === 'merchant') await enrolSecondFactor(repo, identityId);
   const s = await repo.createSession({
     identityId,
     audience,

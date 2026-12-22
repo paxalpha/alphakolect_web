@@ -1,0 +1,35 @@
+# NOT INSTALLED in the pilot: payments are disabled and the payments worker has nothing it may do. Kept for the day the
+# project lead turns a provider on (docs/mvp/SERVER_DEPLOYMENT.md). It is in `later/` so the install step does not copy it.
+# It needs its own /etc/alphakolect-pilot/worker.env (the API's settings plus WORKER_DATABASE_URL, which must NOT be in
+# api.env: a production API refuses to start with it).
+[Unit]
+Description=AlphaKolect pilot payments worker
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=akpilot
+Group=akpilot
+WorkingDirectory=/opt/alphakolect-pilot/current/apps/api
+EnvironmentFile=/etc/alphakolect-pilot/worker.env
+# Refuses to start with HOST open to the network or a database behind a connection pooler.
+ExecStartPre=/opt/alphakolect-pilot/tools/node/bin/node /opt/alphakolect-pilot/current/infrastructure/server/check-env.mjs
+ExecStart=/opt/alphakolect-pilot/tools/node/bin/node dist/worker.js
+Restart=on-failure
+RestartSec=10
+# 78: the configuration says not to run (PAYMENT_PROVIDER=disabled). Restarting would change nothing.
+RestartPreventExitStatus=78
+MemoryMax=384M
+CPUQuota=50%
+TasksMax=100
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictSUIDSGID=true
+SyslogIdentifier=alphakolect-pilot-worker
+
+[Install]
+WantedBy=multi-user.target

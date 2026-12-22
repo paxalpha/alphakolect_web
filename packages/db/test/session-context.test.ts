@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // P4.4 (ADR-15 T5): identity.validate_session returns the membership's kind, role and branch, re-read on every call,
 // so the API's TenantContext is always current. Called as alphakolect_app.
@@ -46,6 +47,7 @@ async function activeMerchant() {
 }
 
 async function session(identityId: string, audience: string, membershipId: string) {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
   const {
     rows: [s],
   } = await app.query(`SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, $5, $6, NULL, NULL)`, [

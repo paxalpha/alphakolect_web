@@ -142,6 +142,16 @@ const CASES: Case[] = [
     },
   },
   {
+    pair: 'auth.mfa_enrollment_started/failure',
+    run: async (rid) => {
+      // Optional enrolment from a full session with the wrong password.
+      const b = await fx.business();
+      return asStaff(b.owner.token, 'post', '/v1/auth/mfa/totp/enrollment/password', rid, {
+        password: 'not the password at all',
+      });
+    },
+  },
+  {
     pair: 'auth.invitation_accepted/failure',
     run: (rid) =>
       marked(request(app).post('/v1/auth/invitations/accept'), rid).send({

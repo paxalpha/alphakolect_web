@@ -90,6 +90,11 @@ export const AUDIT_CATALOG = [
     kind,
   }),
   atomicA('platform.super_admin_bootstrapped', { additional: flag }),
+  atomicA('platform.second_factor_reset', {
+    reason: { type: 'string', max: 200 },
+    operator: name,
+    secondPerson: name,
+  }),
   atomicA('platform.authorization_containment_set', {
     merchantGrantsSuspended: flag,
     platformGrantsSuspended: flag,
@@ -124,6 +129,7 @@ export const AUDIT_CATALOG = [
   }),
   atomicA('platform.staff_reactivated', {}),
   atomicA('platform.grants_set', { before: permissionList, after: permissionList }),
+  atomicA('platform.grants_edited', { before: permissionList, after: permissionList }),
   // retention and report handover (P5.8, Part 2)
   atomicA('platform.audit_purged', {
     asOf: { type: 'string', max: 40 },
@@ -236,6 +242,7 @@ export const AUDIT_CATALOG = [
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.merchant_list_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.merchant_members_read', { limit: { type: 'integer' }, continued: flag }),
+  sensitiveRead('platform.grant_catalogue_read', {}),
   // sensitive reads (P5.8): the activity record itself, one event per page — the window, the page and the filters
   sensitiveRead('merchant.audit_read', {
     from: instant,
@@ -266,6 +273,7 @@ export const AUDIT_CATALOG = [
   bestEffort('auth.password_change', 'failure', { reason }),
   bestEffort('auth.password_reset', 'failure', { reason }),
   bestEffort('auth.account_setup', 'failure', { reason }),
+  bestEffort('auth.mfa_enrollment_started', 'failure', { reason }),
   bestEffort('auth.mfa_enrollment_confirmed', 'failure', { reason }),
   bestEffort('auth.mfa_verify', 'failure', { method: { type: 'string', max: 32 }, reason }),
   bestEffort('auth.invitation_accepted', 'failure', { reason }),
@@ -301,6 +309,9 @@ export const AUDIT_CATALOG = [
   bestEffort('platform.staff_reactivated', 'failure', { reason }),
   bestEffort('platform.grants_set', 'denied', { reason }),
   bestEffort('platform.grants_set', 'failure', { reason }),
+  bestEffort('platform.grants_edited', 'denied', { reason }),
+  bestEffort('platform.grants_edited', 'failure', { reason }),
+  bestEffort('platform.grant_catalogue_read', 'denied', { reason }),
   bestEffort('platform.merchant_list_read', 'denied', { reason }),
   bestEffort('platform.merchant_members_read', 'denied', { reason }),
   bestEffort('merchant.audit_read', 'denied', { reason }),

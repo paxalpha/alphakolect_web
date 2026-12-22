@@ -63,6 +63,7 @@ export function PlatformBilling() {
           {mayIssue ? <IssueInvoices /> : null}
           <Subscriptions />
           <Invoices />
+          <Unbilled />
           <Prices mayPrice={mayPrice} />
         </>
       ) : (
@@ -172,6 +173,51 @@ function Invoices() {
                   <td>{item.agentsCounted}</td>
                   <td>{formatMoney(item.amount)}</td>
                   <td>{invoiceStatuses[item.status]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <More query={query} />
+    </section>
+  );
+}
+
+const unbilledReasons = {
+  awaiting_price: 'No price set for 21 or more agents',
+  deactivated: 'Business was deactivated',
+};
+
+function Unbilled() {
+  const { query, items } = useCursorPages(['platform-unbilled'], (cursor) =>
+    unwrap(api().GET('/v1/platform/billing/unbilled', { params: { query: { cursor } } })),
+  );
+  return (
+    <section aria-label="Unbilled dates">
+      <h2>Unbilled dates</h2>
+      {query.isPending ? (
+        <Loading what="unbilled dates" />
+      ) : query.isError && !items.length ? (
+        <Failure error={query.error} retry={() => void query.refetch()} />
+      ) : !items.length ? (
+        <Empty>No billing date has been left unbilled.</Empty>
+      ) : (
+        <div className="table">
+          <table aria-label="Unbilled billing dates">
+            <thead>
+              <tr>
+                <th scope="col">Business</th>
+                <th scope="col">Billing date</th>
+                <th scope="col">Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.periodId}>
+                  <th scope="row">{item.merchantName}</th>
+                  <td>{item.billingOn}</td>
+                  <td>{unbilledReasons[item.reason]}</td>
                 </tr>
               ))}
             </tbody>

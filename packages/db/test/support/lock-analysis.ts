@@ -86,6 +86,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'billing.invoices': 19,
   'billing.lifecycle_history': 19,
   'billing.custom_prices': 19,
+  'billing.periods': 19,
 };
 
 /** The lock helpers (migration 20261013000900): one sorted acquisition of a category per call. */

@@ -138,7 +138,8 @@ async function platformMember(role: 'super_admin' | 'support', grants: string[] 
 
 const start = async (s: string, merchantId: string) =>
   (await call(`SELECT outcome FROM billing.start_subscription($1, $2)`, [s, merchantId])).outcome as string;
-const issue = async (s: string) => call(`SELECT outcome, issued FROM billing.issue_invoices($1)`, [s]);
+const issue = async (s: string) =>
+  call(`SELECT outcome, issued, unbilled FROM billing.issue_invoices($1)`, [s]);
 const invoicesOf = async (merchantId: string) =>
   (
     await owner.query(
@@ -249,37 +250,25 @@ describe('invoices (BR-10, BR-11)', () => {
     );
   });
 
-  it('a deactivated business is not invoiced, and the date moves on (G1)', async () => {
+  it('a business deactivated on the date is not invoiced, and the date moves on (G1)', async () => {
     const admin = await platformMember('super_admin');
     const b = await business(100);
-    await start(admin, b.merchantId);
-    await owner.query(
-      `UPDATE tenancy.merchants SET status = 'deactivated', deactivated_at = now(), deactivation_reason = 'test'
-        WHERE id = $1`,
-      [b.merchantId],
-    );
-    await issue(admin);
+    await overdue(admin, b.merchantId, 5);
+    await recorded(b.merchantId, true, 7);
+    expect(await issue(admin)).toMatchObject({ outcome: 'ok' });
     expect(await invoicesOf(b.merchantId)).toEqual([]);
     expect((await subscriptionOf(b.merchantId)).next_invoice_on > (await today())).toBe(true);
   });
 
-  it('21 or more agents: no invoice until a custom price is set (F3, Q9)', async () => {
+  it('21 or more agents: an invoice only with a custom price set before the date (F3, Q9)', async () => {
     const admin = await platformMember('super_admin');
     const unpriced = await business(100);
     const priced = await business(100);
-    await activeAgents(unpriced, 21);
-    await activeAgents(priced, 21);
-    await start(admin, unpriced.merchantId);
-    await start(admin, priced.merchantId);
-    expect(
-      (
-        await call(`SELECT outcome FROM billing.set_custom_price($1, $2, $3)`, [
-          admin,
-          priced.merchantId,
-          9000000,
-        ])
-      ).outcome,
-    ).toBe('ok');
+    await activeAgents(unpriced, 21, 7);
+    await activeAgents(priced, 21, 7);
+    await overdue(admin, unpriced.merchantId, 5);
+    await overdue(admin, priced.merchantId, 5);
+    await pricedSince(priced.merchantId, 9000000, 8);
     await issue(admin);
     expect(await invoicesOf(unpriced.merchantId)).toEqual([]);
     expect(await invoicesOf(priced.merchantId)).toEqual([
@@ -410,8 +399,9 @@ const lifecycle = async (admin: string, merchantId: string, action: 'deactivate'
 const periodsOf = async (merchantId: string) =>
   (
     await owner.query(
-      `SELECT billing_on::text AS billing_on, outcome, reason, amount_minor::text AS amount
-         FROM billing.periods WHERE merchant_id = $1 ORDER BY billing_on`,
+      `SELECT p.billing_on::text AS billing_on, p.outcome, p.reason, i.amount_minor::text AS amount
+         FROM billing.periods p LEFT JOIN billing.invoices i ON i.id = p.invoice_id
+        WHERE p.merchant_id = $1 ORDER BY p.billing_on`,
       [merchantId],
     )
   ).rows;

@@ -6,6 +6,7 @@ import type pg from 'pg';
 export const BILLING_SNAPSHOT_SQL = `
          'subscriptions', (SELECT json_agg(x ORDER BY x.id) FROM billing.subscriptions x WHERE merchant_id = $1),
          'billingInvoices', (SELECT json_agg(x ORDER BY x.id) FROM billing.invoices x WHERE merchant_id = $1),
+         'billingPeriods', (SELECT json_agg(x ORDER BY x.id) FROM billing.periods x WHERE merchant_id = $1),
          'customPrices', (SELECT json_agg(x ORDER BY x.id) FROM billing.custom_prices x WHERE merchant_id = $1)`;
 
 /**

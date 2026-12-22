@@ -255,11 +255,13 @@ BEGIN
 END
 $fn$;
 
--- Issue every invoice that is due today or earlier. Repeating it issues nothing: one invoice for a business and date.
--- A date while the business is deactivated, or with 21 or more agents and no custom price, is not billed (G1, F3).
+-- Decide every billing date that is due today or earlier. Repeating it decides nothing again: one row for a business
+-- and date. However late it runs, a date is decided by what was true at its decision moment: the start of the day in
+-- WAT, except a first date on the day the subscription started, which is decided at the start itself. A business
+-- deactivated then is not billed (G1), nor one with 21 or more agents and no custom price set by then (F3).
 CREATE FUNCTION billing.issue_invoices(p_session_id uuid,
   p_ip text DEFAULT NULL, p_user_agent text DEFAULT NULL, p_request_id text DEFAULT NULL)
-RETURNS TABLE (outcome text, issued integer)
+RETURNS TABLE (outcome text, issued integer, unbilled integer)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
@@ -269,16 +271,20 @@ DECLARE
   v_sub record;
   v_on date;
   v_following date;
+  v_moment timestamptz;
+  v_reason text;
   v_agents integer;
   v_price bigint;
   v_invoice uuid;
-  v_count integer := 0;
+  v_issued integer := 0;
+  v_unbilled integer := 0;
+  v_billed boolean;
   v_due uuid[];
 BEGIN
   SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
     FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
   IF v_actor IS NULL THEN
-    RETURN QUERY SELECT 'forbidden', 0;
+    RETURN QUERY SELECT 'forbidden', 0, 0;
     RETURN;
   END IF;
   PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
@@ -290,23 +296,35 @@ BEGIN
     ARRAY(SELECT s.merchant_id FROM billing.subscriptions s WHERE s.id = ANY (v_due)), NULL);
   PERFORM billing.lock_subscriptions(NULL, v_due);
   IF tenancy.assert_authority(p_session_id, 'platform.billing.manage') <> 'ok' THEN
-    RETURN QUERY SELECT 'forbidden', 0;
+    RETURN QUERY SELECT 'forbidden', 0, 0;
     RETURN;
   END IF;
+  -- Read after the locks: a second caller waits, then finds the dates already moved on.
   FOR v_sub IN
-    SELECT s.id, s.merchant_id, s.anchor_day, s.next_invoice_on, s.custom_price_minor, m.status AS merchant_status
-      FROM billing.subscriptions s JOIN tenancy.merchants m ON m.id = s.merchant_id
+    SELECT s.id, s.merchant_id, s.anchor_day, s.next_invoice_on, s.created_at
+      FROM billing.subscriptions s
      WHERE s.id = ANY (v_due) AND s.next_invoice_on <= v_today AND s.status <> 'cancelled'
      ORDER BY s.id
   LOOP
     v_on := v_sub.next_invoice_on;
+    v_billed := false;
     WHILE v_on <= v_today LOOP
       v_following := billing.next_billing_date(v_on, v_sub.anchor_day);
-      IF v_sub.merchant_status <> 'deactivated' THEN
+      v_moment := CASE WHEN v_on = util.wat_date(v_sub.created_at) THEN v_sub.created_at
+                       ELSE util.wat_midnight(v_on) END;
+      v_reason := NULL;
+      v_price := NULL;
+      v_agents := 0;
+      IF coalesce((SELECT h.deactivated FROM billing.lifecycle_history h
+                    WHERE h.merchant_id = v_sub.merchant_id AND h.changed_at <= v_moment
+                    ORDER BY h.changed_at DESC, h.id DESC LIMIT 1), false) THEN
+        v_reason := 'deactivated';
+      ELSE
         v_agents := billing.active_agents(v_sub.merchant_id, v_on);
-        v_price := NULL;
         IF v_agents >= 21 THEN
-          v_price := v_sub.custom_price_minor;
+          SELECT c.price_minor INTO v_price FROM billing.custom_prices c
+           WHERE c.subscription_id = v_sub.id AND c.set_at < v_moment
+           ORDER BY c.set_at DESC, c.id DESC LIMIT 1;
         ELSE
           -- Q4: with no active agent the lowest band.
           SELECT p.price_minor INTO v_price FROM billing.plans p
@@ -314,31 +332,46 @@ BEGIN
              AND p.effective_from <= v_on
            ORDER BY p.effective_from DESC, p.min_agents DESC LIMIT 1;
         END IF;
-        IF v_price IS NOT NULL THEN
-          v_invoice := NULL;
-          INSERT INTO billing.invoices (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
-          VALUES (v_sub.merchant_id, v_sub.id, v_on, v_following - 1, v_agents, v_price)
-          ON CONFLICT (subscription_id, billing_on) DO NOTHING
-          RETURNING billing.invoices.id INTO v_invoice;
-          IF v_invoice IS NOT NULL THEN
-            v_count := v_count + 1;
-            INSERT INTO audit.audit_events
-              (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id,
-               outcome, ip, user_agent, request_id, summary)
-            VALUES (v_sub.merchant_id, v_actor_identity, 'platform', v_actor, 'billing.invoice_issued',
-                    'billing_invoice', v_invoice::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
-                    jsonb_build_object('amountMinor', v_price::text, 'billingOn', v_on::text));
-          END IF;
+        IF v_price IS NULL THEN
+          v_reason := 'awaiting_price';
         END IF;
+      END IF;
+
+      IF v_reason IS NULL THEN
+        v_invoice := NULL;
+        INSERT INTO billing.invoices (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
+        VALUES (v_sub.merchant_id, v_sub.id, v_on, v_following - 1, v_agents, v_price)
+        ON CONFLICT (subscription_id, billing_on) DO NOTHING
+        RETURNING billing.invoices.id INTO v_invoice;
+        IF v_invoice IS NOT NULL THEN
+          v_issued := v_issued + 1;
+          v_billed := true;
+          INSERT INTO billing.periods (merchant_id, subscription_id, billing_on, outcome, invoice_id, decided_as_of)
+          VALUES (v_sub.merchant_id, v_sub.id, v_on, 'invoiced', v_invoice, v_moment)
+          ON CONFLICT (subscription_id, billing_on) DO NOTHING;
+          INSERT INTO audit.audit_events
+            (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id,
+             outcome, ip, user_agent, request_id, summary)
+          VALUES (v_sub.merchant_id, v_actor_identity, 'platform', v_actor, 'billing.invoice_issued',
+                  'billing_invoice', v_invoice::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+                  jsonb_build_object('amountMinor', v_price::text, 'billingOn', v_on::text));
+        END IF;
+      ELSE
+        INSERT INTO billing.periods (merchant_id, subscription_id, billing_on, outcome, reason, decided_as_of)
+        VALUES (v_sub.merchant_id, v_sub.id, v_on, 'unbilled', v_reason, v_moment)
+        ON CONFLICT (subscription_id, billing_on) DO NOTHING;
+        v_unbilled := v_unbilled + 1;
       END IF;
       v_on := v_following;
     END LOOP;
+    -- The trial ends with the first invoice; an unbilled date leaves it as it was.
     UPDATE billing.subscriptions s
-       SET next_invoice_on = v_on, status = CASE WHEN s.status = 'trial' THEN 'active' ELSE s.status END,
+       SET next_invoice_on = v_on,
+           status = CASE WHEN s.status = 'trial' AND v_billed THEN 'active' ELSE s.status END,
            updated_at = now()
      WHERE s.id = v_sub.id;
   END LOOP;
-  RETURN QUERY SELECT 'ok', v_count;
+  RETURN QUERY SELECT 'ok', v_issued, v_unbilled;
 END
 $fn$;
 

@@ -1359,6 +1359,7 @@ model BillingSubscription {
   merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "subscriptions_merchant_fkey")
   invoices     BillingInvoice[]
   customPrices BillingCustomPrice[]
+  periods      BillingPeriod[]
 
   @@unique([merchantId, id], map: "subscriptions_merchant_id_id_key")
   @@index([nextInvoiceOn], map: "subscriptions_due_idx")
@@ -1379,6 +1380,27 @@ model BillingCustomPrice {
 
   @@index([subscriptionId, setAt], map: "custom_prices_subscription_idx")
   @@map("custom_prices")
+  @@schema("billing")
+}
+
+/// P10: one row for a subscription and billing date: its invoice, or why there is none.
+model BillingPeriod {
+  id             String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId     String   @map("merchant_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  billingOn      DateTime @map("billing_on") @db.Date
+  outcome        String
+  reason         String?
+  invoiceId      String?  @map("invoice_id") @db.Uuid
+  decidedAsOf    DateTime @map("decided_as_of") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "periods_subscription_fkey")
+  invoice      BillingInvoice?     @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "periods_invoice_fkey")
+
+  @@unique([subscriptionId, billingOn], map: "periods_date_key")
+  @@index([createdAt, id], map: "periods_created_idx")
+  @@map("periods")
   @@schema("billing")
 }
 
@@ -1409,6 +1431,7 @@ model BillingInvoice {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "invoices_subscription_fkey")
+  periods      BillingPeriod[]
 
   @@unique([merchantId, id], map: "invoices_merchant_id_id_key")
   @@unique([subscriptionId, billingOn], map: "invoices_date_key")

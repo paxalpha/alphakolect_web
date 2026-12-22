@@ -892,7 +892,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.issue_invoices': {
     class: 'operation',
     planned: ['A1:S', '2:S', '19:NKU', '+19'],
-    writes: ['billing.invoices', 'billing.subscriptions', 'audit.audit_events'],
+    writes: ['billing.invoices', 'billing.periods', 'billing.subscriptions', 'audit.audit_events'],
   },
   'billing.platform_list_subscriptions': {
     class: 'operation',

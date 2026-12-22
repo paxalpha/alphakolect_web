@@ -73,6 +73,18 @@ CREATE TABLE billing.invoices (
 CREATE INDEX invoices_created_idx ON billing.invoices (created_at, id);
 CREATE INDEX invoices_merchant_created_idx ON billing.invoices (merchant_id, created_at, id);
 
+-- What billing was decided from is never rewritten: history is appended to, and nothing else.
+CREATE FUNCTION billing.protect_history() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RAISE EXCEPTION 'billing: history is append-only' USING ERRCODE = 'restrict_violation';
+END
+$fn$;
+REVOKE ALL ON FUNCTION billing.protect_history() FROM PUBLIC;
+
+CREATE TRIGGER custom_prices_protect BEFORE UPDATE OR DELETE ON billing.custom_prices
+  FOR EACH ROW EXECUTE FUNCTION billing.protect_history();
+
 -- Q9, F3: the price set for a business with 21 or more agents, each with the time it was set. A billing date takes the
 -- latest one set before the moment that date is decided.
 CREATE TABLE billing.custom_prices (
@@ -109,16 +121,30 @@ REVOKE ALL ON FUNCTION billing.protect_invoice() FROM PUBLIC;
 CREATE TRIGGER invoices_protect BEFORE UPDATE OR DELETE ON billing.invoices
   FOR EACH ROW EXECUTE FUNCTION billing.protect_invoice();
 
--- What billing was decided from is never rewritten: history is appended to, and nothing else.
-CREATE FUNCTION billing.protect_history() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
-BEGIN
-  RAISE EXCEPTION 'billing: history is append-only' USING ERRCODE = 'restrict_violation';
-END
-$fn$;
-REVOKE ALL ON FUNCTION billing.protect_history() FROM PUBLIC;
-
-CREATE TRIGGER custom_prices_protect BEFORE UPDATE OR DELETE ON billing.custom_prices
+-- One row for a subscription and billing date: the invoice it gave, or why it gave none. Written once.
+CREATE TABLE billing.periods (
+  id              uuid NOT NULL DEFAULT util.uuid_v7(),
+  merchant_id     uuid NOT NULL,
+  subscription_id uuid NOT NULL,
+  billing_on      date NOT NULL,
+  outcome         text NOT NULL,
+  reason          text,
+  invoice_id      uuid,
+  decided_as_of   timestamptz(6) NOT NULL,
+  created_at      timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT periods_pkey PRIMARY KEY (id),
+  CONSTRAINT periods_outcome_valid CHECK (
+    (outcome = 'invoiced' AND invoice_id IS NOT NULL AND reason IS NULL)
+    OR (outcome = 'unbilled' AND invoice_id IS NULL AND reason IS NOT NULL
+        AND reason IN ('deactivated', 'awaiting_price'))),
+  CONSTRAINT periods_date_key UNIQUE (subscription_id, billing_on),
+  CONSTRAINT periods_subscription_fkey FOREIGN KEY (merchant_id, subscription_id)
+    REFERENCES billing.subscriptions (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT periods_invoice_fkey FOREIGN KEY (merchant_id, invoice_id)
+    REFERENCES billing.invoices (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT
+);
+CREATE INDEX periods_created_idx ON billing.periods (created_at, id);
+CREATE TRIGGER periods_protect BEFORE UPDATE OR DELETE ON billing.periods
   FOR EACH ROW EXECUTE FUNCTION billing.protect_history();
 
 -- G1: every deactivation and reactivation with its time, written by the lifecycle function in the same transaction.
@@ -145,6 +171,7 @@ ALTER TABLE billing.subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE billing.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE billing.lifecycle_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE billing.custom_prices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE billing.periods ENABLE ROW LEVEL SECURITY;
 CREATE POLICY subscriptions_app_own_tenant ON billing.subscriptions TO alphakolect_app
   USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
 CREATE POLICY invoices_app_own_tenant ON billing.invoices TO alphakolect_app
@@ -155,9 +182,14 @@ CREATE POLICY lifecycle_history_readonly_all ON billing.lifecycle_history FOR SE
 CREATE POLICY custom_prices_app_own_tenant ON billing.custom_prices TO alphakolect_app
   USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
 CREATE POLICY custom_prices_readonly_all ON billing.custom_prices FOR SELECT TO alphakolect_readonly USING (true);
+CREATE POLICY periods_app_own_tenant ON billing.periods TO alphakolect_app
+  USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
+CREATE POLICY periods_readonly_all ON billing.periods FOR SELECT TO alphakolect_readonly USING (true);
 CREATE POLICY subscriptions_readonly_all ON billing.subscriptions FOR SELECT TO alphakolect_readonly USING (true);
 CREATE POLICY invoices_readonly_all ON billing.invoices FOR SELECT TO alphakolect_readonly USING (true);
 REVOKE ALL ON billing.plans, billing.subscriptions, billing.invoices, billing.lifecycle_history,
-  billing.custom_prices FROM alphakolect_app;
+  billing.custom_prices,
+  billing.periods FROM alphakolect_app;
 GRANT SELECT ON billing.plans, billing.subscriptions, billing.invoices, billing.lifecycle_history,
-  billing.custom_prices TO alphakolect_readonly;
+  billing.custom_prices,
+  billing.periods TO alphakolect_readonly;

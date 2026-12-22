@@ -64,6 +64,10 @@ export function billingHandlers({ billing: service }: { billing: BillingService 
     res.json(await service.platformInvoices(req.auth!, page(req), contextOf(req)));
   };
 
+  const listUnbilledDates: RequestHandler = async (req, res) => {
+    res.json(await service.platformUnbilled(req.auth!, page(req), contextOf(req)));
+  };
+
   return {
     getMerchantSubscription,
     listMerchantInvoices,
@@ -74,5 +78,6 @@ export function billingHandlers({ billing: service }: { billing: BillingService 
     issueBillingInvoices,
     listBillingSubscriptions,
     listBillingInvoices,
+    listUnbilledDates,
   };
 }

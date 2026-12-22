@@ -95,5 +95,6 @@ describe('the wrong role is refused', () => {
     );
     expectError(await fx.call(support.token, 'get', '/v1/platform/billing/invoices'), 403, 'FORBIDDEN');
     expectError(await fx.call(support.token, 'get', '/v1/platform/billing/subscriptions'), 403, 'FORBIDDEN');
+    expectError(await fx.call(support.token, 'get', '/v1/platform/billing/unbilled'), 403, 'FORBIDDEN');
   });
 });

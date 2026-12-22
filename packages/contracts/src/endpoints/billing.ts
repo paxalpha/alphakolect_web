@@ -56,6 +56,20 @@ export const PlatformInvoiceList = z
   .meta({ id: 'PlatformInvoiceList', description: 'Newest first' });
 export type PlatformInvoiceList = z.infer<typeof PlatformInvoiceList>;
 
+export const UnbilledDate = z
+  .object({
+    periodId: Id,
+    merchantId: Id,
+    merchantName: z.string(),
+    billingOn: LedgerDate,
+    reason: z.enum(['deactivated', 'awaiting_price']),
+  })
+  .meta({ id: 'UnbilledDate', description: 'A billing date that gave no invoice, and why' });
+export const UnbilledDateList = z
+  .object({ items: z.array(UnbilledDate), nextCursor: z.string().nullable() })
+  .meta({ id: 'UnbilledDateList', description: 'Newest first' });
+export type UnbilledDateList = z.infer<typeof UnbilledDateList>;
+
 export const PlatformSubscription = z
   .object({
     subscriptionId: Id,
@@ -275,6 +289,21 @@ export const listBillingInvoices = defineEndpoint({
   request: { query: PageQuery },
   responses: {
     200: { description: 'One page', schema: PlatformInvoiceList },
+    ...pageRefused('platform.billing.read'),
+  },
+});
+
+export const listUnbilledDates = defineEndpoint({
+  id: 'listUnbilledDates',
+  method: 'get',
+  path: '/v1/platform/billing/unbilled',
+  authorization: platform('platform.billing.read'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Every billing date left unbilled, newest first (each page is recorded in the activity record)',
+  request: { query: PageQuery },
+  responses: {
+    200: { description: 'One page', schema: UnbilledDateList },
     ...pageRefused('platform.billing.read'),
   },
 });

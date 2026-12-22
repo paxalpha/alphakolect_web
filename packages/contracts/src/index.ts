@@ -118,6 +118,7 @@ import {
   listBillingPlans,
   listBillingSubscriptions,
   listMerchantInvoices,
+  listUnbilledDates,
   setBillingCustomPrice,
   startBillingSubscription,
 } from './endpoints/billing.js';
@@ -157,6 +158,7 @@ export const endpoints = {
   getMerchantSubscription,
   issueBillingInvoices,
   listBillingInvoices,
+  listUnbilledDates,
   listBillingPlans,
   listBillingSubscriptions,
   listMerchantInvoices,

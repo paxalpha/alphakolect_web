@@ -102,6 +102,7 @@ export const PLATFORM_OPERATIONS = [
   ['post', '/v1/platform/billing/subscriptions', 'startBillingSubscription'],
   ['put', '/v1/platform/billing/subscriptions/{merchantId}/custom-price', 'setBillingCustomPrice'],
   ['get', '/v1/platform/billing/invoices', 'listBillingInvoices'],
+  ['get', '/v1/platform/billing/unbilled', 'listUnbilledDates'],
   ['post', '/v1/platform/billing/invoices/issue', 'issueBillingInvoices'],
   ['get', '/v1/platform/staff', 'listPlatformStaff'],
   ['get', '/v1/platform/staff/permission-catalogue', 'listPlatformStaffPermissionCatalogue'],

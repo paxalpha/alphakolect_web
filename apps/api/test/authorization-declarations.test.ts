@@ -150,14 +150,15 @@ const FROZEN: Record<string, unknown> = {
   issueBillingInvoices: perm('platform.billing.manage'),
   listBillingSubscriptions: perm('platform.billing.read'),
   listBillingInvoices: perm('platform.billing.read'),
+  listUnbilledDates: perm('platform.billing.read'),
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 121 operations, one class each', () => {
+  it('declare exactly the frozen route map: 122 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(121);
+    expect(Object.keys(declared)).toHaveLength(122);
     expect(declared).toEqual(FROZEN);
   });
 

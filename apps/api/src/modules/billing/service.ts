@@ -7,6 +7,7 @@ import type {
   PageQuery,
   Permission,
   PlatformInvoiceList,
+  UnbilledDateList,
   PlatformSubscriptionList,
 } from '@alphakolect/contracts';
 import { refusalMessage } from '../../platform/authorization.js';
@@ -48,6 +49,13 @@ type SubscriptionListRow = Positioned & {
 };
 type InvoiceListRow = Positioned &
   InvoiceFields & { outcome: string; merchant_id: string; merchant_name: string };
+type UnbilledRow = Positioned & {
+  outcome: string;
+  merchant_id: string;
+  merchant_name: string;
+  billing_on: string;
+  reason: 'deactivated' | 'awaiting_price';
+};
 
 type DeniedAction =
   | 'billing.price_set'
@@ -55,7 +63,8 @@ type DeniedAction =
   | 'billing.custom_price_set'
   | 'billing.invoice_issued'
   | 'platform.billing_subscriptions_read'
-  | 'platform.billing_invoices_read';
+  | 'platform.billing_invoices_read'
+  | 'platform.billing_unbilled_read';
 
 /** What a command answers: its outcome, and the id of what it made. */
 type Outcome = { outcome: string; id: string | null };
@@ -299,6 +308,40 @@ export class BillingService {
       ...toInvoice(r),
       merchantId: r.merchant_id,
       merchantName: r.merchant_name,
+    }));
+  }
+
+  async platformUnbilled(
+    auth: AuthContext,
+    query: PageQuery,
+    ctx: RequestContext,
+  ): Promise<UnbilledDateList> {
+    const scope = 'listUnbilledDates';
+    const after = decodeCursor(query.cursor, scope);
+    const rows = await this.deps.db.transaction((tx) =>
+      tx.query<UnbilledRow>(
+        `SELECT outcome, id, merchant_id, merchant_name, billing_on::text AS billing_on, reason, created_at,
+                ${POSITION_AT}
+           FROM billing.platform_list_unbilled($1, $2, $3::timestamptz, $4, $5, $6, $7)`,
+        [
+          auth.sessionId,
+          query.limit,
+          after?.at ?? null,
+          after?.id ?? null,
+          ctx.ip,
+          ctx.userAgent,
+          ctx.requestId,
+        ],
+      ),
+    );
+    if (rows[0]?.outcome === 'forbidden')
+      throw await this.refused(auth, 'platform.billing_unbilled_read', 'platform.billing.read', null, ctx);
+    return pageOf(rows, query.limit, scope, (r) => ({
+      periodId: r.id,
+      merchantId: r.merchant_id,
+      merchantName: r.merchant_name,
+      billingOn: r.billing_on,
+      reason: r.reason,
     }));
   }
 

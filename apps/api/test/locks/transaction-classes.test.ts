@@ -153,6 +153,7 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'AuditReadService.platform',
       'BillingService.platformInvoices',
       'BillingService.platformSubscriptions',
+      'BillingService.platformUnbilled',
       'PaymentsService.platformFindings',
       'PaymentsService.platformUnmatched',
       'PaymentsService.platformWallets',

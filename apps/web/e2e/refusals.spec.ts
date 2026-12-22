@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { call, heading, section, signIn } from './support/browser';
+import { call, enterSignIn, heading, section, setUpFactor, signIn } from './support/browser';
 import { enrolledCustomer, listed, setUp } from './support/business';
 import { agentSession, seed, type Seeded } from './support/demo';
 import { API, mailedToken, person } from './support/synthetic';
@@ -188,6 +188,47 @@ test('an approval pressed twice, from two tabs or sent twice at once happens onc
   expect(await savingsOf(saver.customerId)).toEqual({ savings: '396000', awaiting: '0' });
 });
 
+test('creates, renames, archives and restores a branch', async () => {
+  const originalName = 'Synthetic South branch';
+  const name = 'Synthetic South office';
+  await owner.getByRole('link', { name: 'Branches', exact: true }).click();
+  await expect(heading(owner, 'Branches')).toBeVisible();
+  await owner.getByLabel('Name of a new branch').fill(originalName);
+  await owner.getByRole('button', { name: 'Add the branch' }).click();
+  await expect(owner.getByRole('status').filter({ hasText: `Branch ${originalName} added.` })).toBeVisible();
+  await owner.getByRole('link', { name: originalName, exact: true }).click();
+  await expect(heading(owner, originalName)).toBeVisible();
+  await owner.getByRole('button', { name: 'Rename branch' }).click();
+  await owner.getByLabel('Branch name', { exact: true }).fill(name);
+  await owner.getByRole('button', { name: 'Save branch name' }).click();
+  await expect(heading(owner, name)).toBeVisible();
+
+  await owner.getByRole('button', { name: 'Archive branch', exact: true }).click();
+  const archive = owner.getByRole('group', { name: 'Archive branch', exact: true });
+  await expect(archive).toContainText('staff restricted to this branch');
+  await archive.getByRole('button', { name: 'Cancel' }).click();
+  await expect(owner.getByText('Active', { exact: true })).toBeVisible();
+  await owner.getByRole('button', { name: 'Archive branch', exact: true }).click();
+  await archive.getByRole('button', { name: 'Confirm archive' }).click();
+  await expect(owner.getByText('Archived', { exact: true })).toBeVisible();
+  await owner.getByRole('link', { name: 'All branches', exact: true }).click();
+  await expect(owner.getByRole('listitem').filter({ hasText: name })).toContainText('(archived)');
+
+  await owner.goto('/customers/new');
+  const activeBranches = owner.getByLabel('Branch');
+  await expect(activeBranches.getByRole('option').first()).toBeAttached();
+  await expect(activeBranches.getByRole('option', { name, exact: true })).toHaveCount(0);
+
+  await owner.getByRole('link', { name: 'Branches', exact: true }).click();
+  await owner.getByRole('link', { name, exact: true }).click();
+  await owner.getByRole('button', { name: 'Restore branch', exact: true }).click();
+  await owner.getByRole('button', { name: 'Confirm restore' }).click();
+  await expect(owner.getByText('Active', { exact: true })).toBeVisible();
+
+  await owner.goto('/customers/new');
+  await expect(owner.getByLabel('Branch').getByRole('option', { name, exact: true })).toBeAttached();
+});
+
 test('a staff member is offered, shown and allowed only what their role permits', async ({
   browser,
   request,
@@ -234,11 +275,30 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await expect(page.getByRole('row')).toHaveCount(0);
   await page.goto('/remittances');
   await expect(refused.first()).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Remittances' }),
+  ).toHaveCount(0);
   await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
   await expect(page.getByRole('row')).toHaveCount(0);
 
+  // Approval authority alone gives no access to the records needed by the browser workflow.
+  await allow('merchant.remittances.approve');
+  await enterSignIn(page, clerk);
+  await setUpFactor(page);
+  await page.goto('/remittances');
+  await expect(refused.first()).toContainText('Ask a business owner for savings read permission');
+  await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
+  for (const path of ['/v1/merchant/collections?status=recorded', '/v1/merchant/remittances']) {
+    expect((await call(page, 'GET', path)).status).toBe(403);
+  }
+
   // May also read savings: sees them, and still can change nothing.
-  await allow('merchant.customers.read', 'merchant.savings.read');
+  await allow(
+    'merchant.customers.read',
+    'merchant.savings.read',
+    'merchant.ledger.read',
+    'merchant.branches.read',
+  );
   await page.goto(`/customers/${saver.customerId}`);
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 3,960.00');
   await expect(section(page, 'Enrolment')).toHaveCount(0);
@@ -250,8 +310,25 @@ test('a staff member is offered, shown and allowed only what their role permits'
   await expect(section(page, 'Past remittances').getByRole('row').first()).toBeVisible();
   await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
 
+  await page.goto('/ledger');
+  await expect(page.getByRole('table', { name: 'Chart of accounts' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add account', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Post journal entry', exact: true })).toHaveCount(0);
+  await page.goto('/ledger/entries/new');
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Your role does not allow posting' }),
+  ).toBeVisible();
+  await page.goto('/branches');
+  await expect(heading(page, 'Branches')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add the branch' })).toHaveCount(0);
+  await page.goto(`/branches/${ids.branchId}`);
+  await expect(page.getByText('Active', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rename branch' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Archive branch' })).toHaveCount(0);
+
   // Whatever the screens offer, the server refuses.
   const attempts = [
+    ['PATCH', `/v1/merchant/branches/${ids.branchId}`, { status: 'archived' }],
     [
       'POST',
       '/v1/merchant/customers',
@@ -265,13 +342,146 @@ test('a staff member is offered, shown and allowed only what their role permits'
       { agentMembershipId: ids.agentMembershipId, collectionIds: [waiting], cashMinor: '50000' },
     ],
     ['POST', '/v1/merchant/roles', { name: 'Synthetic refused' }],
+    ['POST', '/v1/merchant/ledger/accounts', { code: '6912', name: 'Synthetic refused', type: 'expense' }],
   ] as const;
   for (const [method, path, body] of attempts) {
     const answer = await call(page, method, path, body);
     expect([path, answer.status]).toEqual([path, 403]);
   }
+
+  await allow('merchant.savings.read', 'merchant.remittances.approve');
+  await page.goto('/remittances');
+  await expect(
+    section(page, 'Approve a hand-in').getByRole('checkbox', { name: /NGN 500\.00/ }),
+  ).toBeVisible();
+  await section(page, 'Past remittances').getByRole('button', { name: 'Review hand-in' }).first().click();
+  const evidence = section(page, 'Hand-in reconciliation');
+  await expect(evidence.getByRole('table', { name: 'Linked collections' })).toBeVisible();
+  await expect(evidence.getByRole('link', { name: 'Review Cash at office statement' })).toHaveCount(0);
+  await expect(evidence.getByRole('link', { name: saver.name })).toHaveCount(0);
+  expect((await call(page, 'GET', `/v1/merchant/customers/${saver.customerId}`)).status).toBe(403);
+  const accounts = await listed<{ accountId: string; code: string }>(owner, '/v1/merchant/ledger/accounts');
+  const cashAccount = accounts.find((account) => account.code === '1200')!;
+  const statementPath = `/v1/merchant/ledger/accounts/${cashAccount.accountId}/statement?from=2020-01-01&to=2099-12-31`;
+  const statement = await call(owner, 'GET', statementPath);
+  expect(statement.status).toBe(200);
+  const entry = (statement.body as { items: { entryId: string }[] }).items[0]!;
+  expect((await call(page, 'GET', statementPath)).status).toBe(403);
+  expect((await call(page, 'GET', `/v1/merchant/ledger/entries/${entry.entryId}`)).status).toBe(403);
   await theirs.close();
   expect(await statusOf(waiting)).toBe('recorded');
+});
+
+test('composes the ledger read, manage, and post permissions in the browser', async ({ page, request }) => {
+  const read = 'merchant.ledger.read';
+  const manage = 'merchant.ledger.manage';
+  const post = 'merchant.ledger.post';
+  const clerk = person('ledger-clerk');
+  const role = await call(owner, 'POST', '/v1/merchant/roles', { name: 'Ledger clerk' });
+  expect(role.status).toBe(201);
+  const roleId = (role.body as { roleId: string }).roleId;
+  const grantsPath = `/v1/merchant/roles/${roleId}/permissions`;
+  const grant = async (permissions: string[]) =>
+    expect((await call(owner, 'PUT', grantsPath, { permissions })).status).toBe(200);
+
+  await grant([manage]);
+  const invited = await call(owner, 'POST', '/v1/merchant/invitations', {
+    email: clerk.email,
+    kind: 'staff',
+    roleId,
+  });
+  expect(invited.status).toBe(201);
+  const joined = await request.post(`${API}/v1/auth/password/setup`, {
+    data: { token: await mailedToken(request, clerk.email, 'set-password'), password: clerk.password },
+  });
+  expect(joined.status()).toBe(204);
+  await enterSignIn(page, clerk);
+  await setUpFactor(page);
+  await expect(heading(page, seeded.business)).toBeVisible();
+
+  const chart = await listed<{ accountId: string; code: string }>(owner, '/v1/merchant/ledger/accounts');
+  const cash = chart.find((account) => account.code === '1200')!;
+  const equity = chart.find((account) => account.code === '3100')!;
+  const manual = await call(
+    owner,
+    'POST',
+    '/v1/merchant/ledger/entries',
+    {
+      effectiveDate: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+      narrative: 'Synthetic permission fixture',
+      lines: [
+        { accountId: cash.accountId, side: 'debit', amountMinor: '100' },
+        { accountId: equity.accountId, side: 'credit', amountMinor: '100' },
+      ],
+    },
+    { idempotencyKey: randomUUID() },
+  );
+  expect(manual.status).toBe(201);
+  const journal = `/ledger/entries/${(manual.body as { entryId: string }).entryId}`;
+
+  const cases: Array<[string, string[]]> = [
+    ['Read only', [read]],
+    ['Manage only', [manage]],
+    ['Read and manage', [read, manage]],
+    ['Post only', [post]],
+    ['Read and post', [read, post]],
+  ];
+  const ledgerReads: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path.startsWith('/v1/merchant/ledger/')) ledgerReads.push(path);
+  });
+
+  for (const [name, permissions] of cases) {
+    await test.step(name, async () => {
+      await grant(permissions);
+      const canRead = permissions.includes(read);
+      const canManage = permissions.includes(manage);
+      const canPost = permissions.includes(post);
+      const add = page.getByRole('button', { name: 'Add account', exact: true });
+      const postEntry = page.getByRole('link', { name: 'Post journal entry', exact: true });
+      const missingRead = page
+        .getByRole('status')
+        .filter({ hasText: 'Ask a business owner for ledger read permission' });
+      ledgerReads.length = 0;
+      await page.getByRole('link', { name: 'Ledger', exact: true }).click();
+      if (!canRead) {
+        await expect(missingRead).toBeVisible();
+        await expect(page.getByRole('table', { name: 'Chart of accounts' })).toHaveCount(0);
+        await expect(add).toHaveCount(0);
+        await expect(postEntry).toHaveCount(0);
+        for (const url of ['/ledger/entries/new', journal]) {
+          await page.goto(url);
+          await expect(missingRead).toBeVisible();
+        }
+        expect(ledgerReads).toEqual([]);
+        return;
+      }
+
+      await expect(page.getByRole('table', { name: 'Chart of accounts' })).toBeVisible();
+      await expect(add).toHaveCount(canManage ? 1 : 0);
+      await expect(postEntry).toHaveCount(canPost ? 1 : 0);
+      if (canManage) {
+        await add.click();
+        await expect(page.getByLabel('Code', { exact: true })).toBeEnabled();
+      }
+
+      await page.goto('/ledger/entries/new');
+      if (canPost) {
+        const firstLine = page.getByRole('group', { name: 'Line 1', exact: true });
+        await expect(firstLine.getByRole('combobox', { name: 'Account', exact: true })).toBeEnabled();
+      } else {
+        await expect(
+          page.getByRole('status').filter({ hasText: 'journal posting permission' }),
+        ).toBeVisible();
+      }
+      await page.goto(journal);
+      await expect(section(page, 'Journal entry details')).toContainText('Synthetic permission fixture');
+      const reversal = page.getByRole('button', { name: 'Review reversal', exact: true });
+      if (canPost) await expect(reversal).toBeEnabled();
+      else await expect(reversal).toHaveCount(0);
+    });
+  }
 });
 
 test('another business reaches none of this one’s records, whatever ids it uses', async ({ browser }) => {
@@ -301,7 +511,19 @@ test('another business reaches none of this one’s records, whatever ids it use
   await expect(page.getByText('No collections are awaiting approval.')).toBeVisible();
   await expect(page.getByText('No remittances yet.')).toBeVisible();
 
+  await page.goto(`/branches/${ids.branchId}`);
+  await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rename branch' })).toHaveCount(0);
+  expect(
+    (await call(page, 'PATCH', `/v1/merchant/branches/${ids.branchId}`, { status: 'archived' })).status,
+  ).toBe(404);
+  await page.goto(`/agents/${ids.agentMembershipId}`);
+  await expect(page.getByText('Agent not found.', { exact: true })).toBeVisible();
+  await expect(section(page, 'Agent membership')).toHaveCount(0);
+  await expect(section(page, 'Agent activity')).toHaveCount(0);
+
   // The same ids sent to the server.
+  expect((await call(page, 'GET', `/v1/merchant/members/${ids.agentMembershipId}`)).status).toBe(404);
   const customer = `/v1/merchant/customers/${saver.customerId}`;
   for (const path of [customer, `${customer}/savings`, `${customer}/savings/movements`])
     expect([path, (await call(page, 'GET', path)).status]).toEqual([path, 404]);
@@ -366,7 +588,7 @@ test('after a session has ended nothing is shown and nothing is done', async ({ 
 
   // And no screen of the journey opens, by its address.
   const screens = [
-    '/',
+    '/dashboard',
     '/customers',
     '/customers/new',
     `/customers/${saver.customerId}`,
@@ -427,7 +649,57 @@ test('an agent records a collection on their page, once, and a reload ends the s
 
   // The manager sees it where they approve.
   await owner.goto('/remittances');
-  await expect(owner.getByRole('checkbox', { name: /NGN 650\.00/ })).toHaveCount(1);
+  const selected = owner.getByRole('checkbox', { name: /NGN 650\.00/ });
+  await expect(selected).toHaveCount(1);
+  const beforeApproval = (await remittances()).length;
+  const balanceBefore = await savingsOf(saver.customerId);
+  const target = /\/v1\/merchant\/remittances(?:\?.*)?$/;
+  const approvalBodies: unknown[] = [];
+  await owner.route(target, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    approvalBodies.push(route.request().postDataJSON());
+    if (approvalBodies.length === 1) return route.abort();
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    await route.abort();
+  });
+  try {
+    await selected.check();
+    await owner.getByLabel(/Cash counted/).fill('650');
+    await owner.getByRole('button', { name: 'Review approval' }).click();
+    await confirm(owner).click();
+    await expect(owner.getByRole('alert').filter({ hasText: 'approval outcome is unknown' })).toBeVisible();
+    await expect(confirm(owner)).toHaveCount(0);
+    await expect(owner.getByRole('button', { name: 'Review approval' })).toHaveCount(0);
+
+    const approval = section(owner, 'Approve a hand-in');
+    const retry = approval.getByRole('button', { name: 'Resubmit the same hand-in' });
+    const check = approval.getByRole('button', { name: 'Check submitted hand-in' });
+    await expect(retry).toHaveCount(0);
+    expect(await remittances()).toHaveLength(beforeApproval);
+    expect(await savingsOf(saver.customerId)).toEqual(balanceBefore);
+    await check.click();
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect(check).toBeEnabled();
+    await expect(retry).toHaveCount(0);
+    const submitted = (approvalBodies[0] as { collectionIds: string[] }).collectionIds;
+    await expect(approval).toContainText(submitted[0]!);
+    await check.click();
+    const evidence = section(owner, 'Hand-in reconciliation');
+    await expect(
+      evidence.getByRole('status').filter({ hasText: 'The linked collections match the approved count.' }),
+    ).toBeVisible();
+    const reference = await evidence.getByRole('rowheader').innerText();
+    expect([reference]).toEqual(submitted);
+    expect(approvalBodies).toEqual([approvalBodies[0], approvalBodies[0]]);
+    expect(await remittances()).toHaveLength(beforeApproval + 1);
+    const after = await savingsOf(saver.customerId);
+    expect(BigInt(after.savings) - BigInt(balanceBefore.savings)).toBe(64_350n);
+    expect(BigInt(balanceBefore.awaiting) - BigInt(after.awaiting)).toBe(65_000n);
+  } finally {
+    await owner.unroute(target);
+  }
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();

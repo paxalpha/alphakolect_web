@@ -56,7 +56,7 @@ describe('the code at sign-in', () => {
     render(<VerifyCode go={go} />);
     type('Code from your authenticator app', '123 456');
     press('Continue');
-    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/'));
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/dashboard'));
     expect(bodies(VERIFY)).toEqual([{ code: '123456' }]);
   });
 
@@ -67,7 +67,7 @@ describe('the code at sign-in', () => {
     press('Use a recovery code instead');
     type('Recovery code', ' synthetic-code ');
     press('Continue');
-    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/'));
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/dashboard'));
     expect(bodies(VERIFY)).toEqual([{ recoveryCode: 'synthetic-code' }]);
   });
 
@@ -128,7 +128,7 @@ describe('setting up the second factor', () => {
 
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(onwards);
-    expect(go).toHaveBeenCalledWith('/');
+    expect(go).toHaveBeenCalledWith('/dashboard');
     expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
     expect(window.location.href).not.toContain('synthetic-recovery');
   });
@@ -203,7 +203,7 @@ describe('being sent to the second factor', () => {
     inside(<BusinessChoice go={go} />);
     fireEvent.click(await screen.findByRole('button', { name: /Synthetic A/ }));
     await vi.waitFor(() => expect(go).toHaveBeenCalledWith(path));
-    expect(go).not.toHaveBeenCalledWith('/');
+    expect(go).not.toHaveBeenCalledWith('/dashboard');
   });
 
   it('when the session can only enrol', async () => {

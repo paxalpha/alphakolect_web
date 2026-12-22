@@ -77,6 +77,10 @@ async function readBack(q: Queryable, sessionId: string, membershipId: string): 
 
 const notFound = () => new AppError(404, 'NOT_FOUND', 'Staff member not found');
 const forbidden = () => new AppError(403, 'FORBIDDEN', refusalMessage('platform.staff.manage'));
+const GRANT_CALL = {
+  full: 'SELECT outcome FROM identity.set_platform_grants($1, $2, $3, $4, $5, $6)',
+  editor: 'SELECT outcome FROM identity.edit_platform_grants($1, $2, $3, $4, $5, $6, $7)',
+} as const;
 
 export class PlatformStaffService {
   constructor(
@@ -185,13 +189,20 @@ export class PlatformStaffService {
     membershipId: string,
     permissions: readonly string[],
     ctx: RequestContext,
+    expectedPermissions?: readonly string[],
   ): Promise<PlatformStaffMember> {
     // On success the function wrote #32 itself, in this transaction (pattern A).
     const result = await this.deps.db.transaction(async (tx) => {
-      const [row] = await tx.query<{ outcome: string }>(
-        `SELECT outcome FROM identity.set_platform_grants($1, $2, $3, $4, $5, $6)`,
-        [auth.sessionId, membershipId, permissions, ctx.ip, ctx.userAgent, ctx.requestId],
-      );
+      const metadata = [ctx.ip, ctx.userAgent, ctx.requestId];
+      const mode = expectedPermissions === undefined ? 'full' : 'editor';
+      const snapshot = expectedPermissions === undefined ? [] : [expectedPermissions];
+      const [row] = await tx.query<{ outcome: string }>(GRANT_CALL[mode], [
+        auth.sessionId,
+        membershipId,
+        permissions,
+        ...snapshot,
+        ...metadata,
+      ]);
       const outcome = row!.outcome;
       if (outcome !== 'ok') return { outcome, member: null };
       return { outcome, member: await readBack(tx, auth.sessionId, membershipId) };
@@ -200,7 +211,7 @@ export class PlatformStaffService {
 
     await this.deps.audit.recordBestEffort({
       ...this.event(auth, membershipId, ctx),
-      action: 'platform.grants_set',
+      action: expectedPermissions === undefined ? 'platform.grants_set' : 'platform.grants_edited',
       outcome: result.outcome === 'forbidden' ? 'denied' : 'failure',
       summary: { reason: result.outcome },
     });
@@ -211,6 +222,8 @@ export class PlatformStaffService {
         throw notFound();
       case 'invalid_transition':
         throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'The staff member is deactivated');
+      case 'stale_permissions':
+        throw new AppError(409, 'STALE_PERMISSIONS', 'The staff member’s permissions changed during review');
       default:
         throw new AppError(
           400,
@@ -218,6 +231,26 @@ export class PlatformStaffService {
           'Each permission must be a platform permission a staff member can be given, listed once',
         );
     }
+  }
+
+  async permissionCatalogue(auth: AuthContext, ctx: RequestContext) {
+    const rows = await this.deps.db.transaction((tx) =>
+      tx.query<{ outcome: string; identifier: string; description: string }>(
+        `SELECT outcome, identifier, description FROM identity.read_platform_grant_catalogue($1, $2, $3, $4)`,
+        [auth.sessionId, ctx.ip, ctx.userAgent, ctx.requestId],
+      ),
+    );
+    if (rows[0]?.outcome === 'forbidden') {
+      await this.deps.audit.recordBestEffort({
+        ...this.event(auth, null, ctx),
+        targetType: null,
+        action: 'platform.grant_catalogue_read',
+        outcome: 'denied',
+        summary: { reason: 'forbidden' },
+      });
+      throw forbidden();
+    }
+    return { items: rows.map(({ identifier, description }) => ({ identifier, description })) };
   }
 
   /** A refusal's context: the actor from the validated session; the target staff member, if any. */

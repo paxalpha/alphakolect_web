@@ -18,7 +18,10 @@ const MESSAGES: Record<string, string> = {
   NOT_FOUND: 'This record was not found.',
   PHONE_TAKEN: 'Another customer already has this phone number.',
   EMAIL_IN_USE: 'This email address is already used.',
+  BALANCE_NOT_ZERO: 'The balance must be zero before this change can be made.',
   NAME_TAKEN: 'This name is already used. Choose another.',
+  INVALID_ASSIGNMENT: 'Choose an active role and branch from this business, or choose All branches.',
+  ALREADY_MEMBER: 'This person already belongs to this business. Find them in Memberships.',
   INVALID_BRANCH: 'That branch cannot be used. Choose another.',
   INVALID_AGENT: 'That agent cannot be used. Choose another.',
   INVALID_PACKAGE: 'That savings package cannot be used. Choose another.',
@@ -26,6 +29,17 @@ const MESSAGES: Record<string, string> = {
   NOT_ENROLLED: 'The customer is not on a savings package.',
   INACTIVE_CUSTOMER: 'The customer is deactivated.',
   INVALID_AMOUNT: 'The amount is not acceptable.',
+  CODE_TAKEN: 'An account already uses this code.',
+  SYSTEM_ACCOUNT: 'The system manages this account.',
+  UNBALANCED_ENTRY: 'The journal entry must have equal debits and credits.',
+  ALREADY_REVERSED: 'This entry was already reversed. Reload it to view the reversal.',
+  NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',
+  ACCOUNT_NOT_POSTABLE:
+    'A journal line uses an account that cannot accept postings. Choose an active posting account.',
+  INSUFFICIENT_BALANCE: 'This entry would take an account below its allowed balance.',
+  IDEMPOTENCY_IN_PROGRESS: 'The ledger is still processing this request.',
+  IDEMPOTENCY_KEY_REUSED:
+    'The ledger rejected this request reference. Check the ledger before starting another entry.',
   CASH_MISMATCH:
     'The cash entered does not match the chosen collections. Nothing was approved. Count the cash again and check the selection.',
   INVALID_LIFECYCLE_TRANSITION: 'The record changed in the meantime. Reload the page and look again.',

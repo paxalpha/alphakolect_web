@@ -11,12 +11,16 @@ import { Failure, Loading } from '../ui/states';
 
 type Membership = Schemas['CurrentMembership'];
 
+export const MEMBERSHIP_QUERY_KEY = ['membership'] as const;
+
 const SETUP_PERMISSIONS = [
   'merchant.branches.manage',
   'merchant.packages.manage',
   'merchant.roles.manage',
   'merchant.invitations.manage',
 ];
+
+const LEDGER_PERMISSIONS = ['merchant.ledger.read', 'merchant.ledger.manage', 'merchant.ledger.post'];
 
 const MembershipContext = createContext<Membership | undefined>(undefined);
 
@@ -34,7 +38,7 @@ export function useCan(permission: string): boolean {
 export function SignedIn({ children, go }: { children: React.ReactNode; go: (path: `/${string}`) => void }) {
   const cache = useQueryClient();
   const membership = useQuery({
-    queryKey: ['membership'],
+    queryKey: MEMBERSHIP_QUERY_KEY,
     queryFn: () => unwrap(api().GET('/v1/merchant/membership')),
   });
   const [leaving, setLeaving] = useState(false);
@@ -73,6 +77,20 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   if (membership.isError) return <Failure error={membership.error} retry={() => void membership.refetch()} />;
   // Offered to whoever may change any of what it sets up; the API decides each change again.
   const setUp = membership.data.permissions.some((permission) => SETUP_PERMISSIONS.includes(permission));
+  const showLedger = membership.data.permissions.some((permission) =>
+    LEDGER_PERMISSIONS.includes(permission),
+  );
+  const showBranches = membership.data.permissions.some(
+    (permission) => permission === 'merchant.branches.read' || permission === 'merchant.branches.manage',
+  );
+  const agents = membership.data.permissions.includes('merchant.members.read');
+  const staff = membership.data.permissions.some(
+    (permission) => permission === 'merchant.members.read' || permission === 'merchant.invitations.read',
+  );
+  const showSavings = membership.data.permissions.includes('merchant.savings.read');
+  const settings = membership.data.permissions.some(
+    (permission) => permission === 'merchant.profile.read' || permission === 'merchant.profile.update',
+  );
 
   return (
     <MembershipContext.Provider value={membership.data}>
@@ -80,10 +98,20 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
         <strong>{membership.data.merchant.name}</strong>
         <span>{membership.data.kind}</span>
         <nav aria-label="Sections">
+          <a href="/dashboard">Dashboard</a>
+          {membership.data.kind === 'owner' && membership.data.permissions.includes('merchant.audit.read') ? (
+            <a href="/audit">Audit activity</a>
+          ) : null}
           <a href="/customers">Customers</a>
-          <a href="/collections">Collections</a>
-          <a href="/remittances">Remittances</a>
+          {showSavings ? <a href="/collections">Collections</a> : null}
+          {showSavings ? <a href="/remittances">Remittances</a> : null}
+          {showLedger ? <a href="/ledger">Ledger</a> : null}
+          {showBranches ? <a href="/branches">Branches</a> : null}
+          {staff ? <a href="/staff">Staff</a> : null}
+          {agents ? <a href="/agents">Agents</a> : null}
+          {membership.data.permissions.includes('merchant.roles.read') ? <a href="/roles">Roles</a> : null}
           {setUp ? <a href="/setup">Set up</a> : null}
+          {settings ? <a href="/settings">Settings</a> : null}
           <a href="/login/enrol">Second factor</a>
         </nav>
         <button type="button" onClick={signOut} disabled={leaving}>

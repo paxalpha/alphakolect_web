@@ -1,9 +1,9 @@
 'use client';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
 import { api, type Schemas } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney, parseAmount } from '../money';
 import { useAgents } from '../people/agents';
@@ -12,38 +12,78 @@ import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { CustomerName } from './collection-list';
+import { remittanceBusinessDate } from './remittance-date';
+import { checkHandIn } from './remittance-recovery';
+import { RemittanceReview } from './remittance-review';
 
 // Recording an agent's cash hand-in, which approves the collections it covers. The page adds nothing up: the person
 // enters the cash they counted, and the server refuses it unless it matches the chosen collections.
 
-type Intent = { agentMembershipId: string; collectionIds: string[]; cashMinor: string };
+type Intent = Schemas['CreateRemittanceRequest'];
 
-function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => void }) {
+function Approve({
+  onDone,
+  onRecovered,
+}: {
+  onDone: (remittance: Schemas['Remittance']) => void;
+  onRecovered: (remittance: Schemas['Remittance']) => void;
+}) {
   const ready = useHydrated();
   const cache = useQueryClient();
-  const { nameOf } = useAgents();
-  const waiting = useQuery({
-    queryKey: ['collections', 'waiting'],
-    queryFn: () =>
-      unwrap(
-        api().GET('/v1/merchant/collections', { params: { query: { status: 'recorded', limit: 100 } } }),
-      ),
-  });
+  const mayReadMembers = useCan('merchant.members.read');
+  const { nameOf } = useAgents(mayReadMembers);
+  const { query: waiting, items } = useCursorPages(['collections', 'waiting'], (cursor) =>
+    unwrap(api().GET('/v1/merchant/collections', { params: { query: { status: 'recorded', cursor } } })),
+  );
   const [agent, setAgent] = useState('');
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [cash, setCash] = useState('');
   const [intent, setIntent] = useState<Intent>();
+  const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<Intent>();
+  const [mayRetry, setMayRetry] = useState(false);
   const [message, setMessage] = useState<string>();
 
-  if (waiting.isPending) return <Loading what="collections awaiting approval" />;
-  if (waiting.isError) return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
-  const agents = [...new Set(waiting.data.items.map((item) => item.agentMembershipId))];
+  const agents = [...new Set(items.map((item) => item.agentMembershipId))];
   const refused = message ? (
     <p className="state-error" role="alert">
       {message}
     </p>
   ) : null;
+  if (unconfirmed) {
+    return (
+      <div>
+        <p className="state-error" role="alert">
+          The approval outcome is unknown. Check these exact collection references before proceeding.
+        </p>
+        <p>Agent: {nameOf(unconfirmed.agentMembershipId)}</p>
+        <p>Cash submitted: {formatMoney({ amountMinor: unconfirmed.cashMinor, currency: 'NGN' })}</p>
+        <ul>
+          {unconfirmed.collectionIds.map((id) => (
+            <li key={id}>{id}</li>
+          ))}
+        </ul>
+        <p>
+          <a href="#past-remittances">Check past remittances</a>
+        </p>
+        {message ? <p role="status">{message}</p> : null}
+        <button type="button" disabled={busy} onClick={() => void verify(unconfirmed)}>
+          Check submitted hand-in
+        </button>
+        {mayRetry ? (
+          <button type="button" disabled={busy} onClick={() => void approve(unconfirmed)}>
+            Resubmit the same hand-in
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (waiting.isPending) return <Loading what="collections awaiting approval" />;
+  if (waiting.isError && !items.length)
+    return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
+
   // A refusal stays in view even when the reload shows nothing left: someone else may have approved these.
   if (agents.length === 0)
     return (
@@ -53,7 +93,7 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
       </>
     );
   const selected = agents.includes(agent) ? agent : agents[0]!;
-  const theirs = waiting.data.items.filter((item) => item.agentMembershipId === selected);
+  const theirs = items.filter((item) => item.agentMembershipId === selected);
   const ids = theirs.map((item) => item.collectionId).filter((id) => chosen.has(id));
 
   const changed = () => {
@@ -65,27 +105,71 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
     event.preventDefault();
     const cashMinor = parseAmount(cash);
     if (ids.length === 0) return setMessage('Choose the collections this cash covers.');
-    if (cashMinor === undefined) return setMessage('Enter the cash counted, for example 1500 or 1,500.50.');
+    if (ids.length > 200) return setMessage('Choose up to 200 collections per hand-in.');
+    if (!cashMinor || cashMinor === '0')
+      return setMessage('Enter the cash counted, for example 1500 or 1,500.50.');
     setMessage(undefined);
     setIntent({ agentMembershipId: selected, collectionIds: ids, cashMinor });
   }
 
-  async function approve(body: Intent) {
+  async function verify(body: Intent) {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
+    setMayRetry(false);
+    setMessage('Checking collection records…');
+    try {
+      const result = await checkHandIn(body);
+      if (result.outcome === 'approved') {
+        setUnconfirmed(undefined);
+        setMessage(undefined);
+        onRecovered(result.remittance);
+      } else if (result.outcome === 'recorded') {
+        setMayRetry(true);
+        setMessage(
+          'All submitted collections are still awaiting approval. Only the same hand-in can be resubmitted.',
+        );
+      } else {
+        setMessage(
+          'No matching hand-in could be confirmed. Review the records before taking further action.',
+        );
+      }
+    } catch {
+      setMessage('The records could not be checked. Try checking again.');
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function approve(body: Intent) {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setMayRetry(false);
     setMessage(undefined);
     try {
       const remittance = await unwrap(api().POST('/v1/merchant/remittances', { body }));
       setIntent(undefined);
+      setUnconfirmed(undefined);
       setChosen(new Set());
       setCash('');
       onDone(remittance);
     } catch (error) {
       setIntent(undefined);
-      setMessage(changeFailure(error));
+      if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
+        setUnconfirmed(body);
+        setChosen(new Set());
+        setCash('');
+      } else {
+        setMessage(changeFailure(error));
+      }
+    } finally {
+      // Whatever happened, show what the server holds now.
+      await cache.invalidateQueries();
+      submitting.current = false;
+      setBusy(false);
     }
-    setBusy(false);
-    // Whatever happened, show what the server holds now.
-    await cache.invalidateQueries();
   }
 
   return (
@@ -127,11 +211,7 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
           </label>
         ))}
       </fieldset>
-      {waiting.data.nextCursor ? (
-        <p className="state">
-          Only the first 100 awaiting collections are shown. Approve these, then the rest.
-        </p>
-      ) : null}
+      {!busy && !intent ? <More query={waiting} /> : null}
       <label>
         Cash counted (NGN)
         <input
@@ -166,8 +246,9 @@ function Approve({ onDone }: { onDone: (remittance: Schemas['Remittance']) => vo
   );
 }
 
-function PastRemittances() {
-  const { nameOf } = useAgents();
+function PastRemittances({ onReview }: { onReview: (item: Schemas['Remittance']) => void }) {
+  const mayReadMembers = useCan('merchant.members.read');
+  const { nameOf } = useAgents(mayReadMembers);
   const { query, items } = useCursorPages(['remittances'], (cursor) =>
     unwrap(api().GET('/v1/merchant/remittances', { params: { query: { cursor } } })),
   );
@@ -183,21 +264,33 @@ function PastRemittances() {
         <table>
           <thead>
             <tr>
-              <th>When</th>
+              <th>Approved on (WAT)</th>
               <th>Agent</th>
               <th>Cash</th>
               <th>Collections</th>
               <th>Fees</th>
+              <th>Review</th>
             </tr>
           </thead>
           <tbody>
             {items.map((remittance) => (
               <tr key={remittance.remittanceId}>
-                <td>{remittance.createdAt.slice(0, 10)}</td>
+                <td>
+                  <time dateTime={remittance.createdAt}>{remittanceBusinessDate(remittance.createdAt)}</time>
+                </td>
                 <td>{nameOf(remittance.agentMembershipId)}</td>
                 <td>{formatMoney(remittance.cash)}</td>
-                <td>{remittance.collectionCount}</td>
+                <td>
+                  <a href={`/collections?remittanceId=${remittance.remittanceId}`}>
+                    {remittance.collectionCount} collection(s)
+                  </a>
+                </td>
                 <td>{formatMoney(remittance.feeTotal)}</td>
+                <td>
+                  <button type="button" onClick={() => onReview(remittance)}>
+                    Review hand-in
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -209,27 +302,50 @@ function PastRemittances() {
 }
 
 export function Remittances() {
+  // The API grants reads and approval independently. The browser requires both to inspect and approve a hand-in.
+  const mayRead = useCan('merchant.savings.read');
   const mayApprove = useCan('merchant.remittances.approve');
   const [done, setDone] = useState<Schemas['Remittance']>();
+  const [reviewed, setReviewed] = useState<Schemas['Remittance']>();
+
+  if (!mayRead) {
+    return (
+      <>
+        <h1>Remittances</h1>
+        <p role="alert">
+          Your account is not allowed to view remittances.
+          {mayApprove
+            ? ' Ask a business owner for savings read permission to review collections before approval.'
+            : ''}
+        </p>
+      </>
+    );
+  }
   return (
     <>
       <h1>Remittances</h1>
       {done ? (
-        <p role="status">
-          Approved: {done.collectionCount} collection(s), cash {formatMoney(done.cash)}, fees{' '}
-          {formatMoney(done.feeTotal)}.
-        </p>
+        <div>
+          <p role="status">
+            Approved: {done.collectionCount} collection(s), cash {formatMoney(done.cash)}, fees{' '}
+            {formatMoney(done.feeTotal)}.
+          </p>
+          <button type="button" onClick={() => setReviewed(done)}>
+            Review approved hand-in
+          </button>
+        </div>
       ) : null}
       {mayApprove ? (
         <section aria-label="Approve a hand-in">
           <h2>Approve a hand-in</h2>
-          <Approve onDone={setDone} />
+          <Approve onDone={setDone} onRecovered={setReviewed} />
         </section>
       ) : null}
-      <section aria-label="Past remittances">
+      <section aria-label="Past remittances" id="past-remittances">
         <h2>Past remittances</h2>
-        <PastRemittances />
+        <PastRemittances onReview={setReviewed} />
       </section>
+      {reviewed ? <RemittanceReview key={reviewed.remittanceId} remittance={reviewed} /> : null}
     </>
   );
 }

@@ -156,6 +156,7 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'PaymentsService.platformWallets',
       'PlatformMerchantListService.members',
       'PlatformMerchantListService.merchants',
+      'PlatformStaffService.permissionCatalogue',
     ]);
     expect(byClass('T2')).toEqual(
       expect.arrayContaining(['PasswordService.completeSetup', 'SessionService.refresh']),

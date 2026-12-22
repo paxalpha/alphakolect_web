@@ -17,6 +17,9 @@ export default function LoginPage() {
       <p>
         <a href="/agent">Agents: record collections</a>
       </p>
+      <p>
+        <a href="/platform/login">Platform team sign in</a>
+      </p>
     </main>
   );
 }

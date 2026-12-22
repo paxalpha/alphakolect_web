@@ -17,6 +17,7 @@ export const CONCURRENCY_SUITES = [
   'test/customers-races.test.ts',
   'test/savings-races.test.ts',
   'test/payments-races.test.ts',
+  'test/jobs-races.test.ts',
 ];
 
 export const baseTest = {

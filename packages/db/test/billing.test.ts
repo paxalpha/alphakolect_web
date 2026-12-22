@@ -291,6 +291,38 @@ describe('prices (BR-12.2)', () => {
     expect(await price(admin, from)).toBe('already_exists');
   });
 
+  it('refuses bands that overlap on one start date, even when two people add them at once', async () => {
+    const admin = await platformMember('super_admin');
+    const from = await plus(3700);
+    const band = async (min: number, max: number, on = from) =>
+      (await call(`SELECT outcome FROM billing.create_price($1, $2, $3, 600000, $4)`, [admin, min, max, on]))
+        .outcome as string;
+    expect(await band(1, 5)).toBe('ok');
+    expect(await band(4, 6)).toBe('already_exists');
+    expect(await band(6, 10)).toBe('ok');
+    const later = await plus(3701);
+    expect((await Promise.all([band(1, 8, later), band(8, 20, later)])).sort()).toEqual([
+      'already_exists',
+      'ok',
+    ]);
+  });
+
+  it('keeps exactly one price in force for every count from 1 to 20, on any date', async () => {
+    const admin = await platformMember('super_admin');
+    await call(`SELECT outcome FROM billing.create_price($1, 2, 12, 700000, $2)`, [admin, await plus(3800)]);
+    for (const on of [await today(), await plus(30), await plus(3800), await plus(9000)]) {
+      const { rows } = await owner.query(
+        `SELECT n FROM generate_series(1, 20) n
+           LEFT JOIN billing.plans p ON n BETWEEN p.min_agents AND p.max_agents
+            AND p.effective_from = (SELECT max(q.effective_from) FROM billing.plans q
+                                     WHERE n BETWEEN q.min_agents AND q.max_agents AND q.effective_from <= $1::date)
+          GROUP BY n HAVING count(p.id) <> 1`,
+        [on],
+      );
+      expect(rows, on).toEqual([]);
+    }
+  });
+
   it('needs the prices grant', async () => {
     const reader = await platformMember('support', ['platform.billing.read', 'platform.billing.manage']);
     expect(await price(reader, await plus(400))).toBe('forbidden');

@@ -50,6 +50,12 @@ const TABLES = [
   'identity.refresh_tokens',
   'identity.sessions',
   'identity.totp_credentials',
+  // P12: the outbox
+  'jobs.dedupe_keys',
+  'jobs.event_types',
+  'jobs.outbox_events',
+  'jobs.relay_state',
+  'jobs.subject_sequences',
   'ledger.accounts',
   'ledger.balance_projection',
   'ledger.chart_template',

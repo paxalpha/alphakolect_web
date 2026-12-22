@@ -57,6 +57,9 @@ type DeniedAction =
   | 'platform.billing_subscriptions_read'
   | 'platform.billing_invoices_read';
 
+/** What a command answers: its outcome, and the id of what it made. */
+type Outcome = { outcome: string; id: string | null };
+
 export type BillingDeps = { db: Db; audit: Pick<AuditLog, 'recordBestEffort'> };
 
 export class BillingService {
@@ -115,19 +118,22 @@ export class BillingService {
     body: CreatePriceRequest,
     ctx: RequestContext,
   ): Promise<{ planId: string }> {
-    const r = await this.command(
-      `SELECT outcome, id FROM billing.create_price($1, $2, $3, $4::bigint, $5::date, $6, $7, $8)`,
-      [
-        auth.sessionId,
-        body.minAgents,
-        body.maxAgents,
-        body.priceMinor,
-        body.effectiveFrom,
-        ctx.ip,
-        ctx.userAgent,
-        ctx.requestId,
-      ],
-    );
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<Outcome>(
+        `SELECT outcome, id FROM billing.create_price($1, $2, $3, $4::bigint, $5::date, $6, $7, $8)`,
+        [
+          auth.sessionId,
+          body.minAgents,
+          body.maxAgents,
+          body.priceMinor,
+          body.effectiveFrom,
+          ctx.ip,
+          ctx.userAgent,
+          ctx.requestId,
+        ],
+      );
+      return row!;
+    });
     switch (r.outcome) {
       case 'ok':
         return { planId: r.id! };
@@ -145,13 +151,13 @@ export class BillingService {
     merchantId: string,
     ctx: RequestContext,
   ): Promise<{ subscriptionId: string }> {
-    const r = await this.command(`SELECT outcome, id FROM billing.start_subscription($1, $2, $3, $4, $5)`, [
-      auth.sessionId,
-      merchantId,
-      ctx.ip,
-      ctx.userAgent,
-      ctx.requestId,
-    ]);
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<Outcome>(
+        `SELECT outcome, id FROM billing.start_subscription($1, $2, $3, $4, $5)`,
+        [auth.sessionId, merchantId, ctx.ip, ctx.userAgent, ctx.requestId],
+      );
+      return row!;
+    });
     switch (r.outcome) {
       case 'ok':
         return { subscriptionId: r.id! };
@@ -182,10 +188,13 @@ export class BillingService {
     priceMinor: string,
     ctx: RequestContext,
   ): Promise<void> {
-    const r = await this.command(
-      `SELECT outcome, id FROM billing.set_custom_price($1, $2, $3::bigint, $4, $5, $6)`,
-      [auth.sessionId, merchantId, priceMinor, ctx.ip, ctx.userAgent, ctx.requestId],
-    );
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<Outcome>(
+        `SELECT outcome, id FROM billing.set_custom_price($1, $2, $3::bigint, $4, $5, $6)`,
+        [auth.sessionId, merchantId, priceMinor, ctx.ip, ctx.userAgent, ctx.requestId],
+      );
+      return row!;
+    });
     switch (r.outcome) {
       case 'ok':
         return;
@@ -291,13 +300,6 @@ export class BillingService {
       merchantId: r.merchant_id,
       merchantName: r.merchant_name,
     }));
-  }
-
-  private command(sql: string, params: unknown[]): Promise<{ outcome: string; id: string | null }> {
-    return this.deps.db.transaction(async (tx) => {
-      const [row] = await tx.query<{ outcome: string; id: string | null }>(sql, params);
-      return row!;
-    });
   }
 
   /** A refusal by the database alone (a permission withdrawn between the two checks), recorded best effort. */

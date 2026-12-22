@@ -375,7 +375,7 @@ BEGIN
   RETURN QUERY
   WITH due AS (
     SELECT o.id FROM jobs.outbox_events o
-     WHERE o.state = 'pending' AND o.quarantined_at IS NULL AND o.due_at <= now()
+     WHERE o.state = 'pending' AND o.quarantined_at IS NULL AND o.attempts < 6 AND o.due_at <= now()
        AND (o.lease_until IS NULL OR o.lease_until <= now() OR o.claimed_epoch < v_epoch)
      ORDER BY o.due_at, o.id
      LIMIT p_limit

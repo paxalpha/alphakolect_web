@@ -68,49 +68,45 @@ beforeAll(async () => {
 });
 afterAll(() => owner.end());
 
-it('P12 Step 0: recognises relay and outbox waits and flags unresolved enqueue paths', async () => {
-  // Catalogue probes for the proposed lock map. All probe objects are rolled back.
+it('P12 Step 0: recognises relay and outbox waits and flags the wrong orders', async () => {
+  // Probes of the analyser on the outbox's own tables, including the shapes it must refuse. Rolled back.
   await owner.query('BEGIN');
   try {
     await owner.query(`
-      CREATE TABLE jobs.relay_state (id integer PRIMARY KEY);
-      CREATE TABLE jobs.subject_sequences (id integer PRIMARY KEY, last_sequence integer NOT NULL DEFAULT 0);
-      CREATE TABLE jobs.dedupe_keys (id integer PRIMARY KEY);
-      CREATE TABLE jobs.outbox_events (id integer PRIMARY KEY);
       CREATE FUNCTION jobs.probe_relay_first() RETURNS void LANGUAGE plpgsql AS $$
       BEGIN
         PERFORM 1 FROM jobs.relay_state WHERE id = 1 FOR SHARE;
-        PERFORM 1 FROM jobs.outbox_events WHERE id = 1 FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.outbox_events WHERE id = '00000000-0000-0000-0000-000000000001' FOR NO KEY UPDATE;
       END $$;
       CREATE FUNCTION jobs.probe_relay_last() RETURNS void LANGUAGE plpgsql AS $$
       BEGIN
-        PERFORM 1 FROM jobs.outbox_events WHERE id = 1 FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.outbox_events WHERE id = '00000000-0000-0000-0000-000000000001' FOR NO KEY UPDATE;
         PERFORM 1 FROM jobs.relay_state WHERE id = 1 FOR SHARE;
       END $$;
       CREATE FUNCTION jobs.probe_existing_sequence() RETURNS void LANGUAGE plpgsql AS $$
       BEGIN
-        PERFORM 1 FROM jobs.subject_sequences WHERE id = 1 FOR NO KEY UPDATE;
-        PERFORM 1 FROM jobs.dedupe_keys WHERE id = 1;
-        UPDATE jobs.subject_sequences SET last_sequence = 2 WHERE id = 1;
+        PERFORM 1 FROM jobs.subject_sequences WHERE subject_key = 'k' FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.dedupe_keys WHERE event_id = '00000000-0000-0000-0000-000000000001';
+        UPDATE jobs.subject_sequences SET last_sequence = 2 WHERE subject_key = 'k';
         INSERT INTO jobs.dedupe_keys (id) VALUES (1);
         INSERT INTO jobs.outbox_events (id) VALUES (1);
       END $$;
       CREATE FUNCTION jobs.probe_first_sequence() RETURNS void LANGUAGE plpgsql AS $$
       BEGIN
-        PERFORM 1 FROM jobs.subject_sequences WHERE id = 1 FOR NO KEY UPDATE;
-        PERFORM 1 FROM jobs.dedupe_keys WHERE id = 1;
+        PERFORM 1 FROM jobs.subject_sequences WHERE subject_key = 'k' FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.dedupe_keys WHERE event_id = '00000000-0000-0000-0000-000000000001';
         INSERT INTO jobs.subject_sequences (id, last_sequence) VALUES (1, 1);
         INSERT INTO jobs.dedupe_keys (id) VALUES (1);
         INSERT INTO jobs.outbox_events (id) VALUES (1);
       END $$;
       CREATE FUNCTION jobs.probe_sequence_update() RETURNS void LANGUAGE plpgsql AS $$
       BEGIN
-        PERFORM 1 FROM jobs.subject_sequences WHERE id = 1 FOR UPDATE;
+        PERFORM 1 FROM jobs.subject_sequences WHERE subject_key = 'k' FOR UPDATE;
       END $$;
       CREATE FUNCTION jobs.probe_sequence_insert_then_wait() RETURNS void LANGUAGE plpgsql AS $$
       BEGIN
         INSERT INTO jobs.subject_sequences (id) VALUES (1) ON CONFLICT DO NOTHING;
-        PERFORM 1 FROM jobs.dedupe_keys WHERE id = 1 FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.dedupe_keys WHERE event_id = '00000000-0000-0000-0000-000000000001' FOR NO KEY UPDATE;
       END $$;
     `);
     const withProbes = await loadCatalog(owner, SCHEMAS);
@@ -204,6 +200,9 @@ describe('enforcing mode (R34): no finding at all', () => {
       'identity.platform_membership_grants(platform_membership_id, permission)',
       'identity.platform_memberships(identity_id)',
       'identity.totp_credentials(identity_id)',
+      // P12: the outbox — a subject's counter, and an event's scoped dedupe key
+      'jobs.dedupe_keys(scope_key, event_name, schema_version, dedupe_key)',
+      'jobs.subject_sequences(subject_key)',
       // P6: a ledger opened with its system accounts and their projections (at signup; one platform ledger)
       'ledger.accounts(ledger_id, code, subject_type, subject_id)',
       'ledger.balance_projection(account_id)',

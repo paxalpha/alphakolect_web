@@ -86,8 +86,6 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION billing.protect_history() FROM PUBLIC;
 
-CREATE TRIGGER custom_prices_protect BEFORE UPDATE OR DELETE ON billing.custom_prices
-  FOR EACH ROW EXECUTE FUNCTION billing.protect_history();
 
 -- Q9, F3: the price set for a business with 21 or more agents, each with the time it was set. A billing date takes the
 -- latest one set before the moment that date is decided.
@@ -103,6 +101,8 @@ CREATE TABLE billing.custom_prices (
     REFERENCES billing.subscriptions (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );
 CREATE INDEX custom_prices_subscription_idx ON billing.custom_prices (subscription_id, set_at);
+CREATE TRIGGER custom_prices_protect BEFORE UPDATE OR DELETE ON billing.custom_prices
+  FOR EACH ROW EXECUTE FUNCTION billing.protect_history();
 
 -- What an invoice says does not change once issued, and no invoice is deleted (BR-11.1): only its status moves.
 CREATE FUNCTION billing.protect_invoice() RETURNS trigger

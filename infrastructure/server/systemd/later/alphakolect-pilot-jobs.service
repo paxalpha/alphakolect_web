@@ -1,0 +1,33 @@
+# NOT INSTALLED yet: the scheduler (docs/architecture/P12_IMPLEMENTATION_PLAN.md §20.6). It is in `later/` so the
+# install step does not copy it. It needs /etc/alphakolect-pilot/jobs.env holding only CORE_JOBS_DATABASE_URL (the
+# alphakolect_core_jobs role) and, optionally, JOBS_PASS_SECONDS and LOG_LEVEL: it refuses to start with the API's,
+# the payments worker's, mail or storage settings. The role bootstrap must have run with its password first.
+[Unit]
+Description=AlphaKolect pilot scheduler
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=akpilot
+Group=akpilot
+WorkingDirectory=/opt/alphakolect-pilot/current/apps/api
+EnvironmentFile=/etc/alphakolect-pilot/jobs.env
+ExecStart=/opt/alphakolect-pilot/tools/node/bin/node dist/jobs-worker.js
+Restart=on-failure
+RestartSec=10
+# 78: the configuration or the database role is wrong; restarting would change nothing.
+RestartPreventExitStatus=78
+MemoryMax=256M
+CPUQuota=25%
+TasksMax=100
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictSUIDSGID=true
+SyslogIdentifier=alphakolect-pilot-jobs
+
+[Install]
+WantedBy=multi-user.target

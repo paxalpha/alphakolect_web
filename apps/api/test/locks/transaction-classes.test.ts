@@ -151,6 +151,8 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
     expect(byClass('T4')).toEqual([
       'AuditReadService.merchant',
       'AuditReadService.platform',
+      'BillingService.platformInvoices',
+      'BillingService.platformSubscriptions',
       'PaymentsService.platformFindings',
       'PaymentsService.platformUnmatched',
       'PaymentsService.platformWallets',

@@ -1353,17 +1353,32 @@ model BillingSubscription {
   trialEndsOn      DateTime @map("trial_ends_on") @db.Date
   anchorDay        Int      @map("anchor_day")
   nextInvoiceOn    DateTime @map("next_invoice_on") @db.Date
-  customPriceMinor BigInt?  @map("custom_price_minor")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "subscriptions_merchant_fkey")
-  invoices BillingInvoice[]
+  invoices     BillingInvoice[]
+  customPrices BillingCustomPrice[]
 
   @@unique([merchantId, id], map: "subscriptions_merchant_id_id_key")
   @@index([nextInvoiceOn], map: "subscriptions_due_idx")
   @@index([createdAt, id], map: "subscriptions_created_idx")
   @@map("subscriptions")
+  @@schema("billing")
+}
+
+/// P10: the price set for a business with 21 or more agents, each with the time it was set.
+model BillingCustomPrice {
+  id             String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId     String   @map("merchant_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  priceMinor     BigInt   @map("price_minor")
+  setAt          DateTime @default(now()) @map("set_at") @db.Timestamptz(6)
+
+  subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "custom_prices_subscription_fkey")
+
+  @@index([subscriptionId, setAt], map: "custom_prices_subscription_idx")
+  @@map("custom_prices")
   @@schema("billing")
 }
 

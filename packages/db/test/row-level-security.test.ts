@@ -49,6 +49,7 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'payments.receipts',
   // P10: billing, through the billing.* functions alone
   'billing.subscriptions',
+  'billing.custom_prices',
   'billing.invoices',
   'billing.lifecycle_history',
   'audit.audit_events',

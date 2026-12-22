@@ -244,7 +244,7 @@ BEGIN
     RETURN QUERY SELECT 'invalid', NULL::uuid;
     RETURN;
   END IF;
-  UPDATE billing.subscriptions s SET custom_price_minor = p_price_minor, updated_at = now() WHERE s.id = v_id;
+  INSERT INTO billing.custom_prices (merchant_id, subscription_id, price_minor) VALUES (p_merchant_id, v_id, p_price_minor);
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
      ip, user_agent, request_id, summary)
@@ -379,7 +379,9 @@ BEGIN
           p_ip, left(p_user_agent, 512), p_request_id,
           jsonb_build_object('limit', p_limit, 'continued', p_after_id IS NOT NULL));
   RETURN QUERY
-  SELECT 'ok', s.id, s.merchant_id, m.name, s.status, s.trial_ends_on, s.next_invoice_on, s.custom_price_minor,
+  SELECT 'ok', s.id, s.merchant_id, m.name, s.status, s.trial_ends_on, s.next_invoice_on,
+         (SELECT c.price_minor FROM billing.custom_prices c
+           WHERE c.subscription_id = s.id ORDER BY c.set_at DESC, c.id DESC LIMIT 1),
          coalesce((SELECT sum(i.amount_minor) FROM billing.invoices i
                     WHERE i.merchant_id = s.merchant_id AND i.status = 'issued'), 0)::bigint,
          s.created_at

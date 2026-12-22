@@ -38,13 +38,11 @@ CREATE TABLE billing.subscriptions (
   trial_ends_on      date NOT NULL,
   anchor_day         integer NOT NULL,
   next_invoice_on    date NOT NULL,
-  custom_price_minor bigint,
   created_at         timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at         timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT subscriptions_pkey PRIMARY KEY (id),
   CONSTRAINT subscriptions_status_valid CHECK (status IN ('trial', 'active', 'suspended', 'cancelled')),
   CONSTRAINT subscriptions_anchor_valid CHECK (anchor_day BETWEEN 1 AND 31),
-  CONSTRAINT subscriptions_custom_positive CHECK (custom_price_minor IS NULL OR custom_price_minor > 0),
   CONSTRAINT subscriptions_merchant_key UNIQUE (merchant_id),
   CONSTRAINT subscriptions_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT subscriptions_merchant_fkey FOREIGN KEY (merchant_id)
@@ -74,6 +72,21 @@ CREATE TABLE billing.invoices (
 );
 CREATE INDEX invoices_created_idx ON billing.invoices (created_at, id);
 CREATE INDEX invoices_merchant_created_idx ON billing.invoices (merchant_id, created_at, id);
+
+-- Q9, F3: the price set for a business with 21 or more agents, each with the time it was set. A billing date takes the
+-- latest one set before the moment that date is decided.
+CREATE TABLE billing.custom_prices (
+  id              uuid NOT NULL DEFAULT util.uuid_v7(),
+  merchant_id     uuid NOT NULL,
+  subscription_id uuid NOT NULL,
+  price_minor     bigint NOT NULL,
+  set_at          timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT custom_prices_pkey PRIMARY KEY (id),
+  CONSTRAINT custom_prices_positive CHECK (price_minor > 0),
+  CONSTRAINT custom_prices_subscription_fkey FOREIGN KEY (merchant_id, subscription_id)
+    REFERENCES billing.subscriptions (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT
+);
+CREATE INDEX custom_prices_subscription_idx ON billing.custom_prices (subscription_id, set_at);
 
 -- What an invoice says does not change once issued, and no invoice is deleted (BR-11.1): only its status moves.
 CREATE FUNCTION billing.protect_invoice() RETURNS trigger
@@ -105,6 +118,9 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION billing.protect_history() FROM PUBLIC;
 
+CREATE TRIGGER custom_prices_protect BEFORE UPDATE OR DELETE ON billing.custom_prices
+  FOR EACH ROW EXECUTE FUNCTION billing.protect_history();
+
 -- G1: every deactivation and reactivation with its time, written by the lifecycle function in the same transaction.
 -- tenancy.merchants keeps only the latest one. A business with no row at or before a moment was not deactivated then:
 -- no billing date is earlier than the day its subscription started, which is after this migration.
@@ -128,6 +144,7 @@ SELECT m.id, true, coalesce(m.deactivated_at, CURRENT_TIMESTAMP) FROM tenancy.me
 ALTER TABLE billing.subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE billing.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE billing.lifecycle_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE billing.custom_prices ENABLE ROW LEVEL SECURITY;
 CREATE POLICY subscriptions_app_own_tenant ON billing.subscriptions TO alphakolect_app
   USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
 CREATE POLICY invoices_app_own_tenant ON billing.invoices TO alphakolect_app
@@ -135,7 +152,12 @@ CREATE POLICY invoices_app_own_tenant ON billing.invoices TO alphakolect_app
 CREATE POLICY lifecycle_history_app_own_tenant ON billing.lifecycle_history TO alphakolect_app
   USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
 CREATE POLICY lifecycle_history_readonly_all ON billing.lifecycle_history FOR SELECT TO alphakolect_readonly USING (true);
+CREATE POLICY custom_prices_app_own_tenant ON billing.custom_prices TO alphakolect_app
+  USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
+CREATE POLICY custom_prices_readonly_all ON billing.custom_prices FOR SELECT TO alphakolect_readonly USING (true);
 CREATE POLICY subscriptions_readonly_all ON billing.subscriptions FOR SELECT TO alphakolect_readonly USING (true);
 CREATE POLICY invoices_readonly_all ON billing.invoices FOR SELECT TO alphakolect_readonly USING (true);
-REVOKE ALL ON billing.plans, billing.subscriptions, billing.invoices, billing.lifecycle_history FROM alphakolect_app;
-GRANT SELECT ON billing.plans, billing.subscriptions, billing.invoices, billing.lifecycle_history TO alphakolect_readonly;
+REVOKE ALL ON billing.plans, billing.subscriptions, billing.invoices, billing.lifecycle_history,
+  billing.custom_prices FROM alphakolect_app;
+GRANT SELECT ON billing.plans, billing.subscriptions, billing.invoices, billing.lifecycle_history,
+  billing.custom_prices TO alphakolect_readonly;

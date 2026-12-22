@@ -76,3 +76,23 @@ BEGIN
   RETURN v_epoch + 1;
 END
 $function$;
+
+-- ── J-17: release the relay ──
+-- Only the epoch the operator names, so a release decided before a later hold does nothing ('stale').
+CREATE FUNCTION jobs.relay_release(p_epoch bigint)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_epoch bigint;
+BEGIN
+  SELECT r.epoch INTO v_epoch FROM jobs.relay_state r WHERE r.id = 1 FOR NO KEY UPDATE;
+  IF p_epoch IS DISTINCT FROM v_epoch THEN
+    RETURN 'stale';
+  END IF;
+  UPDATE jobs.relay_state SET state = 'running', changed_at = now() WHERE id = 1;
+  RETURN 'released';
+END
+$function$;

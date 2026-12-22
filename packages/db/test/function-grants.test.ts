@@ -89,6 +89,15 @@ const EXPECTED: Record<string, Grantee[]> = {
   // payments — P9: the worker's functions are the worker's alone (P9-R1: they trust their caller for what a provider
   // confirmed); the API has the webhook's store and the session reads. The order's creation and the template lookup are
   // called by definer functions and tests only (Q2), and customer wallets are requested by no running process (OPEN-12).
+  // P12: the outbox, owner-only until the worker's grants are made (§12.1.2 R6)
+  'jobs.assert_payload(jsonb, jsonb)': OWNER_ONLY,
+  'jobs.claim_events(integer, integer)': OWNER_ONLY,
+  'jobs.complete_event(uuid, uuid)': OWNER_ONLY,
+  'jobs.enqueue_event(text, integer, uuid, text, integer, text, date, jsonb)': OWNER_ONLY,
+  'jobs.purge_dedupe_keys(integer)': OWNER_ONLY,
+  'jobs.purge_terminal(integer)': OWNER_ONLY,
+  'jobs.relay_state()': OWNER_ONLY,
+  'jobs.retry_event(uuid, uuid, text)': OWNER_ONLY,
   'payments.claim_events(integer, integer, text)': WORKER,
   'payments.claim_orders(integer, integer, text)': WORKER,
   'payments.claim_wallets(integer, integer, text)': WORKER,

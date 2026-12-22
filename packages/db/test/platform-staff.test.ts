@@ -577,7 +577,14 @@ describe('the scoped grant editor', () => {
         [retired],
       );
       const visible = await owner.query(read, [admin.session, ctx().requestId]);
-      expect(visible.rows.map((row) => row.identifier)).toEqual(GRANTABLE);
+      expect(visible.rows.map((row) => row.identifier)).toEqual([
+        'platform.audit.read',
+        'platform.billing.custom_price',
+        'platform.billing.manage',
+        'platform.billing.prices',
+        'platform.billing.read',
+        'platform.merchants.read',
+      ]);
       const result = await owner.query(write, [
         admin.session,
         target.membershipId,

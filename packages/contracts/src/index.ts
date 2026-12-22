@@ -111,6 +111,17 @@ import {
   resolveUnmatchedTransaction,
 } from './endpoints/payments.js';
 import {
+  createBillingPrice,
+  getMerchantSubscription,
+  issueBillingInvoices,
+  listBillingInvoices,
+  listBillingPlans,
+  listBillingSubscriptions,
+  listMerchantInvoices,
+  setBillingCustomPrice,
+  startBillingSubscription,
+} from './endpoints/billing.js';
+import {
   createPlatformStaff,
   editPlatformStaffPermissions,
   listPlatformStaffPermissionCatalogue,
@@ -136,11 +147,21 @@ export * from './endpoints/ledger.js';
 export * from './endpoints/customers.js';
 export * from './endpoints/savings.js';
 export * from './endpoints/payments.js';
+export * from './endpoints/billing.js';
 export { HealthResponse, getHealth } from './endpoints/health.js';
 
 /** Every endpoint of the v1 API, keyed by operation id. Add new endpoints here. */
 export const endpoints = {
   getHealth,
+  createBillingPrice,
+  getMerchantSubscription,
+  issueBillingInvoices,
+  listBillingInvoices,
+  listBillingPlans,
+  listBillingSubscriptions,
+  listMerchantInvoices,
+  setBillingCustomPrice,
+  startBillingSubscription,
   login,
   refreshSession,
   logout,

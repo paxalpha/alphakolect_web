@@ -85,18 +85,19 @@ afterAll(async () => {
   await Promise.all([owner.end(), app.end()]);
 });
 
-const open = async (s: string, subject = 'Cannot sign in', body = 'My secret-words are here') =>
-  (await app.query(`SELECT * FROM support.open_ticket($1, 'account', $2, $3)`, [s, subject, body]))
+const key = () => `key-${randomBytes(8).toString('hex')}`;
+const open = async (s: string, subject = 'Cannot sign in', body = 'My secret-words are here', k = key()) =>
+  (await app.query(`SELECT * FROM support.open_ticket($1, 'account', $2, $3, $4)`, [s, subject, body, k]))
     .rows[0] as {
     outcome: string;
     ticket_id: string;
   };
-const reply = async (s: string, ticket: string, body = 'More') =>
-  (await app.query(`SELECT * FROM support.add_message($1, $2, $3)`, [s, ticket, body])).rows[0]
+const reply = async (s: string, ticket: string, body = 'More', k = key()) =>
+  (await app.query(`SELECT * FROM support.add_message($1, $2, $3, $4)`, [s, ticket, body, k])).rows[0]
     .outcome as string;
-const staffReply = async (ticket: string, body = 'We are looking') =>
-  (await app.query(`SELECT * FROM support.add_staff_message($1, $2, $3)`, [team, ticket, body])).rows[0]
-    .outcome as string;
+const staffReply = async (ticket: string, body = 'We are looking', k = key()) =>
+  (await app.query(`SELECT * FROM support.add_staff_message($1, $2, $3, $4)`, [team, ticket, body, k]))
+    .rows[0].outcome as string;
 const status = async (ticket: string, to: string, s = team) =>
   (await app.query(`SELECT support.set_status($1, $2, $3) AS r`, [s, ticket, to])).rows[0].r as string;
 const mine = async (s: string) =>
@@ -168,6 +169,55 @@ describe('a ticket from open to resolved', () => {
     await expectSqlState(open(a.session, 'two\nlines'), SQLSTATE.checkViolation);
     await expectSqlState(open(a.session, 'ok', '   '), SQLSTATE.checkViolation);
     expect((await events()).length).toBe(0);
+  });
+});
+
+describe('a repeated request (the same key)', () => {
+  const written = async () =>
+    (
+      await owner.query(
+        `SELECT (SELECT count(*)::int FROM support.tickets) AS tickets,
+                (SELECT count(*)::int FROM support.messages) AS messages,
+                (SELECT count(*)::int FROM jobs.outbox_events) AS events`,
+      )
+    ).rows[0];
+
+  it('makes one ticket and one event, however often it is sent, and answers with that ticket', async () => {
+    const first = await open(a.session, 'Once', 'Words', 'retry-open');
+    for (let i = 0; i < 3; i++) expect(await open(a.session, 'Once', 'Words', 'retry-open')).toEqual(first);
+    expect(await written()).toEqual({ tickets: 1, messages: 1, events: 1 });
+  });
+
+  it('makes one reply and one event, for the business and for the team', async () => {
+    const { ticket_id } = await open(a.session);
+    for (let i = 0; i < 3; i++) expect(await reply(a.session, ticket_id, 'Again', 'retry-reply')).toBe('ok');
+    for (let i = 0; i < 3; i++) expect(await staffReply(ticket_id, 'Answer', 'retry-staff')).toBe('ok');
+    expect(await written()).toEqual({ tickets: 1, messages: 3, events: 3 });
+  });
+
+  it('answers a repeated reply even after the ticket has since closed', async () => {
+    const { ticket_id } = await open(a.session);
+    expect(await reply(a.session, ticket_id, 'Last', 'late-retry')).toBe('ok');
+    await status(ticket_id, 'resolved');
+    await status(ticket_id, 'closed');
+    expect(await reply(a.session, ticket_id, 'Last', 'late-retry')).toBe('ok');
+  });
+
+  it('refuses the key with another request, and writes nothing', async () => {
+    const { ticket_id } = await open(a.session, 'Once', 'Words', 'used-open');
+    await reply(a.session, ticket_id, 'Said', 'used-reply');
+    const before = await written();
+    expect((await open(a.session, 'Once', 'Other words', 'used-open')).outcome).toBe('key_reused');
+    expect((await open(a.session, 'Twice', 'Words', 'used-open')).outcome).toBe('key_reused');
+    expect(await reply(a.session, ticket_id, 'Different', 'used-reply')).toBe('key_reused');
+    expect(await written()).toEqual(before);
+  });
+
+  it('gives another business its own ticket for the same key', async () => {
+    const one = await open(a.session, 'Same', 'Words', 'shared-key');
+    const two = await open(b.session, 'Same', 'Words', 'shared-key');
+    expect(two.outcome).toBe('ok');
+    expect(two.ticket_id).not.toBe(one.ticket_id);
   });
 });
 

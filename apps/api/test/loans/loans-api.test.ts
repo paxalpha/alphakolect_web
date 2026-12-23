@@ -178,15 +178,15 @@ describe('a loan application, end to end', () => {
 });
 
 describe('approved means approved only, and every decision is on record', () => {
-  /** Every row the ledger holds for the business, and the platform's totals, so nothing can be written unseen. */
+  /** Every row the ledger holds for the business. Other test files post for their own businesses at the same time. */
   const ledger = async (merchantId: string) =>
     (
       await owner.query(
         `SELECT json_build_object(
            'accounts', (SELECT json_agg(a ORDER BY a.id) FROM ledger.accounts a WHERE a.merchant_id = $1),
            'balances', (SELECT json_agg(p ORDER BY p.account_id) FROM ledger.balance_projection p WHERE p.merchant_id = $1),
-           'entries', (SELECT count(*) FROM ledger.journal_entries),
-           'lines', (SELECT count(*) FROM ledger.journal_lines))::text AS s`,
+           'entries', (SELECT json_agg(e ORDER BY e.id) FROM ledger.journal_entries e WHERE e.merchant_id = $1),
+           'lines', (SELECT count(*) FROM ledger.journal_lines l WHERE l.merchant_id = $1))::text AS s`,
         [merchantId],
       )
     ).rows[0].s as string;

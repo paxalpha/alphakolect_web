@@ -888,6 +888,43 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // P6 (TA-6): a command's key is claimed, or released, in its own transaction
   'util.claim_idempotency': { class: 'standalone', writes: ['util.idempotency_records'] },
   'util.release_idempotency': { class: 'standalone', writes: ['util.idempotency_records'] },
+  // P12: the outbox (categories 26, then 27; docs/architecture/P12_IMPLEMENTATION_PLAN.md §6.5, §12.1.2). Owner-only.
+  'jobs.enqueue_event': {
+    class: 'operation',
+    planned: ['27:NKU', '+27'],
+    writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events'],
+  },
+  'jobs.relay_state': {
+    class: 'operation',
+    planned: ['26:S'],
+    writes: [],
+  },
+  'jobs.claim_events': {
+    class: 'operation',
+    planned: ['26:S'],
+    writes: ['jobs.outbox_events'],
+  },
+  'jobs.complete_event': {
+    class: 'operation',
+    planned: ['26:S', '27:NKU'],
+    writes: ['jobs.outbox_events'],
+  },
+  'jobs.retry_event': {
+    class: 'operation',
+    planned: ['26:S', '27:NKU'],
+    writes: ['jobs.outbox_events'],
+  },
+  'jobs.purge_terminal': {
+    class: 'operation',
+    planned: ['26:S'],
+    writes: ['jobs.outbox_events'],
+  },
+  'jobs.purge_dedupe_keys': {
+    class: 'operation',
+    planned: ['26:S'],
+    writes: ['jobs.dedupe_keys'],
+  },
+  'jobs.assert_payload': { class: 'reader' },
 };
 
 /**

@@ -177,6 +177,92 @@ describe('a loan application, end to end', () => {
   });
 });
 
+describe('approved means approved only, and every decision is on record', () => {
+  /** Every row the ledger holds for the business, and the platform's totals, so nothing can be written unseen. */
+  const ledger = async (merchantId: string) =>
+    (
+      await owner.query(
+        `SELECT json_build_object(
+           'accounts', (SELECT json_agg(a ORDER BY a.id) FROM ledger.accounts a WHERE a.merchant_id = $1),
+           'balances', (SELECT json_agg(p ORDER BY p.account_id) FROM ledger.balance_projection p WHERE p.merchant_id = $1),
+           'entries', (SELECT count(*) FROM ledger.journal_entries),
+           'lines', (SELECT count(*) FROM ledger.journal_lines))::text AS s`,
+        [merchantId],
+      )
+    ).rows[0].s as string;
+
+  it('submitting, approving, rejecting and withdrawing write nothing to the ledger, and are audited', async () => {
+    const b = await business();
+    const p = await product(b, { chargeMinor: '200000' });
+    const clerk = await staffWith(b, ['merchant.loans.apply', 'merchant.loans.read']);
+    const customers = [await customer(b), await customer(b), await customer(b)];
+    const before = await ledger(b.merchantId);
+    const ids: string[] = [];
+    for (const c of customers)
+      ids.push(
+        LoanApplicationDetail.parse((await submit(clerk.token, c, p.productId, '100000')).body).applicationId,
+      );
+    const decisions = [
+      [
+        'loans.application_approved',
+        await decide(b.owner.token, ids[0]!, { decision: 'approved', reason: 'Good record' }),
+      ],
+      [
+        'loans.application_rejected',
+        await decide(b.owner.token, ids[1]!, { decision: 'rejected', reason: 'Too high' }),
+      ],
+      [
+        'loans.application_cancelled',
+        await call(b.owner.token, 'post', `/v1/merchant/loan-applications/${ids[2]}/cancellation`, {
+          reason: 'Entered twice',
+        }),
+      ],
+    ] as const;
+    expect(await ledger(b.merchantId)).toBe(before);
+
+    const reasons = ['Good record', 'Too high', 'Entered twice'];
+    for (const [i, [action, res]] of decisions.entries()) {
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(LoanApplication.parse(res.body)).toMatchObject({
+        decidedByMembershipId: b.owner.membershipId,
+        decisionReason: reasons[i],
+      });
+      const events = await owner.query(
+        `SELECT action, actor_membership_id, occurred_at, summary FROM audit.audit_events WHERE request_id = $1`,
+        [res.headers['x-request-id']],
+      );
+      expect(events.rows).toEqual([
+        {
+          action,
+          actor_membership_id: b.owner.membershipId,
+          occurred_at: expect.any(Date),
+          summary: expect.objectContaining({ reason: reasons[i] }),
+        },
+      ]);
+    }
+  });
+
+  it('a decision without a reason is refused', async () => {
+    const b = await business();
+    const p = await product(b);
+    const clerk = await staffWith(b, ['merchant.loans.apply']);
+    const res = await submit(clerk.token, await customer(b), p.productId, '100000');
+    const { applicationId } = LoanApplicationDetail.parse(res.body);
+    expectError(
+      await decide(b.owner.token, applicationId, { decision: 'approved' }),
+      400,
+      'VALIDATION_ERROR',
+    );
+    expectError(
+      await call(b.owner.token, 'post', `/v1/merchant/loan-applications/${applicationId}/cancellation`, {
+        reason: '   ',
+      }),
+      400,
+      'VALIDATION_ERROR',
+    );
+  });
+});
+
 describe('who may reach what', () => {
   it('refuses a role without the permission, another business, and another branch', async () => {
     const b = await business();

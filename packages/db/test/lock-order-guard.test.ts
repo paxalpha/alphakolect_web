@@ -53,6 +53,7 @@ const SCHEMAS = [
   'savings',
   'payments',
   'jobs',
+  'notifications',
 ];
 const fixture = JSON.parse(
   readFileSync(new URL('./fixtures/lock-baseline-5d8904b.json', import.meta.url), 'utf8'),
@@ -218,6 +219,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'ledger.journal_entries(reverses_entry_id) partial',
       'ledger.ledgers(merchant_id)',
       'ledger.ledgers(owner_kind) partial',
+      // P12: a notice once per event, rule and person
+      'notifications.notifications(event_id, rule_id, identity_id)',
       // P9: payments — one wallet per business, customer and platform, an alias and an account number per provider;
       // a provider transaction acted on once, one receipt for it; an order's reference; one open finding per scope
       'payments.live_wallets(customer_id) partial',

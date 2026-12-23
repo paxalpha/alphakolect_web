@@ -925,6 +925,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['jobs.dedupe_keys'],
   },
   'jobs.assert_payload': { class: 'reader' },
+  // P12: the relay's dispatch (26, the event at 27, then the notices at 28)
+  'jobs.record_event_dispatched': {
+    class: 'operation',
+    planned: ['26:S', '27:NKU', '+28'],
+    writes: ['notifications.notifications', 'jobs.outbox_events'],
+  },
   // P12: the scheduler and the relay's hold and release (category 26, then what the task takes)
   'jobs.relay_hold': {
     class: 'operation',

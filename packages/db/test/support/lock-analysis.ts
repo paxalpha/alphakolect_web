@@ -86,6 +86,8 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'jobs.subject_sequences': 27,
   'jobs.dedupe_keys': 27,
   'jobs.outbox_events': 27,
+  // P12: a person's notices, after the outbox (§5.1)
+  'notifications.notifications': 28,
 };
 
 /** The lock helpers (migration 20261013000900): one sorted acquisition of a category per call. */
@@ -167,7 +169,7 @@ export const FUNCTION_QUERY = `
          l.lanname AS lang, p.prosecdef AS definer,
          coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname) FROM pg_roles r
                     WHERE has_function_privilege(r.oid, p.oid, 'EXECUTE')
-                      AND r.rolname IN ('alphakolect_app', 'alphakolect_worker', 'alphakolect_readonly', 'alphakolect_core_jobs')), '{}'::text[]) AS executors,
+                      AND r.rolname IN ('alphakolect_app', 'alphakolect_worker', 'alphakolect_readonly', 'alphakolect_core_jobs', 'alphakolect_platform')), '{}'::text[]) AS executors,
          pg_get_functiondef(p.oid) AS def, p.oid::text AS oid
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_language l ON l.oid = p.prolang
    WHERE n.nspname = ANY ($1) AND p.prokind = 'f'

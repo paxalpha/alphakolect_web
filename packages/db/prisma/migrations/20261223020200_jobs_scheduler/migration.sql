@@ -7,6 +7,16 @@
 -- record what happened. Hold and release are the database owner's, like every operator command. Forward-only; earlier
 -- migrations untouched.
 
+-- A cluster made before this role existed: say what to do, before anything is created.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alphakolect_core_jobs') THEN
+    RAISE EXCEPTION 'the role alphakolect_core_jobs does not exist: run the role bootstrap (packages/db/sql/bootstrap) with its password, then migrate'
+      USING ERRCODE = 'undefined_object';
+  END IF;
+END
+$$;
+
 -- ── the allow-list of tasks, changed only by migration ──
 CREATE TABLE jobs.task_catalog (
   task              text NOT NULL,

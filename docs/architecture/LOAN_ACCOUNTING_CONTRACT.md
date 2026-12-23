@@ -97,7 +97,7 @@ All the entries of one command, the loan's row changes and its audit event commi
 | R-4, per loan | `paid` | standing repayments, their entries, and the instalments' paid amounts |
 | R-5, per entry | every entry the loans posted has its loan record, and every standing loan record its entry | entries by source and key |
 
-`ledger.verify_projections()` separately checks each balance against its lines. Manual journal entries on a customer's `1300` or `2100` would break R-1; the ledger's manual entry accepts any active account that is not a control account, so **the ledger's owner is asked to refuse manual entries on accounts a domain posts to**.
+`ledger.verify_projections()` separately checks each balance against its lines. Manual journal entries on a customer's `1300` or `2100` would break R-1; from reading its function (not from a test), the ledger's manual entry accepts any active account that is not a control account, so **the ledger's owner is asked to refuse manual entries on accounts a domain posts to**.
 
 ## What is audited
 

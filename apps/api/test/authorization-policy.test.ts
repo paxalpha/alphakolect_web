@@ -302,6 +302,14 @@ async function setUp() {
   });
   expect(invited.status).toBe(201);
   const support = await fx.platformAdmin('support');
+  const ticket = await fx
+    .call(b.owner.token, 'post', '/v1/merchant/support/tickets', {
+      category: 'other',
+      subject: 'Matrix ticket',
+      message: 'A question',
+    })
+    .set('Idempotency-Key', `matrix-${randomBytes(8).toString('hex')}`);
+  expect(ticket.status).toBe(201);
   return {
     ...b,
     staff,
@@ -312,6 +320,7 @@ async function setUp() {
     customerId: await customerOf(owner, b.merchantId, b.branchId),
     savings: await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
+    ticketId: ticket.body.id as string,
   };
 }
 
@@ -330,6 +339,7 @@ const PARAMS: Record<string, (w: World) => string> = {
   receiptId: (w) => w.payments.receiptId,
   transactionId: (w) => w.payments.transactionId,
   findingId: (w) => w.payments.findingId,
+  ticketId: (w) => w.ticketId,
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...ledgerBodies,
@@ -337,6 +347,10 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...customerBodies,
   ...savingsBodies,
   ...paymentBodies,
+  openSupportTicket: () => ({ category: 'other', subject: 'Matrix', message: 'A question' }),
+  replySupportTicket: () => ({ message: 'More' }),
+  replyPlatformSupportTicket: () => ({ message: 'Looking' }),
+  setPlatformSupportTicketStatus: () => ({ status: 'in_progress' }),
   updateMerchantProfile: () => ({ name: `Policy ${randomBytes(3).toString('hex')}` }),
   createBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
   updateBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
@@ -382,6 +396,8 @@ const snapshot = async (merchantId: string) =>
          ${LEDGER_SNAPSHOT_SQL},
          ${CUSTOMERS_SNAPSHOT_SQL},
          ${SAVINGS_SNAPSHOT_SQL},
+         'tickets', (SELECT json_agg(t ORDER BY t.id) FROM support.tickets t WHERE t.merchant_id = $1),
+         'ticketMessages', (SELECT json_agg(g ORDER BY g.id) FROM support.messages g WHERE g.merchant_id = $1),
          ${PAYMENTS_SNAPSHOT_SQL}
        )::text AS s`,
       [merchantId],

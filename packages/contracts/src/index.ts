@@ -115,6 +115,16 @@ import {
   updateLoanProduct,
 } from './endpoints/loans.js';
 import {
+  cancelInvestmentApplication,
+  createInvestmentProduct,
+  decideInvestmentApplication,
+  getInvestmentApplication,
+  listInvestmentApplications,
+  listInvestmentProducts,
+  submitInvestmentApplication,
+  updateInvestmentProduct,
+} from './endpoints/investments.js';
+import {
   classifyWalletReceipt,
   createPlatformWallet,
   getMerchantWallet,
@@ -152,6 +162,7 @@ export * from './endpoints/ledger.js';
 export * from './endpoints/customers.js';
 export * from './endpoints/savings.js';
 export * from './endpoints/loans.js';
+export * from './endpoints/investments.js';
 export * from './endpoints/payments.js';
 export * from './endpoints/notifications.js';
 export { HealthResponse, getHealth } from './endpoints/health.js';
@@ -247,6 +258,14 @@ export const endpoints = {
   customerRefresh,
   acceptCustomerInvitation,
   getCustomerSelf,
+  cancelInvestmentApplication,
+  createInvestmentProduct,
+  decideInvestmentApplication,
+  getInvestmentApplication,
+  listInvestmentApplications,
+  listInvestmentProducts,
+  submitInvestmentApplication,
+  updateInvestmentProduct,
   cancelLoanApplication,
   createLoanProduct,
   decideLoanApplication,

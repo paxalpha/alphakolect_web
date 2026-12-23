@@ -80,3 +80,13 @@ CREATE TABLE support.messages (
                                         AND body !~ '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 );
 CREATE INDEX messages_ticket_idx ON support.messages (merchant_id, ticket_id, created_at, id);
+
+ALTER TABLE support.tickets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE support.messages ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tickets_app_own_tenant ON support.tickets TO alphakolect_app
+  USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
+CREATE POLICY messages_app_own_tenant ON support.messages TO alphakolect_app
+  USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
+REVOKE ALL ON support.tickets, support.messages FROM PUBLIC, alphakolect_app, alphakolect_worker,
+  alphakolect_readonly, alphakolect_core_jobs, alphakolect_platform;
+GRANT USAGE ON SCHEMA support TO alphakolect_app;

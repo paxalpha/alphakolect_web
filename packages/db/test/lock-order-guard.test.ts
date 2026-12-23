@@ -54,6 +54,7 @@ const SCHEMAS = [
   'payments',
   'jobs',
   'notifications',
+  'support',
 ];
 const fixture = JSON.parse(
   readFileSync(new URL('./fixtures/lock-baseline-5d8904b.json', import.meta.url), 'utf8'),

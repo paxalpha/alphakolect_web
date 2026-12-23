@@ -80,6 +80,9 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'payments.receipts': 18,
   'payments.payment_orders': 18,
   'payments.reconciliation_findings': 18,
+  // P12: support tickets, before the events their changes write
+  'support.tickets': 25,
+  'support.messages': 25,
   // P12 Batch 1 (§12.1.2): relay state precedes outbox waits.
   'jobs.relay_state': 26,
   'jobs.schedules': 26,

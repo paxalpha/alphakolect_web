@@ -7,6 +7,7 @@ import { unwrap } from '../api/errors';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
+import { Announcements, Faqs } from './content';
 import { Messages, Reply, stateNames, useRequestKey } from './thread';
 
 // A business's tickets to AlphaKolect. What is offered follows the permission; the API decides each request again.
@@ -26,6 +27,8 @@ export function SupportTickets() {
   return (
     <>
       <h1>Support</h1>
+      {read ? <Announcements /> : null}
+      {read ? <Faqs /> : null}
       {create ? <NewTicket /> : null}
       {read ? <TicketList /> : <p role="alert">{NO_ACCESS}</p>}
     </>

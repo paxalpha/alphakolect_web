@@ -218,3 +218,56 @@ BEGIN
   RETURN QUERY SELECT 'ok', v_message;
 END
 $function$;
+
+-- ── the platform team replies ──
+CREATE FUNCTION support.add_staff_message(p_session_id uuid, p_ticket_id uuid, p_body text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, message_id uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_merchant uuid;
+  v_state text;
+  v_sequence integer;
+  v_message uuid;
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  IF tenancy.assert_authority(p_session_id, 'platform.support.manage') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  SELECT t.merchant_id, t.state, t.tenant_sequence INTO v_merchant, v_state, v_sequence
+    FROM support.tickets t WHERE t.id = p_ticket_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT 'not_found', NULL::uuid;
+    RETURN;
+  END IF;
+  IF v_state = 'closed' THEN
+    RETURN QUERY SELECT 'closed', NULL::uuid;
+    RETURN;
+  END IF;
+
+  INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body)
+  VALUES (v_merchant, p_ticket_id, v_actor_identity, true, p_body) RETURNING id INTO v_message;
+  UPDATE support.tickets SET tenant_sequence = v_sequence + 1, updated_at = now() WHERE id = p_ticket_id;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'platform', v_actor, 'support.message_added', 'support_ticket',
+          p_ticket_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('reopened', false));
+  PERFORM jobs.enqueue_event('support.message.added', 1, v_merchant, 'ticket:' || p_ticket_id, v_sequence + 1,
+                             'message:' || v_message, (now() AT TIME ZONE 'Africa/Lagos')::date,
+                             jsonb_build_object('ticketId', p_ticket_id));
+  RETURN QUERY SELECT 'ok', v_message;
+END
+$function$;

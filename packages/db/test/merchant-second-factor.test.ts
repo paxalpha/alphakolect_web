@@ -254,6 +254,8 @@ const DOES_NOT_FORCE = [
   'merchant.profile.read',
   'merchant.roles.read',
   'merchant.savings.read',
+  // reporting a payment changes nothing until a different person confirms it (P10)
+  'merchant.subscription.pay',
   'merchant.subscription.read',
   'merchant.wallet.read',
 ];

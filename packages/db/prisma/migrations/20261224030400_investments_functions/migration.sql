@@ -407,3 +407,67 @@ END
 $function$;
 REVOKE ALL ON FUNCTION investments.decide_application(uuid, uuid, text, text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION investments.decide_application(uuid, uuid, text, text, text, text, text) TO alphakolect_app;
+
+-- Withdraw a waiting application, saying why: merchant.investments.apply. Outcomes: 'ok', 'forbidden', 'not_found', 'invalid',
+-- 'invalid_status'.
+CREATE FUNCTION investments.cancel_application(p_session_id uuid, p_application_id uuid, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, customer_id uuid, product_id uuid, product_name text, rate_bp integer, term_days integer, principal_minor bigint, interest_minor bigint, total_minor bigint, purpose text, status text, submitted_by_membership_id uuid, decided_by_membership_id uuid, decided_at timestamp with time zone, decision_reason text, created_at timestamp with time zone)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_actor_branch uuid;
+  v_application investments.applications%ROWTYPE;
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
+    INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT * FROM investments.application_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_application FROM investments.applications a WHERE a.id = p_application_id AND a.merchant_id = v_merchant;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
+  PERFORM 1 FROM customers.customers c WHERE c.id = v_application.customer_id FOR SHARE;
+  PERFORM 1 FROM investments.applications a WHERE a.id = v_application.id FOR NO KEY UPDATE;
+  IF tenancy.assert_authority(p_session_id, 'merchant.investments.apply') <> 'ok' THEN
+    RETURN QUERY SELECT * FROM investments.application_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_application FROM investments.applications a WHERE a.id = v_application.id;
+  IF v_application.id IS NULL OR (v_actor_branch IS NOT NULL AND (NOT EXISTS (
+           SELECT 1 FROM customers.customers c
+            WHERE c.merchant_id = v_merchant AND c.id = v_application.customer_id AND c.branch_id = v_actor_branch)
+         OR NOT EXISTS (SELECT 1 FROM tenancy.branches b WHERE b.id = v_actor_branch AND b.status = 'active'))) THEN
+    RETURN QUERY SELECT * FROM investments.application_result('not_found', NULL);
+    RETURN;
+  END IF;
+  IF char_length(btrim(coalesce(p_reason, ''))) NOT BETWEEN 1 AND 300 THEN
+    RETURN QUERY SELECT * FROM investments.application_result('invalid', NULL);
+    RETURN;
+  END IF;
+  IF v_application.status <> 'submitted' THEN
+    RETURN QUERY SELECT * FROM investments.application_result('invalid_status', NULL);
+    RETURN;
+  END IF;
+  UPDATE investments.applications a
+     SET status = 'cancelled', decided_by_membership_id = v_actor, decided_at = now(), decision_reason = btrim(p_reason)
+   WHERE a.id = v_application.id;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'investments.application_cancelled', 'investment_application', v_application.id::text,
+          'success', p_ip, left(p_user_agent, 512), p_request_id, jsonb_build_object('customerId', v_application.customer_id::text, 'principalMinor', v_application.principal_minor::text, 'reason', btrim(p_reason)));
+  RETURN QUERY SELECT * FROM investments.application_result('ok', v_application.id);
+END
+$function$;
+REVOKE ALL ON FUNCTION investments.cancel_application(uuid, uuid, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION investments.cancel_application(uuid, uuid, text, text, text, text) TO alphakolect_app;

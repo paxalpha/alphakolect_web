@@ -58,6 +58,8 @@ const APPROVED: Record<string, string> = {
   'merchant.wallet.read':
     "See the business's Live wallet: its account number, balance and the money received.",
   'merchant.wallet.classify': 'Record what money received in the Live wallet was for.',
+  'merchant.support.read': "Read the business's support tickets to AlphaKolect.",
+  'merchant.support.create': 'Open support tickets to AlphaKolect and reply to them.',
 };
 
 describe('the merchant permission descriptions (O13)', () => {
@@ -108,6 +110,14 @@ describe('the merchant permission descriptions (O13)', () => {
       {
         identifier: 'platform.payments.resolve',
         description: 'Resolve money we have no record of, and differences found by reconciliation.',
+      },
+      {
+        identifier: 'platform.support.manage',
+        description: 'Reply to support tickets and change their state.',
+      },
+      {
+        identifier: 'platform.support.read',
+        description: "Read every business's support tickets.",
       },
       {
         identifier: 'platform.wallet.create',

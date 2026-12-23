@@ -38,6 +38,8 @@ const ALL_PLATFORM = [
   'platform.merchants.transfer_ownership',
   'platform.payments.read',
   'platform.payments.resolve',
+  'platform.support.manage',
+  'platform.support.read',
   'platform.staff.manage',
   'platform.wallet.create',
 ];

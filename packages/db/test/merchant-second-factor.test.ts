@@ -254,6 +254,9 @@ const DOES_NOT_FORCE = [
   'merchant.profile.read',
   'merchant.roles.read',
   'merchant.savings.read',
+  // P12: asking AlphaKolect for help moves no money and changes no one's access
+  'merchant.support.create',
+  'merchant.support.read',
   'merchant.wallet.read',
 ];
 

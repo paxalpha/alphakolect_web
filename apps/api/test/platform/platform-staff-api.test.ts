@@ -108,7 +108,13 @@ describe('the platform grant editor', () => {
     const response = await call(admin.token, 'get', catalogue).set('X-Request-ID', rid);
     expect(response.status).toBe(200);
     const items = PlatformStaffPermissionCatalogue.parse(response.body).items;
-    expect(items.map((item) => item.identifier)).toEqual(['platform.audit.read', 'platform.merchants.read']);
+    // the support permissions are offered too: a super admin gives them to staff
+    expect(items.map((item) => item.identifier)).toEqual([
+      'platform.audit.read',
+      'platform.merchants.read',
+      'platform.support.manage',
+      'platform.support.read',
+    ]);
     const rows = await owner.query(
       'SELECT identifier, description FROM identity.permission_catalog WHERE identifier = ANY($1::text[]) ORDER BY identifier',
       [items.map((item) => item.identifier)],

@@ -241,7 +241,10 @@ BEGIN
     RAISE EXCEPTION 'JOBS_SCHEDULE_STALE' USING ERRCODE = 'object_not_in_prerequisite_state';
   END IF;
   UPDATE jobs.schedules
-     SET last_run_at = now(), last_result = p_result, next_run_at = now() + make_interval(secs => v_every),
+     SET last_run_at = now(), last_result = p_result,
+         -- A run that reached its bound has more to do: again in a minute, or a backlog would only grow.
+         next_run_at = now() + make_interval(secs => CASE WHEN p_result ->> 'outcome' = 'bound_reached' THEN 60
+                                                          ELSE v_every END),
          lease_until = NULL, lease_token = NULL
    WHERE task = p_task;
 END

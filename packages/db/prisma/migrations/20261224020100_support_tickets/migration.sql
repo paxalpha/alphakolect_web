@@ -137,8 +137,9 @@ BEGIN
   END IF;
   -- the same request again, before any cap: what it made the first time
   SELECT t.id, t.category = p_category AND t.subject = btrim(p_subject)
+         -- the opener's own first message: someone else may since have used the same key on this ticket
          AND (SELECT g.body FROM support.messages g WHERE g.merchant_id = t.merchant_id AND g.ticket_id = t.id
-                 AND g.idem_key = t.idem_key) = p_body
+                 AND g.author_id = t.opened_by AND g.idem_key = t.idem_key) = p_body
     INTO v_ticket, v_same
     FROM support.tickets t
    WHERE t.merchant_id = v_merchant AND t.opened_by = v_actor_identity AND t.idem_key = p_idempotency_key;

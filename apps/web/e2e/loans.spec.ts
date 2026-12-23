@@ -17,8 +17,7 @@ async function staffMember(
   browser: Browser,
   seeded: Seeded,
   permissions: string[],
-  branchId?: string,
-): Promise<{ page: Page; who: Staff }> {
+): Promise<{ page: Page; who: Staff; roleId: string }> {
   const who = person('loans');
   const role = await call(owner, 'POST', '/v1/merchant/roles', { name: `Loans ${who.email.slice(0, 20)}` });
   expect(role.status).toBe(201);
@@ -36,19 +35,10 @@ async function staffMember(
     data: { token: await mailedToken(request, who.email, 'set-password'), password: who.password },
   });
   expect(joined.status()).toBe(204);
-  if (branchId) {
-    const members = await listed<{ membershipId: string; email: string }>(owner, '/v1/merchant/members');
-    const membershipId = members.find((m) => m.email === who.email)!.membershipId;
-    const moved = await call(owner, 'POST', `/v1/merchant/members/${membershipId}/assignment`, {
-      roleId,
-      branchId,
-    });
-    expect(moved.status).toBe(200);
-  }
   const context = await browser.newContext();
   const page = await context.newPage();
   await signIn(page, who, seeded.business);
-  return { page, who };
+  return { page, who, roleId };
 }
 
 test('a loan is applied for by one person and approved by another, with the refusals', async ({
@@ -124,30 +114,23 @@ test('a loan is applied for by one person and approved by another, with the refu
   await page.getByRole('button', { name: 'Approve' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Someone else must approve' })).toBeVisible();
 
-  // Another branch: a staff member restricted to one sees nothing of this customer's.
+  // Another branch: the clerk, moved to a second branch, sees nothing of this customer's. (Another business is
+  // checked in refusals.spec.ts, which signs a stranger in already: each sign-in counts against the per-IP limit.)
   const second = await call(page, 'POST', '/v1/merchant/branches', { name: 'Second branch' });
   expect(second.status).toBe(201);
-  const elsewhere = await staffMember(
+  const members = await listed<{ membershipId: string; email: string }>(page, '/v1/merchant/members');
+  const moved = await call(
     page,
-    request,
-    browser,
-    seeded,
-    ['merchant.loans.read', 'merchant.loans.approve'],
-    (second.body as { branchId: string }).branchId,
+    'POST',
+    `/v1/merchant/members/${members.find((m) => m.email === clerk.who.email)!.membershipId}/assignment`,
+    {
+      roleId: clerk.roleId,
+      branchId: (second.body as { branchId: string }).branchId,
+    },
   );
-  await elsewhere.page.goto(`/loans/${applicationId}`);
-  await expect(elsewhere.page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
-  await elsewhere.page.goto('/loans');
-  await expect(elsewhere.page.getByText('No loan applications yet.')).toBeVisible();
-
-  // Another business reaches none of it.
-  const stranger = seed();
-  const theirs = await browser.newContext();
-  const other = await theirs.newPage();
-  await signIn(other, stranger.owner, stranger.business);
-  await other.goto(`/loans/${applicationId}`);
-  await expect(other.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
-  await other.goto('/loans');
-  await expect(other.getByText('No loan applications yet.')).toBeVisible();
-  await expect(other.getByRole('cell', { name: 'Market loan', exact: true })).toHaveCount(0);
+  expect(moved.status).toBe(200);
+  await clerk.page.goto(`/loans/${applicationId}`);
+  await expect(clerk.page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await clerk.page.goto('/loans');
+  await expect(clerk.page.getByText('No loan applications yet.')).toBeVisible();
 });

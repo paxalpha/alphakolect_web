@@ -29,6 +29,7 @@ let owner: Page;
 let agent: Awaited<ReturnType<typeof agentSession>>;
 let ids: Awaited<ReturnType<typeof setUp>>;
 let saver: { customerId: string; name: string };
+let loanApplicationId: string;
 
 test.beforeAll(async ({ browser, playwright }) => {
   test.setTimeout(120_000);
@@ -39,6 +40,27 @@ test.beforeAll(async ({ browser, playwright }) => {
   ids = await setUp(owner, seeded.agent.email);
   saver = await enrolledCustomer(owner, ids);
   agent = await agentSession(await playwright.request.newContext(), seeded.agent);
+
+  // A loan application of this business, for the other business to fail to reach.
+  const product = await call(owner, 'POST', '/v1/merchant/loan-products', {
+    name: 'Synthetic loan',
+    interestRateBp: 1000,
+    frequency: 'weekly',
+    installments: 4,
+    chargeMinor: '0',
+    minPrincipalMinor: '1000',
+    maxPrincipalMinor: '1000000',
+  });
+  expect(product.status).toBe(201);
+  const application = await call(
+    owner,
+    'POST',
+    `/v1/merchant/customers/${saver.customerId}/loan-applications`,
+    { productId: (product.body as { productId: string }).productId, principalMinor: '100000' },
+    { idempotencyKey: randomUUID() },
+  );
+  expect(application.status).toBe(201);
+  loanApplicationId = (application.body as { applicationId: string }).applicationId;
 });
 
 test.afterAll(async () => {
@@ -522,7 +544,15 @@ test('another business reaches none of this one’s records, whatever ids it use
   await expect(section(page, 'Agent membership')).toHaveCount(0);
   await expect(section(page, 'Agent activity')).toHaveCount(0);
 
+  await page.goto(`/loans/${loanApplicationId}`);
+  await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await page.goto('/loans');
+  await expect(page.getByText('No loan applications yet.')).toBeVisible();
+
   // The same ids sent to the server.
+  const loan = `/v1/merchant/loan-applications/${loanApplicationId}`;
+  expect((await call(page, 'GET', loan)).status).toBe(404);
+  expect((await call(page, 'POST', `${loan}/decision`, { decision: 'approved' })).status).toBe(404);
   expect((await call(page, 'GET', `/v1/merchant/members/${ids.agentMembershipId}`)).status).toBe(404);
   const customer = `/v1/merchant/customers/${saver.customerId}`;
   for (const path of [customer, `${customer}/savings`, `${customer}/savings/movements`])

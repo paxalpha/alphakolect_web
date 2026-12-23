@@ -1439,12 +1439,41 @@ model BillingInvoice {
 
   subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "invoices_subscription_fkey")
   periods      BillingPeriod[]
+  payments     BillingPayment[]
 
   @@unique([merchantId, id], map: "invoices_merchant_id_id_key")
   @@unique([subscriptionId, billingOn], map: "invoices_date_key")
   @@index([createdAt, id], map: "invoices_created_idx")
   @@index([merchantId, createdAt, id], map: "invoices_merchant_created_idx")
   @@map("invoices")
+  @@schema("billing")
+}
+
+/// A payment made outside the app, claimed by one person and decided by another. The partial unique indexes (one
+/// waiting and one confirmed for an invoice, one use of a reference) are in the migration only.
+model BillingPayment {
+  id                    String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId            String    @map("merchant_id") @db.Uuid
+  invoiceId             String    @map("invoice_id") @db.Uuid
+  amountMinor           BigInt    @map("amount_minor")
+  method                String
+  reference             String
+  status                String    @default("pending")
+  idemKey               String    @map("idem_key")
+  submittedByIdentityId String    @map("submitted_by_identity_id") @db.Uuid
+  submittedByAudience   String    @map("submitted_by_audience")
+  submittedAt           DateTime  @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  decidedByIdentityId   String?   @map("decided_by_identity_id") @db.Uuid
+  decidedAt             DateTime? @map("decided_at") @db.Timestamptz(6)
+  rejectionReason       String?   @map("rejection_reason")
+
+  invoice BillingInvoice @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "payments_invoice_fkey")
+
+  @@unique([merchantId, id], map: "payments_merchant_id_id_key")
+  @@unique([submittedByIdentityId, idemKey], map: "payments_key_key")
+  @@index([submittedAt, id], map: "payments_created_idx")
+  @@index([merchantId, submittedAt, id], map: "payments_merchant_created_idx")
+  @@map("payments")
   @@schema("billing")
 }
 

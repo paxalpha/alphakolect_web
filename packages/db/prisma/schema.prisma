@@ -1495,6 +1495,8 @@ model SupportTicket {
   merchantId       String    @map("merchant_id") @db.Uuid
   openedBy         String    @map("opened_by") @db.Uuid
   category         String
+  /// the opener's idempotency key: the same request again makes nothing new
+  idemKey          String    @map("idem_key")
   subject          String
   /// open | in_progress | waiting_on_business | resolved | closed (CHECK in SQL)
   state            String    @default("open")
@@ -1509,6 +1511,7 @@ model SupportTicket {
   messages SupportMessage[]
 
   @@unique([merchantId, id], map: "tickets_merchant_id_id_key")
+  @@unique([merchantId, openedBy, idemKey], map: "tickets_request_key")
   @@index([merchantId, updatedAt, id], map: "tickets_merchant_updated_idx")
   @@index([updatedAt, id], map: "tickets_updated_idx")
   @@map("tickets")
@@ -1523,12 +1526,14 @@ model SupportMessage {
   authorId     String   @map("author_id") @db.Uuid
   fromPlatform Boolean  @map("from_platform")
   body         String
+  idemKey      String   @map("idem_key")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   ticket SupportTicket @relation(fields: [merchantId, ticketId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "messages_ticket_fkey")
   author Identity      @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "messages_author_fkey")
 
   @@unique([merchantId, id], map: "messages_merchant_id_id_key")
+  @@unique([merchantId, authorId, idemKey], map: "messages_request_key")
   @@index([merchantId, ticketId, createdAt, id], map: "messages_ticket_idx")
   @@map("messages")
   @@schema("support")

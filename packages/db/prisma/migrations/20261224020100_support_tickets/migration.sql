@@ -439,3 +439,20 @@ BEGIN
    WHERE t.id = p_ticket_id;
 END
 $function$;
+
+REVOKE ALL ON FUNCTION support.open_ticket(uuid, text, text, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.add_message(uuid, uuid, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.add_staff_message(uuid, uuid, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.set_status(uuid, uuid, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.list_tickets(uuid, timestamptz, uuid, integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.get_ticket(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.list_staff_tickets(uuid, text, timestamptz, uuid, integer, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.get_staff_ticket(uuid, uuid, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION support.open_ticket(uuid, text, text, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.add_message(uuid, uuid, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.add_staff_message(uuid, uuid, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.set_status(uuid, uuid, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.list_tickets(uuid, timestamptz, uuid, integer) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.get_ticket(uuid, uuid) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.list_staff_tickets(uuid, text, timestamptz, uuid, integer, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.get_staff_ticket(uuid, uuid, text, text, text) TO alphakolect_app;

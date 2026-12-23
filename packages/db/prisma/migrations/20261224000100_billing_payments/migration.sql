@@ -43,3 +43,24 @@ CREATE UNIQUE INDEX payments_one_confirmed_key ON billing.payments (invoice_id) 
 CREATE UNIQUE INDEX payments_reference_key ON billing.payments (upper(reference)) WHERE status = 'confirmed';
 CREATE INDEX payments_created_idx ON billing.payments (submitted_at, id);
 CREATE INDEX payments_merchant_created_idx ON billing.payments (merchant_id, submitted_at, id);
+
+CREATE FUNCTION billing.protect_payment() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'billing: payments are never deleted' USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF OLD.status <> 'pending'
+     OR (NEW.id, NEW.merchant_id, NEW.invoice_id, NEW.amount_minor, NEW.method, NEW.reference, NEW.idem_key,
+         NEW.submitted_by_identity_id, NEW.submitted_by_audience, NEW.submitted_at)
+        IS DISTINCT FROM
+        (OLD.id, OLD.merchant_id, OLD.invoice_id, OLD.amount_minor, OLD.method, OLD.reference, OLD.idem_key,
+         OLD.submitted_by_identity_id, OLD.submitted_by_audience, OLD.submitted_at) THEN
+    RAISE EXCEPTION 'billing: a payment is history' USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION billing.protect_payment() FROM PUBLIC;
+CREATE TRIGGER payments_protect BEFORE UPDATE OR DELETE ON billing.payments
+  FOR EACH ROW EXECUTE FUNCTION billing.protect_payment();

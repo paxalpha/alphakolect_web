@@ -422,14 +422,24 @@ BEGIN
      SET status = p_decision, decided_by_membership_id = v_actor, decided_at = now(),
          decision_reason = nullif(btrim(p_reason), '')
    WHERE a.id = v_application.id;
-  INSERT INTO audit.audit_events
-    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
-     ip, user_agent, request_id, summary)
-  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor,
-          CASE p_decision WHEN 'approved' THEN 'loans.application_approved' ELSE 'loans.application_rejected' END,
-          'loan_application', v_application.id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
-          jsonb_build_object('customerId', v_application.customer_id::text,
-                             'principalMinor', v_application.principal_minor::text));
+  -- One literal action per branch: each event has a writer the guard can name.
+  IF p_decision = 'approved' THEN
+    INSERT INTO audit.audit_events
+      (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+       ip, user_agent, request_id, summary)
+    VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.application_approved', 'loan_application',
+            v_application.id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+            jsonb_build_object('customerId', v_application.customer_id::text,
+                               'principalMinor', v_application.principal_minor::text));
+  ELSE
+    INSERT INTO audit.audit_events
+      (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+       ip, user_agent, request_id, summary)
+    VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.application_rejected', 'loan_application',
+            v_application.id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+            jsonb_build_object('customerId', v_application.customer_id::text,
+                               'principalMinor', v_application.principal_minor::text));
+  END IF;
   RETURN QUERY SELECT * FROM loans.application_result('ok', v_application.id);
 END
 $function$;

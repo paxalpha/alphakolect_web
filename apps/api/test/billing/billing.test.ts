@@ -98,3 +98,92 @@ describe('the wrong role is refused', () => {
     expectError(await fx.call(support.token, 'get', '/v1/platform/billing/unbilled'), 403, 'FORBIDDEN');
   });
 });
+
+describe('a payment made outside the app', () => {
+  /** A business with one issued invoice of NGN 5,000. */
+  async function invoiced(name: string) {
+    const admin = await fx.platformAdmin();
+    const b = await pastTrial(name);
+    await withIssuing(owner, async () => {
+      await fx
+        .call(admin.token, 'post', '/v1/platform/billing/subscriptions', { merchantId: b.merchantId })
+        .expect(201);
+      await fx.call(admin.token, 'post', '/v1/platform/billing/invoices/issue').expect(200);
+    });
+    const invoices = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription/invoices').expect(200);
+    return { ...b, admin, invoiceId: invoices.body.items[0].invoiceId as string };
+  }
+  const claim = (invoiceId: string, reference: string) => ({
+    invoiceId,
+    amountMinor: '500000',
+    method: 'bank_transfer',
+    reference,
+  });
+  const submit = (token: string, body: object, key: string) =>
+    fx.call(token, 'post', '/v1/merchant/subscription/payments', body).set('Idempotency-Key', key);
+  const statusOfInvoice = async (token: string) =>
+    (await fx.call(token, 'get', '/v1/merchant/subscription/invoices').expect(200)).body.items[0]
+      .status as string;
+
+  it('is reported by the business, then confirmed by the team, and only then pays the invoice', async () => {
+    const b = await invoiced('Billing Pays');
+    const body = claim(b.invoiceId, `REF-${b.merchantId}`);
+    const key = `key-${b.merchantId}`;
+    const first = await submit(b.owner.token, body, key).expect(201);
+    const again = await submit(b.owner.token, body, key).expect(201);
+    expect(again.body.paymentId).toBe(first.body.paymentId);
+    expectError(
+      await submit(b.owner.token, { ...body, reference: 'OTHER' }, key),
+      409,
+      'IDEMPOTENCY_KEY_REUSED',
+    );
+    expectError(await submit(b.owner.token, body, `${key}-2`), 409, 'ALREADY_EXISTS');
+    expect(await statusOfInvoice(b.owner.token)).toBe('issued');
+
+    const confirm = `/v1/platform/billing/payments/${first.body.paymentId}/confirm`;
+    expectError(await fx.call(b.owner.token, 'post', confirm), 403, 'WRONG_AUDIENCE');
+    const support = await fx.platformAdmin('support');
+    expectError(await fx.call(support.token, 'post', confirm), 403, 'FORBIDDEN');
+    await fx.call(b.admin.token, 'post', confirm).expect(204);
+    await fx.call(b.admin.token, 'post', confirm).expect(204);
+    expect(await statusOfInvoice(b.owner.token)).toBe('paid');
+
+    const mine = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription/payments').expect(200);
+    expect(mine.body.items).toEqual([
+      expect.objectContaining({ paymentId: first.body.paymentId, status: 'confirmed' }),
+    ]);
+  });
+
+  it('refuses a wrong amount and another business’s invoice', async () => {
+    const mine = await invoiced('Billing Amount');
+    const other = await fx.business('Billing Stranger');
+    const body = claim(mine.invoiceId, `REF-${mine.merchantId}`);
+    expectError(
+      await submit(mine.owner.token, { ...body, amountMinor: '499999' }, `short-${mine.merchantId}`),
+      400,
+      'VALIDATION_ERROR',
+    );
+    expectError(await submit(other.owner.token, body, `theirs-${mine.merchantId}`), 404, 'NOT_FOUND');
+  });
+
+  it('recorded by the team needs a second person, and a rejection a reason', async () => {
+    const b = await invoiced('Billing Recorded');
+    const recorded = await fx
+      .call(b.admin.token, 'post', '/v1/platform/billing/payments', claim(b.invoiceId, `CASH-${b.merchantId}`))
+      .set('Idempotency-Key', `record-${b.merchantId}`)
+      .expect(201);
+    const path = `/v1/platform/billing/payments/${recorded.body.paymentId}`;
+    expectError(await fx.call(b.admin.token, 'post', `${path}/confirm`), 403, 'FORBIDDEN');
+    const second = await fx.platformAdmin();
+    expectError(await fx.call(second.token, 'post', `${path}/reject`, {}), 400, 'VALIDATION_ERROR');
+    await fx.call(second.token, 'post', `${path}/reject`, { reason: 'Not received' }).expect(204);
+    expectError(await fx.call(second.token, 'post', `${path}/confirm`), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    expect(await statusOfInvoice(b.owner.token)).toBe('issued');
+    const listed = await fx.call(second.token, 'get', '/v1/platform/billing/payments?limit=100').expect(200);
+    expect(listed.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ paymentId: recorded.body.paymentId, status: 'rejected' }),
+      ]),
+    );
+  });
+});

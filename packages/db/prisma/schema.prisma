@@ -1568,7 +1568,7 @@ model LoanApplicationInstallment {
   merchant    Merchant        @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "application_installments_merchant_fkey")
   application LoanApplication @relation(fields: [merchantId, applicationId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "application_installments_application_fkey")
 
-  @@id([applicationId, number], map: "application_installments_pkey")
+  @@id([merchantId, applicationId, number], map: "application_installments_pkey")
   @@map("application_installments")
   @@schema("loans")
 }

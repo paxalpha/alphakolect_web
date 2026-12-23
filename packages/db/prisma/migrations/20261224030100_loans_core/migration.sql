@@ -118,7 +118,7 @@ CREATE TABLE loans.application_installments (
   principal_minor bigint NOT NULL,
   interest_minor  bigint NOT NULL,
   amount_minor    bigint NOT NULL,
-  CONSTRAINT application_installments_pkey PRIMARY KEY (application_id, number),
+  CONSTRAINT application_installments_pkey PRIMARY KEY (merchant_id, application_id, number),
   CONSTRAINT application_installments_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT application_installments_application_fkey FOREIGN KEY (merchant_id, application_id)

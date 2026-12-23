@@ -13,3 +13,29 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
    '{"allBusinesses": {"type": "boolean"}, "targets": {"type": "integer"}}'),
   ('platform.announcement_updated', 'success', 'atomic', 'A', '{}'),
   ('platform.faq_set', 'success', 'atomic', 'A', '{"published": {"type": "boolean"}}');
+
+-- ── announcements ──
+CREATE TABLE support.announcements (
+  id             uuid NOT NULL DEFAULT util.uuid_v7(),
+  title          text NOT NULL,
+  body           text NOT NULL,
+  all_businesses boolean NOT NULL,
+  publish_at     timestamptz(6) NOT NULL,
+  expires_at     timestamptz(6),
+  created_by     uuid NOT NULL,
+  idem_key       text NOT NULL,
+  created_at     timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- the fan-out's place: the last business told, and when the last one was
+  fan_out_after  uuid,
+  fanned_out_at  timestamptz(6),
+  CONSTRAINT announcements_pkey PRIMARY KEY (id),
+  CONSTRAINT announcements_request_key UNIQUE (created_by, idem_key),
+  CONSTRAINT announcements_author_fkey FOREIGN KEY (created_by) REFERENCES identity.identities (id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT announcements_title_valid CHECK (length(btrim(title)) >= 1 AND length(btrim(title)) <= 150
+                                             AND title !~ '[\x00-\x1f\x7f]'),
+  CONSTRAINT announcements_body_valid CHECK (length(btrim(body)) >= 1 AND length(btrim(body)) <= 5000
+                                            AND body !~ '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'),
+  CONSTRAINT announcements_expiry_valid CHECK (expires_at IS NULL OR expires_at > publish_at)
+);
+CREATE INDEX announcements_publish_idx ON support.announcements (publish_at, id);

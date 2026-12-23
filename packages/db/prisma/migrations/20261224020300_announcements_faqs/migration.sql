@@ -230,3 +230,18 @@ AS $function$
    ORDER BY a.publish_at DESC, a.id DESC
    LIMIT 50;
 $function$;
+
+-- ── what the platform team reads: every announcement, newest first ──
+CREATE FUNCTION support.list_staff_announcements(p_session_id uuid)
+ RETURNS TABLE(id uuid, title text, body text, publish_at timestamptz, expires_at timestamptz, all_businesses boolean, fanned_out_at timestamptz)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT a.id, a.title, a.body, a.publish_at, a.expires_at, a.all_businesses, a.fanned_out_at
+    FROM identity.session_authority(p_session_id) s
+    JOIN support.announcements a ON true
+   WHERE s.audience = 'platform' AND s.scope = 'full' AND 'platform.support.read' = ANY (s.permissions)
+   ORDER BY a.created_at DESC, a.id DESC
+   LIMIT 100;
+$function$;

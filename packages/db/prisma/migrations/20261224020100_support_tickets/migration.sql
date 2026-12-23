@@ -16,3 +16,13 @@ INSERT INTO identity.permission_catalog (identifier, scope, grantable, descripti
   ('merchant.support.create', 'merchant', true, 'Open support tickets to AlphaKolect and reply to them.'),
   ('platform.support.read', 'platform', true, 'Read every business''s support tickets.'),
   ('platform.support.manage', 'platform', true, 'Reply to support tickets and change their state.');
+
+-- ── audit events: ids and closed values only ──
+INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
+  ('support.ticket_opened', 'success', 'atomic', 'A', '{"category": {"type": "string", "max": 16}}'),
+  ('support.message_added', 'success', 'atomic', 'A', '{"reopened": {"type": "boolean"}}'),
+  ('support.ticket_status_changed', 'success', 'atomic', 'A',
+   '{"from": {"type": "string", "max": 24}, "to": {"type": "string", "max": 24}}'),
+  ('platform.support_queue_read', 'success', 'sensitive_read', NULL,
+   '{"limit": {"type": "integer"}, "continued": {"type": "boolean"}}'),
+  ('platform.support_ticket_read', 'success', 'sensitive_read', NULL, '{}');

@@ -38,9 +38,9 @@ const ALL_PLATFORM = [
   'platform.merchants.transfer_ownership',
   'platform.payments.read',
   'platform.payments.resolve',
+  'platform.staff.manage',
   'platform.support.manage',
   'platform.support.read',
-  'platform.staff.manage',
   'platform.wallet.create',
 ];
 
@@ -575,7 +575,12 @@ describe('the scoped grant editor', () => {
         [retired],
       );
       const visible = await owner.query(read, [admin.session, ctx().requestId]);
-      expect(visible.rows.map((row) => row.identifier)).toEqual(GRANTABLE);
+      // the editor offers the support permissions too: a super admin gives them to staff
+      expect(visible.rows.map((row) => row.identifier)).toEqual([
+        ...GRANTABLE,
+        'platform.support.manage',
+        'platform.support.read',
+      ]);
       const result = await owner.query(write, [
         admin.session,
         target.membershipId,

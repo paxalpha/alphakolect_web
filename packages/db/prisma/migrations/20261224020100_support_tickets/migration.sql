@@ -4,6 +4,9 @@
 --
 -- - support.tickets and support.messages: a business's own records (RLS, no application privilege; functions only).
 --   A message is never edited or deleted. Message text is plain text; it goes into no audit record and no event.
+-- - Opening and replying take the caller's idempotency key: the same request again answers with what the first one
+--   made and writes nothing (no second ticket, message, audit event, outbox event or notice); the key with another
+--   request is refused ('key_reused').
 -- - Every change locks the ticket's own row (a new ticket: the business's row) before its events, and writes its audit
 --   event and its outbox event in the same transaction.
 -- Not in this slice: attachments (documents do not exist), email, internal notes, assignment and the close-after-14-days
@@ -41,6 +44,7 @@ CREATE TABLE support.tickets (
   merchant_id         uuid NOT NULL,
   opened_by           uuid NOT NULL,
   category            text NOT NULL,
+  idem_key            text NOT NULL,
   subject             text NOT NULL,
   state               text NOT NULL DEFAULT 'open',
   -- the dense sequence of this ticket's events, in the business's namespace and in the platform's
@@ -51,6 +55,7 @@ CREATE TABLE support.tickets (
   resolved_at         timestamptz(6),
   CONSTRAINT tickets_pkey PRIMARY KEY (id),
   CONSTRAINT tickets_merchant_id_id_key UNIQUE (merchant_id, id),
+  CONSTRAINT tickets_request_key UNIQUE (merchant_id, opened_by, idem_key),
   CONSTRAINT tickets_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT tickets_opened_by_fkey FOREIGN KEY (opened_by) REFERENCES identity.identities (id)
@@ -69,9 +74,11 @@ CREATE TABLE support.messages (
   author_id    uuid NOT NULL,
   from_platform boolean NOT NULL,
   body         text NOT NULL,
+  idem_key     text NOT NULL,
   created_at   timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT messages_pkey PRIMARY KEY (id),
   CONSTRAINT messages_merchant_id_id_key UNIQUE (merchant_id, id),
+  CONSTRAINT messages_request_key UNIQUE (merchant_id, author_id, idem_key),
   CONSTRAINT messages_ticket_fkey FOREIGN KEY (merchant_id, ticket_id) REFERENCES support.tickets (merchant_id, id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT messages_author_fkey FOREIGN KEY (author_id) REFERENCES identity.identities (id)
@@ -94,8 +101,9 @@ GRANT USAGE ON SCHEMA support TO alphakolect_app;
 
 -- ── S-01: a business's person opens a ticket ──
 -- At most 5 tickets not yet resolved or closed, and 20 new ones a day (Lagos), per business: the business's row is
--- locked first, so two requests cannot both pass. Outcomes: 'ok', 'forbidden', 'too_many_open', 'daily_limit'.
-CREATE FUNCTION support.open_ticket(p_session_id uuid, p_category text, p_subject text, p_body text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+-- locked first, so two requests cannot both pass. Outcomes: 'ok', 'forbidden', 'too_many_open', 'daily_limit',
+-- 'key_reused'.
+CREATE FUNCTION support.open_ticket(p_session_id uuid, p_category text, p_subject text, p_body text, p_idempotency_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, ticket_id uuid)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -107,6 +115,7 @@ DECLARE
   v_actor_identity uuid;
   v_actor_role uuid;
   v_ticket uuid;
+  v_same boolean;
   v_today date := (now() AT TIME ZONE 'Africa/Lagos')::date;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id INTO v_merchant, v_actor, v_actor_identity, v_actor_role
@@ -122,6 +131,17 @@ BEGIN
     RETURN QUERY SELECT 'forbidden', NULL::uuid;
     RETURN;
   END IF;
+  -- the same request again, before any cap: what it made the first time
+  SELECT t.id, t.category = p_category AND t.subject = btrim(p_subject)
+         AND (SELECT g.body FROM support.messages g WHERE g.merchant_id = t.merchant_id AND g.ticket_id = t.id
+                 AND g.idem_key = t.idem_key) = p_body
+    INTO v_ticket, v_same
+    FROM support.tickets t
+   WHERE t.merchant_id = v_merchant AND t.opened_by = v_actor_identity AND t.idem_key = p_idempotency_key;
+  IF FOUND THEN
+    RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_ticket END;
+    RETURN;
+  END IF;
   IF (SELECT count(*) FROM support.tickets t
        WHERE t.merchant_id = v_merchant AND t.state NOT IN ('resolved', 'closed')) >= 5 THEN
     RETURN QUERY SELECT 'too_many_open', NULL::uuid;
@@ -133,10 +153,10 @@ BEGIN
     RETURN;
   END IF;
 
-  INSERT INTO support.tickets (merchant_id, opened_by, category, subject, platform_sequence)
-  VALUES (v_merchant, v_actor_identity, p_category, btrim(p_subject), 1) RETURNING id INTO v_ticket;
-  INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body)
-  VALUES (v_merchant, v_ticket, v_actor_identity, false, p_body);
+  INSERT INTO support.tickets (merchant_id, opened_by, category, subject, idem_key, platform_sequence)
+  VALUES (v_merchant, v_actor_identity, p_category, btrim(p_subject), p_idempotency_key, 1) RETURNING id INTO v_ticket;
+  INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body, idem_key)
+  VALUES (v_merchant, v_ticket, v_actor_identity, false, p_body, p_idempotency_key);
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
      ip, user_agent, request_id, summary)
@@ -151,8 +171,8 @@ $function$;
 -- ── S-02: the business replies ──
 -- A reply reopens a ticket that waits on the business, or one resolved within 14 days. 'closed' (also resolved longer
 -- ago): open a new ticket. 60 messages a day per business. Outcomes: 'ok', 'forbidden', 'not_found', 'closed',
--- 'daily_limit'.
-CREATE FUNCTION support.add_message(p_session_id uuid, p_ticket_id uuid, p_body text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+-- 'daily_limit', 'key_reused'.
+CREATE FUNCTION support.add_message(p_session_id uuid, p_ticket_id uuid, p_body text, p_idempotency_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, message_id uuid)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -168,6 +188,7 @@ DECLARE
   v_sequence integer;
   v_message uuid;
   v_reopened boolean;
+  v_same boolean;
   v_today date := (now() AT TIME ZONE 'Africa/Lagos')::date;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id INTO v_merchant, v_actor, v_actor_identity, v_actor_role
@@ -181,6 +202,13 @@ BEGIN
   PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
   IF tenancy.assert_authority(p_session_id, 'merchant.support.create') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  SELECT g.id, g.ticket_id = p_ticket_id AND g.body = p_body INTO v_message, v_same
+    FROM support.messages g
+   WHERE g.merchant_id = v_merchant AND g.author_id = v_actor_identity AND g.idem_key = p_idempotency_key;
+  IF FOUND THEN
+    RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_message END;
     RETURN;
   END IF;
   SELECT t.state, t.resolved_at, t.platform_sequence INTO v_state, v_resolved, v_sequence
@@ -201,8 +229,8 @@ BEGIN
   END IF;
 
   v_reopened := v_state IN ('waiting_on_business', 'resolved');
-  INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body)
-  VALUES (v_merchant, p_ticket_id, v_actor_identity, false, p_body) RETURNING id INTO v_message;
+  INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body, idem_key)
+  VALUES (v_merchant, p_ticket_id, v_actor_identity, false, p_body, p_idempotency_key) RETURNING id INTO v_message;
   UPDATE support.tickets
      SET state = CASE WHEN v_reopened THEN 'open' ELSE v_state END,
          resolved_at = CASE WHEN v_reopened THEN NULL ELSE v_resolved END,
@@ -221,7 +249,7 @@ END
 $function$;
 
 -- ── the platform team replies ──
-CREATE FUNCTION support.add_staff_message(p_session_id uuid, p_ticket_id uuid, p_body text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+CREATE FUNCTION support.add_staff_message(p_session_id uuid, p_ticket_id uuid, p_body text, p_idempotency_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, message_id uuid)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -234,6 +262,7 @@ DECLARE
   v_state text;
   v_sequence integer;
   v_message uuid;
+  v_same boolean;
 BEGIN
   SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
     FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
@@ -252,13 +281,20 @@ BEGIN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
     RETURN;
   END IF;
+  SELECT g.id, g.ticket_id = p_ticket_id AND g.body = p_body INTO v_message, v_same
+    FROM support.messages g
+   WHERE g.merchant_id = v_merchant AND g.author_id = v_actor_identity AND g.idem_key = p_idempotency_key;
+  IF FOUND THEN
+    RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_message END;
+    RETURN;
+  END IF;
   IF v_state = 'closed' THEN
     RETURN QUERY SELECT 'closed', NULL::uuid;
     RETURN;
   END IF;
 
-  INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body)
-  VALUES (v_merchant, p_ticket_id, v_actor_identity, true, p_body) RETURNING id INTO v_message;
+  INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body, idem_key)
+  VALUES (v_merchant, p_ticket_id, v_actor_identity, true, p_body, p_idempotency_key) RETURNING id INTO v_message;
   UPDATE support.tickets SET tenant_sequence = v_sequence + 1, updated_at = now() WHERE id = p_ticket_id;
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
@@ -440,17 +476,17 @@ BEGIN
 END
 $function$;
 
-REVOKE ALL ON FUNCTION support.open_ticket(uuid, text, text, text, text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION support.add_message(uuid, uuid, text, text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION support.add_staff_message(uuid, uuid, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.open_ticket(uuid, text, text, text, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.add_message(uuid, uuid, text, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.add_staff_message(uuid, uuid, text, text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION support.set_status(uuid, uuid, text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION support.list_tickets(uuid, timestamptz, uuid, integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION support.get_ticket(uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION support.list_staff_tickets(uuid, text, timestamptz, uuid, integer, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION support.get_staff_ticket(uuid, uuid, text, text, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION support.open_ticket(uuid, text, text, text, text, text, text) TO alphakolect_app;
-GRANT EXECUTE ON FUNCTION support.add_message(uuid, uuid, text, text, text, text) TO alphakolect_app;
-GRANT EXECUTE ON FUNCTION support.add_staff_message(uuid, uuid, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.open_ticket(uuid, text, text, text, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.add_message(uuid, uuid, text, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.add_staff_message(uuid, uuid, text, text, text, text, text) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION support.set_status(uuid, uuid, text, text, text, text) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION support.list_tickets(uuid, timestamptz, uuid, integer) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION support.get_ticket(uuid, uuid) TO alphakolect_app;

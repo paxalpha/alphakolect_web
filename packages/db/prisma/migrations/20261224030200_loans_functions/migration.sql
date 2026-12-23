@@ -571,3 +571,20 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION loans.application_schedule(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION loans.application_schedule(uuid, uuid) TO alphakolect_app;
+
+-- The branch of an application's customer, for the API's branch check.
+CREATE FUNCTION loans.application_branch(p_session_id uuid, p_application_id uuid)
+ RETURNS uuid
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT c.branch_id
+    FROM identity.session_authority(p_session_id) s
+    JOIN loans.applications a ON a.merchant_id = s.merchant_id AND a.id = p_application_id
+    JOIN customers.customers c ON c.merchant_id = s.merchant_id AND c.id = a.customer_id
+   WHERE s.audience = 'merchant';
+$function$;
+REVOKE ALL ON FUNCTION loans.application_branch(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION loans.application_branch(uuid, uuid) TO alphakolect_app;

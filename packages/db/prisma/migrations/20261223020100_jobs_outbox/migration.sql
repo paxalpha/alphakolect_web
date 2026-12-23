@@ -211,7 +211,10 @@ $function$;
 -- one is refused (JOBS_SEQUENCE_REJECTED): the first is 1, and there are no gaps, repeats or regressions.
 -- Lock order (§6.5): category 27 only and last: the subject's counter row (locked if it exists), then the dedupe read
 -- (no lock), then the writes: counter, dedupe key, event. Concurrent producers of one subject serialize on the
--- producer's own subject-row lock, taken before this call.
+-- producer's own subject-row lock, taken before this call. EVERY producer must take that lock: without it, two first
+-- events of a subject have no counter row to meet on, the second waits on the counter's key and is refused with
+-- JOBS_ENQUEUE_RETRY (SQLSTATE 40001): nothing of it is kept, and running the whole producer transaction again gives
+-- 'duplicate' for the same event (or the sequence refusal for a different one).
 CREATE FUNCTION jobs.enqueue_event(p_event_name text, p_schema_version integer, p_merchant_id uuid, p_subject_ref text, p_sequence integer, p_dedupe_key text, p_occurred_on date, p_payload jsonb)
  RETURNS TABLE(event_id uuid, outcome text)
  LANGUAGE plpgsql
@@ -296,7 +299,12 @@ BEGIN
     IF p_sequence <> 1 THEN
       RAISE EXCEPTION 'JOBS_SEQUENCE_REJECTED: the first sequence of a subject is 1' USING ERRCODE = 'check_violation';
     END IF;
-    INSERT INTO jobs.subject_sequences (subject_key, last_sequence) VALUES (v_subject_key, 1);
+    INSERT INTO jobs.subject_sequences (subject_key, last_sequence) VALUES (v_subject_key, 1)
+      ON CONFLICT (subject_key) DO NOTHING;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'JOBS_ENQUEUE_RETRY: another transaction wrote this subject''s first event; run it again'
+        USING ERRCODE = 'serialization_failure';
+    END IF;
   END IF;
 
   INSERT INTO jobs.dedupe_keys (event_id, scope_key, merchant_id, event_name, schema_version, dedupe_key, subject_ref,

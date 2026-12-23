@@ -262,3 +262,58 @@ AS $function$
    ORDER BY q.position, q.id
    LIMIT 200;
 $function$;
+
+-- ── S-16: tell the owners, a batch of businesses at a time ──
+-- One due announcement per call: the next p_batch active businesses after its place, in id order; each owner (whoever
+-- holds the owner-only permission) gets one notice per business. Returns how many businesses it covered. Another run
+-- continues; a run again writes nothing twice.
+CREATE FUNCTION support.fan_out_announcements(p_batch integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_id uuid;
+  v_all boolean;
+  v_after uuid;
+  v_merchants uuid[];
+  v_count integer;
+BEGIN
+  IF p_batch IS NULL OR p_batch < 1 OR p_batch > 500 THEN
+    RAISE EXCEPTION 'JOBS_TASK_REJECTED: the batch is 1 to 500' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT a.id, a.all_businesses, a.fan_out_after INTO v_id, v_all, v_after
+    FROM support.announcements a
+   WHERE a.fanned_out_at IS NULL AND a.publish_at <= now() AND (a.expires_at IS NULL OR a.expires_at > now())
+   ORDER BY a.publish_at, a.id
+   LIMIT 1
+     FOR NO KEY UPDATE SKIP LOCKED;
+  IF NOT FOUND THEN
+    RETURN 0;
+  END IF;
+  v_merchants := ARRAY(
+    SELECT m.id FROM tenancy.merchants m
+     WHERE m.status = 'active' AND (v_after IS NULL OR m.id > v_after)
+       AND (v_all OR EXISTS (SELECT 1 FROM support.announcement_targets t
+                              WHERE t.announcement_id = v_id AND t.merchant_id = m.id))
+     ORDER BY m.id
+     LIMIT p_batch);
+  v_count := cardinality(v_merchants);
+
+  INSERT INTO notifications.notifications (identity_id, audience, merchant_id, event_id, rule_id, type, title, body)
+  SELECT mm.identity_id, 'merchant', mm.merchant_id, v_id, 'owner:' || mm.merchant_id, 'announcement.published',
+         'A new announcement', 'AlphaKolect has posted an announcement. Open Support to read it.'
+    FROM tenancy.merchant_memberships mm
+   WHERE mm.merchant_id = ANY (v_merchants) AND mm.status = 'active'
+     AND 'merchant.members.manage' = ANY (
+           identity.permissions_of('merchant', 'full', mm.kind, mm.id, mm.merchant_id, mm.role_id))
+  ON CONFLICT (event_id, rule_id, identity_id) DO NOTHING;
+
+  UPDATE support.announcements
+     SET fan_out_after = CASE WHEN v_count > 0 THEN v_merchants[v_count] ELSE fan_out_after END,
+         fanned_out_at = CASE WHEN v_count < p_batch THEN now() END
+   WHERE id = v_id;
+  RETURN v_count;
+END
+$function$;

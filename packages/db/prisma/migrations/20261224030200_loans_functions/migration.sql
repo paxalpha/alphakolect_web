@@ -229,3 +229,18 @@ END
 $function$;
 REVOKE ALL ON FUNCTION loans.update_product(uuid, uuid, jsonb, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION loans.update_product(uuid, uuid, jsonb, text, text, text) TO alphakolect_app;
+
+-- An application command's answer (as for products).
+CREATE FUNCTION loans.application_result(p_outcome text, p_application_id uuid)
+ RETURNS TABLE(outcome text, id uuid, customer_id uuid, product_id uuid, product_name text, interest_rate_bp integer, frequency text, installments integer, charge_minor bigint, principal_minor bigint, interest_minor bigint, total_minor bigint, purpose text, status text, submitted_by_membership_id uuid, decided_by_membership_id uuid, decided_at timestamp with time zone, decision_reason text, created_at timestamp with time zone)
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT p_outcome, a.id, a.customer_id, a.product_id, a.product_name, a.interest_rate_bp, a.frequency, a.installments, a.charge_minor,
+         a.principal_minor, a.interest_minor, a.total_minor, a.purpose, a.status, a.submitted_by_membership_id,
+         a.decided_by_membership_id, a.decided_at, a.decision_reason, a.created_at
+    FROM (SELECT 1) x LEFT JOIN loans.applications a ON a.id = p_application_id;
+$function$;
+REVOKE ALL ON FUNCTION loans.application_result(text, uuid) FROM PUBLIC;

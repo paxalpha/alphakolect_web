@@ -138,6 +138,33 @@ describe('two producers', () => {
   }, 120_000);
 });
 
+describe('two first events of one subject, without the subject lock', () => {
+  it('one is written; the other is told to retry, leaves nothing, and its retry is a duplicate', async () => {
+    for (let run = 0; run < RUNS; run++) {
+      const event = { merchantId: A, subject: `first:${run}`, key: `first:${run}` };
+      let firstId = '';
+      const error = await race(
+        async () => (firstId = (await enqueue(c1, event)).event_id),
+        () =>
+          enqueue(c2, event).then(
+            () => ({ code: 'ok', message: '' }),
+            (e: { code: string; message: string }) => ({ code: e.code, message: e.message }),
+          ),
+      );
+      expect(error.code).toBe('40001');
+      expect(error.message).toContain('JOBS_ENQUEUE_RETRY');
+      expect(await enqueue(c2, event)).toEqual({ event_id: firstId, outcome: 'duplicate' });
+    }
+    const { rows } = await watcher.query(
+      `SELECT (SELECT count(*)::int FROM jobs.outbox_events) AS events,
+              (SELECT count(*)::int FROM jobs.subject_sequences) AS subjects,
+              (SELECT count(*)::int FROM jobs.dedupe_keys) AS keys,
+              (SELECT sum(last_sequence)::int FROM jobs.subject_sequences) AS sequences`,
+    );
+    expect(rows[0]).toEqual({ events: RUNS, subjects: RUNS, keys: RUNS, sequences: RUNS });
+  }, 120_000);
+});
+
 describe('a hold and a completion', () => {
   const claimed = async (run: number): Promise<Claimed> => {
     await enqueue(watcher, { merchantId: A, subject: `h:${run}`, key: `h:${run}` });

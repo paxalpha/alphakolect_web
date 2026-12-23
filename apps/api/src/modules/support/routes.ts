@@ -50,6 +50,8 @@ const staffTicketOf = (r: StaffRow) => ({
 const messagesOf = (messages: StoredMessage[]): SupportMessage[] =>
   messages.map((m) => ({ ...m, createdAt: new Date(m.createdAt).toISOString() }));
 
+/** The contract requires it on every request that makes something. */
+const idempotencyKey = (req: Request) => req.get('idempotency-key')!;
 const context = (req: Request) => [req.ip ?? null, req.get('user-agent') ?? null, String(req.id)];
 
 const REFUSALS: Record<string, () => AppError> = {
@@ -58,6 +60,8 @@ const REFUSALS: Record<string, () => AppError> = {
   closed: () => new AppError(409, 'SUPPORT_TICKET_CLOSED', 'This ticket is closed. Open a new one.'),
   too_many_open: () =>
     new AppError(409, 'SUPPORT_TOO_MANY_OPEN', 'Five tickets are already open. Wait for one to be resolved.'),
+  key_reused: () =>
+    new AppError(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was used with another request'),
   daily_limit: () => new AppError(429, 'SUPPORT_DAILY_LIMIT', 'No more today. Try again tomorrow.'),
   not_allowed: () =>
     new AppError(409, 'SUPPORT_STATE_NOT_ALLOWED', 'The ticket cannot move to that state from here.'),
@@ -88,8 +92,8 @@ export function supportHandlers({ db }: { db: Db }) {
   const openSupportTicket: RequestHandler = async (req, res) => {
     const input = req.body as OpenSupportTicketRequest;
     const [row] = await db.query<{ outcome: string; ticket_id: string }>(
-      'SELECT outcome, ticket_id FROM support.open_ticket($1, $2, $3, $4, $5, $6, $7)',
-      [session(req), input.category, input.subject, input.message, ...context(req)],
+      'SELECT outcome, ticket_id FROM support.open_ticket($1, $2, $3, $4, $5, $6, $7, $8)',
+      [session(req), input.category, input.subject, input.message, idempotencyKey(req), ...context(req)],
     );
     check(row!.outcome);
     // The caller may open tickets without being allowed to read them: answer from what was just written.
@@ -118,8 +122,8 @@ export function supportHandlers({ db }: { db: Db }) {
   const replySupportTicket: RequestHandler = async (req, res) => {
     const input = req.body as SupportReplyRequest;
     const [row] = await db.query<{ outcome: string }>(
-      'SELECT outcome FROM support.add_message($1, $2, $3, $4, $5, $6)',
-      [session(req), ticketId(req), input.message, ...context(req)],
+      'SELECT outcome FROM support.add_message($1, $2, $3, $4, $5, $6, $7)',
+      [session(req), ticketId(req), input.message, idempotencyKey(req), ...context(req)],
     );
     check(row!.outcome);
     res.status(204).end();
@@ -151,8 +155,8 @@ export function supportHandlers({ db }: { db: Db }) {
   const replyPlatformSupportTicket: RequestHandler = async (req, res) => {
     const input = req.body as SupportReplyRequest;
     const [row] = await db.query<{ outcome: string }>(
-      'SELECT outcome FROM support.add_staff_message($1, $2, $3, $4, $5, $6)',
-      [session(req), ticketId(req), input.message, ...context(req)],
+      'SELECT outcome FROM support.add_staff_message($1, $2, $3, $4, $5, $6, $7)',
+      [session(req), ticketId(req), input.message, idempotencyKey(req), ...context(req)],
     );
     check(row!.outcome);
     res.status(204).end();

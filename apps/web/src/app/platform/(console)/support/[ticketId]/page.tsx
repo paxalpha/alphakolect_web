@@ -1,4 +1,4 @@
-import { PlatformTicket } from '../../../../../support/platform-support';
+import { PlatformTicket } from '../../../../../platform/support';
 
 export default async function Page({ params }: { params: Promise<{ ticketId: string }> }) {
   const { ticketId } = await params;

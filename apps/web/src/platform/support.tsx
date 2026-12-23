@@ -4,10 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
-import { usePlatformPermission } from '../platform/platform-session';
+import { usePlatformPermission } from './platform-session';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
-import { Messages, Reply, stateNames } from './thread';
+import { Messages, Reply, stateNames } from '../support/thread';
 
 // The platform team's queue and one ticket. Each look is recorded by the server.
 

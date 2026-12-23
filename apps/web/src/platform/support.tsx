@@ -26,6 +26,7 @@ export function SupportQueue() {
   return (
     <>
       <h1>Support</h1>
+      <a href="/platform/support/content">Announcements and FAQs</a>
       {allowed ? <Queue /> : <p role="alert">{NO_ACCESS}</p>}
     </>
   );

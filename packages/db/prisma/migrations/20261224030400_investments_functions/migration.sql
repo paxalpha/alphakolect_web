@@ -527,3 +527,20 @@ END
 $function$;
 REVOKE ALL ON FUNCTION investments.list_applications(uuid, uuid, uuid, text, integer, timestamp with time zone, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION investments.list_applications(uuid, uuid, uuid, text, integer, timestamp with time zone, uuid) TO alphakolect_app;
+
+-- The branch of an application's customer, for the API's branch check.
+CREATE FUNCTION investments.application_branch(p_session_id uuid, p_application_id uuid)
+ RETURNS uuid
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT c.branch_id
+    FROM identity.session_authority(p_session_id) s
+    JOIN investments.applications a ON a.merchant_id = s.merchant_id AND a.id = p_application_id
+    JOIN customers.customers c ON c.merchant_id = s.merchant_id AND c.id = a.customer_id
+   WHERE s.audience = 'merchant';
+$function$;
+REVOKE ALL ON FUNCTION investments.application_branch(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION investments.application_branch(uuid, uuid) TO alphakolect_app;

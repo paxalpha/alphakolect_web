@@ -37,6 +37,7 @@ import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } f
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from './support/customers.js';
 import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from './support/savings.js';
 import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from './support/loans.js';
+import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from './support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from './support/payments.js';
 
 // The policy middleware (P5.4; TARGET_ARCHITECTURE ADR-16 §3.5; P5 plan §4 invariants 3–8, §7.6, §8.2a rule 6, §9.4):
@@ -313,6 +314,7 @@ async function setUp() {
     customerId: await customerOf(owner, b.merchantId, b.branchId),
     savings: await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
+    investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
   };
 }
@@ -330,6 +332,8 @@ const PARAMS: Record<string, (w: World) => string> = {
   packageId: (w) => w.savings.packageId,
   productId: (w) => w.loans.productId,
   applicationId: (w) => w.loans.applicationId,
+  investmentProductId: (w) => w.investments.productId,
+  investmentApplicationId: (w) => w.investments.applicationId,
   collectionId: (w) => w.savings.collectionId,
   receiptId: (w) => w.payments.receiptId,
   transactionId: (w) => w.payments.transactionId,
@@ -341,6 +345,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...customerBodies,
   ...savingsBodies,
   ...loanBodies,
+  ...investmentBodies,
   ...paymentBodies,
   updateMerchantProfile: () => ({ name: `Policy ${randomBytes(3).toString('hex')}` }),
   createBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
@@ -388,6 +393,7 @@ const snapshot = async (merchantId: string) =>
          ${CUSTOMERS_SNAPSHOT_SQL},
          ${SAVINGS_SNAPSHOT_SQL},
          ${LOANS_SNAPSHOT_SQL},
+         ${INVESTMENTS_SNAPSHOT_SQL},
          ${PAYMENTS_SNAPSHOT_SQL}
        )::text AS s`,
       [merchantId],

@@ -11,7 +11,7 @@ import { claim, clearOutbox, enqueue, hold, resetOutbox } from './support/outbox
 const A = FIXTURE.A.merchantId;
 const NOT_RUNNING = '55000';
 const PURGE = 'jobs.purge_terminal';
-const TASKS = ['jobs.purge_dedupe_keys', 'jobs.purge_reminder_state', PURGE];
+const TASKS = ['jobs.purge_dedupe_keys', 'jobs.purge_reminder_state', PURGE, 'notifications.purge_old'];
 
 let owner: pg.Client;
 let jobs: pg.Client;
@@ -80,7 +80,12 @@ describe('the schedule', () => {
   it('gives each due task to one claimer, and a disabled or waiting one to none', async () => {
     await owner.query(`UPDATE jobs.task_catalog SET enabled = false WHERE task = $1`, [PURGE]);
     try {
-      const claimed = [await claimSchedule(), await claimSchedule(), await claimSchedule()];
+      const claimed = [
+        await claimSchedule(),
+        await claimSchedule(),
+        await claimSchedule(),
+        await claimSchedule(),
+      ];
       expect(
         claimed
           .slice(0, 2)

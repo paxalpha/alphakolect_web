@@ -71,6 +71,7 @@ model Merchant {
   loanProducts      LoanProduct[]
   loanApplications  LoanApplication[]
   loanInstallments  LoanApplicationInstallment[]
+  investmentProducts     InvestmentProduct[]
 
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
   @@map("merchants")
@@ -779,6 +780,7 @@ model MerchantMembership {
   loanProductsCreated LoanProduct[] @relation("LoanProductCreatedBy")
   loanApplicationsSubmitted LoanApplication[] @relation("LoanApplicationSubmittedBy")
   loanApplicationsDecided   LoanApplication[] @relation("LoanApplicationDecidedBy")
+  investmentProductsCreated InvestmentProduct[] @relation("InvestmentProductCreatedBy")
 
   @@unique([merchantId, id])
   @@unique([merchantId, identityId])
@@ -1571,4 +1573,27 @@ model LoanApplicationInstallment {
   @@id([merchantId, applicationId, number], map: "application_installments_pkey")
   @@map("application_installments")
   @@schema("loans")
+}
+
+model InvestmentProduct {
+  id                    String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId            String    @map("merchant_id") @db.Uuid
+  name                  String
+  rateBp                Int       @map("rate_bp")
+  termDays              Int       @map("term_days")
+  minPrincipalMinor     BigInt    @map("min_principal_minor")
+  maxPrincipalMinor     BigInt    @map("max_principal_minor")
+  status                String    @default("active")
+  createdByMembershipId String?   @map("created_by_membership_id") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  archivedAt            DateTime? @map("archived_at") @db.Timestamptz(6)
+
+  merchant  Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "products_merchant_fkey")
+  createdBy MerchantMembership? @relation("InvestmentProductCreatedBy", fields: [merchantId, createdByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "products_created_by_fkey")
+
+  @@unique([merchantId, id], map: "products_merchant_id_id_key")
+  @@index([merchantId, createdAt, id], map: "products_merchant_created_idx")
+  @@map("products")
+  @@schema("investments")
 }

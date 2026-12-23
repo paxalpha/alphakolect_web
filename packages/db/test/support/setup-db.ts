@@ -25,13 +25,15 @@ export async function bootstrapRoles(): Promise<void> {
               set_config('alphakolect.app_password', $2, false),
               set_config('alphakolect.worker_password', $3, false),
               set_config('alphakolect.readonly_password', $4, false),
-              set_config('alphakolect.core_jobs_password', $5, false)`,
+              set_config('alphakolect.core_jobs_password', $5, false),
+              set_config('alphakolect.platform_password', $6, false)`,
       [
         env.passwords.migrator,
         env.passwords.app,
         env.passwords.worker,
         env.passwords.readonly,
         env.passwords.core_jobs,
+        env.passwords.platform,
       ],
     );
     await admin.query(readFileSync(path.join(bootstrapDir, 'roles.sql'), 'utf8'));

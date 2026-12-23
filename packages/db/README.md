@@ -10,6 +10,7 @@ Database infrastructure only (RESTRUCTURING_MAP §1): the Prisma schema, migrati
 | `alphakolect_app`       | API                                    | Data access only, per-table grants. Always subject to row-level security (`NOBYPASSRLS`, owns nothing). Journal entries, journal lines and audit events are INSERT-only. |
 | `alphakolect_worker`    | Background worker                      | Only the worker's functions (P9-R1): what a provider confirmed is recorded through them, and the API cannot call them. No table privileges.                              |
 | `alphakolect_core_jobs` | Scheduler (P12)                        | Claim a due task, run it, record the run: three functions. No table privileges, nothing of the API's.                                                                    |
+| `alphakolect_platform`  | Relay (P12)                            | Claim an event, record what it became, or return it: three functions. It never names a person. No table privileges.                                                      |
 | `alphakolect_readonly`  | Reporting/support                      | SELECT only, across tenants.                                                                                                                                             |
 
 Roles are cluster-level, so they are created by `sql/bootstrap/roles.sql` (then `database.sql` per database), run by a superuser **before** migrations. Local compose does this automatically on first start. Anywhere else:
@@ -24,7 +25,7 @@ Re-running is safe and rotates the passwords.
 
 ### A cluster made before a role existed
 
-A later migration may need a new role (`20261223020200_jobs_scheduler` needs `alphakolect_core_jobs`). Run the role bootstrap again, **before** that migration. Without it the migration stops at its first statement (`the role … does not exist: run the role bootstrap …`), with nothing created, and Prisma records it as failed.
+A later migration may need a new role (`20261223020200_jobs_scheduler` needs `alphakolect_core_jobs`, `20261223020300_notifications` needs `alphakolect_platform`). Run the role bootstrap again, **before** that migration. Without it the migration stops at its first statement (`the role … does not exist: run the role bootstrap …`), with nothing created, and Prisma records it as failed.
 
 1. Add to the database environment file every `DB_…_PASSWORD` that `infrastructure/server/compose.yaml` asks for and the file does not have (16 characters or more).
 2. From the repository root, with `DATABASE_ENV` naming that file, `DATABASE_MIGRATOR_URL` set, and `FAILED_MIGRATION` naming the migration that stopped (leave the third command out if none has been tried):

@@ -65,6 +65,8 @@ const TABLES = [
   'ledger.journal_lines',
   'ledger.ledgers',
   'ledger.posting_templates',
+  // P12: in-app notices
+  'notifications.notifications',
   'payments.live_wallets',
   'payments.payment_orders',
   'payments.provider_events',

@@ -56,6 +56,8 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   // P12: the outbox and its dedupe keys, reached by no application function at all in this slice
   'jobs.dedupe_keys',
   'jobs.outbox_events',
+  // P12: a person's notices, read through functions alone
+  'notifications.notifications',
 ];
 
 let app: pg.Client;

@@ -32,6 +32,7 @@ jobs:
       DB_WORKER_PASSWORD: ci-only-worker-role-password
       DB_READONLY_PASSWORD: ci-only-readonly-password
       DB_CORE_JOBS_PASSWORD: ci-only-core-jobs-role-password
+      DB_PLATFORM_PASSWORD: ci-only-platform-role-password
       API_ORIGIN: http://127.0.0.1:4000
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +48,7 @@ jobs:
 
       - name: Database and mail catcher
         run: |
-          for name in POSTGRES_PASSWORD DB_MIGRATOR_PASSWORD DB_APP_PASSWORD DB_WORKER_PASSWORD DB_READONLY_PASSWORD DB_CORE_JOBS_PASSWORD; do
+          for name in POSTGRES_PASSWORD DB_MIGRATOR_PASSWORD DB_APP_PASSWORD DB_WORKER_PASSWORD DB_READONLY_PASSWORD DB_CORE_JOBS_PASSWORD DB_PLATFORM_PASSWORD; do
             echo "$name=${!name}"
           done > infrastructure/.env
           docker compose -f infrastructure/compose.yaml up -d --wait

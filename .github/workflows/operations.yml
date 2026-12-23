@@ -38,7 +38,7 @@ jobs:
             const { randomBytes, generateKeyPairSync } = require("node:crypto");
             const fs = require("node:fs");
             const secret = () => randomBytes(24).toString("base64url");
-            const names = ["POSTGRES_PASSWORD", "DB_MIGRATOR_PASSWORD", "DB_APP_PASSWORD", "DB_WORKER_PASSWORD", "DB_READONLY_PASSWORD", "DB_CORE_JOBS_PASSWORD"];
+            const names = ["POSTGRES_PASSWORD", "DB_MIGRATOR_PASSWORD", "DB_APP_PASSWORD", "DB_WORKER_PASSWORD", "DB_READONLY_PASSWORD", "DB_CORE_JOBS_PASSWORD", "DB_PLATFORM_PASSWORD"];
             fs.writeFileSync("infrastructure/.env", names.map((n) => `${n}=${secret()}`).join("\n") + "\n");
             fs.writeFileSync(process.env.RUNNER_TEMP + "/backup.key", randomBytes(48).toString("base64url"));
             const jwk = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" });
@@ -84,7 +84,7 @@ jobs:
         run: |
           # Each role asks the same question of both databases; the answers, refusals included, must be identical.
           ask() { docker compose -f infrastructure/compose.yaml exec -T postgres psql -X -At -v ON_ERROR_STOP=1 -U "$1" -d "$2" -c "SELECT count(*) FROM customers.customers" 2>&1 || true; }
-          for role in alphakolect alphakolect_app alphakolect_readonly alphakolect_worker alphakolect_core_jobs; do
+          for role in alphakolect alphakolect_app alphakolect_readonly alphakolect_worker alphakolect_core_jobs alphakolect_platform; do
             a=$(ask "$role" alphakolect); b=$(ask "$role" alphakolect_restore)
             echo "$role: source says '$a', restored says '$b'"
             test "$a" = "$b"

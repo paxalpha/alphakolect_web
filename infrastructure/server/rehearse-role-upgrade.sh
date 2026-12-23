@@ -85,7 +85,7 @@ snapshot > "$work/after.txt"
 diff "$work/before.txt" "$work/after.txt"
 
 say "$role can call its functions and nothing else"
-granted=$(psql_super -c "SELECT string_agg(n.nspname || '.' || p.proname, ',' ORDER BY 1)
+granted=$(psql_super -c "SELECT string_agg(n.nspname || '.' || p.proname, ',' ORDER BY p.proname)
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
   WHERE EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = '$role'::regrole)")
 echo "$granted"

@@ -116,6 +116,7 @@ AS $fn$
 DECLARE
   v_actor uuid;
   v_actor_identity uuid;
+  v_gate uuid;
   v_id uuid;
 BEGIN
   SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
@@ -137,8 +138,13 @@ BEGIN
     RETURN;
   END IF;
   -- One price change at a time: the first seeded band is the row they queue on, so two overlapping bands cannot both
-  -- pass the check below.
-  PERFORM 1 FROM billing.plans p WHERE p.min_agents = 1 AND p.effective_from = DATE '2026-01-01' FOR NO KEY UPDATE;
+  -- pass the check below. It is locked by its id; without it nothing would queue, so no price is set.
+  SELECT p.id INTO v_gate FROM billing.plans p WHERE p.min_agents = 1 AND p.effective_from = DATE '2026-01-01';
+  PERFORM 1 FROM billing.plans p WHERE p.id = v_gate FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'BILLING_PRICE_GATE_MISSING: the first seeded price is not there to lock'
+      USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
   -- No two bands from the same start date share an agent count.
   IF EXISTS (SELECT 1 FROM billing.plans p WHERE p.effective_from = p_effective_from
                 AND p.min_agents <= p_max_agents AND p.max_agents >= p_min_agents) THEN

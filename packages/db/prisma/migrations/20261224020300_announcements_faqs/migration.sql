@@ -67,3 +67,9 @@ CREATE TABLE support.faqs (
                                       AND answer !~ '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   CONSTRAINT faqs_position_valid CHECK (position >= 0 AND position <= 10000)
 );
+
+ALTER TABLE support.announcement_targets ENABLE ROW LEVEL SECURITY;
+CREATE POLICY announcement_targets_app_own_tenant ON support.announcement_targets TO alphakolect_app
+  USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
+REVOKE ALL ON support.announcements, support.announcement_targets, support.faqs FROM PUBLIC, alphakolect_app,
+  alphakolect_worker, alphakolect_readonly, alphakolect_core_jobs, alphakolect_platform;

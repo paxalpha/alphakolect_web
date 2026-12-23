@@ -83,6 +83,10 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   // P12: support tickets, before the events their changes write
   'support.tickets': 25,
   'support.messages': 25,
+  // P12: announcements and FAQs: after the schedule row the fan-out task holds, before the notices it writes
+  'support.announcements': 26,
+  'support.announcement_targets': 26,
+  'support.faqs': 26,
   // P12 Batch 1 (§12.1.2): relay state precedes outbox waits.
   'jobs.relay_state': 26,
   'jobs.schedules': 26,

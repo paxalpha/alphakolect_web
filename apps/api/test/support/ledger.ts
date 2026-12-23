@@ -67,7 +67,9 @@ const KEYED = new Set([
 
 /** The headers an endpoint requires before any check can answer it: a fresh Idempotency-Key on a posting command. */
 export function requiredHeaders(id: string): Record<string, string> {
-  return KEYED.has(id) ? { 'Idempotency-Key': `matrix-${randomBytes(8).toString('hex')}` } : {};
+  return KEYED.has(id) || ['openSupportTicket', 'replySupportTicket'].includes(id)
+    ? { 'Idempotency-Key': `matrix-${randomBytes(8).toString('hex')}` }
+    : {};
 }
 
 /** The business's ledger rows, for the snapshots that prove a refused call changed nothing. */

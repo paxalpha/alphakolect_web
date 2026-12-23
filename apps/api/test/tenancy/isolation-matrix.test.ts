@@ -42,7 +42,7 @@ async function setUp(name: string) {
     category: 'other',
     subject: 'Matrix ticket',
     message: 'A question',
-  });
+  }).set('Idempotency-Key', `matrix-${randomBytes(8).toString('hex')}`);
   expect(ticket.status).toBe(201);
   return {
     ...b,

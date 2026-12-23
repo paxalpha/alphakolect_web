@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../support/app.js';
 import { expectError, tenancyFixtures } from '../support/tenancy.js';
@@ -5,7 +6,10 @@ import { expectError, tenancyFixtures } from '../support/tenancy.js';
 // Support tickets over HTTP (P12 §4.6): the journey between a business and the platform team, and who is refused.
 
 const { app, auth } = await createTestApp();
-const { business, member, platformAdmin, call } = tenancyFixtures(app, auth);
+const { business, member, platformAdmin, call: request_ } = tenancyFixtures(app, auth);
+/** A request with a fresh idempotency key, as the web app sends one; `.set` again to repeat a key. */
+const call = (...args: Parameters<typeof request_>) =>
+  request_(...args).set('Idempotency-Key', `test-${randomBytes(8).toString('hex')}`);
 
 const MERCHANT = '/v1/merchant/support/tickets';
 const PLATFORM = '/v1/platform/support/tickets';
@@ -78,6 +82,31 @@ describe('a ticket', () => {
       await call(admin.token, 'post', `${PLATFORM}/${id}/status`, { status: 'closed' }),
       409,
       'SUPPORT_STATE_NOT_ALLOWED',
+    );
+  });
+
+  it('a repeated request with its key makes one ticket and one reply', async () => {
+    const a = await business('Support A');
+    const open = () =>
+      call(a.owner.token, 'post', MERCHANT, question).set('Idempotency-Key', 'same-open-key');
+    const [first, again] = [await open(), await open()];
+    expect([first.status, again.status]).toEqual([201, 201]);
+    expect(again.body.id).toBe(first.body.id);
+    const reply = () =>
+      call(a.owner.token, 'post', `${MERCHANT}/${first.body.id}/messages`, { message: 'Once' }).set(
+        'Idempotency-Key',
+        'same-reply-key',
+      );
+    expect([(await reply()).status, (await reply()).status]).toEqual([204, 204]);
+    expect((await call(a.owner.token, 'get', `${MERCHANT}/${first.body.id}`)).body.messages).toHaveLength(2);
+    expect((await call(a.owner.token, 'get', MERCHANT)).body.items).toHaveLength(1);
+    expectError(
+      await call(a.owner.token, 'post', MERCHANT, { ...question, subject: 'Other' }).set(
+        'Idempotency-Key',
+        'same-open-key',
+      ),
+      409,
+      'IDEMPOTENCY_KEY_REUSED',
     );
   });
 });

@@ -69,7 +69,9 @@ const count = async (sql: string, params: unknown[]) => Number((await one(sql, p
 const SUPPORT_TICKET = { category: 'other', subject: 'Coverage ticket', message: 'A question' };
 async function supportTicket() {
   const b = await fx.business();
-  const res = await fx.call(b.owner.token, 'post', '/v1/merchant/support/tickets', SUPPORT_TICKET);
+  const res = await fx
+    .call(b.owner.token, 'post', '/v1/merchant/support/tickets', SUPPORT_TICKET)
+    .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   return { b, id: res.body.id as string };
 }
@@ -730,7 +732,9 @@ const CASES: Case[] = [
     run: async (rid) => {
       const b = await fx.business();
       const res = await marked(
-        fx.call(b.owner.token, 'post', '/v1/merchant/support/tickets', SUPPORT_TICKET),
+        fx
+          .call(b.owner.token, 'post', '/v1/merchant/support/tickets', SUPPORT_TICKET)
+          .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`),
         rid,
       );
       return {
@@ -749,7 +753,12 @@ const CASES: Case[] = [
     run: async (rid) => {
       const { b, id } = await supportTicket();
       const path = `/v1/merchant/support/tickets/${id}/messages`;
-      const res = await marked(fx.call(b.owner.token, 'post', path, { message: 'More' }), rid);
+      const res = await marked(
+        fx
+          .call(b.owner.token, 'post', path, { message: 'More' })
+          .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`),
+        rid,
+      );
       return {
         res,
         expected: { ...ownerActor(b), target_type: 'support_ticket', target_id: id },
@@ -765,9 +774,11 @@ const CASES: Case[] = [
       const admin = await fx.platformAdmin();
       const res = await marked(
         what === 'message_added'
-          ? fx.call(admin.token, 'post', `/v1/platform/support/tickets/${id}/messages`, {
-              message: 'Looking',
-            })
+          ? fx
+              .call(admin.token, 'post', `/v1/platform/support/tickets/${id}/messages`, {
+                message: 'Looking',
+              })
+              .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`)
           : fx.call(admin.token, 'post', `/v1/platform/support/tickets/${id}/status`, { status: 'resolved' }),
         rid,
       );

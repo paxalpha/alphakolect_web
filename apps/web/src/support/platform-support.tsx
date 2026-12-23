@@ -119,10 +119,10 @@ export function PlatformTicket({ ticketId }: { ticketId: string }) {
           {error ? <Failure error={error} /> : null}
           {ticket.data.state === 'closed' ? null : (
             <Reply
-              send={async (message) => {
+              send={async (message, key) => {
                 await unwrap(
                   api().POST('/v1/platform/support/tickets/{ticketId}/messages', {
-                    params: { path: { ticketId } },
+                    params: { path: { ticketId }, header: { 'idempotency-key': key } },
                     body: { message },
                   }),
                 );

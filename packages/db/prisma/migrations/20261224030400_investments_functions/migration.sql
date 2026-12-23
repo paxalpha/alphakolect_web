@@ -109,3 +109,91 @@ END
 $function$;
 REVOKE ALL ON FUNCTION investments.create_product(uuid, text, integer, integer, bigint, bigint, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION investments.create_product(uuid, text, integer, integer, bigint, bigint, text, text, text) TO alphakolect_app;
+
+-- A product's terms or status. An application already made keeps the terms it was made under. Outcomes: 'ok',
+-- 'forbidden', 'not_found', 'invalid', 'name_taken'.
+CREATE FUNCTION investments.update_product(p_session_id uuid, p_product_id uuid, p_change jsonb, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, name text, rate_bp integer, term_days integer, min_principal_minor bigint, max_principal_minor bigint, status text, created_at timestamp with time zone, updated_at timestamp with time zone, archived_at timestamp with time zone)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_actor_branch uuid;
+  v_product investments.products%ROWTYPE;
+  v_next investments.products%ROWTYPE;
+  v_fields text[];
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
+    INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT * FROM investments.product_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_product FROM investments.products p WHERE p.id = p_product_id AND p.merchant_id = v_merchant;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  PERFORM 1 FROM investments.products p WHERE p.id = v_product.id FOR NO KEY UPDATE;
+  IF tenancy.assert_authority(p_session_id, 'merchant.investments.manage') <> 'ok' THEN
+    RETURN QUERY SELECT * FROM investments.product_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_product FROM investments.products p WHERE p.id = v_product.id;
+  IF v_product.id IS NULL THEN
+    RETURN QUERY SELECT * FROM investments.product_result('not_found', NULL);
+    RETURN;
+  END IF;
+  IF p_change IS NULL OR jsonb_typeof(p_change) <> 'object'
+     OR (SELECT count(*) FROM jsonb_object_keys(p_change)) = 0
+     OR EXISTS (SELECT 1 FROM jsonb_each(p_change) e WHERE e.key NOT IN
+          ('name', 'status', 'rateBp', 'termDays', 'minPrincipalMinor', 'maxPrincipalMinor') OR jsonb_typeof(e.value) = 'null') THEN
+    RETURN QUERY SELECT * FROM investments.product_result('invalid', NULL);
+    RETURN;
+  END IF;
+  v_next := v_product;
+  BEGIN
+    v_next.name := coalesce(btrim(p_change ->> 'name'), v_product.name);
+    v_next.status := coalesce(p_change ->> 'status', v_product.status);
+    v_next.rate_bp := coalesce((p_change ->> 'rateBp')::integer, v_product.rate_bp);
+    v_next.term_days := coalesce((p_change ->> 'termDays')::integer, v_product.term_days);
+    v_next.min_principal_minor := coalesce((p_change ->> 'minPrincipalMinor')::bigint, v_product.min_principal_minor);
+    v_next.max_principal_minor := coalesce((p_change ->> 'maxPrincipalMinor')::bigint, v_product.max_principal_minor);
+  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+    RETURN QUERY SELECT * FROM investments.product_result('invalid', NULL);
+    RETURN;
+  END;
+  IF char_length(v_next.name) NOT BETWEEN 1 AND 80 OR v_next.status NOT IN ('active', 'archived')
+     OR v_next.rate_bp NOT BETWEEN 0 AND 100000 OR v_next.term_days NOT BETWEEN 1 AND 3660
+     OR v_next.min_principal_minor < 1 OR v_next.min_principal_minor > v_next.max_principal_minor
+     OR v_next.max_principal_minor > 10000000000000 THEN
+    RETURN QUERY SELECT * FROM investments.product_result('invalid', NULL);
+    RETURN;
+  END IF;
+  SELECT coalesce(array_agg(k ORDER BY k), '{}') INTO v_fields FROM jsonb_object_keys(p_change) k;
+  BEGIN
+    UPDATE investments.products p
+       SET name = v_next.name, status = v_next.status, rate_bp = v_next.rate_bp, term_days = v_next.term_days,
+           min_principal_minor = v_next.min_principal_minor, max_principal_minor = v_next.max_principal_minor,
+           archived_at = CASE WHEN v_next.status = 'archived' THEN coalesce(p.archived_at, now()) END,
+           updated_at = now()
+     WHERE p.id = v_product.id;
+  EXCEPTION WHEN unique_violation THEN
+    RETURN QUERY SELECT * FROM investments.product_result('name_taken', NULL);
+    RETURN;
+  END;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'investments.product_updated', 'investment_product', v_product.id::text,
+          'success', p_ip, left(p_user_agent, 512), p_request_id, jsonb_build_object('fields', to_jsonb(v_fields), 'status', v_next.status));
+  RETURN QUERY SELECT * FROM investments.product_result('ok', v_product.id);
+END
+$function$;
+REVOKE ALL ON FUNCTION investments.update_product(uuid, uuid, jsonb, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION investments.update_product(uuid, uuid, jsonb, text, text, text) TO alphakolect_app;

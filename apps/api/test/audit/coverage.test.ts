@@ -66,6 +66,15 @@ const webPost = (jar: Jar, path: string) =>
 
 const one = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
 const count = async (sql: string, params: unknown[]) => Number((await one(sql, params))?.n ?? 0);
+const SUPPORT_TICKET = { category: 'other', subject: 'Coverage ticket', message: 'A question' };
+async function supportTicket() {
+  const b = await fx.business();
+  const res = await fx.call(b.owner.token, 'post', '/v1/merchant/support/tickets', SUPPORT_TICKET);
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return { b, id: res.body.id as string };
+}
+const messagesOf = (ticketId: string) =>
+  count(`SELECT count(*)::int AS n FROM support.messages WHERE ticket_id = $1`, [ticketId]);
 const sessionsOf = (identityId: string) =>
   count(`SELECT count(*)::int AS n FROM identity.sessions WHERE identity_id = $1`, [identityId]);
 const passwordOf = async (identityId: string) =>
@@ -715,6 +724,70 @@ const CASES: Case[] = [
       };
     },
   },
+  {
+    pair: 'support.ticket_opened/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const res = await marked(
+        fx.call(b.owner.token, 'post', '/v1/merchant/support/tickets', SUPPORT_TICKET),
+        rid,
+      );
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'support_ticket', target_id: res.body.id },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM support.tickets WHERE merchant_id = $1`, [
+            b.merchantId,
+          ])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'support.message_added/success',
+    status: 204,
+    run: async (rid) => {
+      const { b, id } = await supportTicket();
+      const path = `/v1/merchant/support/tickets/${id}/messages`;
+      const res = await marked(fx.call(b.owner.token, 'post', path, { message: 'More' }), rid);
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'support_ticket', target_id: id },
+        changed: async () => (await messagesOf(id)) === 2,
+      };
+    },
+  },
+  ...(['message_added', 'ticket_status_changed'] as const).map((what): Case => ({
+    pair: `platform.support_${what}/success`,
+    status: 204,
+    run: async (rid) => {
+      const { b, id } = await supportTicket();
+      const admin = await fx.platformAdmin();
+      const res = await marked(
+        what === 'message_added'
+          ? fx.call(admin.token, 'post', `/v1/platform/support/tickets/${id}/messages`, {
+              message: 'Looking',
+            })
+          : fx.call(admin.token, 'post', `/v1/platform/support/tickets/${id}/status`, { status: 'resolved' }),
+        rid,
+      );
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'support_ticket',
+          target_id: id,
+        },
+        changed: async () =>
+          what === 'message_added'
+            ? (await messagesOf(id)) === 2
+            : (await one(`SELECT state FROM support.tickets WHERE id = $1`, [id])).state === 'resolved',
+      };
+    },
+  })),
   ...(['branch', 'role'] as const).flatMap((item): Case[] => {
     const table = item === 'branch' ? 'branches' : 'roles';
     const idOf = (b: Awaited<ReturnType<typeof fx.business>>) => (item === 'branch' ? b.branchId : b.roleId);

@@ -33,3 +33,30 @@ INSERT INTO jobs.event_types (name, schema_version, scope, owner_module, payload
   ('support.request.replied', 1, 'platform', 'support', '{"ticketId": {"type": "uuid", "required": true}}'),
   ('support.message.added', 1, 'tenant', 'support', '{"ticketId": {"type": "uuid", "required": true}}'),
   ('support.ticket.status_changed', 1, 'tenant', 'support', '{"ticketId": {"type": "uuid", "required": true}}');
+
+-- ── tickets ──
+CREATE TABLE support.tickets (
+  id                  uuid NOT NULL DEFAULT util.uuid_v7(),
+  merchant_id         uuid NOT NULL,
+  opened_by           uuid NOT NULL,
+  category            text NOT NULL,
+  subject             text NOT NULL,
+  state               text NOT NULL DEFAULT 'open',
+  -- the dense sequence of this ticket's events, in the business's namespace and in the platform's
+  tenant_sequence     integer NOT NULL DEFAULT 0,
+  platform_sequence   integer NOT NULL DEFAULT 0,
+  created_at          timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at          timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  resolved_at         timestamptz(6),
+  CONSTRAINT tickets_pkey PRIMARY KEY (id),
+  CONSTRAINT tickets_merchant_id_id_key UNIQUE (merchant_id, id),
+  CONSTRAINT tickets_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT tickets_opened_by_fkey FOREIGN KEY (opened_by) REFERENCES identity.identities (id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT tickets_category_valid CHECK (category IN ('billing', 'wallet', 'account', 'kyc', 'other')),
+  CONSTRAINT tickets_subject_valid CHECK (length(btrim(subject)) BETWEEN 1 AND 150 AND subject !~ '[\x00-\x1f\x7f]'),
+  CONSTRAINT tickets_state_valid CHECK (state IN ('open', 'in_progress', 'waiting_on_business', 'resolved', 'closed'))
+);
+CREATE INDEX tickets_merchant_updated_idx ON support.tickets (merchant_id, updated_at, id);
+CREATE INDEX tickets_updated_idx ON support.tickets (updated_at, id);

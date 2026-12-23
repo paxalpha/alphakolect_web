@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Rehearses, on a THROWAWAY machine (CI) only, the upgrade of a database made before a role existed: a cluster built by
+# the release before that role, filled with synthetic data, then upgraded with exactly the commands of
+# packages/db/README.md ("A cluster made before a role existed"). It starts and leaves a database on this machine.
+#
+#   infrastructure/server/rehearse-role-upgrade.sh <role> <migration> "<the role's functions, comma separated>"
+set -euo pipefail
+
+role=$1
+migration=$2
+expected=$3
+new=$(pwd)
+work=$(mktemp -d)
+export DATABASE_ENV="$work/database.env"
+echo "DATABASE_ENV=$DATABASE_ENV"
+compose=(docker compose --env-file "$DATABASE_ENV" -f infrastructure/server/compose.yaml)
+
+say() { printf '\n== %s\n' "$*"; }
+psql_super() { "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect -At "$@"; }
+
+say "the release before $role"
+before=$(git log --format=%H -S "$role" -- packages/db/sql/bootstrap/roles.sql | tail -1)~1
+git worktree add --detach "$work/before" "$before" > /dev/null
+(
+  cd "$work/before"
+  pnpm install --frozen-lockfile > /dev/null
+  node infrastructure/server/make-secrets.mjs database --out "$DATABASE_ENV"
+  "${compose[@]}" up -d --wait
+)
+set -a
+# shellcheck disable=SC1090
+. "$DATABASE_ENV"
+set +a
+export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
+(cd "$work/before" && pnpm --filter @alphakolect/db migrate:deploy)
+test "$(psql_super -c "SELECT count(*) FROM pg_roles WHERE rolname = '$role'")" = 0
+
+say "synthetic data"
+psql_super <<'SQL'
+SELECT identity.signup_merchant_owner('rehearsal@example.test',
+  '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$x', 'Rehearsal Ltd');
+INSERT INTO jobs.event_types (name, schema_version, scope, owner_module, payload_spec)
+  VALUES ('harness.rehearsal', 1, 'tenant', 'harness', '{}');
+SELECT jobs.enqueue_event('harness.rehearsal', 1, (SELECT id FROM tenancy.merchants), 'r:1', 1, 'r-1', '2026-12-23', '{}');
+SQL
+snapshot() {
+  psql_super <<'SQL'
+SELECT 'identities', count(*), md5(string_agg(i::text, ',' ORDER BY i.id)) FROM identity.identities i;
+SELECT 'merchants', count(*), md5(string_agg(m::text, ',' ORDER BY m.id)) FROM tenancy.merchants m;
+SELECT 'memberships', count(*), md5(string_agg(m::text, ',' ORDER BY m.id)) FROM tenancy.merchant_memberships m;
+SELECT 'events', count(*), md5(string_agg(e::text, ',' ORDER BY e.id)) FROM jobs.outbox_events e;
+SELECT 'keys', count(*), md5(string_agg(k::text, ',' ORDER BY k.event_id)) FROM jobs.dedupe_keys k;
+SELECT 'relay', state, epoch FROM jobs.relay_state;
+SQL
+}
+snapshot > "$work/before.txt"
+cat "$work/before.txt"
+
+say "the upgrade without the role is refused"
+cd "$new"
+for name in $(grep -o 'DB_[A-Z_]*_PASSWORD' infrastructure/server/compose.yaml | sort -u); do
+  grep -q "^$name=" "$DATABASE_ENV" || echo "$name=$(openssl rand -hex 24)" >> "$DATABASE_ENV"
+done
+set -a
+# shellcheck disable=SC1090
+. "$DATABASE_ENV"
+set +a
+if pnpm --filter @alphakolect/db migrate:deploy > "$work/refused.txt" 2>&1; then
+  cat "$work/refused.txt"
+  echo "FAILED: the migration applied without the role" >&2
+  exit 1
+fi
+cat "$work/refused.txt"
+grep -q "the role $role does not exist" "$work/refused.txt"
+
+say "the documented commands"
+export FAILED_MIGRATION=$migration
+sed -n '/^```bash upgrade-role$/,/^```$/p' packages/db/README.md | sed '1d;$d' > "$work/commands.sh"
+cat "$work/commands.sh"
+test -s "$work/commands.sh"
+bash -euo pipefail "$work/commands.sh"
+
+say "the data is unchanged"
+snapshot > "$work/after.txt"
+diff "$work/before.txt" "$work/after.txt"
+
+say "$role can call its functions and nothing else"
+granted=$(psql_super -c "SELECT string_agg(n.nspname || '.' || p.proname, ',' ORDER BY 1)
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = '$role'::regrole)")
+echo "$granted"
+test "$granted" = "$expected"
+test "$(psql_super -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r', 'v', 'm', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+    AND has_table_privilege('$role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')")" = 0

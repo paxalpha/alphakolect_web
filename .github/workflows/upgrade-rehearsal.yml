@@ -1,0 +1,39 @@
+# Upgrading a database made before a role existed, with the commands the README documents. Throwaway database,
+# synthetic data.
+name: Upgrade rehearsal
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scheduler-role:
+    name: A database made before the scheduler's role
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the release before the role is built from history
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Upgrade it with the documented commands
+        run: |
+          script="$RUNNER_TEMP/rehearse.sh"
+          infrastructure/server/rehearse-role-upgrade.sh alphakolect_core_jobs 20261223020200_jobs_scheduler \
+            jobs.claim_schedule,jobs.record_schedule_run,jobs.run_scheduled_task | tee "$script.log"
+          export DATABASE_ENV=$(sed -n 's/^DATABASE_ENV=//p' "$script.log")
+          set -a; . "$DATABASE_ENV"; set +a
+          infrastructure/server/rehearse-scheduler-login.sh

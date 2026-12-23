@@ -4,12 +4,13 @@ Database infrastructure only (RESTRUCTURING_MAP §1): the Prisma schema, migrati
 
 ## Roles (TARGET_ARCHITECTURE §19)
 
-| Role                   | Used by                                | Can                                                                                                                                                                      |
-| ---------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `alphakolect_migrator` | `prisma migrate deploy` (release step) | Owns every schema, table and function. Not a superuser.                                                                                                                  |
-| `alphakolect_app`      | API                                    | Data access only, per-table grants. Always subject to row-level security (`NOBYPASSRLS`, owns nothing). Journal entries, journal lines and audit events are INSERT-only. |
-| `alphakolect_worker`   | Background worker                      | Only the worker's functions (P9-R1): what a provider confirmed is recorded through them, and the API cannot call them. No table privileges.                              |
-| `alphakolect_readonly` | Reporting/support                      | SELECT only, across tenants.                                                                                                                                             |
+| Role                    | Used by                                | Can                                                                                                                                                                      |
+| ----------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `alphakolect_migrator`  | `prisma migrate deploy` (release step) | Owns every schema, table and function. Not a superuser.                                                                                                                  |
+| `alphakolect_app`       | API                                    | Data access only, per-table grants. Always subject to row-level security (`NOBYPASSRLS`, owns nothing). Journal entries, journal lines and audit events are INSERT-only. |
+| `alphakolect_worker`    | Background worker                      | Only the worker's functions (P9-R1): what a provider confirmed is recorded through them, and the API cannot call them. No table privileges.                              |
+| `alphakolect_core_jobs` | Scheduler (P12)                        | Claim a due task, run it, record the run: three functions. No table privileges, nothing of the API's.                                                                    |
+| `alphakolect_readonly`  | Reporting/support                      | SELECT only, across tenants.                                                                                                                                             |
 
 Roles are cluster-level, so they are created by `sql/bootstrap/roles.sql` (then `database.sql` per database), run by a superuser **before** migrations. Local compose does this automatically on first start. Anywhere else:
 
@@ -21,12 +22,21 @@ psql -v ON_ERROR_STOP=1 -d <database> \
 
 Re-running is safe and rotates the passwords.
 
-**A cluster made before `alphakolect_core_jobs` existed** needs the bootstrap run again, with its new password, **before** migration `20261223020200_jobs_scheduler`. Without it that migration stops at its first statement with `the role alphakolect_core_jobs does not exist: run the role bootstrap (packages/db/sql/bootstrap) with its password, then migrate`, and Prisma records it as failed: run the bootstrap, then `prisma migrate resolve --rolled-back 20261223020200_jobs_scheduler`, then deploy again. With the server's compose file, add `DB_CORE_JOBS_PASSWORD` to the database environment file, `up -d` so the container has it, and run the bootstrap inside it:
+### A cluster made before a role existed
 
-```bash
-docker compose --env-file <database.env> -f infrastructure/server/compose.yaml up -d --wait
-docker compose --env-file <database.env> -f infrastructure/server/compose.yaml exec -T postgres bash /docker-entrypoint-initdb.d/10-alphakolect-bootstrap.sh
+A later migration may need a new role (`20261223020200_jobs_scheduler` needs `alphakolect_core_jobs`). Run the role bootstrap again, **before** that migration. Without it the migration stops at its first statement (`the role … does not exist: run the role bootstrap …`), with nothing created, and Prisma records it as failed.
+
+1. Add to the database environment file every `DB_…_PASSWORD` that `infrastructure/server/compose.yaml` asks for and the file does not have (16 characters or more).
+2. From the repository root, with `DATABASE_ENV` naming that file, `DATABASE_MIGRATOR_URL` set, and `FAILED_MIGRATION` naming the migration that stopped (leave the third command out if none has been tried):
+
+```bash upgrade-role
+docker compose --env-file "$DATABASE_ENV" -f infrastructure/server/compose.yaml up -d --wait
+docker compose --env-file "$DATABASE_ENV" -f infrastructure/server/compose.yaml exec -T postgres bash /docker-entrypoint-initdb.d/10-alphakolect-bootstrap.sh
+pnpm --filter @alphakolect/db exec prisma migrate resolve --rolled-back "$FAILED_MIGRATION"
+pnpm --filter @alphakolect/db migrate:deploy
 ```
+
+The bootstrap also sets the other roles' passwords to the ones in the file. These commands are rehearsed, as written here, by `infrastructure/server/rehearse-role-upgrade.sh` in CI.
 
 ## Tenant context
 

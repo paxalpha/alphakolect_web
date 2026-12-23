@@ -10,6 +10,8 @@ export type Rule = Readonly<{
   permission: Permission;
   title: (payload: Record<string, unknown>) => string;
   body: (payload: Record<string, unknown>) => string;
+  /** The branch the event is about, when it is about one: members limited to another branch are not told. */
+  branchId?: (payload: Record<string, unknown>) => string | undefined;
 }>;
 
 /** Keyed `<event name>.v<version>`. */

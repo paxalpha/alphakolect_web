@@ -594,3 +594,183 @@ describe('late and concurrent issuing', () => {
     expect(await invoicesOf(b.merchantId)).toHaveLength(1);
   });
 });
+
+// ── P10 slice 2: a payment made outside the app, claimed by one person and decided by another ──
+
+/** A business with one issued invoice of 500000 kobo. */
+async function invoiced() {
+  const admin = await platformMember('super_admin');
+  const b = await business(100);
+  expect(await start(admin, b.merchantId)).toBe('ok');
+  await issue(admin);
+  const invoiceId = (await one(`SELECT id FROM billing.invoices WHERE merchant_id = $1`, [b.merchantId]))
+    .id as string;
+  return { ...b, admin, invoiceId };
+}
+const reference = () => `BANK-${randomBytes(6).toString('hex').toUpperCase()}`;
+const submit = async (
+  session: string,
+  invoiceId: string,
+  { amount = 500000, ref = reference(), key = hash() } = {},
+) =>
+  (await call(`SELECT outcome, id FROM billing.submit_payment($1, $2, $3, 'bank_transfer', $4, $5)`, [
+    session,
+    invoiceId,
+    amount,
+    ref,
+    key,
+  ])) as { outcome: string; id: string | null };
+const record = async (admin: string, invoiceId: string) =>
+  (await call(`SELECT outcome, id FROM billing.record_payment($1, $2, 500000, 'cash', $3, $4)`, [
+    admin,
+    invoiceId,
+    reference(),
+    hash(),
+  ])) as { outcome: string; id: string | null };
+const decide = async (admin: string, paymentId: string, decision: string, why: string | null = null) =>
+  (
+    await call(`SELECT outcome FROM billing.decide_payment($1, $2, $3, $4)`, [
+      admin,
+      paymentId,
+      decision,
+      why,
+    ])
+  ).outcome as string;
+const invoiceStatus = async (invoiceId: string) =>
+  (await one(`SELECT status FROM billing.invoices WHERE id = $1`, [invoiceId])).status as string;
+const paymentsOf = async (invoiceId: string) =>
+  (await owner.query(`SELECT status, reference FROM billing.payments WHERE invoice_id = $1`, [invoiceId]))
+    .rows;
+const journals = async (merchantId: string) =>
+  (await one(`SELECT count(*)::int AS n FROM ledger.journal_entries WHERE merchant_id = $1`, [merchantId]))
+    .n as number;
+
+describe('a submitted payment is only a claim', () => {
+  it('changes neither the invoice, the subscription nor what is owed', async () => {
+    const b = await invoiced();
+    const before = await subscriptionOf(b.merchantId);
+    expect((await submit(b.session, b.invoiceId)).outcome).toBe('ok');
+    expect(await invoiceStatus(b.invoiceId)).toBe('issued');
+    expect(await subscriptionOf(b.merchantId)).toEqual(before);
+    const sub = await call(`SELECT owed_minor::text AS owed FROM billing.merchant_subscription($1)`, [
+      b.session,
+    ]);
+    expect(sub.owed).toBe('500000');
+  });
+
+  it('a retry with the same key gets the same payment; the key with another request is refused', async () => {
+    const b = await invoiced();
+    const sent = { ref: reference(), key: hash() };
+    const first = await submit(b.session, b.invoiceId, sent);
+    expect(await submit(b.session, b.invoiceId, sent)).toEqual({ outcome: 'replayed', id: first.id });
+    expect((await submit(b.session, b.invoiceId, { ...sent, ref: reference() })).outcome).toBe('key_reused');
+    expect(await paymentsOf(b.invoiceId)).toHaveLength(1);
+  });
+
+  it('must match the invoice amount, carry a reference, and wait alone', async () => {
+    const b = await invoiced();
+    expect((await submit(b.session, b.invoiceId, { amount: 499999 })).outcome).toBe('amount_mismatch');
+    expect((await submit(b.session, b.invoiceId, { ref: '  ' })).outcome).toBe('invalid');
+    expect((await submit(b.session, b.invoiceId)).outcome).toBe('ok');
+    expect((await submit(b.session, b.invoiceId)).outcome).toBe('pending_exists');
+  });
+
+  it('a bank reference cannot pay two invoices, however it is typed', async () => {
+    const [a, b] = [await invoiced(), await invoiced()];
+    const ref = reference();
+    expect((await submit(a.session, a.invoiceId, { ref })).outcome).toBe('ok');
+    expect((await submit(b.session, b.invoiceId, { ref: ` ${ref.toLowerCase()} ` })).outcome).toBe(
+      'reference_used',
+    );
+  });
+
+  it('refuses another business, a member without the permission and an agent', async () => {
+    const [mine, theirs] = [await invoiced(), await invoiced()];
+    expect((await submit(theirs.session, mine.invoiceId)).outcome).toBe('not_found');
+    const denied = await member(mine, 'staff');
+    const agent = await member(mine, 'agent');
+    expect((await submit(denied.session, mine.invoiceId)).outcome).toBe('forbidden');
+    expect((await submit(agent.session, mine.invoiceId)).outcome).toBe('forbidden');
+    const allowed = await member(mine, 'staff', ['merchant.subscription.pay']);
+    expect((await submit(allowed.session, mine.invoiceId)).outcome).toBe('ok');
+    expect(await paymentsOf(mine.invoiceId)).toHaveLength(1);
+  });
+});
+
+describe('a different person decides', () => {
+  it('a confirmation pays the invoice once and posts no journal entry', async () => {
+    const b = await invoiced();
+    const other = await platformMember('super_admin');
+    const { id } = await submit(b.session, b.invoiceId);
+    const before = await journals(b.merchantId);
+    expect(await decide(b.admin, id!, 'confirmed')).toBe('ok');
+    expect(await decide(b.admin, id!, 'confirmed')).toBe('replayed');
+    expect(await decide(other, id!, 'confirmed')).toBe('already_decided');
+    expect(await decide(other, id!, 'rejected', 'late')).toBe('already_decided');
+    expect(await invoiceStatus(b.invoiceId)).toBe('paid');
+    expect(await journals(b.merchantId)).toBe(before);
+    expect((await submit(b.session, b.invoiceId)).outcome).toBe('already_paid');
+  });
+
+  it('whoever recorded a payment cannot decide it, in the function or in the table', async () => {
+    const b = await invoiced();
+    const { id } = await record(b.admin, b.invoiceId);
+    expect(await decide(b.admin, id!, 'confirmed')).toBe('same_person');
+    expect(await invoiceStatus(b.invoiceId)).toBe('issued');
+    await expectSqlState(
+      owner.query(
+        `UPDATE billing.payments SET status = 'confirmed', decided_at = now(),
+                decided_by_identity_id = submitted_by_identity_id WHERE id = $1`,
+        [id],
+      ),
+      SQLSTATE.checkViolation,
+    );
+    expect(await decide(await platformMember('super_admin'), id!, 'confirmed')).toBe('ok');
+  });
+
+  it('a rejection needs a reason, leaves the invoice owed and allows another claim', async () => {
+    const b = await invoiced();
+    const ref = reference();
+    const { id } = await submit(b.session, b.invoiceId, { ref });
+    expect(await decide(b.admin, id!, 'rejected', ' ')).toBe('invalid');
+    expect(await decide(b.admin, id!, 'rejected', 'Not on the bank statement')).toBe('ok');
+    expect(await invoiceStatus(b.invoiceId)).toBe('issued');
+    expect((await submit(b.session, b.invoiceId, { ref })).outcome).toBe('ok');
+    expect(await paymentsOf(b.invoiceId)).toHaveLength(2);
+  });
+
+  it('two people confirming at once confirm once', async () => {
+    const b = await invoiced();
+    const second = await platformMember('super_admin');
+    const { id } = await submit(b.session, b.invoiceId);
+    const other = await connectAs('app');
+    try {
+      const [mine, theirs] = await Promise.all([
+        decide(b.admin, id!, 'confirmed'),
+        other.query(`SELECT outcome FROM billing.decide_payment($1, $2, 'confirmed', NULL)`, [second, id]),
+      ]);
+      expect([mine, theirs.rows[0].outcome].sort()).toEqual(['already_decided', 'ok']);
+    } finally {
+      await other.end();
+    }
+    expect(await invoiceStatus(b.invoiceId)).toBe('paid');
+  });
+
+  it('needs the verify grant, and a decided payment is history', async () => {
+    const b = await invoiced();
+    const reader = await platformMember('support', ['platform.billing.read']);
+    const { id } = await submit(b.session, b.invoiceId);
+    expect(await decide(reader, id!, 'confirmed')).toBe('forbidden');
+    expect(await decide(b.session, id!, 'confirmed')).toBe('forbidden');
+    expect(await decide(b.admin, id!, 'confirmed')).toBe('ok');
+    for (const change of [
+      `UPDATE billing.payments SET status = 'rejected', rejection_reason = 'x' WHERE id = $1`,
+      `DELETE FROM billing.payments WHERE id = $1`,
+    ])
+      await expectSqlState(owner.query(change, [id]), SQLSTATE.restrictViolation);
+    await expectSqlState(
+      owner.query(`UPDATE billing.invoices SET status = 'issued' WHERE id = $1`, [b.invoiceId]),
+      SQLSTATE.restrictViolation,
+    );
+  });
+});

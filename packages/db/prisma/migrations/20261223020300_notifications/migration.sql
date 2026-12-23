@@ -49,9 +49,11 @@ REVOKE ALL ON notifications.notifications
   FROM PUBLIC, alphakolect_app, alphakolect_worker, alphakolect_readonly, alphakolect_core_jobs, alphakolect_platform;
 
 -- ── J-03: record what a claimed event became ──
--- p_notices: [{"ruleId", "permission", "type", "title", "body"}]. Under the caller's current lease (as complete_event),
+-- p_notices: [{"ruleId", "permission", "type", "title", "body", "branchId"?}]. Under the caller's current lease (as complete_event),
 -- each active member of the event's business who holds the permission gets the notice — for a platform event, each
--- active platform staff member who holds it — once per event, rule and person; then the event is dispatched. All in one
+-- active platform staff member who holds it — once per event, rule and person; then the event is dispatched. A notice
+-- about one branch ("branchId", a branch of that business) follows the branch rule of ADR-15: a member limited to a
+-- branch gets it only for their own branch, and none once that branch is archived; members of all branches get it. All in one
 -- transaction. Returns the number of notices written, or -1 when the claim is stale and nothing changed.
 CREATE FUNCTION jobs.record_event_dispatched(p_event_id uuid, p_lease_token uuid, p_notices jsonb)
  RETURNS integer
@@ -70,6 +72,7 @@ DECLARE
   v_merchant uuid;
   v_scope text;
   v_notice jsonb;
+  v_branch uuid;
   v_written integer := 0;
   v_count integer;
 BEGIN
@@ -95,7 +98,13 @@ BEGIN
         "permission": {"type": "string", "required": true, "max": 100},
         "type": {"type": "string", "required": true, "max": 100},
         "title": {"type": "string", "required": true, "max": 120},
-        "body": {"type": "string", "required": true, "max": 500}}'::jsonb, v_notice);
+        "body": {"type": "string", "required": true, "max": 500},
+        "branchId": {"type": "uuid"}}'::jsonb, v_notice);
+    v_branch := (v_notice ->> 'branchId')::uuid;
+    IF v_branch IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tenancy.branches br
+                                             WHERE br.merchant_id = v_merchant AND br.id = v_branch) THEN
+      RAISE EXCEPTION 'JOBS_DISPATCH_REJECTED: not a branch of the event''s business' USING ERRCODE = 'check_violation';
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM identity.permission_catalog c
                     WHERE c.identifier = v_notice ->> 'permission' AND c.scope = v_scope) THEN
       RAISE EXCEPTION 'JOBS_DISPATCH_REJECTED: no such permission for this event' USING ERRCODE = 'check_violation';
@@ -106,6 +115,10 @@ BEGIN
       FROM (
         SELECT mm.identity_id FROM tenancy.merchant_memberships mm
          WHERE v_merchant IS NOT NULL AND mm.merchant_id = v_merchant AND mm.status = 'active'
+           AND (v_branch IS NULL OR mm.branch_id IS NULL
+                OR (mm.branch_id = v_branch AND EXISTS (
+                      SELECT 1 FROM tenancy.branches br
+                       WHERE br.merchant_id = v_merchant AND br.id = v_branch AND br.status = 'active')))
            AND v_notice ->> 'permission' = ANY (
                  identity.permissions_of('merchant', 'full', mm.kind, mm.id, mm.merchant_id, mm.role_id))
         UNION

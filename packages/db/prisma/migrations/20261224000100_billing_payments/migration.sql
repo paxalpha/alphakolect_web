@@ -64,3 +64,19 @@ $fn$;
 REVOKE ALL ON FUNCTION billing.protect_payment() FROM PUBLIC;
 CREATE TRIGGER payments_protect BEFORE UPDATE OR DELETE ON billing.payments
   FOR EACH ROW EXECUTE FUNCTION billing.protect_payment();
+
+CREATE FUNCTION billing.protect_invoice_status() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW.status IS DISTINCT FROM OLD.status
+     AND (OLD.status <> 'issued'
+          OR (NEW.status = 'paid' AND NOT EXISTS (
+                SELECT 1 FROM billing.payments p WHERE p.invoice_id = NEW.id AND p.status = 'confirmed'))) THEN
+    RAISE EXCEPTION 'billing: an invoice is paid by a confirmed payment, once' USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION billing.protect_invoice_status() FROM PUBLIC;
+CREATE TRIGGER invoices_status_protect BEFORE UPDATE ON billing.invoices
+  FOR EACH ROW EXECUTE FUNCTION billing.protect_invoice_status();

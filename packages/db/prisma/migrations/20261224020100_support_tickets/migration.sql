@@ -146,3 +146,75 @@ BEGIN
   RETURN QUERY SELECT 'ok', v_ticket;
 END
 $function$;
+
+-- ── S-02: the business replies ──
+-- A reply reopens a ticket that waits on the business, or one resolved within 14 days. 'closed' (also resolved longer
+-- ago): open a new ticket. 60 messages a day per business. Outcomes: 'ok', 'forbidden', 'not_found', 'closed',
+-- 'daily_limit'.
+CREATE FUNCTION support.add_message(p_session_id uuid, p_ticket_id uuid, p_body text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, message_id uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_state text;
+  v_resolved timestamptz;
+  v_sequence integer;
+  v_message uuid;
+  v_reopened boolean;
+  v_today date := (now() AT TIME ZONE 'Africa/Lagos')::date;
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id INTO v_merchant, v_actor, v_actor_identity, v_actor_role
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR NO KEY UPDATE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  IF tenancy.assert_authority(p_session_id, 'merchant.support.create') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  SELECT t.state, t.resolved_at, t.platform_sequence INTO v_state, v_resolved, v_sequence
+    FROM support.tickets t WHERE t.id = p_ticket_id AND t.merchant_id = v_merchant FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT 'not_found', NULL::uuid;
+    RETURN;
+  END IF;
+  IF v_state = 'closed' OR (v_state = 'resolved' AND v_resolved < now() - interval '14 days') THEN
+    RETURN QUERY SELECT 'closed', NULL::uuid;
+    RETURN;
+  END IF;
+  IF (SELECT count(*) FROM support.messages g
+       WHERE g.merchant_id = v_merchant AND NOT g.from_platform
+         AND (g.created_at AT TIME ZONE 'Africa/Lagos')::date = v_today) >= 60 THEN
+    RETURN QUERY SELECT 'daily_limit', NULL::uuid;
+    RETURN;
+  END IF;
+
+  v_reopened := v_state IN ('waiting_on_business', 'resolved');
+  INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body)
+  VALUES (v_merchant, p_ticket_id, v_actor_identity, false, p_body) RETURNING id INTO v_message;
+  UPDATE support.tickets
+     SET state = CASE WHEN v_reopened THEN 'open' ELSE v_state END,
+         resolved_at = CASE WHEN v_reopened THEN NULL ELSE v_resolved END,
+         platform_sequence = v_sequence + 1, updated_at = now()
+   WHERE id = p_ticket_id;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'support.message_added', 'support_ticket',
+          p_ticket_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('reopened', v_reopened));
+  PERFORM jobs.enqueue_event('support.request.replied', 1, NULL, 'ticket:' || p_ticket_id, v_sequence + 1,
+                             'message:' || v_message, v_today, jsonb_build_object('ticketId', p_ticket_id));
+  RETURN QUERY SELECT 'ok', v_message;
+END
+$function$;

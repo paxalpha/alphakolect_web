@@ -471,3 +471,24 @@ END
 $function$;
 REVOKE ALL ON FUNCTION investments.cancel_application(uuid, uuid, text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION investments.cancel_application(uuid, uuid, text, text, text, text) TO alphakolect_app;
+
+-- The business's investment products, oldest first; or one of them; filtered by status.
+CREATE FUNCTION investments.list_products(p_session_id uuid, p_product_id uuid DEFAULT NULL::uuid, p_status text DEFAULT NULL::text)
+ RETURNS TABLE(id uuid, name text, rate_bp integer, term_days integer, min_principal_minor bigint, max_principal_minor bigint, status text, created_at timestamp with time zone, updated_at timestamp with time zone, archived_at timestamp with time zone)
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT p.id, p.name, p.rate_bp, p.term_days, p.min_principal_minor,
+         p.max_principal_minor, p.status, p.created_at, p.updated_at, p.archived_at
+    FROM identity.session_authority(p_session_id) s
+    JOIN investments.products p ON p.merchant_id = s.merchant_id
+   WHERE s.audience = 'merchant' AND 'merchant.investments.read' = ANY (s.permissions)
+     AND (p_product_id IS NULL OR p.id = p_product_id)
+     AND (p_status IS NULL OR p.status = p_status)
+   ORDER BY p.created_at, p.id
+   LIMIT 500;
+$function$;
+REVOKE ALL ON FUNCTION investments.list_products(uuid, uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION investments.list_products(uuid, uuid, text) TO alphakolect_app;

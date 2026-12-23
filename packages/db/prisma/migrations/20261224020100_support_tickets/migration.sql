@@ -21,7 +21,8 @@ INSERT INTO identity.permission_catalog (identifier, scope, grantable, descripti
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('support.ticket_opened', 'success', 'atomic', 'A', '{"category": {"type": "string", "max": 16}}'),
   ('support.message_added', 'success', 'atomic', 'A', '{"reopened": {"type": "boolean"}}'),
-  ('support.ticket_status_changed', 'success', 'atomic', 'A',
+  ('platform.support_message_added', 'success', 'atomic', 'A', '{}'),
+  ('platform.support_ticket_status_changed', 'success', 'atomic', 'A',
    '{"from": {"type": "string", "max": 24}, "to": {"type": "string", "max": 24}}'),
   ('platform.support_queue_read', 'success', 'sensitive_read', NULL,
    '{"limit": {"type": "integer"}, "continued": {"type": "boolean"}}'),
@@ -262,9 +263,8 @@ BEGIN
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
      ip, user_agent, request_id, summary)
-  VALUES (v_merchant, v_actor_identity, 'platform', v_actor, 'support.message_added', 'support_ticket',
-          p_ticket_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
-          jsonb_build_object('reopened', false));
+  VALUES (v_merchant, v_actor_identity, 'platform', v_actor, 'platform.support_message_added', 'support_ticket',
+          p_ticket_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id, '{}'::jsonb);
   PERFORM jobs.enqueue_event('support.message.added', 1, v_merchant, 'ticket:' || p_ticket_id, v_sequence + 1,
                              'message:' || v_message, (now() AT TIME ZONE 'Africa/Lagos')::date,
                              jsonb_build_object('ticketId', p_ticket_id));
@@ -316,7 +316,7 @@ BEGIN
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
      ip, user_agent, request_id, summary)
-  VALUES (v_merchant, v_actor_identity, 'platform', v_actor, 'support.ticket_status_changed', 'support_ticket',
+  VALUES (v_merchant, v_actor_identity, 'platform', v_actor, 'platform.support_ticket_status_changed', 'support_ticket',
           p_ticket_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
           jsonb_build_object('from', v_state, 'to', p_status));
   PERFORM jobs.enqueue_event('support.ticket.status_changed', 1, v_merchant, 'ticket:' || p_ticket_id, v_sequence + 1,

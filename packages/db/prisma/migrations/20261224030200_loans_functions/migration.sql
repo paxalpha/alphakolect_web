@@ -20,11 +20,11 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
   ('loans.application_submitted', 'success', 'atomic', 'A',
    '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}}'),
   ('loans.application_approved', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}}'),
+   '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}, "reason": {"type": "string", "max": 300}}'),
   ('loans.application_rejected', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}}'),
+   '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}, "reason": {"type": "string", "max": 300}}'),
   ('loans.application_cancelled', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}}'),
+   '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}, "reason": {"type": "string", "max": 300}}'),
   -- A refusal by the database alone (a permission withdrawn between the API's check and the command's), best effort.
   ('loans.product_created', 'denied', 'best_effort', NULL,
    '{"reason": {"type": "string", "max": 64}, "kind": {"type": "string", "max": 16}}'),
@@ -399,8 +399,7 @@ BEGIN
     RETURN QUERY SELECT * FROM loans.application_result('not_found', NULL);
     RETURN;
   END IF;
-  IF p_decision NOT IN ('approved', 'rejected') OR char_length(btrim(coalesce(p_reason, ''))) > 300
-     OR (p_decision = 'rejected' AND nullif(btrim(p_reason), '') IS NULL) THEN
+  IF p_decision NOT IN ('approved', 'rejected') OR char_length(btrim(coalesce(p_reason, ''))) NOT BETWEEN 1 AND 300 THEN
     RETURN QUERY SELECT * FROM loans.application_result('invalid', NULL);
     RETURN;
   END IF;
@@ -420,7 +419,7 @@ BEGIN
   END IF;
   UPDATE loans.applications a
      SET status = p_decision, decided_by_membership_id = v_actor, decided_at = now(),
-         decision_reason = nullif(btrim(p_reason), '')
+         decision_reason = btrim(p_reason)
    WHERE a.id = v_application.id;
   -- One literal action per branch: each event has a writer the guard can name.
   IF p_decision = 'approved' THEN
@@ -430,7 +429,7 @@ BEGIN
     VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.application_approved', 'loan_application',
             v_application.id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
             jsonb_build_object('customerId', v_application.customer_id::text,
-                               'principalMinor', v_application.principal_minor::text));
+                               'principalMinor', v_application.principal_minor::text, 'reason', btrim(p_reason)));
   ELSE
     INSERT INTO audit.audit_events
       (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
@@ -438,7 +437,7 @@ BEGIN
     VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.application_rejected', 'loan_application',
             v_application.id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
             jsonb_build_object('customerId', v_application.customer_id::text,
-                               'principalMinor', v_application.principal_minor::text));
+                               'principalMinor', v_application.principal_minor::text, 'reason', btrim(p_reason)));
   END IF;
   RETURN QUERY SELECT * FROM loans.application_result('ok', v_application.id);
 END
@@ -446,8 +445,9 @@ $function$;
 REVOKE ALL ON FUNCTION loans.decide_application(uuid, uuid, text, text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION loans.decide_application(uuid, uuid, text, text, text, text, text) TO alphakolect_app;
 
--- Withdraw a waiting application: merchant.loans.apply. Outcomes: 'ok', 'forbidden', 'not_found', 'invalid_status'.
-CREATE FUNCTION loans.cancel_application(p_session_id uuid, p_application_id uuid, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+-- Withdraw a waiting application, saying why: merchant.loans.apply. Outcomes: 'ok', 'forbidden', 'not_found', 'invalid',
+-- 'invalid_status'.
+CREATE FUNCTION loans.cancel_application(p_session_id uuid, p_application_id uuid, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, id uuid, customer_id uuid, product_id uuid, product_name text, interest_rate_bp integer, frequency text, installments integer, charge_minor bigint, principal_minor bigint, interest_minor bigint, total_minor bigint, purpose text, status text, submitted_by_membership_id uuid, decided_by_membership_id uuid, decided_at timestamp with time zone, decision_reason text, created_at timestamp with time zone)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -487,23 +487,27 @@ BEGIN
     RETURN QUERY SELECT * FROM loans.application_result('not_found', NULL);
     RETURN;
   END IF;
+  IF char_length(btrim(coalesce(p_reason, ''))) NOT BETWEEN 1 AND 300 THEN
+    RETURN QUERY SELECT * FROM loans.application_result('invalid', NULL);
+    RETURN;
+  END IF;
   IF v_application.status <> 'submitted' THEN
     RETURN QUERY SELECT * FROM loans.application_result('invalid_status', NULL);
     RETURN;
   END IF;
   UPDATE loans.applications a
-     SET status = 'cancelled', decided_by_membership_id = v_actor, decided_at = now()
+     SET status = 'cancelled', decided_by_membership_id = v_actor, decided_at = now(), decision_reason = btrim(p_reason)
    WHERE a.id = v_application.id;
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
      ip, user_agent, request_id, summary)
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.application_cancelled', 'loan_application', v_application.id::text,
-          'success', p_ip, left(p_user_agent, 512), p_request_id, jsonb_build_object('customerId', v_application.customer_id::text, 'principalMinor', v_application.principal_minor::text));
+          'success', p_ip, left(p_user_agent, 512), p_request_id, jsonb_build_object('customerId', v_application.customer_id::text, 'principalMinor', v_application.principal_minor::text, 'reason', btrim(p_reason)));
   RETURN QUERY SELECT * FROM loans.application_result('ok', v_application.id);
 END
 $function$;
-REVOKE ALL ON FUNCTION loans.cancel_application(uuid, uuid, text, text, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION loans.cancel_application(uuid, uuid, text, text, text) TO alphakolect_app;
+REVOKE ALL ON FUNCTION loans.cancel_application(uuid, uuid, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION loans.cancel_application(uuid, uuid, text, text, text, text) TO alphakolect_app;
 
 -- The business's loan products, oldest first; or one of them; filtered by status.
 CREATE FUNCTION loans.list_products(p_session_id uuid, p_product_id uuid DEFAULT NULL::uuid, p_status text DEFAULT NULL::text)

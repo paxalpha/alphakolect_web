@@ -173,7 +173,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'loans.application_branch(uuid, uuid)': APP,
   'loans.application_result(text, uuid)': OWNER_ONLY,
   'loans.application_schedule(uuid, uuid)': APP,
-  'loans.cancel_application(uuid, uuid, text, text, text)': APP,
+  'loans.cancel_application(uuid, uuid, text, text, text, text)': APP,
   'loans.create_product(uuid, text, integer, text, integer, bigint, bigint, bigint, text, text, text)': APP,
   'loans.decide_application(uuid, uuid, text, text, text, text, text)': APP,
   'loans.list_applications(uuid, uuid, uuid, text, integer, timestamp with time zone, uuid)': APP,

@@ -91,6 +91,8 @@ CREATE TABLE loans.applications (
   CONSTRAINT applications_total_valid CHECK (interest_minor >= 0 AND total_minor = principal_minor + interest_minor),
   CONSTRAINT applications_status_valid CHECK (status IN ('submitted', 'approved', 'rejected', 'cancelled')),
   CONSTRAINT applications_decision_consistent CHECK ((status = 'submitted') = (decided_at IS NULL)),
+  -- Every decision says why.
+  CONSTRAINT applications_reason_given CHECK ((status = 'submitted') = (decision_reason IS NULL)),
   -- Nobody approves or rejects what they submitted.
   CONSTRAINT applications_other_person CHECK (
     status NOT IN ('approved', 'rejected') OR decided_by_membership_id IS DISTINCT FROM submitted_by_membership_id),

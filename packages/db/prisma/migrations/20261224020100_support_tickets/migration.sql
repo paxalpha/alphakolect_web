@@ -358,3 +358,42 @@ AS $function$
    WHERE t.id = p_ticket_id AND s.audience = 'merchant' AND s.scope = 'full'
      AND 'merchant.support.read' = ANY (s.permissions);
 $function$;
+
+-- ── S-05: the platform queue; each page is recorded before it is returned ──
+CREATE FUNCTION support.list_staff_tickets(p_session_id uuid, p_state text, p_before_at timestamptz, p_before_id uuid, p_limit integer, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, merchant_id uuid, merchant_name text, category text, subject text, state text, created_at timestamptz, updated_at timestamptz)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+#variable_conflict use_column
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text, NULL::timestamptz, NULL::timestamptz;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  IF tenancy.assert_authority(p_session_id, 'platform.support.read') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text, NULL::timestamptz, NULL::timestamptz;
+    RETURN;
+  END IF;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (NULL, v_actor_identity, 'platform', v_actor, 'platform.support_queue_read', NULL, NULL, 'success',
+          p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('limit', p_limit, 'continued', p_before_id IS NOT NULL));
+  RETURN QUERY
+  SELECT 'ok', t.id, t.merchant_id, m.name, t.category, t.subject, t.state, t.created_at, t.updated_at
+    FROM support.tickets t JOIN tenancy.merchants m ON m.id = t.merchant_id
+   WHERE (p_state IS NULL OR t.state = p_state)
+     AND (p_before_at IS NULL OR (t.updated_at, t.id) < (p_before_at, p_before_id))
+   ORDER BY t.updated_at DESC, t.id DESC
+   LIMIT least(greatest(p_limit, 1), 100) + 1;
+END
+$function$;

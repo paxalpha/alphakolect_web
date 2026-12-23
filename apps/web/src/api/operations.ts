@@ -24,10 +24,6 @@ export const OPERATIONS = [
   ['post', '/v1/merchant/support/tickets', 'openSupportTicket'],
   ['get', '/v1/merchant/support/tickets/{ticketId}', 'getSupportTicket'],
   ['post', '/v1/merchant/support/tickets/{ticketId}/messages', 'replySupportTicket'],
-  ['get', '/v1/platform/support/tickets', 'listPlatformSupportTickets'],
-  ['get', '/v1/platform/support/tickets/{ticketId}', 'getPlatformSupportTicket'],
-  ['post', '/v1/platform/support/tickets/{ticketId}/messages', 'replyPlatformSupportTicket'],
-  ['post', '/v1/platform/support/tickets/{ticketId}/status', 'setPlatformSupportTicketStatus'],
   ['get', '/v1/notifications', 'listNotifications'],
   ['get', '/v1/notifications/unread-count', 'getUnreadNotificationCount'],
   ['post', '/v1/notifications/{notificationId}/read', 'markNotificationRead'],
@@ -112,6 +108,10 @@ export const PLATFORM_OPERATIONS = [
   ['post', '/v1/platform/staff', 'createPlatformStaff'],
   ['post', '/v1/platform/staff/{platformMembershipId}/deactivate', 'deactivatePlatformStaff'],
   ['post', '/v1/platform/staff/{platformMembershipId}/reactivate', 'reactivatePlatformStaff'],
+  ['get', '/v1/platform/support/tickets', 'listPlatformSupportTickets'],
+  ['get', '/v1/platform/support/tickets/{ticketId}', 'getPlatformSupportTicket'],
+  ['post', '/v1/platform/support/tickets/{ticketId}/messages', 'replyPlatformSupportTicket'],
+  ['post', '/v1/platform/support/tickets/{ticketId}/status', 'setPlatformSupportTicketStatus'],
 ] as const;
 
 /** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */

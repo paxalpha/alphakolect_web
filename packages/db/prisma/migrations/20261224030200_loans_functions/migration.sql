@@ -515,3 +515,39 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION loans.list_products(uuid, uuid, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION loans.list_products(uuid, uuid, text) TO alphakolect_app;
+
+-- A page of the business's applications, oldest first by (created_at, id), or one of them; a restricted staff member sees
+-- their branch's customers' only. One row more tells whether another follows.
+CREATE FUNCTION loans.list_applications(p_session_id uuid, p_application_id uuid DEFAULT NULL::uuid, p_customer_id uuid DEFAULT NULL::uuid, p_status text DEFAULT NULL::text, p_limit integer DEFAULT NULL::integer, p_after_created_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_after_id uuid DEFAULT NULL::uuid)
+ RETURNS TABLE(id uuid, customer_id uuid, product_id uuid, product_name text, interest_rate_bp integer, frequency text, installments integer, charge_minor bigint, principal_minor bigint, interest_minor bigint, total_minor bigint, purpose text, status text, submitted_by_membership_id uuid, decided_by_membership_id uuid, decided_at timestamp with time zone, decision_reason text, created_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+BEGIN
+  IF p_limit IS NOT NULL AND (p_limit < 1 OR p_limit > 100) THEN
+    RAISE EXCEPTION 'page size out of range' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF (p_after_created_at IS NULL) <> (p_after_id IS NULL) THEN
+    RAISE EXCEPTION 'a cursor position has both its timestamp and its id' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  RETURN QUERY
+  SELECT a.id, a.customer_id, a.product_id, a.product_name, a.interest_rate_bp, a.frequency, a.installments, a.charge_minor,
+         a.principal_minor, a.interest_minor, a.total_minor, a.purpose, a.status, a.submitted_by_membership_id,
+         a.decided_by_membership_id, a.decided_at, a.decision_reason, a.created_at
+    FROM identity.session_authority(p_session_id) s
+    JOIN loans.applications a ON a.merchant_id = s.merchant_id
+    JOIN customers.customers c ON c.merchant_id = s.merchant_id AND c.id = a.customer_id
+   WHERE s.audience = 'merchant' AND 'merchant.loans.read' = ANY (s.permissions)
+     AND (s.branch_id IS NULL OR (c.branch_id = s.branch_id AND s.branch_status = 'active'))
+     AND (p_application_id IS NULL OR a.id = p_application_id)
+     AND (p_customer_id IS NULL OR a.customer_id = p_customer_id)
+     AND (p_status IS NULL OR a.status = p_status)
+     AND (p_after_id IS NULL OR (a.created_at, a.id) > (p_after_created_at, p_after_id))
+   ORDER BY a.created_at, a.id
+   LIMIT coalesce(p_limit, 100) + 1;
+END
+$function$;
+REVOKE ALL ON FUNCTION loans.list_applications(uuid, uuid, uuid, text, integer, timestamp with time zone, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION loans.list_applications(uuid, uuid, uuid, text, integer, timestamp with time zone, uuid) TO alphakolect_app;

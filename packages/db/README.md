@@ -22,6 +22,22 @@ psql -v ON_ERROR_STOP=1 -d <database> \
 
 Re-running is safe and rotates the passwords.
 
+### A cluster made before a role existed
+
+A later migration may need a new role (`20261223020200_jobs_scheduler` needs `alphakolect_core_jobs`). Run the role bootstrap again, **before** that migration. Without it the migration stops at its first statement (`the role … does not exist: run the role bootstrap …`), with nothing created, and Prisma records it as failed.
+
+1. Add to the database environment file every `DB_…_PASSWORD` that `infrastructure/server/compose.yaml` asks for and the file does not have (16 characters or more).
+2. From the repository root, with `DATABASE_ENV` naming that file, `DATABASE_MIGRATOR_URL` set, and `FAILED_MIGRATION` naming the migration that stopped (leave the third command out if none has been tried):
+
+```bash upgrade-role
+docker compose --env-file "$DATABASE_ENV" -f infrastructure/server/compose.yaml up -d --wait
+docker compose --env-file "$DATABASE_ENV" -f infrastructure/server/compose.yaml exec -T postgres bash /docker-entrypoint-initdb.d/10-alphakolect-bootstrap.sh
+pnpm --filter @alphakolect/db exec prisma migrate resolve --rolled-back "$FAILED_MIGRATION"
+pnpm --filter @alphakolect/db migrate:deploy
+```
+
+The bootstrap also sets the other roles' passwords to the ones in the file. These commands are rehearsed, as written here, by `infrastructure/server/rehearse-role-upgrade.sh` in CI.
+
 ## Tenant context
 
 The application sets the tenant per transaction, from the session's membership (never from input):

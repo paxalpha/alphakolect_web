@@ -21,3 +21,70 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
   ('platform.billing_payments_read', 'success', 'sensitive_read', NULL,
    '{"limit": {"type": "integer"}, "continued": {"type": "boolean"}}'),
   ('platform.billing_payments_read', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}');
+
+-- The checks and the insert, for a caller that holds the business, the actor and the subscription.
+CREATE FUNCTION billing.add_payment(p_merchant_id uuid, p_invoice_id uuid, p_amount_minor bigint, p_method text,
+  p_reference text, p_idem_key text, p_identity_id uuid, p_audience text, p_membership_id uuid,
+  p_ip text, p_user_agent text, p_request_id text)
+RETURNS TABLE (outcome text, id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_reference text := btrim(coalesce(p_reference, ''));
+  v_existing billing.payments%ROWTYPE;
+  v_invoice billing.invoices%ROWTYPE;
+  v_id uuid;
+BEGIN
+  SELECT * INTO v_existing FROM billing.payments x
+   WHERE x.submitted_by_identity_id = p_identity_id AND x.idem_key = p_idem_key;
+  IF v_existing.id IS NOT NULL THEN
+    IF v_existing.invoice_id = p_invoice_id AND v_existing.amount_minor = p_amount_minor
+       AND v_existing.method = p_method AND v_existing.reference = v_reference THEN
+      RETURN QUERY SELECT 'replayed', v_existing.id;
+    ELSE
+      RETURN QUERY SELECT 'key_reused', NULL::uuid;
+    END IF;
+    RETURN;
+  END IF;
+  IF p_method IS NULL OR p_method NOT IN ('bank_transfer', 'cash')
+     OR p_amount_minor IS NULL OR p_amount_minor < 1
+     OR char_length(v_reference) NOT BETWEEN 1 AND 64
+     OR coalesce(p_idem_key, '') !~ '^[\x21-\x7e]{1,255}$' THEN
+    RETURN QUERY SELECT 'invalid', NULL::uuid;
+    RETURN;
+  END IF;
+  SELECT * INTO v_invoice FROM billing.invoices i WHERE i.id = p_invoice_id AND i.merchant_id = p_merchant_id;
+  IF v_invoice.status IS DISTINCT FROM 'issued' THEN
+    RETURN QUERY SELECT CASE v_invoice.status WHEN 'paid' THEN 'already_paid' ELSE 'not_payable' END, NULL::uuid;
+    RETURN;
+  END IF;
+  IF p_amount_minor <> v_invoice.amount_minor THEN
+    RETURN QUERY SELECT 'amount_mismatch', NULL::uuid;
+    RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM billing.payments x WHERE x.invoice_id = p_invoice_id AND x.status = 'pending') THEN
+    RETURN QUERY SELECT 'pending_exists', NULL::uuid;
+    RETURN;
+  END IF;
+  -- The contested insert last (L3).
+  BEGIN
+    INSERT INTO billing.payments
+      (merchant_id, invoice_id, amount_minor, method, reference, idem_key, submitted_by_identity_id,
+       submitted_by_audience)
+    VALUES (p_merchant_id, p_invoice_id, p_amount_minor, p_method, v_reference, p_idem_key, p_identity_id, p_audience)
+    RETURNING billing.payments.id INTO v_id;
+  EXCEPTION WHEN unique_violation THEN
+    RETURN QUERY SELECT 'key_reused', NULL::uuid;
+    RETURN;
+  END;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (p_merchant_id, p_identity_id, p_audience, p_membership_id, 'billing.payment_submitted', 'billing_payment',
+          v_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('amountMinor', p_amount_minor::text, 'method', p_method));
+  RETURN QUERY SELECT 'ok', v_id;
+END
+$fn$;
+REVOKE ALL ON FUNCTION billing.add_payment(uuid, uuid, bigint, text, text, text, uuid, text, uuid, text, text, text)
+  FROM PUBLIC;

@@ -115,7 +115,15 @@ test('a ticket is opened, answered and answered back, each side told by a notice
   await expect(other.getByText('No tickets yet.')).toBeVisible();
   expect((await call(other, 'GET', `/v1/merchant/support/tickets/${ticketId}`)).status).toBe(404);
   expect(
-    (await call(other, 'POST', `/v1/merchant/support/tickets/${ticketId}/messages`, { message: 'x' })).status,
+    (
+      await call(
+        other,
+        'POST',
+        `/v1/merchant/support/tickets/${ticketId}/messages`,
+        { message: 'x' },
+        { idempotencyKey: 'browser-other-business' },
+      )
+    ).status,
   ).toBe(404);
   await other.goto('/notifications');
   await expect(other.getByText('No notifications.')).toBeVisible();

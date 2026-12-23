@@ -182,6 +182,17 @@ const EXPECTED: Record<string, Grantee[]> = {
   'loans.schedule(bigint, bigint, integer)': OWNER_ONLY,
   'loans.submit_application(uuid, uuid, uuid, bigint, text, text, text, text, text)': APP,
   'loans.update_product(uuid, uuid, jsonb, text, text, text)': APP,
+  // investments — P11 first slice: the commands and reads the API calls; the answers are definer-only
+  'investments.application_branch(uuid, uuid)': APP,
+  'investments.application_result(text, uuid)': OWNER_ONLY,
+  'investments.cancel_application(uuid, uuid, text, text, text, text)': APP,
+  'investments.create_product(uuid, text, integer, integer, bigint, bigint, text, text, text)': APP,
+  'investments.decide_application(uuid, uuid, text, text, text, text, text)': APP,
+  'investments.list_applications(uuid, uuid, uuid, text, integer, timestamp with time zone, uuid)': APP,
+  'investments.list_products(uuid, uuid, text)': APP,
+  'investments.product_result(text, uuid)': OWNER_ONLY,
+  'investments.submit_application(uuid, uuid, uuid, bigint, text, text, text, text, text)': APP,
+  'investments.update_product(uuid, uuid, jsonb, text, text, text)': APP,
   // identity — request paths (P3/P4)
   'identity.accept_totp_step(uuid, bigint)': APP,
   'identity.begin_merchant_second_factor(uuid, uuid, text)': APP,

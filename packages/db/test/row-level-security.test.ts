@@ -58,6 +58,9 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'jobs.outbox_events',
   // P12: a person's notices, read through functions alone
   'notifications.notifications',
+  // P12: support tickets and their messages, through the support functions alone
+  'support.tickets',
+  'support.messages',
 ];
 
 let app: pg.Client;

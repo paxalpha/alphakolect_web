@@ -58,3 +58,17 @@ AS $function$
    ORDER BY n;
 $function$;
 REVOKE ALL ON FUNCTION loans.schedule(bigint, bigint, integer) FROM PUBLIC;
+
+-- A product command's answer, so a member who may change products but not read them still gets what they changed.
+CREATE FUNCTION loans.product_result(p_outcome text, p_product_id uuid)
+ RETURNS TABLE(outcome text, id uuid, name text, interest_rate_bp integer, frequency text, installments integer, charge_minor bigint, min_principal_minor bigint, max_principal_minor bigint, status text, created_at timestamp with time zone, updated_at timestamp with time zone, archived_at timestamp with time zone)
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT p_outcome, p.id, p.name, p.interest_rate_bp, p.frequency, p.installments, p.charge_minor,
+         p.min_principal_minor, p.max_principal_minor, p.status, p.created_at, p.updated_at, p.archived_at
+    FROM (SELECT 1) x LEFT JOIN loans.products p ON p.id = p_product_id;
+$function$;
+REVOKE ALL ON FUNCTION loans.product_result(text, uuid) FROM PUBLIC;

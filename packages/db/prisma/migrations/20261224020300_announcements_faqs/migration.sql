@@ -317,3 +317,17 @@ BEGIN
   RETURN v_count;
 END
 $function$;
+
+REVOKE ALL ON FUNCTION support.publish_announcement(uuid, text, text, uuid[], timestamptz, timestamptz, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.update_announcement(uuid, uuid, text, text, timestamptz, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.list_announcements(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.list_staff_announcements(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.list_faqs(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.fan_out_announcements(integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION support.publish_announcement(uuid, text, text, uuid[], timestamptz, timestamptz, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.update_announcement(uuid, uuid, text, text, timestamptz, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.list_announcements(uuid) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.list_staff_announcements(uuid) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.list_faqs(uuid) TO alphakolect_app;

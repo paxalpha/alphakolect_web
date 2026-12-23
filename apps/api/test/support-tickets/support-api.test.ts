@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { createTestApp } from '../support/app.js';
+import { expectError, tenancyFixtures } from '../support/tenancy.js';
+
+// Support tickets over HTTP (P12 §4.6): the journey between a business and the platform team, and who is refused.
+
+const { app, auth } = await createTestApp();
+const { business, member, platformAdmin, call } = tenancyFixtures(app, auth);
+
+const MERCHANT = '/v1/merchant/support/tickets';
+const PLATFORM = '/v1/platform/support/tickets';
+const question = { category: 'wallet', subject: 'Money not showing', message: 'Where is it?' };
+
+describe('a ticket', () => {
+  it('is opened, answered, moved and answered back, and each side reads it', async () => {
+    const a = await business('Support A');
+    const admin = await platformAdmin();
+    const opened = await call(a.owner.token, 'post', MERCHANT, question);
+    expect(opened.status, JSON.stringify(opened.body)).toBe(201);
+    const id = opened.body.id as string;
+
+    const queue = await call(admin.token, 'get', `${PLATFORM}?state=open&limit=100`);
+    expect(queue.status).toBe(200);
+    expect(queue.body.items.map((t: { id: string }) => t.id)).toContain(id);
+
+    expect(
+      (await call(admin.token, 'post', `${PLATFORM}/${id}/messages`, { message: 'Looking.' })).status,
+    ).toBe(204);
+    expect(
+      (await call(admin.token, 'post', `${PLATFORM}/${id}/status`, { status: 'waiting_on_business' })).status,
+    ).toBe(204);
+
+    const seen = await call(a.owner.token, 'get', `${MERCHANT}/${id}`);
+    expect(seen.body.state).toBe('waiting_on_business');
+    expect(
+      seen.body.messages.map((m: { fromPlatform: boolean; body: string }) => [m.fromPlatform, m.body]),
+    ).toEqual([
+      [false, 'Where is it?'],
+      [true, 'Looking.'],
+    ]);
+    expect(
+      (await call(a.owner.token, 'post', `${MERCHANT}/${id}/messages`, { message: 'Still.' })).status,
+    ).toBe(204);
+    expect((await call(admin.token, 'get', `${PLATFORM}/${id}`)).body).toMatchObject({
+      state: 'open',
+      merchantName: 'Support A',
+    });
+    expect((await call(a.owner.token, 'get', MERCHANT)).body.items).toHaveLength(1);
+  });
+
+  it('refuses another business, a colleague without the permission and the wrong side', async () => {
+    const a = await business('Support A');
+    const b = await business('Support B');
+    const colleague = await member(a, 'staff');
+    const id = (await call(a.owner.token, 'post', MERCHANT, question)).body.id as string;
+
+    expectError(await call(b.owner.token, 'get', `${MERCHANT}/${id}`), 404, 'NOT_FOUND');
+    expectError(
+      await call(b.owner.token, 'post', `${MERCHANT}/${id}/messages`, { message: 'x' }),
+      404,
+      'NOT_FOUND',
+    );
+    expectError(await call(colleague.token, 'get', MERCHANT), 403, 'FORBIDDEN');
+    expectError(await call(colleague.token, 'post', MERCHANT, question), 403, 'FORBIDDEN');
+    expectError(await call(a.owner.token, 'get', PLATFORM), 403, 'FORBIDDEN');
+  });
+
+  it('refuses text that is not plain, and a move that is not allowed', async () => {
+    const a = await business('Support A');
+    const admin = await platformAdmin();
+    expectError(
+      await call(a.owner.token, 'post', MERCHANT, { ...question, subject: 'two\nlines' }),
+      400,
+      'VALIDATION_ERROR',
+    );
+    const id = (await call(a.owner.token, 'post', MERCHANT, question)).body.id as string;
+    expectError(
+      await call(admin.token, 'post', `${PLATFORM}/${id}/status`, { status: 'closed' }),
+      409,
+      'SUPPORT_STATE_NOT_ALLOWED',
+    );
+  });
+});

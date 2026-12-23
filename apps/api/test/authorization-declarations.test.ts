@@ -111,6 +111,15 @@ const FROZEN: Record<string, unknown> = {
   customerRefresh: cap('refresh_token'),
   acceptCustomerInvitation: cap('invitation_token'),
   getCustomerSelf: SELF,
+  // P11: loans — products business-wide, applications branch-scoped
+  listLoanProducts: perm('merchant.loans.read'),
+  createLoanProduct: perm('merchant.loans.manage'),
+  updateLoanProduct: perm('merchant.loans.manage'),
+  listLoanApplications: bperm('merchant.loans.read'),
+  submitLoanApplication: bperm('merchant.loans.apply'),
+  getLoanApplication: bperm('merchant.loans.read'),
+  decideLoanApplication: bperm('merchant.loans.approve'),
+  cancelLoanApplication: bperm('merchant.loans.apply'),
   // P8: savings — packages business-wide; a customer's savings, collections and remittances branch-scoped (P8-11)
   listSavingsPackages: perm('merchant.savings.read'),
   createSavingsPackage: perm('merchant.packages.manage'),

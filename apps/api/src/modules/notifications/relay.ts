@@ -55,6 +55,7 @@ export async function runRelayPass(db: Db, rules: Rules, logger: RelayLogger): P
         [event.event_id, event.lease_token, JSON.stringify(notices)],
       );
       if (row!.n < 0) logger.warn({ event: name }, 'A claim was lost before its event was recorded');
+      else if (row!.n === 0) logger.warn({ event: name }, 'An event reached nobody');
       else logger.info({ event: name, notices: row!.n }, 'Event dispatched');
     } catch (err) {
       // A hold that lands in the middle of a pass: the event keeps its lease until the release voids it.

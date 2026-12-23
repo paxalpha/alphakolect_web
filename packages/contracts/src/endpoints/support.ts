@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cursorPage, ErrorResponse, Id, PageQuery } from '../primitives.js';
+import { cursorPage, ErrorResponse, Id, IdempotencyKeyHeader, PageQuery } from '../primitives.js';
 import { defineEndpoint } from '../registry.js';
 import { Timestamp } from './merchant.js';
 
@@ -122,12 +122,12 @@ export const openSupportTicket = defineEndpoint({
   authorization: merchant('merchant.support.create'),
   ...merchantSession,
   summary: 'Open a ticket to AlphaKolect support',
-  request: { body: OpenSupportTicketRequest },
+  request: { headers: IdempotencyKeyHeader, body: OpenSupportTicketRequest },
   responses: {
     201: { description: 'The ticket', schema: SupportTicket },
     ...invalid,
     ...forbidden,
-    409: error('SUPPORT_TOO_MANY_OPEN — five tickets are already open'),
+    409: error('SUPPORT_TOO_MANY_OPEN — five tickets are already open; or IDEMPOTENCY_KEY_REUSED'),
     429: error('SUPPORT_DAILY_LIMIT — no more today'),
   },
 });
@@ -154,13 +154,13 @@ export const replySupportTicket = defineEndpoint({
   authorization: merchant('merchant.support.create'),
   ...merchantSession,
   summary: 'Reply on a ticket of the business',
-  request: { params: ticketParams, body: SupportReplyRequest },
+  request: { params: ticketParams, headers: IdempotencyKeyHeader, body: SupportReplyRequest },
   responses: {
     204: { description: 'Sent' },
     ...invalid,
     ...forbidden,
     ...notFound,
-    409: error('SUPPORT_TICKET_CLOSED — open a new ticket'),
+    409: error('SUPPORT_TICKET_CLOSED — open a new ticket; or IDEMPOTENCY_KEY_REUSED'),
     429: error('SUPPORT_DAILY_LIMIT — no more today'),
   },
 });
@@ -202,13 +202,13 @@ export const replyPlatformSupportTicket = defineEndpoint({
   authorization: platform('platform.support.manage'),
   ...platformSession,
   summary: 'Answer a ticket',
-  request: { params: ticketParams, body: SupportReplyRequest },
+  request: { params: ticketParams, headers: IdempotencyKeyHeader, body: SupportReplyRequest },
   responses: {
     204: { description: 'Sent' },
     ...invalid,
     ...forbidden,
     ...notFound,
-    409: error('SUPPORT_TICKET_CLOSED'),
+    409: error('SUPPORT_TICKET_CLOSED or IDEMPOTENCY_KEY_REUSED'),
   },
 });
 

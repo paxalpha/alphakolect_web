@@ -66,6 +66,7 @@ describe('the configuration', () => {
     'DATABASE_MIGRATOR_URL',
     'WORKER_DATABASE_URL',
     'PAYSTACK_SECRET_KEY',
+    'TRANSACTPAY_SECRET_KEY',
     'MAIL_FROM',
     'SMTP_URL',
     'STORAGE_SECRET',

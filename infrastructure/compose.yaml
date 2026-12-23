@@ -21,6 +21,8 @@ services:
       DB_APP_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in infrastructure/.env}
       DB_WORKER_PASSWORD: ${DB_WORKER_PASSWORD:?Set DB_WORKER_PASSWORD in infrastructure/.env}
       DB_READONLY_PASSWORD: ${DB_READONLY_PASSWORD:?Set DB_READONLY_PASSWORD in infrastructure/.env}
+      DB_CORE_JOBS_PASSWORD: ${DB_CORE_JOBS_PASSWORD:?Set DB_CORE_JOBS_PASSWORD in infrastructure/.env}
+      DB_PLATFORM_PASSWORD: ${DB_PLATFORM_PASSWORD:?Set DB_PLATFORM_PASSWORD in infrastructure/.env}
     ports:
       - '127.0.0.1:5436:5432'
     volumes:

@@ -56,6 +56,8 @@ jobs:
       DB_APP_PASSWORD: ci-only-app-role-password
       DB_WORKER_PASSWORD: ci-only-worker-role-password
       DB_READONLY_PASSWORD: ci-only-readonly-password
+      DB_CORE_JOBS_PASSWORD: ci-only-core-jobs-role-password
+      DB_PLATFORM_PASSWORD: ci-only-platform-role-password
     steps:
       # The runner evaluates the expressions; this step's environment holds a yes/no and a domain, never the secret.
       - name: Only a test key, and a domain with a real ending

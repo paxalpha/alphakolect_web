@@ -65,6 +65,9 @@ model Merchant {
   branches          Branch[]
   roles             Role[]
   invitations       Invitation[]
+  outboxEvents      OutboxEvent[]
+  dedupeKeys        DedupeKey[]
+  notifications     Notification[]
 
   /// P5.7: the platform list of businesses, newest first (chosen from recorded query plans)
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
@@ -490,6 +493,7 @@ model Identity {
   customers                     Customer[]
   customerAppInvitations        CustomerAppInvitation[]
 
+  notifications Notification[]
   @@map("identities")
   @@schema("identity")
 }
@@ -1442,4 +1446,159 @@ model BillingInvoice {
   @@index([merchantId, createdAt, id], map: "invoices_merchant_created_idx")
   @@map("invoices")
   @@schema("billing")
+}
+
+/// P12: the closed catalog of outbox events. A name and version not listed is refused; nothing is seeded by the platform.
+model EventType {
+  name          String
+  schemaVersion Int      @map("schema_version")
+  /// tenant | platform (CHECK in SQL)
+  scope         String
+  ownerModule   String   @map("owner_module")
+  /// {"<field>": {"type": "string" | "integer" | "boolean" | "uuid", "required": bool, "max": n}}
+  payloadSpec   Json     @map("payload_spec")
+  dedupeTtlDays Int      @default(400) @map("dedupe_ttl_days")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  events OutboxEvent[]
+
+  @@id([name, schemaVersion], map: "event_types_pkey")
+  @@map("event_types")
+  @@schema("jobs")
+}
+
+/// P12: the relay's one row. It starts held; the epoch rises on every hold.
+model RelayState {
+  id        Int      @id @default(1) @db.SmallInt
+  /// held | recovering | running (CHECK in SQL)
+  state     String   @default("held")
+  epoch     BigInt   @default(1)
+  changedAt DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+  reason    String?
+
+  @@map("relay_state")
+  @@schema("jobs")
+}
+
+/// P12: the dense per-subject counter, keyed '<business id>:<subject>' or 'platform:<subject>'.
+model SubjectSequence {
+  subjectKey   String @id @map("subject_key")
+  lastSequence Int    @map("last_sequence")
+
+  @@map("subject_sequences")
+  @@schema("jobs")
+}
+
+/// P12: an event written in its producer's transaction, and its lease, attempts and state.
+model OutboxEvent {
+  id            String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  eventName     String    @map("event_name")
+  schemaVersion Int       @map("schema_version")
+  merchantId    String?   @map("merchant_id") @db.Uuid
+  subjectRef    String    @map("subject_ref")
+  sequence      Int
+  dedupeKey     String    @map("dedupe_key")
+  occurredOn    DateTime  @map("occurred_on") @db.Date
+  payload       Json
+  /// pending | dispatched | dead (CHECK in SQL)
+  state         String    @default("pending")
+  attempts      Int       @default(0)
+  dueAt         DateTime  @default(now()) @map("due_at") @db.Timestamptz(6)
+  leaseUntil    DateTime? @map("lease_until") @db.Timestamptz(6)
+  leaseToken    String?   @map("lease_token") @db.Uuid
+  createdEpoch  BigInt    @map("created_epoch")
+  claimedEpoch  BigInt?   @map("claimed_epoch")
+  errorCode     String?   @map("error_code")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  terminalAt    DateTime? @map("terminal_at") @db.Timestamptz(6)
+  /// set by recovery after a restore: the row is never claimed while set
+  quarantinedAt DateTime? @map("quarantined_at") @db.Timestamptz(6)
+
+  type     EventType @relation(fields: [eventName, schemaVersion], references: [name, schemaVersion], onDelete: Restrict, onUpdate: Restrict, map: "outbox_events_type_fkey")
+  merchant Merchant? @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "outbox_events_merchant_fkey")
+
+  /// The due index and the terminal index are partial, which this schema does not express
+  @@map("outbox_events")
+  @@schema("jobs")
+}
+
+/// P12: one row per accepted event, kept past the event row's purge so a late replay finds the original.
+model DedupeKey {
+  eventId       String   @id @map("event_id") @db.Uuid
+  scopeKey      String   @map("scope_key")
+  merchantId    String?  @map("merchant_id") @db.Uuid
+  eventName     String   @map("event_name")
+  schemaVersion Int      @map("schema_version")
+  dedupeKey     String   @map("dedupe_key")
+  subjectRef    String   @map("subject_ref")
+  sequence      Int
+  occurredOn    DateTime @map("occurred_on") @db.Date
+  payload       Json
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(6)
+
+  merchant Merchant? @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "dedupe_keys_merchant_fkey")
+
+  @@unique([scopeKey, eventName, schemaVersion, dedupeKey], map: "dedupe_keys_scoped_key")
+  @@index([expiresAt, eventId], map: "dedupe_keys_expiry_idx")
+  @@map("dedupe_keys")
+  @@schema("jobs")
+}
+
+/// P12: the scheduler's allow-list of tasks, changed only by migration.
+model TaskCatalog {
+  task             String  @id
+  internalFunction String  @map("internal_function")
+  /// read | state_change | destructive (CHECK in SQL)
+  kind             String
+  maxPerRun        Int     @map("max_per_run")
+  gate             String?
+  restrictionClass String  @default("none") @map("restriction_class")
+  ownerModule      String  @map("owner_module")
+  enabled          Boolean @default(true)
+
+  schedule Schedule?
+
+  @@map("task_catalog")
+  @@schema("jobs")
+}
+
+/// P12: when a listed task next runs, its lease and what the last run recorded.
+model Schedule {
+  task         String    @id
+  everySeconds Int       @map("every_seconds")
+  nextRunAt    DateTime  @default(now()) @map("next_run_at") @db.Timestamptz(6)
+  leaseUntil   DateTime? @map("lease_until") @db.Timestamptz(6)
+  leaseToken   String?   @map("lease_token") @db.Uuid
+  lastRunAt    DateTime? @map("last_run_at") @db.Timestamptz(6)
+  lastResult   Json?     @map("last_result")
+
+  catalog TaskCatalog @relation(fields: [task], references: [task], onDelete: Restrict, onUpdate: Restrict, map: "schedules_task_fkey")
+
+  @@map("schedules")
+  @@schema("jobs")
+}
+
+/// P12: one in-app notice for one person, written by the relay's dispatch.
+model Notification {
+  id         String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  identityId String    @map("identity_id") @db.Uuid
+  /// merchant | platform (CHECK in SQL)
+  audience   String
+  merchantId String?   @map("merchant_id") @db.Uuid
+  eventId    String    @map("event_id") @db.Uuid
+  ruleId     String    @map("rule_id")
+  type       String
+  title      String
+  body       String
+  readAt     DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  identity Identity  @relation(fields: [identityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "notifications_identity_fkey")
+  merchant Merchant? @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "notifications_merchant_fkey")
+
+  @@unique([eventId, ruleId, identityId], map: "notifications_once")
+  @@index([identityId, createdAt, id], map: "notifications_person_idx")
+  @@map("notifications")
+  @@schema("notifications")
 }

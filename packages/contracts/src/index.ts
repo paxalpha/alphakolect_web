@@ -2,6 +2,12 @@
 // No application behaviour, database access, Express handlers, authentication or business rules.
 
 import { agentLogin, agentRefresh, agentSelectMembership, getAgentMembership } from './endpoints/agent.js';
+import {
+  getUnreadNotificationCount,
+  listNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from './endpoints/notifications.js';
 import { listMerchantAuditEvents, listPlatformAuditEvents } from './endpoints/audit.js';
 import {
   acceptCustomerInvitation,
@@ -149,6 +155,7 @@ export * from './endpoints/customers.js';
 export * from './endpoints/savings.js';
 export * from './endpoints/payments.js';
 export * from './endpoints/billing.js';
+export * from './endpoints/notifications.js';
 export { HealthResponse, getHealth } from './endpoints/health.js';
 
 /** Every endpoint of the v1 API, keyed by operation id. Add new endpoints here. */
@@ -164,6 +171,10 @@ export const endpoints = {
   listMerchantInvoices,
   setBillingCustomPrice,
   startBillingSubscription,
+  listNotifications,
+  getUnreadNotificationCount,
+  markNotificationRead,
+  markAllNotificationsRead,
   login,
   refreshSession,
   logout,

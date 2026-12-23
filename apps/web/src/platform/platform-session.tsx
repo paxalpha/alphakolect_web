@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import { ApiError, unwrap } from '../api/errors';
+import { NotificationsLink } from '../ui/notifications';
 import { Failure, Loading } from '../ui/states';
 import { visit } from '../ui/visit';
 
@@ -64,6 +65,7 @@ export function PlatformSession({ children }: { children: ReactNode }) {
       <header className="bar">
         <strong>AlphaKolect platform</strong>
         <nav aria-label="Platform sections">
+          <NotificationsLink href="/platform/notifications" />
           {permissions.includes('platform.staff.manage') ? (
             <a href="/platform/staff">Platform staff</a>
           ) : null}

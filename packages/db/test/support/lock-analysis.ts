@@ -87,6 +87,14 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'billing.lifecycle_history': 19,
   'billing.custom_prices': 19,
   'billing.periods': 19,
+  // P12 Batch 1 (§12.1.2): relay state precedes outbox waits.
+  'jobs.relay_state': 26,
+  'jobs.schedules': 26,
+  'jobs.subject_sequences': 27,
+  'jobs.dedupe_keys': 27,
+  'jobs.outbox_events': 27,
+  // P12: a person's notices, after the outbox (§5.1)
+  'notifications.notifications': 28,
 };
 
 /** The lock helpers (migration 20261013000900): one sorted acquisition of a category per call. */
@@ -169,7 +177,7 @@ export const FUNCTION_QUERY = `
          l.lanname AS lang, p.prosecdef AS definer,
          coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname) FROM pg_roles r
                     WHERE has_function_privilege(r.oid, p.oid, 'EXECUTE')
-                      AND r.rolname IN ('alphakolect_app', 'alphakolect_worker', 'alphakolect_readonly')), '{}'::text[]) AS executors,
+                      AND r.rolname IN ('alphakolect_app', 'alphakolect_worker', 'alphakolect_readonly', 'alphakolect_core_jobs', 'alphakolect_platform')), '{}'::text[]) AS executors,
          pg_get_functiondef(p.oid) AS def, p.oid::text AS oid
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_language l ON l.oid = p.prolang
    WHERE n.nspname = ANY ($1) AND p.prokind = 'f'

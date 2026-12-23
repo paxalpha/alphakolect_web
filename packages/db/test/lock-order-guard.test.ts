@@ -53,6 +53,8 @@ const SCHEMAS = [
   'savings',
   'payments',
   'billing',
+  'jobs',
+  'notifications',
 ];
 const fixture = JSON.parse(
   readFileSync(new URL('./fixtures/lock-baseline-5d8904b.json', import.meta.url), 'utf8'),
@@ -67,6 +69,85 @@ beforeAll(async () => {
   catalog = await loadCatalog(owner, SCHEMAS);
 });
 afterAll(() => owner.end());
+
+it('P12 Step 0: recognises relay and outbox waits and flags the wrong orders', async () => {
+  // Probes of the analyser on the outbox's own tables, including the shapes it must refuse. Rolled back.
+  await owner.query('BEGIN');
+  try {
+    await owner.query(`
+      CREATE FUNCTION jobs.probe_relay_first() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM jobs.relay_state WHERE id = 1 FOR SHARE;
+        PERFORM 1 FROM jobs.outbox_events WHERE id = '00000000-0000-0000-0000-000000000001' FOR NO KEY UPDATE;
+      END $$;
+      CREATE FUNCTION jobs.probe_relay_last() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM jobs.outbox_events WHERE id = '00000000-0000-0000-0000-000000000001' FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.relay_state WHERE id = 1 FOR SHARE;
+      END $$;
+      CREATE FUNCTION jobs.probe_existing_sequence() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM jobs.subject_sequences WHERE subject_key = 'k' FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.dedupe_keys WHERE event_id = '00000000-0000-0000-0000-000000000001';
+        UPDATE jobs.subject_sequences SET last_sequence = 2 WHERE subject_key = 'k';
+        INSERT INTO jobs.dedupe_keys (id) VALUES (1);
+        INSERT INTO jobs.outbox_events (id) VALUES (1);
+      END $$;
+      CREATE FUNCTION jobs.probe_first_sequence() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM jobs.subject_sequences WHERE subject_key = 'k' FOR NO KEY UPDATE;
+        PERFORM 1 FROM jobs.dedupe_keys WHERE event_id = '00000000-0000-0000-0000-000000000001';
+        INSERT INTO jobs.subject_sequences (id, last_sequence) VALUES (1, 1);
+        INSERT INTO jobs.dedupe_keys (id) VALUES (1);
+        INSERT INTO jobs.outbox_events (id) VALUES (1);
+      END $$;
+      CREATE FUNCTION jobs.probe_sequence_update() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM jobs.subject_sequences WHERE subject_key = 'k' FOR UPDATE;
+      END $$;
+      CREATE FUNCTION jobs.probe_sequence_insert_then_wait() RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        INSERT INTO jobs.subject_sequences (id) VALUES (1) ON CONFLICT DO NOTHING;
+        PERFORM 1 FROM jobs.dedupe_keys WHERE event_id = '00000000-0000-0000-0000-000000000001' FOR NO KEY UPDATE;
+      END $$;
+    `);
+    const withProbes = await loadCatalog(owner, SCHEMAS);
+    const checked = analyse(
+      withProbes,
+      {
+        ...CLASSES,
+        'jobs.probe_relay_first': { class: 'identity', writes: [] },
+        'jobs.probe_relay_last': { class: 'identity', writes: [] },
+        'jobs.probe_existing_sequence': {
+          class: 'identity',
+          writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events'],
+        },
+        'jobs.probe_first_sequence': {
+          class: 'identity',
+          writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events'],
+        },
+        'jobs.probe_sequence_update': { class: 'identity', writes: [] },
+        'jobs.probe_sequence_insert_then_wait': { class: 'identity', writes: ['jobs.subject_sequences'] },
+      },
+      SCHEMAS,
+    );
+    const forProbe = (name: string) => checked.findings.filter((finding) => finding.fn === name);
+
+    expect(forProbe('jobs.probe_relay_first')).toEqual([]);
+    expect(checked.footprints.get('jobs.probe_relay_first')).toEqual(['26:S', '27:NKU']);
+    expect(forProbe('jobs.probe_relay_last').map((finding) => finding.kind)).toEqual(['order']);
+    expect(forProbe('jobs.probe_existing_sequence')).toEqual([]);
+    // the counter's insert is a write to the row already locked; the event's generated id is not contested
+    expect(checked.footprints.get('jobs.probe_existing_sequence')).toEqual(['27:NKU', '+27']);
+    expect(forProbe('jobs.probe_first_sequence')).toEqual([]);
+    expect(checked.footprints.get('jobs.probe_first_sequence')).toEqual(['27:NKU', '+27', '+27']);
+    expect(forProbe('jobs.probe_sequence_update').map((finding) => finding.kind)).toEqual(['L1']);
+    expect(checked.footprints.get('jobs.probe_sequence_insert_then_wait')).toEqual(['+27', '27:NKU']);
+    expect(forProbe('jobs.probe_sequence_insert_then_wait').map((finding) => finding.kind)).toEqual(['L3']);
+  } finally {
+    await owner.query('ROLLBACK');
+  }
+});
 
 describe('enforcing mode (R34): no finding at all', () => {
   it('analyses every function of the four schemas (sanity: it is looking at the real code)', () => {
@@ -127,6 +208,13 @@ describe('enforcing mode (R34): no finding at all', () => {
       'identity.platform_membership_grants(platform_membership_id, permission)',
       'identity.platform_memberships(identity_id)',
       'identity.totp_credentials(identity_id)',
+      // P12: the outbox — a subject's counter, and an event's scoped dedupe key
+      'jobs.dedupe_keys(event_id)',
+      'jobs.dedupe_keys(scope_key, event_name, schema_version, dedupe_key)',
+      // the scheduler's rows and the relay's one row, updated by their key
+      'jobs.relay_state(id)',
+      'jobs.schedules(task)',
+      'jobs.subject_sequences(subject_key)',
       // P6: a ledger opened with its system accounts and their projections (at signup; one platform ledger)
       'ledger.accounts(ledger_id, code, subject_type, subject_id)',
       'ledger.balance_projection(account_id)',
@@ -137,6 +225,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'ledger.journal_entries(reverses_entry_id) partial',
       'ledger.ledgers(merchant_id)',
       'ledger.ledgers(owner_kind) partial',
+      // P12: a notice once per event, rule and person
+      'notifications.notifications(event_id, rule_id, identity_id)',
       // P9: payments — one wallet per business, customer and platform, an alias and an account number per provider;
       // a provider transaction acted on once, one receipt for it; an order's reference; one open finding per scope
       'payments.live_wallets(customer_id) partial',

@@ -16,6 +16,8 @@ const PASSWORDS = [
   'DB_APP_PASSWORD',
   'DB_WORKER_PASSWORD',
   'DB_READONLY_PASSWORD',
+  'DB_CORE_JOBS_PASSWORD',
+  'DB_PLATFORM_PASSWORD',
 ];
 const here = (name) => fileURLToPath(new URL(name, import.meta.url));
 const secret = () => randomBytes(24).toString('base64url');

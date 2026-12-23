@@ -56,6 +56,14 @@ const TABLES = [
   'identity.refresh_tokens',
   'identity.sessions',
   'identity.totp_credentials',
+  // P12: the outbox
+  'jobs.dedupe_keys',
+  'jobs.event_types',
+  'jobs.outbox_events',
+  'jobs.relay_state',
+  'jobs.schedules',
+  'jobs.subject_sequences',
+  'jobs.task_catalog',
   'ledger.accounts',
   'ledger.balance_projection',
   'ledger.chart_template',
@@ -63,6 +71,8 @@ const TABLES = [
   'ledger.journal_lines',
   'ledger.ledgers',
   'ledger.posting_templates',
+  // P12: in-app notices
+  'notifications.notifications',
   'payments.live_wallets',
   'payments.payment_orders',
   'payments.provider_events',

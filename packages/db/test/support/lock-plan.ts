@@ -935,6 +935,86 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // P6 (TA-6): a command's key is claimed, or released, in its own transaction
   'util.claim_idempotency': { class: 'standalone', writes: ['util.idempotency_records'] },
   'util.release_idempotency': { class: 'standalone', writes: ['util.idempotency_records'] },
+  // P12: the outbox (categories 26, then 27; docs/architecture/P12_IMPLEMENTATION_PLAN.md §6.5, §12.1.2). Owner-only.
+  'jobs.enqueue_event': {
+    class: 'operation',
+    planned: ['27:NKU', '+27'],
+    writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events'],
+  },
+  'jobs.relay_state': {
+    class: 'operation',
+    planned: ['26:S'],
+    writes: [],
+  },
+  'jobs.claim_events': {
+    class: 'operation',
+    planned: ['26:S'],
+    writes: ['jobs.outbox_events'],
+  },
+  'jobs.complete_event': {
+    class: 'operation',
+    planned: ['26:S', '27:NKU'],
+    writes: ['jobs.outbox_events'],
+  },
+  'jobs.retry_event': {
+    class: 'operation',
+    planned: ['26:S', '27:NKU'],
+    writes: ['jobs.outbox_events'],
+  },
+  'jobs.purge_terminal': {
+    class: 'operation',
+    planned: ['26:S'],
+    writes: ['jobs.outbox_events'],
+  },
+  'jobs.purge_dedupe_keys': {
+    class: 'operation',
+    planned: ['26:S'],
+    writes: ['jobs.dedupe_keys'],
+  },
+  'jobs.assert_payload': { class: 'reader' },
+  'notifications.purge_old': { class: 'operation', planned: [], writes: ['notifications.notifications'] },
+  // P12: a person's own notices (category 28), by their session alone
+  'notifications.list_notifications': { class: 'reader' },
+  'notifications.unread_count': { class: 'reader' },
+  'notifications.mark_read': {
+    class: 'operation',
+    planned: ['28:W'],
+    writes: ['notifications.notifications'],
+  },
+  'notifications.mark_all_read': { class: 'operation', planned: [], writes: ['notifications.notifications'] },
+  // P12: the relay's dispatch (26, the event at 27, then the notices at 28)
+  'jobs.record_event_dispatched': {
+    class: 'operation',
+    planned: ['26:S', '27:NKU', '+28'],
+    writes: ['notifications.notifications', 'jobs.outbox_events'],
+  },
+  // P12: the scheduler and the relay's hold and release (category 26, then what the task takes)
+  'jobs.relay_hold': {
+    class: 'operation',
+    planned: ['26:NKU'],
+    writes: ['jobs.relay_state'],
+  },
+  'jobs.relay_release': {
+    class: 'operation',
+    planned: ['26:NKU'],
+    writes: ['jobs.relay_state'],
+  },
+  'jobs.claim_schedule': {
+    class: 'operation',
+    planned: [],
+    writes: ['jobs.schedules'],
+  },
+  'jobs.run_scheduled_task': {
+    class: 'operation',
+    planned: ['26:NKU', '26:S', '26:S', '26:S'],
+    writes: ['jobs.outbox_events', 'jobs.dedupe_keys', 'notifications.notifications'],
+  },
+  'jobs.record_schedule_run': {
+    class: 'operation',
+    planned: ['26:NKU'],
+    writes: ['jobs.schedules'],
+  },
+  'jobs.purge_reminder_state': { class: 'reader' },
 };
 
 /**
@@ -1024,6 +1104,9 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'billing.platform_list_unbilled':
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
+  'notifications.list_notifications':
+    'a person’s own notices: joined to the session’s identity, audience and business (none for platform staff, so IS NOT DISTINCT FROM); notification-reads.test.ts shows another business’s session sees none',
+  'notifications.unread_count': 'the count of the same rows as list_notifications, joined the same way',
   'identity.validate_session':
     'the session resolution itself: it derives the business from the session row, for every audience',
   'tenancy.platform_list_merchants':

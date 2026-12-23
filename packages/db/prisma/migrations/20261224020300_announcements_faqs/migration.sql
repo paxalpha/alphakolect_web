@@ -51,3 +51,19 @@ CREATE TABLE support.announcement_targets (
     ON DELETE RESTRICT ON UPDATE RESTRICT
 );
 CREATE INDEX announcement_targets_merchant_idx ON support.announcement_targets (merchant_id, announcement_id);
+
+-- ── FAQs ──
+CREATE TABLE support.faqs (
+  id         uuid NOT NULL DEFAULT util.uuid_v7(),
+  question   text NOT NULL,
+  answer     text NOT NULL,
+  position   integer NOT NULL,
+  published  boolean NOT NULL,
+  updated_at timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT faqs_pkey PRIMARY KEY (id),
+  CONSTRAINT faqs_question_valid CHECK (length(btrim(question)) >= 1 AND length(btrim(question)) <= 200
+                                        AND question !~ '[\x00-\x1f\x7f]'),
+  CONSTRAINT faqs_answer_valid CHECK (length(btrim(answer)) >= 1 AND length(btrim(answer)) <= 5000
+                                      AND answer !~ '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'),
+  CONSTRAINT faqs_position_valid CHECK (position >= 0 AND position <= 10000)
+);

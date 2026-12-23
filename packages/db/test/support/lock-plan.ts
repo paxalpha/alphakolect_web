@@ -925,6 +925,33 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['jobs.dedupe_keys'],
   },
   'jobs.assert_payload': { class: 'reader' },
+  // P12: the scheduler and the relay's hold and release (category 26, then what the task takes)
+  'jobs.relay_hold': {
+    class: 'operation',
+    planned: ['26:NKU'],
+    writes: ['jobs.relay_state'],
+  },
+  'jobs.relay_release': {
+    class: 'operation',
+    planned: ['26:NKU'],
+    writes: ['jobs.relay_state'],
+  },
+  'jobs.claim_schedule': {
+    class: 'operation',
+    planned: [],
+    writes: ['jobs.schedules'],
+  },
+  'jobs.run_scheduled_task': {
+    class: 'operation',
+    planned: ['26:NKU', '26:S', '26:S', '26:S'],
+    writes: ['jobs.outbox_events', 'jobs.dedupe_keys'],
+  },
+  'jobs.record_schedule_run': {
+    class: 'operation',
+    planned: ['26:NKU'],
+    writes: ['jobs.schedules'],
+  },
+  'jobs.purge_reminder_state': { class: 'reader' },
 };
 
 /**

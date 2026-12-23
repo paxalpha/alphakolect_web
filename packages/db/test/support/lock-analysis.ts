@@ -82,6 +82,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'payments.reconciliation_findings': 18,
   // P12 Batch 1 (§12.1.2): relay state precedes outbox waits.
   'jobs.relay_state': 26,
+  'jobs.schedules': 26,
   'jobs.subject_sequences': 27,
   'jobs.dedupe_keys': 27,
   'jobs.outbox_events': 27,
@@ -166,7 +167,7 @@ export const FUNCTION_QUERY = `
          l.lanname AS lang, p.prosecdef AS definer,
          coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname) FROM pg_roles r
                     WHERE has_function_privilege(r.oid, p.oid, 'EXECUTE')
-                      AND r.rolname IN ('alphakolect_app', 'alphakolect_worker', 'alphakolect_readonly')), '{}'::text[]) AS executors,
+                      AND r.rolname IN ('alphakolect_app', 'alphakolect_worker', 'alphakolect_readonly', 'alphakolect_core_jobs')), '{}'::text[]) AS executors,
          pg_get_functiondef(p.oid) AS def, p.oid::text AS oid
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_language l ON l.oid = p.prolang
    WHERE n.nspname = ANY ($1) AND p.prokind = 'f'

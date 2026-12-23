@@ -1355,6 +1355,7 @@ model RelayState {
   state     String   @default("held")
   epoch     BigInt   @default(1)
   changedAt DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+  reason    String?
 
   @@map("relay_state")
   @@schema("jobs")
@@ -1422,5 +1423,39 @@ model DedupeKey {
   @@unique([scopeKey, eventName, schemaVersion, dedupeKey], map: "dedupe_keys_scoped_key")
   @@index([expiresAt, eventId], map: "dedupe_keys_expiry_idx")
   @@map("dedupe_keys")
+  @@schema("jobs")
+}
+
+/// P12: the scheduler's allow-list of tasks, changed only by migration.
+model TaskCatalog {
+  task             String  @id
+  internalFunction String  @map("internal_function")
+  /// read | state_change | destructive (CHECK in SQL)
+  kind             String
+  maxPerRun        Int     @map("max_per_run")
+  gate             String?
+  restrictionClass String  @default("none") @map("restriction_class")
+  ownerModule      String  @map("owner_module")
+  enabled          Boolean @default(true)
+
+  schedule Schedule?
+
+  @@map("task_catalog")
+  @@schema("jobs")
+}
+
+/// P12: when a listed task next runs, its lease and what the last run recorded.
+model Schedule {
+  task         String    @id
+  everySeconds Int       @map("every_seconds")
+  nextRunAt    DateTime  @default(now()) @map("next_run_at") @db.Timestamptz(6)
+  leaseUntil   DateTime? @map("lease_until") @db.Timestamptz(6)
+  leaseToken   String?   @map("lease_token") @db.Uuid
+  lastRunAt    DateTime? @map("last_run_at") @db.Timestamptz(6)
+  lastResult   Json?     @map("last_result")
+
+  catalog TaskCatalog @relation(fields: [task], references: [task], onDelete: Restrict, onUpdate: Restrict, map: "schedules_task_fkey")
+
+  @@map("schedules")
   @@schema("jobs")
 }

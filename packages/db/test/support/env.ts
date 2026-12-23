@@ -1,13 +1,14 @@
 // Connection settings for the database tests. Values come from the environment; locally
 // vitest.config.ts loads infrastructure/.env (gitignored). Nothing here has a secret default.
 
-export type Role = 'superuser' | 'migrator' | 'app' | 'worker' | 'readonly';
+export type Role = 'superuser' | 'migrator' | 'app' | 'worker' | 'readonly' | 'core_jobs';
 
 export const ROLE_NAMES: Record<Exclude<Role, 'superuser'>, string> = {
   migrator: 'alphakolect_migrator',
   app: 'alphakolect_app',
   worker: 'alphakolect_worker',
   readonly: 'alphakolect_readonly',
+  core_jobs: 'alphakolect_core_jobs',
 };
 
 function required(name: string): string {
@@ -32,6 +33,7 @@ export function dbTestEnv() {
       app: required('DB_APP_PASSWORD'),
       worker: required('DB_WORKER_PASSWORD'),
       readonly: required('DB_READONLY_PASSWORD'),
+      core_jobs: required('DB_CORE_JOBS_PASSWORD'),
     },
   };
 }

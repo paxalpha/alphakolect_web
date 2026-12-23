@@ -46,6 +46,7 @@ jobs:
       DB_APP_PASSWORD: ci-only-app-role-password
       DB_WORKER_PASSWORD: ci-only-worker-role-password
       DB_READONLY_PASSWORD: ci-only-readonly-password
+      DB_CORE_JOBS_PASSWORD: ci-only-core-jobs-role-password
     steps:
       - uses: actions/checkout@v4
 

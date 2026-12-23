@@ -30,9 +30,11 @@ const MODULE_SCHEMAS = [
   'util',
 ];
 
-type Grantee = 'alphakolect_app' | 'alphakolect_worker' | 'alphakolect_readonly' | 'PUBLIC';
+type Grantee =
+  'alphakolect_app' | 'alphakolect_worker' | 'alphakolect_readonly' | 'alphakolect_core_jobs' | 'PUBLIC';
 const APP: Grantee[] = ['alphakolect_app'];
 const WORKER: Grantee[] = ['alphakolect_worker'];
+const CORE_JOBS: Grantee[] = ['alphakolect_core_jobs'];
 const OWNER_ONLY: Grantee[] = [];
 
 /** Every function in a module schema → who may execute it besides its owner, alphakolect_migrator. */
@@ -91,6 +93,12 @@ const EXPECTED: Record<string, Grantee[]> = {
   // called by definer functions and tests only (Q2), and customer wallets are requested by no running process (OPEN-12).
   // P12: the outbox, owner-only until the worker's grants are made (§12.1.2 R6)
   'jobs.assert_payload(jsonb, jsonb)': OWNER_ONLY,
+  'jobs.claim_schedule(integer)': CORE_JOBS,
+  'jobs.purge_reminder_state()': OWNER_ONLY,
+  'jobs.record_schedule_run(text, uuid, jsonb)': CORE_JOBS,
+  'jobs.relay_hold(text)': OWNER_ONLY,
+  'jobs.relay_release(bigint)': OWNER_ONLY,
+  'jobs.run_scheduled_task(text, uuid, integer, uuid)': CORE_JOBS,
   'jobs.claim_events(integer, integer)': OWNER_ONLY,
   'jobs.complete_event(uuid, uuid)': OWNER_ONLY,
   'jobs.enqueue_event(text, integer, uuid, text, integer, text, date, jsonb)': OWNER_ONLY,
@@ -339,17 +347,24 @@ describe('execute-grant inventory (plan §9.1, R31)', () => {
   });
 
   it('effective EXECUTE (has_function_privilege: role membership and PUBLIC included) matches the list', async () => {
-    const { rows } = await owner.query<{ fn: string; app: boolean; worker: boolean; readonly: boolean }>(
+    const { rows } = await owner.query<{
+      fn: string;
+      app: boolean;
+      worker: boolean;
+      readonly: boolean;
+      coreJobs: boolean;
+    }>(
       `SELECT n.nspname || '.' || p.proname || '(' || oidvectortypes(p.proargtypes) || ')' AS fn,
               has_function_privilege('alphakolect_app', p.oid, 'EXECUTE') AS app,
               has_function_privilege('alphakolect_worker', p.oid, 'EXECUTE') AS worker,
-              has_function_privilege('alphakolect_readonly', p.oid, 'EXECUTE') AS readonly
+              has_function_privilege('alphakolect_readonly', p.oid, 'EXECUTE') AS readonly,
+              has_function_privilege('alphakolect_core_jobs', p.oid, 'EXECUTE') AS "coreJobs"
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = ANY ($1)`,
       [MODULE_SCHEMAS],
     );
     const effective = Object.fromEntries(
-      rows.map((r) => [r.fn, { app: r.app, worker: r.worker, readonly: r.readonly }]),
+      rows.map((r) => [r.fn, { app: r.app, worker: r.worker, readonly: r.readonly, coreJobs: r.coreJobs }]),
     );
     const expected = Object.fromEntries(
       Object.entries(EXPECTED).map(([fn, g]) => [
@@ -358,6 +373,7 @@ describe('execute-grant inventory (plan §9.1, R31)', () => {
           app: g.includes('alphakolect_app') || g.includes('PUBLIC'),
           worker: g.includes('alphakolect_worker') || g.includes('PUBLIC'),
           readonly: g.includes('alphakolect_readonly') || g.includes('PUBLIC'),
+          coreJobs: g.includes('alphakolect_core_jobs') || g.includes('PUBLIC'),
         },
       ]),
     );

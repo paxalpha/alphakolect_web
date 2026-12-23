@@ -204,6 +204,9 @@ describe('enforcing mode (R34): no finding at all', () => {
       // P12: the outbox — a subject's counter, and an event's scoped dedupe key
       'jobs.dedupe_keys(event_id)',
       'jobs.dedupe_keys(scope_key, event_name, schema_version, dedupe_key)',
+      // the scheduler's rows and the relay's one row, updated by their key
+      'jobs.relay_state(id)',
+      'jobs.schedules(task)',
       'jobs.subject_sequences(subject_key)',
       // P6: a ledger opened with its system accounts and their projections (at signup; one platform ledger)
       'ledger.accounts(ledger_id, code, subject_type, subject_id)',

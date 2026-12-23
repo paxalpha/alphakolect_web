@@ -10,4 +10,5 @@ psql --no-psqlrc -v ON_ERROR_STOP=1 \
   -v app_password="$DB_APP_PASSWORD" \
   -v worker_password="$DB_WORKER_PASSWORD" \
   -v readonly_password="$DB_READONLY_PASSWORD" \
+  -v core_jobs_password="$DB_CORE_JOBS_PASSWORD" \
   -f /alphakolect/bootstrap/bootstrap.psql

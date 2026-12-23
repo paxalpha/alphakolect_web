@@ -42,11 +42,10 @@ async function staff(merchantId: string, permission: string): Promise<Person> {
     merchantId,
     email('role'),
   ]);
-  await owner.query(`INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission) VALUES ($1, $2, $3)`, [
-    merchantId,
-    role.id,
-    permission,
-  ]);
+  await owner.query(
+    `INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission) VALUES ($1, $2, $3)`,
+    [merchantId, role.id, permission],
+  );
   await owner.query(
     `INSERT INTO tenancy.merchant_memberships (merchant_id, identity_id, kind, role_id) VALUES ($1, $2, 'staff', $3)`,
     [merchantId, identity.id, role.id],
@@ -55,7 +54,10 @@ async function staff(merchantId: string, permission: string): Promise<Person> {
 }
 
 async function business(): Promise<Business> {
-  const s = await one(`SELECT * FROM identity.signup_merchant_owner($1, $2, 'Dispatch Ltd')`, [email('o'), ARGON]);
+  const s = await one(`SELECT * FROM identity.signup_merchant_owner($1, $2, 'Dispatch Ltd')`, [
+    email('o'),
+    ARGON,
+  ]);
   const merchantId = s.merchant_id as string;
   const gone = await staff(merchantId, 'merchant.savings.read');
   await owner.query(

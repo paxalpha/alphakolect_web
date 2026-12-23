@@ -31,7 +31,12 @@ const MODULE_SCHEMAS = [
 ];
 
 type Grantee =
-  'alphakolect_app' | 'alphakolect_worker' | 'alphakolect_readonly' | 'alphakolect_core_jobs' | 'alphakolect_platform' | 'PUBLIC';
+  | 'alphakolect_app'
+  | 'alphakolect_worker'
+  | 'alphakolect_readonly'
+  | 'alphakolect_core_jobs'
+  | 'alphakolect_platform'
+  | 'PUBLIC';
 const APP: Grantee[] = ['alphakolect_app'];
 const WORKER: Grantee[] = ['alphakolect_worker'];
 const CORE_JOBS: Grantee[] = ['alphakolect_core_jobs'];
@@ -368,7 +373,10 @@ describe('execute-grant inventory (plan §9.1, R31)', () => {
       [MODULE_SCHEMAS],
     );
     const effective = Object.fromEntries(
-      rows.map((r) => [r.fn, { app: r.app, worker: r.worker, readonly: r.readonly, coreJobs: r.coreJobs, platform: r.platform }]),
+      rows.map((r) => [
+        r.fn,
+        { app: r.app, worker: r.worker, readonly: r.readonly, coreJobs: r.coreJobs, platform: r.platform },
+      ]),
     );
     const expected = Object.fromEntries(
       Object.entries(EXPECTED).map(([fn, g]) => [

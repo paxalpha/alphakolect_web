@@ -58,6 +58,8 @@ const TABLES = [
   'jobs.schedules',
   'jobs.subject_sequences',
   'jobs.task_catalog',
+  'investments.applications',
+  'investments.products',
   'ledger.accounts',
   'ledger.balance_projection',
   'ledger.chart_template',

@@ -32,11 +32,16 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
     mutationFn: (action: 'approved' | 'rejected' | 'withdraw') => {
       const params = { path: { applicationId } };
       return action === 'withdraw'
-        ? unwrap(api().POST('/v1/merchant/loan-applications/{applicationId}/cancellation', { params }))
+        ? unwrap(
+            api().POST('/v1/merchant/loan-applications/{applicationId}/cancellation', {
+              params,
+              body: { reason: reason.trim() },
+            }),
+          )
         : unwrap(
             api().POST('/v1/merchant/loan-applications/{applicationId}/decision', {
               params,
-              body: { decision: action, ...(reason.trim() ? { reason: reason.trim() } : {}) },
+              body: { decision: action, reason: reason.trim() },
             }),
           );
     },
@@ -96,15 +101,17 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
         <section aria-label="Decision">
           <h2>Decision</h2>
           <p>Approving records the decision only. No money is handed over and nothing is posted.</p>
-          {mayDecide ? (
-            <label>
-              Reason (needed to reject)
-              <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
-            </label>
-          ) : null}
+          <label>
+            Reason (kept with the decision and in the audit history)
+            <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
+          </label>
           {mayDecide ? (
             <>
-              <button type="button" disabled={!ready || act.isPending} onClick={() => act.mutate('approved')}>
+              <button
+                type="button"
+                disabled={!ready || act.isPending || !reason.trim()}
+                onClick={() => act.mutate('approved')}
+              >
                 Approve
               </button>{' '}
               <button
@@ -117,7 +124,11 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
             </>
           ) : null}
           {mayWithdraw ? (
-            <button type="button" disabled={!ready || act.isPending} onClick={() => act.mutate('withdraw')}>
+            <button
+              type="button"
+              disabled={!ready || act.isPending || !reason.trim()}
+              onClick={() => act.mutate('withdraw')}
+            >
               Withdraw
             </button>
           ) : null}

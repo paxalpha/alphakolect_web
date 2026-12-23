@@ -552,7 +552,9 @@ test('another business reaches none of this one’s records, whatever ids it use
   // The same ids sent to the server.
   const loan = `/v1/merchant/loan-applications/${loanApplicationId}`;
   expect((await call(page, 'GET', loan)).status).toBe(404);
-  expect((await call(page, 'POST', `${loan}/decision`, { decision: 'approved' })).status).toBe(404);
+  expect(
+    (await call(page, 'POST', `${loan}/decision`, { decision: 'approved', reason: 'Synthetic' })).status,
+  ).toBe(404);
   expect((await call(page, 'GET', `/v1/merchant/members/${ids.agentMembershipId}`)).status).toBe(404);
   const customer = `/v1/merchant/customers/${saver.customerId}`;
   for (const path of [customer, `${customer}/savings`, `${customer}/savings/movements`])
@@ -647,18 +649,21 @@ test('a loan is applied for by one person and approved by another, within their 
   await expect(page.getByRole('cell', { name: 'NGN 27,500.00' }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
   const applicationId = page.url().split('/').pop()!;
-  const decision = { decision: 'approved' };
+  const decision = { decision: 'approved', reason: 'Synthetic' };
   expect(
     (await call(page, 'POST', `/v1/merchant/loan-applications/${applicationId}/decision`, decision)).status,
   ).toBe(403);
 
   // The owner approves it on screen.
   await owner.goto(`/loans/${applicationId}`);
+  await expect(owner.getByRole('heading', { name: 'Schedule preview' })).toBeVisible();
+  await owner.getByLabel(/^Reason/).fill('Known trader');
   await owner.getByRole('button', { name: 'Approve' }).click();
   await expect(owner.getByText('Approved (no money handed over)')).toBeVisible();
 
   // Nobody approves their own: the owner submitted the application made at the start of this file.
   await owner.goto(`/loans/${loanApplicationId}`);
+  await owner.getByLabel(/^Reason/).fill('My own');
   await owner.getByRole('button', { name: 'Approve' }).click();
   await expect(owner.getByRole('alert').filter({ hasText: 'Someone else must approve' })).toBeVisible();
 

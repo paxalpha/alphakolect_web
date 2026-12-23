@@ -61,7 +61,8 @@ CREATE TABLE support.tickets (
   CONSTRAINT tickets_opened_by_fkey FOREIGN KEY (opened_by) REFERENCES identity.identities (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT tickets_category_valid CHECK (category IN ('billing', 'wallet', 'account', 'kyc', 'other')),
-  CONSTRAINT tickets_subject_valid CHECK (length(btrim(subject)) BETWEEN 1 AND 150 AND subject !~ '[\x00-\x1f\x7f]'),
+  -- flat comparisons, not BETWEEN: a dump and restore must read a constraint back the same
+  CONSTRAINT tickets_subject_valid CHECK (length(btrim(subject)) >= 1 AND length(btrim(subject)) <= 150 AND subject !~ '[\x00-\x1f\x7f]'),
   CONSTRAINT tickets_state_valid CHECK (state IN ('open', 'in_progress', 'waiting_on_business', 'resolved', 'closed'))
 );
 CREATE INDEX tickets_merchant_updated_idx ON support.tickets (merchant_id, updated_at, id);
@@ -84,7 +85,7 @@ CREATE TABLE support.messages (
   CONSTRAINT messages_author_fkey FOREIGN KEY (author_id) REFERENCES identity.identities (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   -- plain text: line breaks and tabs, no other control characters
-  CONSTRAINT messages_body_valid CHECK (length(btrim(body)) BETWEEN 1 AND 5000
+  CONSTRAINT messages_body_valid CHECK (length(btrim(body)) >= 1 AND length(btrim(body)) <= 5000
                                         AND body !~ '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 );
 CREATE INDEX messages_ticket_idx ON support.messages (merchant_id, ticket_id, created_at, id);

@@ -56,7 +56,8 @@ test('a ticket is opened, answered and answered back, each side told by a notice
       SELECT id, 'super_admin' FROM identity.identities WHERE email = ${quote(admin.email)};
   `);
 
-  // the business asks
+  // the business asks while the relay is held: the ticket is saved, and no notice leaves yet
+  sql(`SELECT jobs.relay_hold('browser test');`);
   await navigation(page, 'Sections').getByRole('link', { name: 'Support', exact: true }).click();
   await page.getByLabel('Subject').fill(subject);
   await page.getByLabel('Message').fill(question);
@@ -76,7 +77,16 @@ test('a ticket is opened, answered and answered back, each side told by a notice
   await team.getByRole('button', { name: 'Sign in', exact: true }).click();
   await setUpFactor(team);
   await expect(team).toHaveURL(/\/platform$/);
+  await team.goto('/platform/notifications');
+  await expect(team.getByText('No notifications.')).toBeVisible();
+  releaseRelay();
   await told(team, '/platform/notifications', 'A new support ticket');
+  // once, after the wait as much as at any time
+  await team.waitForTimeout(3000);
+  await team.reload();
+  await expect(
+    team.getByRole('heading', { level: 2, name: 'A new support ticket', exact: true }),
+  ).toHaveCount(1);
   await expect(team.getByText(question)).toHaveCount(0);
   await navigation(team, 'Platform sections').getByRole('link', { name: 'Support', exact: true }).click();
   await team.getByRole('link', { name: subject }).click();

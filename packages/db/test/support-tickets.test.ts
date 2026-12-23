@@ -1,0 +1,220 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
+
+// Support tickets (P12 plan §4.6), called as the API calls them: by a session. What a business, another business, a
+// colleague without the permission and the platform team each get, and what is written beside every change.
+
+const hash = () => createHash('sha256').update(randomBytes(32)).digest('hex');
+const ARGON = `$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$x`;
+const email = (tag: string) => `${tag}-${randomBytes(6).toString('hex')}@example.test`;
+
+let owner: pg.Client;
+let app: pg.Client;
+type Business = { merchantId: string; session: string };
+let a: Business;
+let b: Business;
+let team: string;
+
+const one = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
+
+const session = async (identityId: string, audience: 'merchant' | 'platform', membershipId: string) =>
+  (
+    await app.query(`SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, $5, $6, NULL, NULL)`, [
+      identityId,
+      audience,
+      membershipId,
+      hash(),
+      audience === 'platform' ? 3600 : 86400,
+      audience === 'platform' ? 43200 : 1209600,
+    ])
+  ).rows[0].session_id as string;
+
+async function business(): Promise<Business> {
+  const s = (
+    await app.query(`SELECT * FROM identity.signup_merchant_owner($1, $2, 'Support Ltd')`, [
+      email('o'),
+      ARGON,
+    ])
+  ).rows[0];
+  const token = hash();
+  await app.query(`SELECT identity.issue_one_time_token($1, 'email_verification', $2, 3600, NULL)`, [
+    s.identity_id,
+    token,
+  ]);
+  await app.query(`SELECT identity.verify_email($1)`, [token]);
+  await giveSecondFactor(s.identity_id);
+  const m = await one(`SELECT id FROM tenancy.merchant_memberships WHERE identity_id = $1`, [s.identity_id]);
+  return { merchantId: s.merchant_id, session: await session(s.identity_id, 'merchant', m.id) };
+}
+
+async function staffWithout(merchantId: string): Promise<string> {
+  const identity = await one(
+    `INSERT INTO identity.identities (email, email_verified_at, password_hash) VALUES ($1, now(), $2) RETURNING id`,
+    [email('s'), ARGON],
+  );
+  const role = await one(`INSERT INTO tenancy.roles (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+    merchantId,
+    email('r'),
+  ]);
+  const m = await one(
+    `INSERT INTO tenancy.merchant_memberships (merchant_id, identity_id, kind, role_id) VALUES ($1, $2, 'staff', $3) RETURNING id`,
+    [merchantId, identity.id, role.id],
+  );
+  return session(identity.id, 'merchant', m.id);
+}
+
+beforeAll(async () => {
+  [owner, app] = await Promise.all([connectAs('migrator'), connectAs('app')]);
+  a = await business();
+  b = await business();
+  const admin = await one(`SELECT identity.bootstrap_super_admin($1, true) AS id`, [email('admin')]);
+  await giveSecondFactor(admin.id);
+  const pm = await one(`SELECT id FROM identity.platform_memberships WHERE identity_id = $1`, [admin.id]);
+  team = await session(admin.id, 'platform', pm.id);
+});
+beforeEach(async () => {
+  await owner.query(`TRUNCATE support.messages, support.tickets`);
+  await owner.query(`TRUNCATE jobs.outbox_events, jobs.dedupe_keys, jobs.subject_sequences`);
+});
+afterAll(async () => {
+  await owner.query(`TRUNCATE support.messages, support.tickets`);
+  await owner.query(`TRUNCATE jobs.outbox_events, jobs.dedupe_keys, jobs.subject_sequences`);
+  await Promise.all([owner.end(), app.end()]);
+});
+
+const open = async (s: string, subject = 'Cannot sign in', body = 'My secret-words are here') =>
+  (await app.query(`SELECT * FROM support.open_ticket($1, 'account', $2, $3)`, [s, subject, body]))
+    .rows[0] as {
+    outcome: string;
+    ticket_id: string;
+  };
+const reply = async (s: string, ticket: string, body = 'More') =>
+  (await app.query(`SELECT * FROM support.add_message($1, $2, $3)`, [s, ticket, body])).rows[0]
+    .outcome as string;
+const staffReply = async (ticket: string, body = 'We are looking') =>
+  (await app.query(`SELECT * FROM support.add_staff_message($1, $2, $3)`, [team, ticket, body])).rows[0]
+    .outcome as string;
+const status = async (ticket: string, to: string, s = team) =>
+  (await app.query(`SELECT support.set_status($1, $2, $3) AS r`, [s, ticket, to])).rows[0].r as string;
+const mine = async (s: string) =>
+  (await app.query(`SELECT * FROM support.list_tickets($1, NULL, NULL, 50)`, [s])).rows;
+const ticket = async (s: string, id: string) =>
+  (await app.query(`SELECT * FROM support.get_ticket($1, $2)`, [s, id])).rows[0];
+const events = async () =>
+  (
+    await owner.query(
+      `SELECT event_name, merchant_id, sequence, payload FROM jobs.outbox_events ORDER BY created_at, id`,
+    )
+  ).rows;
+
+describe('a ticket from open to resolved', () => {
+  it('each step writes its event, with the ticket’s id and none of its text', async () => {
+    const { outcome, ticket_id } = await open(a.session);
+    expect(outcome).toBe('ok');
+    expect(await staffReply(ticket_id)).toBe('ok');
+    expect(await status(ticket_id, 'waiting_on_business')).toBe('ok');
+    expect(await reply(a.session, ticket_id)).toBe('ok');
+    expect((await ticket(a.session, ticket_id)).state).toBe('open');
+    expect(await status(ticket_id, 'resolved')).toBe('ok');
+
+    const written = await events();
+    expect(written.map((e) => [e.event_name, e.merchant_id, e.sequence])).toEqual([
+      ['support.ticket.opened', null, 1],
+      ['support.message.added', a.merchantId, 1],
+      ['support.ticket.status_changed', a.merchantId, 2],
+      ['support.request.replied', null, 2],
+      ['support.ticket.status_changed', a.merchantId, 3],
+    ]);
+    for (const e of written) expect(e.payload).toEqual({ ticketId: ticket_id });
+    const { rows } = await owner.query(
+      `SELECT string_agg(to_jsonb(e)::text, ' ') AS all FROM audit.audit_events e WHERE target_id = $1`,
+      [ticket_id],
+    );
+    expect(rows[0].all).not.toContain('secret-words');
+    expect(rows[0].all).not.toContain('Cannot sign in');
+  });
+
+  it('a refused change writes no event', async () => {
+    const { ticket_id } = await open(a.session);
+    expect(await status(ticket_id, 'closed')).toBe('not_allowed');
+    expect(await status(ticket_id, 'resolved')).toBe('ok');
+    expect(await status(ticket_id, 'closed')).toBe('ok');
+    const before = (await events()).length;
+    expect(await reply(a.session, ticket_id)).toBe('closed');
+    expect(await staffReply(ticket_id)).toBe('closed');
+    expect(await status(ticket_id, 'in_progress')).toBe('not_allowed');
+    expect((await events()).length).toBe(before);
+  });
+
+  it('a resolved ticket takes a reply for 14 days only', async () => {
+    const { ticket_id } = await open(a.session);
+    await status(ticket_id, 'resolved');
+    await owner.query(`UPDATE support.tickets SET resolved_at = now() - interval '14 days 1 hour'`);
+    expect(await reply(a.session, ticket_id)).toBe('closed');
+    await owner.query(`UPDATE support.tickets SET resolved_at = now() - interval '13 days'`);
+    expect(await reply(a.session, ticket_id)).toBe('ok');
+  });
+
+  it('a business has at most five tickets open at once', async () => {
+    for (let i = 0; i < 5; i++) expect((await open(a.session)).outcome).toBe('ok');
+    expect((await open(a.session)).outcome).toBe('too_many_open');
+    expect((await open(b.session)).outcome).toBe('ok');
+  });
+
+  it('text with control characters, or empty, is refused', async () => {
+    await expectSqlState(open(a.session, 'two\nlines'), SQLSTATE.checkViolation);
+    await expectSqlState(open(a.session, 'ok', '   '), SQLSTATE.checkViolation);
+    expect((await events()).length).toBe(0);
+  });
+});
+
+describe('who gets nothing', () => {
+  it('another business sees, replies to and lists nothing of it', async () => {
+    const { ticket_id } = await open(a.session);
+    expect(await mine(b.session)).toEqual([]);
+    expect(await ticket(b.session, ticket_id)).toBeUndefined();
+    expect(await reply(b.session, ticket_id)).toBe('not_found');
+  });
+
+  it('a colleague without the permission neither opens nor reads', async () => {
+    const { ticket_id } = await open(a.session);
+    const colleague = await staffWithout(a.merchantId);
+    expect((await open(colleague)).outcome).toBe('forbidden');
+    expect(await reply(colleague, ticket_id)).toBe('forbidden');
+    expect(await mine(colleague)).toEqual([]);
+    expect(await ticket(colleague, ticket_id)).toBeUndefined();
+  });
+
+  it('a business cannot use the platform’s functions, nor the application its tables', async () => {
+    const { ticket_id } = await open(a.session);
+    expect(await status(ticket_id, 'resolved', a.session)).toBe('forbidden');
+    const { rows } = await app.query(
+      `SELECT outcome FROM support.list_staff_tickets($1, NULL, NULL, NULL, 10)`,
+      [a.session],
+    );
+    expect(rows).toEqual([{ outcome: 'forbidden' }]);
+    await expectSqlState(app.query(`SELECT * FROM support.messages`), SQLSTATE.insufficientPrivilege);
+  });
+});
+
+describe('the platform team', () => {
+  it('sees every business’s queue and ticket, and each look is recorded', async () => {
+    const first = await open(a.session);
+    await open(b.session);
+    const { rows } = await app.query(`SELECT * FROM support.list_staff_tickets($1, 'open', NULL, NULL, 10)`, [
+      team,
+    ]);
+    expect(rows.map((r) => r.merchant_id).sort()).toEqual([a.merchantId, b.merchantId].sort());
+    const seen = await app.query(`SELECT * FROM support.get_staff_ticket($1, $2)`, [team, first.ticket_id]);
+    expect(seen.rows[0].messages).toHaveLength(1);
+    const { rows: recorded } = await owner.query(
+      `SELECT action FROM audit.audit_events WHERE action IN ('platform.support_queue_read', 'platform.support_ticket_read')`,
+    );
+    expect(recorded.map((r) => r.action)).toEqual(
+      expect.arrayContaining(['platform.support_queue_read', 'platform.support_ticket_read']),
+    );
+  });
+});

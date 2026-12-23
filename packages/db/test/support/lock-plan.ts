@@ -925,6 +925,15 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['jobs.dedupe_keys'],
   },
   'jobs.assert_payload': { class: 'reader' },
+  // P12: a person's own notices (category 28), by their session alone
+  'notifications.list_notifications': { class: 'reader' },
+  'notifications.unread_count': { class: 'reader' },
+  'notifications.mark_read': {
+    class: 'operation',
+    planned: ['28:W'],
+    writes: ['notifications.notifications'],
+  },
+  'notifications.mark_all_read': { class: 'operation', planned: [], writes: ['notifications.notifications'] },
   // P12: the relay's dispatch (26, the event at 27, then the notices at 28)
   'jobs.record_event_dispatched': {
     class: 'operation',
@@ -1039,6 +1048,9 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
 
 /** Readers with a session that read a tenant table without a session-derived business filter, each with its reason. */
 export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
+  'notifications.list_notifications':
+    'a person’s own notices: joined to the session’s identity, audience and business (none for platform staff, so IS NOT DISTINCT FROM); notification-reads.test.ts shows another business’s session sees none',
+  'notifications.unread_count': 'the count of the same rows as list_notifications, joined the same way',
   'identity.validate_session':
     'the session resolution itself: it derives the business from the session row, for every audience',
   'tenancy.platform_list_merchants':

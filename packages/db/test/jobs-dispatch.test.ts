@@ -179,6 +179,61 @@ describe('who is told', () => {
   });
 });
 
+describe('a notice about one branch (the branch rule of ADR-15)', () => {
+  const branch = async (merchantId: string) =>
+    (
+      await one(`INSERT INTO tenancy.branches (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+        merchantId,
+        email('branch'),
+      ])
+    ).id as string;
+  const limitTo = (person: Person, branchId: string) =>
+    owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE identity_id = $1`, [
+      person.identityId,
+      branchId,
+    ]);
+
+  it('reaches that branch’s staff and business-wide members, not another branch’s', async () => {
+    const [here, there] = [await branch(a.merchantId), await branch(a.merchantId)];
+    const local = await staff(a.merchantId, 'merchant.savings.read');
+    const elsewhere = await staff(a.merchantId, 'merchant.savings.read');
+    await limitTo(local, here);
+    await limitTo(elsewhere, there);
+    const c = await claimOne(a.merchantId);
+    await dispatch(c, [{ ...notice('merchant.savings.read'), branchId: here }]);
+    const told = (await recipients()).map((r) => r.identity_id);
+    expect(told).toEqual(ids(a.owner, a.reader, local));
+    expect(told).not.toContain(elsewhere.identityId);
+  });
+
+  it('reaches no member limited to the branch once it is archived', async () => {
+    const closed = await branch(a.merchantId);
+    const local = await staff(a.merchantId, 'merchant.savings.read');
+    await limitTo(local, closed);
+    await owner.query(`UPDATE tenancy.branches SET status = 'archived', archived_at = now() WHERE id = $1`, [
+      closed,
+    ]);
+    const c = await claimOne(a.merchantId);
+    await dispatch(c, [{ ...notice('merchant.savings.read'), branchId: closed }]);
+    expect((await recipients()).map((r) => r.identity_id)).not.toContain(local.identityId);
+  });
+
+  it('refuses another business’s branch, and a branch on a platform event', async () => {
+    const theirs = await branch(b.merchantId);
+    const c = await claimOne(a.merchantId);
+    await expectSqlState(
+      dispatch(c, [{ ...notice('merchant.savings.read'), branchId: theirs }]),
+      SQLSTATE.checkViolation,
+    );
+    const p = await claimOne(null);
+    await expectSqlState(
+      dispatch(p, [{ ...notice('platform.audit.read'), branchId: theirs }]),
+      SQLSTATE.checkViolation,
+    );
+    expect(await recipients()).toEqual([]);
+  });
+});
+
 describe('the relay’s role (§20.6)', () => {
   it('claims, records and retries, and reaches nothing else', async () => {
     const { rows } = await owner.query(

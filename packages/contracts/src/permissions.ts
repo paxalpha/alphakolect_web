@@ -29,6 +29,8 @@ export const PERMISSIONS = [
   'merchant.withdrawals.create',
   'merchant.wallet.read',
   'merchant.wallet.classify',
+  'merchant.support.read',
+  'merchant.support.create',
   'platform.merchants.read',
   'platform.audit.read',
   'platform.merchants.lifecycle',
@@ -36,6 +38,8 @@ export const PERMISSIONS = [
   'platform.staff.manage',
   'platform.payments.read',
   'platform.payments.resolve',
+  'platform.support.manage',
+  'platform.support.read',
   'platform.wallet.create',
 ] as const;
 

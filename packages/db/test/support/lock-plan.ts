@@ -925,6 +925,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['jobs.dedupe_keys'],
   },
   'jobs.assert_payload': { class: 'reader' },
+  'notifications.purge_old': { class: 'operation', planned: [], writes: ['notifications.notifications'] },
   // P12: a person's own notices (category 28), by their session alone
   'notifications.list_notifications': { class: 'reader' },
   'notifications.unread_count': { class: 'reader' },
@@ -959,7 +960,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'jobs.run_scheduled_task': {
     class: 'operation',
     planned: ['26:NKU', '26:S', '26:S', '26:S'],
-    writes: ['jobs.outbox_events', 'jobs.dedupe_keys'],
+    writes: ['jobs.outbox_events', 'jobs.dedupe_keys', 'notifications.notifications'],
   },
   'jobs.record_schedule_run': {
     class: 'operation',

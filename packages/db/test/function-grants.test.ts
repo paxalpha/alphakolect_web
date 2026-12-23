@@ -117,6 +117,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'notifications.list_notifications(uuid, boolean, timestamp with time zone, uuid, integer)': APP,
   'notifications.mark_all_read(uuid)': APP,
   'notifications.mark_read(uuid, uuid)': APP,
+  'notifications.purge_old(integer)': OWNER_ONLY,
   'notifications.unread_count(uuid)': APP,
   'payments.claim_events(integer, integer, text)': WORKER,
   'payments.claim_orders(integer, integer, text)': WORKER,

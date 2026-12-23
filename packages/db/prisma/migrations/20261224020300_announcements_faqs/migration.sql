@@ -73,3 +73,63 @@ CREATE POLICY announcement_targets_app_own_tenant ON support.announcement_target
   USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
 REVOKE ALL ON support.announcements, support.announcement_targets, support.faqs FROM PUBLIC, alphakolect_app,
   alphakolect_worker, alphakolect_readonly, alphakolect_core_jobs, alphakolect_platform;
+
+-- ── S-10: publish ──
+-- p_merchant_ids NULL: every business; otherwise 1 to 100 of them. The same request with its key again answers with the
+-- first announcement. Outcomes: 'ok', 'forbidden', 'invalid_targets', 'key_reused'.
+CREATE FUNCTION support.publish_announcement(p_session_id uuid, p_title text, p_body text, p_merchant_ids uuid[], p_publish_at timestamptz, p_expires_at timestamptz, p_idempotency_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, announcement_id uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_id uuid;
+  v_same boolean;
+  v_targets uuid[];
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  IF tenancy.assert_authority(p_session_id, 'platform.support.manage') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  IF p_merchant_ids IS NOT NULL THEN
+    v_targets := ARRAY(SELECT DISTINCT x FROM unnest(p_merchant_ids) x);
+    IF cardinality(v_targets) < 1 OR cardinality(v_targets) > 100
+       OR (SELECT count(*) FROM tenancy.merchants m WHERE m.id = ANY (v_targets)) <> cardinality(v_targets) THEN
+      RETURN QUERY SELECT 'invalid_targets', NULL::uuid;
+      RETURN;
+    END IF;
+  END IF;
+
+  INSERT INTO support.announcements (title, body, all_businesses, publish_at, expires_at, created_by, idem_key)
+  VALUES (btrim(p_title), p_body, p_merchant_ids IS NULL, coalesce(p_publish_at, now()), p_expires_at,
+          v_actor_identity, p_idempotency_key)
+  ON CONFLICT (created_by, idem_key) DO NOTHING
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN
+    SELECT a.id, a.title = btrim(p_title) AND a.body = p_body INTO v_id, v_same
+      FROM support.announcements a WHERE a.created_by = v_actor_identity AND a.idem_key = p_idempotency_key;
+    RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_id END;
+    RETURN;
+  END IF;
+  IF p_merchant_ids IS NOT NULL THEN
+    INSERT INTO support.announcement_targets (announcement_id, merchant_id) SELECT v_id, x FROM unnest(v_targets) x;
+  END IF;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (NULL, v_actor_identity, 'platform', v_actor, 'platform.announcement_published', 'announcement', v_id::text,
+          'success', p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('allBusinesses', p_merchant_ids IS NULL, 'targets', coalesce(cardinality(v_targets), 0)));
+  RETURN QUERY SELECT 'ok', v_id;
+END
+$function$;

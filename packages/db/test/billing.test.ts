@@ -313,6 +313,34 @@ describe('prices (BR-12.2)', () => {
     }
   });
 
+  it('sets no price when the row price changes queue on is missing', async () => {
+    const admin = await platformMember('super_admin');
+    const from = await plus(3750);
+    // the row is removed inside a transaction that is rolled back
+    await owner.query('BEGIN');
+    try {
+      const gone = await owner.query(
+        `DELETE FROM billing.plans WHERE min_agents = 1 AND effective_from = DATE '2026-01-01'`,
+      );
+      expect(gone.rowCount).toBe(1);
+      await owner.query('SAVEPOINT without_the_row');
+      const err = await expectSqlState(
+        owner.query(`SELECT outcome FROM billing.create_price($1, 1, 3, 600000, $2)`, [admin, from]),
+        '55000',
+      );
+      expect(err.message).toContain('BILLING_PRICE_GATE_MISSING');
+      await owner.query('ROLLBACK TO SAVEPOINT without_the_row');
+      const { n } = await one(`SELECT count(*)::int AS n FROM billing.plans WHERE effective_from = $1`, [
+        from,
+      ]);
+      expect(n).toBe(0);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    // the row is back, and the same change goes through
+    expect(await price(admin, from)).toBe('ok');
+  });
+
   it('keeps exactly one price in force for every count from 1 to 20, on any date', async () => {
     const admin = await platformMember('super_admin');
     await call(`SELECT outcome FROM billing.create_price($1, 2, 12, 700000, $2)`, [admin, await plus(3800)]);

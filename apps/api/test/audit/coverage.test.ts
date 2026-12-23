@@ -1528,7 +1528,13 @@ const CASES: Case[] = [
     status: 204,
     run: async (rid: string) => {
       const b = await invoicedBusiness();
-      const claimed = await asOwner(b, 'post', '/v1/merchant/subscription/payments', `${rid}-claim`, claimOf(b))
+      const claimed = await asOwner(
+        b,
+        'post',
+        '/v1/merchant/subscription/payments',
+        `${rid}-claim`,
+        claimOf(b),
+      )
         .set('Idempotency-Key', `${rid}-claim`)
         .expect(201);
       const paymentId = claimed.body.paymentId as string;

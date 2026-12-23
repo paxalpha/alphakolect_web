@@ -169,7 +169,12 @@ describe('a payment made outside the app', () => {
   it('recorded by the team needs a second person, and a rejection a reason', async () => {
     const b = await invoiced('Billing Recorded');
     const recorded = await fx
-      .call(b.admin.token, 'post', '/v1/platform/billing/payments', claim(b.invoiceId, `CASH-${b.merchantId}`))
+      .call(
+        b.admin.token,
+        'post',
+        '/v1/platform/billing/payments',
+        claim(b.invoiceId, `CASH-${b.merchantId}`),
+      )
       .set('Idempotency-Key', `record-${b.merchantId}`)
       .expect(201);
     const path = `/v1/platform/billing/payments/${recorded.body.paymentId}`;

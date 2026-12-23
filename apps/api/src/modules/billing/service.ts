@@ -72,7 +72,11 @@ function claimRefusal(outcome: string): AppError {
     case 'not_payable':
       return new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This invoice is not to be paid');
     case 'key_reused':
-      return new AppError(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was used with another request');
+      return new AppError(
+        409,
+        'IDEMPOTENCY_KEY_REUSED',
+        'This Idempotency-Key was used with another request',
+      );
     default:
       return new AppError(400, 'VALIDATION_ERROR', 'The payment is not valid');
   }

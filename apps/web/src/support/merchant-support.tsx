@@ -7,7 +7,7 @@ import { unwrap } from '../api/errors';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
-import { Messages, Reply, stateNames } from './thread';
+import { Messages, Reply, stateNames, useRequestKey } from './thread';
 
 // A business's tickets to AlphaKolect. What is offered follows the permission; the API decides each request again.
 
@@ -37,6 +37,7 @@ function NewTicket() {
   const [error, setError] = useState<unknown>();
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const request = useRequestKey();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -45,16 +46,19 @@ function NewTicket() {
     setSending(true);
     setError(undefined);
     setSent(false);
+    const body = {
+      category: String(data.get('category')) as Schemas['SupportTicket']['category'],
+      subject: String(data.get('subject')),
+      message: String(data.get('message')),
+    };
     try {
       await unwrap(
         api().POST('/v1/merchant/support/tickets', {
-          body: {
-            category: String(data.get('category')) as Schemas['SupportTicket']['category'],
-            subject: String(data.get('subject')),
-            message: String(data.get('message')),
-          },
+          params: { header: { 'idempotency-key': request.keyFor(JSON.stringify(body)) } },
+          body,
         }),
       );
+      request.done();
       form.reset();
       setSent(true);
       await cache.invalidateQueries({ queryKey: ['support'] });
@@ -141,10 +145,10 @@ export function SupportTicket({ ticketId }: { ticketId: string }) {
         <p>This ticket is closed. Open a new one if you need more help.</p>
       ) : create ? (
         <Reply
-          send={async (message) => {
+          send={async (message, key) => {
             await unwrap(
               api().POST('/v1/merchant/support/tickets/{ticketId}/messages', {
-                params: { path: { ticketId } },
+                params: { path: { ticketId }, header: { 'idempotency-key': key } },
                 body: { message },
               }),
             );

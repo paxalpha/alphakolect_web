@@ -6,7 +6,7 @@ import { expectError, tenancyFixtures } from '../support/tenancy.js';
 // Support tickets over HTTP (P12 §4.6): the journey between a business and the platform team, and who is refused.
 
 const { app, auth } = await createTestApp();
-const { business, member, platformAdmin, call: request_ } = tenancyFixtures(app, auth);
+const { owner, business, member, platformAdmin, call: request_ } = tenancyFixtures(app, auth);
 /** A request with a fresh idempotency key, as the web app sends one; `.set` again to repeat a key. */
 const call = (...args: Parameters<typeof request_>) =>
   request_(...args).set('Idempotency-Key', `test-${randomBytes(8).toString('hex')}`);
@@ -108,5 +108,47 @@ describe('a ticket', () => {
       409,
       'IDEMPOTENCY_KEY_REUSED',
     );
+  });
+
+  it('the server refuses each operation to a caller without its permission, called directly', async () => {
+    const a = await business('Support A');
+    const id = (await call(a.owner.token, 'post', MERCHANT, question)).body.id as string;
+    const grant = (permission: string) =>
+      owner.query(
+        `INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission) VALUES ($1, $2, $3)`,
+        [a.merchantId, a.roleId, permission],
+      );
+    const reader = await member(a, 'staff');
+    await grant('merchant.support.read');
+    expect((await call(reader.token, 'get', `${MERCHANT}/${id}`)).status).toBe(200);
+    expectError(await call(reader.token, 'post', MERCHANT, question), 403, 'FORBIDDEN');
+    expectError(
+      await call(reader.token, 'post', `${MERCHANT}/${id}/messages`, { message: 'x' }),
+      403,
+      'FORBIDDEN',
+    );
+
+    // platform staff with no grant, then with the reading one only
+    const staff = await platformAdmin('support');
+    const answer = () => call(staff.token, 'post', `${PLATFORM}/${id}/messages`, { message: 'x' });
+    const move = () => call(staff.token, 'post', `${PLATFORM}/${id}/status`, { status: 'resolved' });
+    for (const refused of [
+      await call(staff.token, 'get', PLATFORM),
+      await call(staff.token, 'get', `${PLATFORM}/${id}`),
+      await answer(),
+      await move(),
+    ]) {
+      expectError(refused, 403, 'FORBIDDEN');
+    }
+    await owner.query(
+      `INSERT INTO identity.platform_membership_grants (platform_membership_id, permission) VALUES ($1, 'platform.support.read')`,
+      [staff.membershipId],
+    );
+    expect((await call(staff.token, 'get', `${PLATFORM}/${id}`)).status).toBe(200);
+    expectError(await answer(), 403, 'FORBIDDEN');
+    expectError(await move(), 403, 'FORBIDDEN');
+    // nothing was changed by any of it
+    const seen = await call(a.owner.token, 'get', `${MERCHANT}/${id}`);
+    expect([seen.body.state, seen.body.messages.length]).toEqual(['open', 1]);
   });
 });

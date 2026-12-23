@@ -15,11 +15,18 @@ Roles are cluster-level, so they are created by `sql/bootstrap/roles.sql` (then 
 
 ```bash
 psql -v ON_ERROR_STOP=1 -d <database> \
-  -v migrator_password=... -v app_password=... -v worker_password=... -v readonly_password=... \
+  -v migrator_password=... -v app_password=... -v worker_password=... -v readonly_password=... -v core_jobs_password=... \
   -f packages/db/sql/bootstrap/bootstrap.psql
 ```
 
 Re-running is safe and rotates the passwords.
+
+**A cluster made before `alphakolect_core_jobs` existed** needs the bootstrap run again, with its new password, **before** migration `20261223020200_jobs_scheduler`. Without it that migration stops at its first statement with `the role alphakolect_core_jobs does not exist: run the role bootstrap (packages/db/sql/bootstrap) with its password, then migrate`, and Prisma records it as failed: run the bootstrap, then `prisma migrate resolve --rolled-back 20261223020200_jobs_scheduler`, then deploy again. With the server's compose file, add `DB_CORE_JOBS_PASSWORD` to the database environment file, `up -d` so the container has it, and run the bootstrap inside it:
+
+```bash
+docker compose --env-file <database.env> -f infrastructure/server/compose.yaml up -d --wait
+docker compose --env-file <database.env> -f infrastructure/server/compose.yaml exec -T postgres bash /docker-entrypoint-initdb.d/10-alphakolect-bootstrap.sh
+```
 
 ## Tenant context
 

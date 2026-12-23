@@ -8,9 +8,11 @@ import { formatMoney, parseAmount } from '../money';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useChange } from '../ui/use-change';
+import { PaymentForm, paymentMethods, paymentStatuses } from '../subscription/payment-form';
 import { usePlatformPermission } from './platform-session';
 
-// AlphaKolect's team (P10): prices, subscriptions and invoices. Payment happens outside the system.
+// AlphaKolect's team (P10): prices, subscriptions, invoices and payments. Money moves outside the system; here a
+// payment is recorded by one person and decided by another.
 
 const statuses = { trial: 'Free trial', active: 'Active', suspended: 'Suspended', cancelled: 'Cancelled' };
 const invoiceStatuses = { issued: 'To be paid', paid: 'Paid', void: 'Cancelled' };
@@ -27,6 +29,7 @@ export function PlatformBilling() {
           {mayIssue ? <IssueInvoices /> : null}
           <Subscriptions />
           <Invoices />
+          <Payments />
           <Unbilled />
           <Prices mayPrice={mayPrice} />
         </>
@@ -105,6 +108,7 @@ function Subscriptions() {
 }
 
 function Invoices() {
+  const mayRecord = usePlatformPermission('platform.billing.record');
   const { query, items } = useCursorPages(['platform-invoices'], (cursor) =>
     unwrap(api().GET('/v1/platform/billing/invoices', { params: { query: { cursor } } })),
   );
@@ -137,6 +141,126 @@ function Invoices() {
                   <td>{item.agentsCounted}</td>
                   <td>{formatMoney(item.amount)}</td>
                   <td>{invoiceStatuses[item.status]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <More query={query} />
+      {mayRecord
+        ? items
+            .filter((item) => item.status === 'issued')
+            .map((item) => (
+              <PaymentForm
+                key={item.invoiceId}
+                label={`Record a payment from ${item.merchantName} for ${item.billingOn}`}
+                invoiceId={item.invoiceId}
+                amount={item.amount}
+                by="team"
+                keys={['platform-payments']}
+              />
+            ))
+        : null}
+    </section>
+  );
+}
+
+function Payments() {
+  const mayVerify = usePlatformPermission('platform.billing.verify');
+  const change = useChange(['platform-payments', 'platform-invoices', 'platform-subscriptions']);
+  const { query, items } = useCursorPages(['platform-payments'], (cursor) =>
+    unwrap(api().GET('/v1/platform/billing/payments', { params: { query: { cursor } } })),
+  );
+
+  const confirm = (paymentId: string) =>
+    change.run(async () => {
+      await unwrap(
+        api().POST('/v1/platform/billing/payments/{paymentId}/confirm', { params: { path: { paymentId } } }),
+      );
+      return 'The payment was confirmed.';
+    });
+
+  function reject(event: FormEvent<HTMLFormElement>, paymentId: string) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get('reason')).trim();
+    void change.run(async () => {
+      await unwrap(
+        api().POST('/v1/platform/billing/payments/{paymentId}/reject', {
+          params: { path: { paymentId } },
+          body: { reason },
+        }),
+      );
+      return 'The payment was rejected.';
+    });
+  }
+
+  return (
+    <section aria-label="All payments">
+      <h2>Payments</h2>
+      {change.outcome}
+      {query.isPending ? (
+        <Loading what="payments" />
+      ) : query.isError && !items.length ? (
+        <Failure error={query.error} retry={() => void query.refetch()} />
+      ) : !items.length ? (
+        <Empty>No payments yet.</Empty>
+      ) : (
+        <div className="table">
+          <table aria-label="Platform payments">
+            <thead>
+              <tr>
+                <th scope="col">Business</th>
+                <th scope="col">Invoice of</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Paid by</th>
+                <th scope="col">Reference</th>
+                <th scope="col">Status</th>
+                <th scope="col">Decision</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.paymentId}>
+                  <th scope="row">{item.merchantName}</th>
+                  <td>{item.billingOn}</td>
+                  <td>{formatMoney(item.amount)}</td>
+                  <td>{paymentMethods[item.method]}</td>
+                  <td>{item.reference}</td>
+                  <td>
+                    {paymentStatuses[item.status]}
+                    {item.rejectionReason ? `: ${item.rejectionReason}` : ''}
+                  </td>
+                  <td>
+                    {item.status !== 'pending' || !mayVerify ? (
+                      '—'
+                    ) : item.submittedByYou ? (
+                      'Somebody else must decide'
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={change.disabled}
+                          onClick={() => void confirm(item.paymentId)}
+                        >
+                          Confirm
+                        </button>
+                        <form
+                          method="post"
+                          aria-label="Reject"
+                          onSubmit={(event) => reject(event, item.paymentId)}
+                        >
+                          <label>
+                            Why not
+                            <input name="reason" required maxLength={200} autoComplete="off" />
+                          </label>
+                          <button type="submit" disabled={change.disabled}>
+                            Reject
+                          </button>
+                        </form>
+                      </>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

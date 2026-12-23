@@ -88,3 +88,45 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION billing.add_payment(uuid, uuid, bigint, text, text, text, uuid, text, uuid, text, text, text)
   FROM PUBLIC;
+
+CREATE FUNCTION billing.submit_payment(p_session_id uuid, p_invoice_id uuid, p_amount_minor bigint, p_method text,
+  p_reference text, p_idem_key text, p_ip text DEFAULT NULL, p_user_agent text DEFAULT NULL,
+  p_request_id text DEFAULT NULL)
+RETURNS TABLE (outcome text, id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_subscription uuid;
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id
+    INTO v_merchant, v_actor, v_actor_identity, v_actor_role
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  SELECT i.subscription_id INTO v_subscription
+    FROM billing.invoices i WHERE i.id = p_invoice_id AND i.merchant_id = v_merchant;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  PERFORM billing.lock_subscriptions(NULL, ARRAY[v_subscription]);
+  IF tenancy.assert_authority(p_session_id, 'merchant.subscription.pay') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  IF v_subscription IS NULL THEN
+    RETURN QUERY SELECT 'not_found', NULL::uuid;
+    RETURN;
+  END IF;
+  RETURN QUERY SELECT * FROM billing.add_payment(v_merchant, p_invoice_id, p_amount_minor, p_method, p_reference,
+    p_idem_key, v_actor_identity, 'merchant', v_actor, p_ip, p_user_agent, p_request_id);
+END
+$fn$;
+REVOKE ALL ON FUNCTION billing.submit_payment(uuid, uuid, bigint, text, text, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION billing.submit_payment(uuid, uuid, bigint, text, text, text, text, text, text)
+  TO alphakolect_app;

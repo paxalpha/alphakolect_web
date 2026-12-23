@@ -61,6 +61,7 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   // P12: support tickets and their messages, through the support functions alone
   'support.tickets',
   'support.messages',
+  'support.announcement_targets',
 ];
 
 let app: pg.Client;

@@ -5,7 +5,7 @@ import { connectionUrl, createTestDatabase, dropTestDatabase, migrateDeploy } fr
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadRelayConfig } from '../../src/modules/notifications/config.js';
-import { runRelayPass } from '../../src/modules/notifications/relay.js';
+import { relayTick, runRelayPass } from '../../src/modules/notifications/relay.js';
 import type { Rules } from '../../src/modules/notifications/rules.js';
 import { createDb, type Db } from '../../src/platform/db.js';
 
@@ -110,6 +110,59 @@ describe('the relay', () => {
     );
     expect(await event(broken)).toEqual({ state: 'pending', error_code: 'render_failed', attempts: 1 });
     expect(lines.join('\n')).not.toContain('secret-in-error');
+  });
+});
+
+describe('what the relay says', () => {
+  const state = () => ({ held: false });
+
+  it('says once that it is held, and once that it runs again', async () => {
+    const said = state();
+    const { lines, logger } = recorder();
+    await owner.query(`SELECT jobs.relay_hold('test')`);
+    for (let i = 0; i < 3; i++) await relayTick(db, rules, logger, said);
+    expect(lines).toEqual(['Relay is held: nothing is claimed {}']);
+    await owner.query(`SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state))`);
+    for (let i = 0; i < 3; i++) await relayTick(db, rules, logger, said);
+    expect(lines.filter((line) => line.startsWith('Relay is'))).toEqual([
+      'Relay is held: nothing is claimed {}',
+      'Relay is running again {}',
+    ]);
+    expect(lines.join('\n')).not.toContain('A relay pass failed');
+  });
+
+  it('reports a real failure every time', async () => {
+    const broken: Db = { ...db, query: () => Promise.reject(new Error('the database is away')) };
+    const { lines, logger } = recorder();
+    const said = state();
+    await relayTick(broken, rules, logger, said);
+    await relayTick(broken, rules, logger, said);
+    expect(lines.filter((line) => line.startsWith('A relay pass failed'))).toHaveLength(2);
+  });
+
+  it('warns, with the event’s name only, when an event reaches nobody', async () => {
+    await owner.query(
+      `INSERT INTO jobs.event_types (name, schema_version, scope, owner_module, payload_spec)
+       VALUES ('harness.platform_thing', 1, 'platform', 'harness', '{"note": {"type": "string"}}')`,
+    );
+    await owner.query(
+      `SELECT jobs.enqueue_event('harness.platform_thing', 1, NULL, 'p:1', 1, 'p-1', '2026-12-23', '{"note":"quiet"}')`,
+    );
+    const warnings: string[] = [];
+    await runRelayPass(
+      db,
+      {
+        'harness.platform_thing.v1': [
+          { id: 'none', permission: 'platform.audit.read', title: () => 't', body: () => 'b' },
+        ],
+      },
+      {
+        info: () => {},
+        warn: (obj, msg) => void warnings.push(`${msg} ${JSON.stringify(obj)}`),
+        error: () => {},
+      },
+    );
+    expect(warnings).toEqual(['An event reached nobody {"event":"harness.platform_thing.v1"}']);
   });
 });
 

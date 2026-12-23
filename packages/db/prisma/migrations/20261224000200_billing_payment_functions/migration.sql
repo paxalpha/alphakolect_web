@@ -251,3 +251,22 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION billing.decide_payment(uuid, uuid, text, text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION billing.decide_payment(uuid, uuid, text, text, text, text, text) TO alphakolect_app;
+
+CREATE FUNCTION billing.merchant_payments(p_session_id uuid, p_limit integer,
+  p_after_created_at timestamptz DEFAULT NULL, p_after_id uuid DEFAULT NULL)
+RETURNS TABLE (id uuid, invoice_id uuid, billing_on date, amount_minor bigint, method text, reference text, status text,
+  rejection_reason text, created_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+  SELECT p.id, p.invoice_id, i.billing_on, p.amount_minor, p.method, p.reference, p.status, p.rejection_reason,
+         p.submitted_at
+    FROM identity.session_authority(p_session_id) s
+    JOIN billing.payments p ON p.merchant_id = s.merchant_id
+    JOIN billing.invoices i ON i.id = p.invoice_id
+   WHERE s.audience = 'merchant' AND 'merchant.subscription.read' = ANY (s.permissions)
+     AND (p_after_id IS NULL OR (p.submitted_at, p.id) < (p_after_created_at, p_after_id))
+   ORDER BY p.submitted_at DESC, p.id DESC
+   LIMIT least(greatest(p_limit, 1), 100) + 1;
+$fn$;
+REVOKE ALL ON FUNCTION billing.merchant_payments(uuid, integer, timestamptz, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION billing.merchant_payments(uuid, integer, timestamptz, uuid) TO alphakolect_app;

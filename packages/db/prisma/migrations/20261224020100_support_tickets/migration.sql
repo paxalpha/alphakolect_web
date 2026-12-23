@@ -397,3 +397,45 @@ BEGIN
    LIMIT least(greatest(p_limit, 1), 100) + 1;
 END
 $function$;
+
+-- ── S-06: one ticket for the platform team; recorded before it is returned ──
+CREATE FUNCTION support.get_staff_ticket(p_session_id uuid, p_ticket_id uuid, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, merchant_id uuid, merchant_name text, category text, subject text, state text, created_at timestamptz, updated_at timestamptz, messages jsonb)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+#variable_conflict use_column
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_merchant uuid;
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NOT NULL THEN
+    PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  END IF;
+  IF v_actor IS NULL OR tenancy.assert_authority(p_session_id, 'platform.support.read') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text, NULL::timestamptz, NULL::timestamptz, NULL::jsonb;
+    RETURN;
+  END IF;
+  SELECT t.merchant_id INTO v_merchant FROM support.tickets t WHERE t.id = p_ticket_id;
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT 'not_found', NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text, NULL::timestamptz, NULL::timestamptz, NULL::jsonb;
+    RETURN;
+  END IF;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'platform', v_actor, 'platform.support_ticket_read', 'support_ticket',
+          p_ticket_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id, '{}'::jsonb);
+  RETURN QUERY
+  SELECT 'ok', t.id, t.merchant_id, m.name, t.category, t.subject, t.state, t.created_at, t.updated_at,
+         coalesce((SELECT jsonb_agg(jsonb_build_object('id', g.id, 'fromPlatform', g.from_platform, 'body', g.body,
+                                                       'createdAt', g.created_at) ORDER BY g.created_at, g.id)
+                     FROM support.messages g WHERE g.merchant_id = t.merchant_id AND g.ticket_id = t.id), '[]'::jsonb)
+    FROM support.tickets t JOIN tenancy.merchants m ON m.id = t.merchant_id
+   WHERE t.id = p_ticket_id;
+END
+$function$;

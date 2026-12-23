@@ -181,6 +181,12 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'LedgerService.postEntry',
       'LedgerService.reverseEntry',
       'LedgerService.updateAccount',
+      // P11: the investment commands — each one call of its planned operation
+      'InvestmentsService.cancel',
+      'InvestmentsService.createProduct',
+      'InvestmentsService.decide',
+      'InvestmentsService.submit',
+      'InvestmentsService.updateProduct',
       // P11: the loan commands — each one call of its planned operation (a submission reads its schedule back)
       'LoansService.cancel',
       'LoansService.createProduct',

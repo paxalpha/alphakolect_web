@@ -1511,7 +1511,7 @@ model SupportTicket {
   messages SupportMessage[]
 
   @@unique([merchantId, id], map: "tickets_merchant_id_id_key")
-  @@unique([merchantId, openedBy, idemKey], map: "tickets_request_key")
+  @@index([merchantId, openedBy, idemKey], map: "tickets_request_idx")
   @@index([merchantId, updatedAt, id], map: "tickets_merchant_updated_idx")
   @@index([updatedAt, id], map: "tickets_updated_idx")
   @@map("tickets")
@@ -1533,7 +1533,7 @@ model SupportMessage {
   author Identity      @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "messages_author_fkey")
 
   @@unique([merchantId, id], map: "messages_merchant_id_id_key")
-  @@unique([merchantId, authorId, idemKey], map: "messages_request_key")
+  @@index([merchantId, authorId, idemKey], map: "messages_request_idx")
   @@index([merchantId, ticketId, createdAt, id], map: "messages_ticket_idx")
   @@map("messages")
   @@schema("support")

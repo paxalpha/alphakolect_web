@@ -55,7 +55,6 @@ CREATE TABLE support.tickets (
   resolved_at         timestamptz(6),
   CONSTRAINT tickets_pkey PRIMARY KEY (id),
   CONSTRAINT tickets_merchant_id_id_key UNIQUE (merchant_id, id),
-  CONSTRAINT tickets_request_key UNIQUE (merchant_id, opened_by, idem_key),
   CONSTRAINT tickets_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT tickets_opened_by_fkey FOREIGN KEY (opened_by) REFERENCES identity.identities (id)
@@ -67,6 +66,10 @@ CREATE TABLE support.tickets (
 );
 CREATE INDEX tickets_merchant_updated_idx ON support.tickets (merchant_id, updated_at, id);
 CREATE INDEX tickets_updated_idx ON support.tickets (updated_at, id);
+-- The request key is looked up, not constrained: every writer of one holds the business's row (or, for the team, the
+-- ticket's) before it looks, so two copies of a request cannot both write; a unique key would be a wait the outbox's own
+-- row lock must not follow.
+CREATE INDEX tickets_request_idx ON support.tickets (merchant_id, opened_by, idem_key);
 
 CREATE TABLE support.messages (
   id           uuid NOT NULL DEFAULT util.uuid_v7(),
@@ -79,7 +82,6 @@ CREATE TABLE support.messages (
   created_at   timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT messages_pkey PRIMARY KEY (id),
   CONSTRAINT messages_merchant_id_id_key UNIQUE (merchant_id, id),
-  CONSTRAINT messages_request_key UNIQUE (merchant_id, author_id, idem_key),
   CONSTRAINT messages_ticket_fkey FOREIGN KEY (merchant_id, ticket_id) REFERENCES support.tickets (merchant_id, id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT messages_author_fkey FOREIGN KEY (author_id) REFERENCES identity.identities (id)
@@ -89,6 +91,7 @@ CREATE TABLE support.messages (
                                         AND body !~ '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 );
 CREATE INDEX messages_ticket_idx ON support.messages (merchant_id, ticket_id, created_at, id);
+CREATE INDEX messages_request_idx ON support.messages (merchant_id, author_id, idem_key);
 
 ALTER TABLE support.tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE support.messages ENABLE ROW LEVEL SECURITY;

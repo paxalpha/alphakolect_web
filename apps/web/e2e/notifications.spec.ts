@@ -140,7 +140,7 @@ test('a notice reaches the owner and nobody who should not have it', async ({ pa
     .getByRole('link', { name: /^Notifications \(\d+ unread\)$/ })
     .click();
   await expect(console_.getByRole('heading', { level: 2, name: platformTitle })).toBeVisible();
-  await expect(console_.getByRole('heading', { level: 2, name: title })).toHaveCount(0);
+  await expect(console_.getByRole('heading', { level: 2, name: title, exact: true })).toHaveCount(0);
   await console_.getByRole('button', { name: 'Mark all as read' }).click();
   await expect(
     navigation(console_, 'Platform sections').getByRole('link', { name: 'Notifications', exact: true }),

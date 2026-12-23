@@ -271,3 +271,57 @@ BEGIN
   RETURN QUERY SELECT 'ok', v_message;
 END
 $function$;
+
+-- ── S-08: the platform team changes a ticket's state ──
+-- open -> in_progress, waiting_on_business or resolved; in_progress and waiting_on_business -> each other or resolved;
+-- resolved -> in_progress or closed; closed is final. Outcomes: 'ok', 'forbidden', 'not_found', 'not_allowed'.
+CREATE FUNCTION support.set_status(p_session_id uuid, p_ticket_id uuid, p_status text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_merchant uuid;
+  v_state text;
+  v_sequence integer;
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN 'forbidden';
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  IF tenancy.assert_authority(p_session_id, 'platform.support.manage') <> 'ok' THEN
+    RETURN 'forbidden';
+  END IF;
+  SELECT t.merchant_id, t.state, t.tenant_sequence INTO v_merchant, v_state, v_sequence
+    FROM support.tickets t WHERE t.id = p_ticket_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN 'not_found';
+  END IF;
+  IF NOT ((v_state = 'open' AND p_status IN ('in_progress', 'waiting_on_business', 'resolved'))
+       OR (v_state = 'in_progress' AND p_status IN ('waiting_on_business', 'resolved'))
+       OR (v_state = 'waiting_on_business' AND p_status IN ('in_progress', 'resolved'))
+       OR (v_state = 'resolved' AND p_status IN ('in_progress', 'closed'))) THEN
+    RETURN 'not_allowed';
+  END IF;
+
+  UPDATE support.tickets
+     SET state = p_status, tenant_sequence = v_sequence + 1, updated_at = now(),
+         resolved_at = CASE WHEN p_status = 'resolved' THEN now() WHEN p_status = 'closed' THEN resolved_at END
+   WHERE id = p_ticket_id;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'platform', v_actor, 'support.ticket_status_changed', 'support_ticket',
+          p_ticket_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('from', v_state, 'to', p_status));
+  PERFORM jobs.enqueue_event('support.ticket.status_changed', 1, v_merchant, 'ticket:' || p_ticket_id, v_sequence + 1,
+                             'ticket:' || p_ticket_id || ':' || (v_sequence + 1),
+                             (now() AT TIME ZONE 'Africa/Lagos')::date, jsonb_build_object('ticketId', p_ticket_id));
+  RETURN 'ok';
+END
+$function$;

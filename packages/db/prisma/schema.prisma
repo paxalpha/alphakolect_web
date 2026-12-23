@@ -70,6 +70,7 @@ model Merchant {
   /// P5.7: the platform list of businesses, newest first (chosen from recorded query plans)
   loanProducts      LoanProduct[]
   loanApplications  LoanApplication[]
+  loanInstallments  LoanApplicationInstallment[]
 
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
   @@map("merchants")
@@ -1546,11 +1547,28 @@ model LoanApplication {
   product     LoanProduct         @relation(fields: [merchantId, productId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_product_fkey")
   submittedBy MerchantMembership  @relation("LoanApplicationSubmittedBy", fields: [merchantId, submittedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_submitted_by_fkey")
   decidedBy   MerchantMembership? @relation("LoanApplicationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_decided_by_fkey")
+  schedule    LoanApplicationInstallment[]
 
   @@unique([merchantId, id], map: "applications_merchant_id_id_key")
   @@unique([merchantId, submittedByMembershipId, idemKey], map: "applications_actor_key")
   @@index([merchantId, createdAt, id], map: "applications_merchant_created_idx")
   @@index([customerId, createdAt, id], map: "applications_customer_idx")
   @@map("applications")
+  @@schema("loans")
+}
+
+model LoanApplicationInstallment {
+  merchantId     String @map("merchant_id") @db.Uuid
+  applicationId  String @map("application_id") @db.Uuid
+  number         Int
+  principalMinor BigInt @map("principal_minor")
+  interestMinor  BigInt @map("interest_minor")
+  amountMinor    BigInt @map("amount_minor")
+
+  merchant    Merchant        @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "application_installments_merchant_fkey")
+  application LoanApplication @relation(fields: [merchantId, applicationId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "application_installments_application_fkey")
+
+  @@id([applicationId, number], map: "application_installments_pkey")
+  @@map("application_installments")
   @@schema("loans")
 }

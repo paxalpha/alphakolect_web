@@ -108,3 +108,29 @@ CREATE POLICY applications_app_own_tenant ON loans.applications TO alphakolect_a
 CREATE POLICY applications_readonly_all ON loans.applications FOR SELECT TO alphakolect_readonly USING (true);
 REVOKE ALL ON loans.applications FROM alphakolect_app;
 GRANT SELECT ON loans.applications TO alphakolect_readonly;
+
+-- The repayment schedule of an application: whole kobo, the parts adding up to the principal and the interest. Due
+-- dates are not stored: they follow from the day the money is handed over, which is not part of this slice.
+CREATE TABLE loans.application_installments (
+  merchant_id     uuid NOT NULL,
+  application_id  uuid NOT NULL,
+  number          integer NOT NULL,
+  principal_minor bigint NOT NULL,
+  interest_minor  bigint NOT NULL,
+  amount_minor    bigint NOT NULL,
+  CONSTRAINT application_installments_pkey PRIMARY KEY (application_id, number),
+  CONSTRAINT application_installments_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT application_installments_application_fkey FOREIGN KEY (merchant_id, application_id)
+    REFERENCES loans.applications (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT application_installments_number_valid CHECK (number BETWEEN 1 AND 400),
+  CONSTRAINT application_installments_parts_valid CHECK (
+    principal_minor >= 0 AND interest_minor >= 0 AND amount_minor = principal_minor + interest_minor)
+);
+
+ALTER TABLE loans.application_installments ENABLE ROW LEVEL SECURITY;
+CREATE POLICY application_installments_app_own_tenant ON loans.application_installments TO alphakolect_app
+  USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
+CREATE POLICY application_installments_readonly_all ON loans.application_installments FOR SELECT TO alphakolect_readonly USING (true);
+REVOKE ALL ON loans.application_installments FROM alphakolect_app;
+GRANT SELECT ON loans.application_installments TO alphakolect_readonly;

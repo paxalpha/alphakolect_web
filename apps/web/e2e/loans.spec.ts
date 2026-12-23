@@ -1,5 +1,5 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { call, enterSignIn, section, setUpFactor, signIn } from './support/browser';
+import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import { call, section, signIn } from './support/browser';
 import { listed, setUp } from './support/business';
 import { seed, type Seeded } from './support/demo';
 import { API, mailedToken, person } from './support/synthetic';
@@ -13,7 +13,7 @@ type Staff = ReturnType<typeof person>;
 
 async function staffMember(
   owner: Page,
-  request: Parameters<Parameters<typeof test>[1]>[0]['request'],
+  request: APIRequestContext,
   browser: Browser,
   seeded: Seeded,
   permissions: string[],
@@ -47,8 +47,7 @@ async function staffMember(
   }
   const context = await browser.newContext();
   const page = await context.newPage();
-  await enterSignIn(page, who);
-  await expect(page.getByRole('heading', { level: 1, name: seeded.business })).toBeVisible();
+  await signIn(page, who, seeded.business);
   return { page, who };
 }
 

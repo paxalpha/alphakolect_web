@@ -10,7 +10,7 @@ const schema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 
-const FORBIDDEN = /^(MAIL_|SMTP_|STORAGE_|PAYSTACK_|DATABASE_|WORKER_DATABASE_|AUTH_|MFA_)/;
+const FORBIDDEN = /^(MAIL_|SMTP_|STORAGE_|PAYSTACK_|TRANSACTPAY_|DATABASE_|WORKER_DATABASE_|AUTH_|MFA_)/;
 
 export type JobsConfig = { databaseUrl: string; passMs: number; logLevel: string };
 

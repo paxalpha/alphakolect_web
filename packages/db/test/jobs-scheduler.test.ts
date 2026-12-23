@@ -124,6 +124,17 @@ describe('the schedule', () => {
 });
 
 describe('running a task', () => {
+  it('runs again within a minute after reaching its bound, so a backlog drains', async () => {
+    const s = await holdSchedule(PURGE);
+    await record(s, { outcome: 'bound_reached', processed: 5000 });
+    const { rows } = await owner.query(
+      `SELECT next_run_at BETWEEN now() + interval '30 seconds' AND now() + interval '61 seconds' AS soon
+         FROM jobs.schedules WHERE task = $1`,
+      [PURGE],
+    );
+    expect(rows[0]).toEqual({ soon: true });
+  });
+
   it('purges to its bound and says when it reached it', async () => {
     await oldDispatched(3);
     const s = await holdSchedule(PURGE);

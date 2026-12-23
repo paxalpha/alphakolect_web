@@ -113,6 +113,11 @@ const EXPECTED: Record<string, Grantee[]> = {
   'jobs.purge_terminal(integer)': OWNER_ONLY,
   'jobs.relay_state()': OWNER_ONLY,
   'jobs.retry_event(uuid, uuid, text)': PLATFORM,
+  // P12: a person's own notices, by the session alone
+  'notifications.list_notifications(uuid, boolean, timestamp with time zone, uuid, integer)': APP,
+  'notifications.mark_all_read(uuid)': APP,
+  'notifications.mark_read(uuid, uuid)': APP,
+  'notifications.unread_count(uuid)': APP,
   'payments.claim_events(integer, integer, text)': WORKER,
   'payments.claim_orders(integer, integer, text)': WORKER,
   'payments.claim_wallets(integer, integer, text)': WORKER,

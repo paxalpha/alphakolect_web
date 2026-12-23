@@ -325,3 +325,19 @@ BEGIN
   RETURN 'ok';
 END
 $function$;
+
+-- ── S-03: the business's tickets, newest change first ──
+CREATE FUNCTION support.list_tickets(p_session_id uuid, p_before_at timestamptz, p_before_id uuid, p_limit integer)
+ RETURNS TABLE(id uuid, category text, subject text, state text, created_at timestamptz, updated_at timestamptz)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT t.id, t.category, t.subject, t.state, t.created_at, t.updated_at
+    FROM identity.session_authority(p_session_id) s
+    JOIN support.tickets t ON t.merchant_id = s.merchant_id
+   WHERE s.audience = 'merchant' AND s.scope = 'full' AND 'merchant.support.read' = ANY (s.permissions)
+     AND (p_before_at IS NULL OR (t.updated_at, t.id) < (p_before_at, p_before_id))
+   ORDER BY t.updated_at DESC, t.id DESC
+   LIMIT least(greatest(p_limit, 1), 100) + 1;
+$function$;

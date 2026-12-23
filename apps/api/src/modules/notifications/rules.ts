@@ -2,7 +2,9 @@ import type { Permission } from '@alphakolect/contracts';
 
 // The closed table of what an event becomes (P12 plan §4.2, §19): for each event name and version, the notices and the
 // permission whose holders get each. The database picks the people, inside the event's own business; this names none.
-// No producer on main writes an event yet, so the table is empty: each producing slice adds its rows with its event type.
+// Each producing slice adds its rows with its event type. Words are fixed: they say that something happened and where to
+// look, and carry no message, name, amount or other detail, because a notice stays visible to its recipient after they
+// lose the permission it was sent under.
 
 export type Rule = Readonly<{
   /** Stable within the event: a person gets one notice per event and rule. */
@@ -17,4 +19,33 @@ export type Rule = Readonly<{
 /** Keyed `<event name>.v<version>`. */
 export type Rules = Readonly<Record<string, readonly Rule[]>>;
 
-export const RULES: Rules = {};
+const fixed = (id: string, permission: Permission, title: string, body: string): readonly Rule[] => [
+  { id, permission, title: () => title, body: () => body },
+];
+
+export const RULES: Rules = {
+  'support.ticket.opened.v1': fixed(
+    'team',
+    'platform.support.manage',
+    'A new support ticket',
+    'A business has opened a ticket. Open Support to read it.',
+  ),
+  'support.request.replied.v1': fixed(
+    'team',
+    'platform.support.manage',
+    'A reply on a support ticket',
+    'A business has replied. Open Support to read it.',
+  ),
+  'support.message.added.v1': fixed(
+    'business',
+    'merchant.support.read',
+    'A support reply is waiting',
+    'AlphaKolect support has replied. Open Support to read it.',
+  ),
+  'support.ticket.status_changed.v1': fixed(
+    'business',
+    'merchant.support.read',
+    'A support ticket has changed',
+    'Open Support to see where it stands.',
+  ),
+};

@@ -51,6 +51,7 @@ const SCHEMAS = [
   'ledger',
   'customers',
   'savings',
+  'loans',
   'payments',
   'jobs',
   'notifications',

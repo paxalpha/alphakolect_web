@@ -245,3 +245,20 @@ AS $function$
    ORDER BY a.created_at DESC, a.id DESC
    LIMIT 100;
 $function$;
+
+-- ── S-14: FAQs: the team sees all, a business the published ones ──
+CREATE FUNCTION support.list_faqs(p_session_id uuid)
+ RETURNS TABLE(id uuid, question text, answer text, "position" integer, published boolean)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT q.id, q.question, q.answer, q.position, q.published
+    FROM identity.session_authority(p_session_id) s
+    JOIN support.faqs q ON true
+   WHERE s.scope = 'full'
+     AND ((s.audience = 'platform' AND 'platform.support.read' = ANY (s.permissions))
+       OR (s.audience = 'merchant' AND 'merchant.support.read' = ANY (s.permissions) AND q.published))
+   ORDER BY q.position, q.id
+   LIMIT 200;
+$function$;

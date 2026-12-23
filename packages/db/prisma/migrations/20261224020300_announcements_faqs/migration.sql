@@ -133,3 +133,38 @@ BEGIN
   RETURN QUERY SELECT 'ok', v_id;
 END
 $function$;
+
+-- ── S-11: change the words or the end; notices already sent stay as they were ──
+CREATE FUNCTION support.update_announcement(p_session_id uuid, p_announcement_id uuid, p_title text, p_body text, p_expires_at timestamptz, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN 'forbidden';
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  IF tenancy.assert_authority(p_session_id, 'platform.support.manage') <> 'ok' THEN
+    RETURN 'forbidden';
+  END IF;
+  PERFORM 1 FROM support.announcements a WHERE a.id = p_announcement_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN 'not_found';
+  END IF;
+  UPDATE support.announcements SET title = btrim(p_title), body = p_body, expires_at = p_expires_at
+   WHERE id = p_announcement_id;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (NULL, v_actor_identity, 'platform', v_actor, 'platform.announcement_updated', 'announcement',
+          p_announcement_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id, '{}'::jsonb);
+  RETURN 'ok';
+END
+$function$;

@@ -872,7 +872,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'loans.submit_application': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '16:S', '20:S', '+20', '+20'],
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '16:S', '20:S', '+20'],
     writes: ['loans.applications', 'loans.application_installments', 'audit.audit_events'],
   },
   'loans.decide_application': {

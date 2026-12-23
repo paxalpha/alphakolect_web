@@ -1417,14 +1417,19 @@ const CASES: Case[] = [
   },
   ...(
     [
-      ['loans.application_approved/success', 'decision', { decision: 'approved' }, 'approved'],
+      [
+        'loans.application_approved/success',
+        'decision',
+        { decision: 'approved', reason: 'Known trader' },
+        'approved',
+      ],
       [
         'loans.application_rejected/success',
         'decision',
         { decision: 'rejected', reason: 'Too high' },
         'rejected',
       ],
-      ['loans.application_cancelled/success', 'cancellation', undefined, 'cancelled'],
+      ['loans.application_cancelled/success', 'cancellation', { reason: 'Entered twice' }, 'cancelled'],
     ] as const
   ).map(([pair, action, body, status]) => ({
     pair,

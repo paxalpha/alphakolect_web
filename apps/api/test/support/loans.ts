@@ -78,7 +78,8 @@ export const loanBodies = {
     productId: w.loans.productId,
     principalMinor: '100000',
   }),
-  decideLoanApplication: () => ({ decision: 'approved' }),
+  decideLoanApplication: () => ({ decision: 'approved', reason: 'Matrix' }),
+  cancelLoanApplication: () => ({ reason: 'Matrix' }),
 };
 
 /** The business's loan rows, for the snapshots that prove a refused call changed nothing. */

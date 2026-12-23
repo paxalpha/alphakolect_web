@@ -106,14 +106,17 @@ describe('a loan application, end to end', () => {
     expectError(await submit(clerk.token, c, p.productId, '10000001', k), 409, 'IDEMPOTENCY_KEY_REUSED');
     expectError(await submit(clerk.token, c, p.productId, '10000000'), 409, 'APPLICATION_WAITING');
 
-    const approved = await decide(b.owner.token, a.applicationId, { decision: 'approved' });
+    const approved = await decide(b.owner.token, a.applicationId, {
+      decision: 'approved',
+      reason: 'Known trader',
+    });
     expect(LoanApplication.parse(approved.body)).toMatchObject({
       status: 'approved',
       decidedByMembershipId: b.owner.membershipId,
     });
     expect((await auditFor(approved)).map((e) => e.action)).toEqual(['loans.application_approved']);
     expectError(
-      await decide(b.owner.token, a.applicationId, { decision: 'approved' }),
+      await decide(b.owner.token, a.applicationId, { decision: 'approved', reason: 'Known trader' }),
       409,
       'INVALID_LIFECYCLE_TRANSITION',
     );
@@ -130,7 +133,7 @@ describe('a loan application, end to end', () => {
     const res = await submit(b.owner.token, await customer(b), p.productId, '100000');
     const { applicationId } = LoanApplicationDetail.parse(res.body);
     expectError(
-      await decide(b.owner.token, applicationId, { decision: 'approved' }),
+      await decide(b.owner.token, applicationId, { decision: 'approved', reason: 'Known trader' }),
       403,
       'SELF_APPROVAL_REFUSED',
     );
@@ -165,6 +168,7 @@ describe('a loan application, end to end', () => {
       b.owner.token,
       'post',
       `/v1/merchant/loan-applications/${a.applicationId}/cancellation`,
+      { reason: 'Entered twice' },
     );
     expect(LoanApplication.parse(cancelled.body).status).toBe('cancelled');
     expectError(await submit(b.owner.token, c, p.productId, '999'), 422, 'INVALID_AMOUNT');
@@ -183,7 +187,11 @@ describe('who may reach what', () => {
 
     const reader = await staffWith(b, ['merchant.loans.read']);
     expectError(await submit(reader.token, c, p.productId, '100000'), 403, 'FORBIDDEN');
-    expectError(await decide(reader.token, a.applicationId, { decision: 'approved' }), 403, 'FORBIDDEN');
+    expectError(
+      await decide(reader.token, a.applicationId, { decision: 'approved', reason: 'Known trader' }),
+      403,
+      'FORBIDDEN',
+    );
     expectError(
       await call(reader.token, 'post', '/v1/merchant/loan-products', { name: 'x', ...TERMS }),
       403,
@@ -192,7 +200,11 @@ describe('who may reach what', () => {
 
     const other = await business();
     expectError(await call(other.owner.token, 'get', path), 404, 'NOT_FOUND');
-    expectError(await decide(other.owner.token, a.applicationId, { decision: 'approved' }), 404, 'NOT_FOUND');
+    expectError(
+      await decide(other.owner.token, a.applicationId, { decision: 'approved', reason: 'Known trader' }),
+      404,
+      'NOT_FOUND',
+    );
     expectError(await submit(other.owner.token, c, p.productId, '100000'), 404, 'NOT_FOUND');
     expect(
       LoanApplicationList.parse((await call(other.owner.token, 'get', '/v1/merchant/loan-applications')).body)
@@ -211,7 +223,11 @@ describe('who may reach what', () => {
       branch,
     );
     expectError(await call(elsewhere.token, 'get', path), 404, 'NOT_FOUND');
-    expectError(await decide(elsewhere.token, a.applicationId, { decision: 'approved' }), 404, 'NOT_FOUND');
+    expectError(
+      await decide(elsewhere.token, a.applicationId, { decision: 'approved', reason: 'Known trader' }),
+      404,
+      'NOT_FOUND',
+    );
     expectError(await submit(elsewhere.token, c, p.productId, '100000'), 404, 'NOT_FOUND');
     expect(
       LoanApplicationList.parse((await call(elsewhere.token, 'get', '/v1/merchant/loan-applications')).body)

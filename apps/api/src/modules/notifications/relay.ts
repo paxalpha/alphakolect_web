@@ -12,6 +12,9 @@ export type RelayLogger = {
 };
 
 const BATCH = 50;
+
+/** The database's answer while the relay is held: a state an operator chose, not a failure. */
+const isHeld = (err: unknown) => err instanceof Error && err.message === 'JOBS_RELAY_NOT_RUNNING';
 const LEASE_SECONDS = 60;
 
 type Claimed = {
@@ -53,7 +56,9 @@ export async function runRelayPass(db: Db, rules: Rules, logger: RelayLogger): P
       );
       if (row!.n < 0) logger.warn({ event: name }, 'A claim was lost before its event was recorded');
       else logger.info({ event: name, notices: row!.n }, 'Event dispatched');
-    } catch {
+    } catch (err) {
+      // A hold that lands in the middle of a pass: the event keeps its lease until the release voids it.
+      if (isHeld(err)) throw err;
       // The error itself is not logged: it can quote what was rendered. The code is kept on the event.
       try {
         const [row] = await db.query<{ r: string }>('SELECT jobs.retry_event($1, $2, $3) AS r', [
@@ -68,4 +73,25 @@ export async function runRelayPass(db: Db, rules: Rules, logger: RelayLogger): P
     }
   }
   return claimed.length;
+}
+
+/**
+ * One turn of the relay's loop. A held relay is said once when it becomes held and once when it runs again; any other
+ * failure is an error every time.
+ */
+export async function relayTick(
+  db: Db,
+  rules: Rules,
+  logger: RelayLogger,
+  said: { held: boolean },
+): Promise<void> {
+  try {
+    await runRelayPass(db, rules, logger);
+    if (said.held) logger.info({}, 'Relay is running again');
+    said.held = false;
+  } catch (err) {
+    if (!isHeld(err)) return logger.error({ err }, 'A relay pass failed');
+    if (!said.held) logger.warn({}, 'Relay is held: nothing is claimed');
+    said.held = true;
+  }
 }

@@ -244,3 +244,114 @@ AS $function$
     FROM (SELECT 1) x LEFT JOIN loans.applications a ON a.id = p_application_id;
 $function$;
 REVOKE ALL ON FUNCTION loans.application_result(text, uuid) FROM PUBLIC;
+
+-- Record an application and its schedule: merchant.loans.apply. No money moves. Outcomes: 'ok', 'replayed',
+-- 'key_reused', 'forbidden', 'not_found', 'invalid', 'invalid_status', 'product_archived', 'invalid_amount',
+-- 'already_waiting'.
+CREATE FUNCTION loans.submit_application(p_session_id uuid, p_customer_id uuid, p_product_id uuid, p_principal_minor bigint, p_purpose text, p_idem_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, customer_id uuid, product_id uuid, product_name text, interest_rate_bp integer, frequency text, installments integer, charge_minor bigint, principal_minor bigint, interest_minor bigint, total_minor bigint, purpose text, status text, submitted_by_membership_id uuid, decided_by_membership_id uuid, decided_at timestamp with time zone, decision_reason text, created_at timestamp with time zone)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_actor_branch uuid;
+  v_customer customers.customers%ROWTYPE;
+  v_product loans.products%ROWTYPE;
+  v_existing loans.applications%ROWTYPE;
+  v_interest bigint;
+  v_id uuid;
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
+    INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT * FROM loans.application_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
+  PERFORM 1 FROM customers.customers c WHERE c.id = p_customer_id FOR SHARE;
+  PERFORM 1 FROM loans.products p WHERE p.id = p_product_id FOR SHARE;
+  IF tenancy.assert_authority(p_session_id, 'merchant.loans.apply') <> 'ok' THEN
+    RETURN QUERY SELECT * FROM loans.application_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  -- A retry returns its application; another request with the key is refused.
+  SELECT * INTO v_existing FROM loans.applications a
+   WHERE a.merchant_id = v_merchant AND a.submitted_by_membership_id = v_actor AND a.idem_key = p_idem_key;
+  IF v_existing.id IS NOT NULL THEN
+    IF v_existing.customer_id = p_customer_id AND v_existing.product_id = p_product_id
+       AND v_existing.principal_minor = p_principal_minor
+       AND v_existing.purpose IS NOT DISTINCT FROM nullif(btrim(p_purpose), '') THEN
+      RETURN QUERY SELECT * FROM loans.application_result('replayed', v_existing.id);
+    RETURN;
+    END IF;
+    RETURN QUERY SELECT * FROM loans.application_result('key_reused', NULL);
+    RETURN;
+  END IF;
+  IF coalesce(p_idem_key, '') !~ '^[\x21-\x7e]{1,255}$' OR char_length(btrim(coalesce(p_purpose, ''))) > 300 THEN
+    RETURN QUERY SELECT * FROM loans.application_result('invalid', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = p_customer_id AND c.merchant_id = v_merchant;
+  IF v_customer.id IS NULL OR (v_actor_branch IS NOT NULL AND (NOT EXISTS (
+           SELECT 1 FROM customers.customers c
+            WHERE c.merchant_id = v_merchant AND c.id = v_customer.id AND c.branch_id = v_actor_branch)
+         OR NOT EXISTS (SELECT 1 FROM tenancy.branches b WHERE b.id = v_actor_branch AND b.status = 'active'))) THEN
+    RETURN QUERY SELECT * FROM loans.application_result('not_found', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_product FROM loans.products p WHERE p.id = p_product_id AND p.merchant_id = v_merchant;
+  IF v_product.id IS NULL THEN
+    RETURN QUERY SELECT * FROM loans.application_result('not_found', NULL);
+    RETURN;
+  END IF;
+  IF v_customer.status <> 'active' THEN
+    RETURN QUERY SELECT * FROM loans.application_result('invalid_status', NULL);
+    RETURN;
+  END IF;
+  IF v_product.status <> 'active' THEN
+    RETURN QUERY SELECT * FROM loans.application_result('product_archived', NULL);
+    RETURN;
+  END IF;
+  IF p_principal_minor IS NULL
+     OR p_principal_minor NOT BETWEEN v_product.min_principal_minor AND v_product.max_principal_minor THEN
+    RETURN QUERY SELECT * FROM loans.application_result('invalid_amount', NULL);
+    RETURN;
+  END IF;
+  -- Flat interest for the whole loan, rounded down to the kobo (owner Q2); numeric, so the product cannot overflow.
+  v_interest := floor(p_principal_minor::numeric * v_product.interest_rate_bp / 10000)::bigint;
+  v_id := util.uuid_v7();
+  -- The contested insert last (L3): one application waiting per customer. The schedule hangs off the new row.
+  BEGIN
+    INSERT INTO loans.applications
+      (id, merchant_id, customer_id, product_id, product_name, interest_rate_bp, frequency, installments, charge_minor,
+       principal_minor, interest_minor, total_minor, purpose, submitted_by_membership_id, idem_key)
+    VALUES (v_id, v_merchant, v_customer.id, v_product.id, v_product.name, v_product.interest_rate_bp,
+            v_product.frequency, v_product.installments, v_product.charge_minor, p_principal_minor, v_interest,
+            p_principal_minor + v_interest, nullif(btrim(p_purpose), ''), v_actor, p_idem_key);
+  EXCEPTION WHEN unique_violation THEN
+    RETURN QUERY SELECT * FROM loans.application_result('already_waiting', NULL);
+    RETURN;
+  END;
+  INSERT INTO loans.application_installments
+    (merchant_id, application_id, number, principal_minor, interest_minor, amount_minor)
+  SELECT v_merchant, v_id, s.number, s.principal_minor, s.interest_minor, s.amount_minor
+    FROM loans.schedule(p_principal_minor, v_interest, v_product.installments) s;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.application_submitted', 'loan_application', v_id::text,
+          'success', p_ip, left(p_user_agent, 512), p_request_id, jsonb_build_object('customerId', v_customer.id::text, 'principalMinor', p_principal_minor::text));
+  RETURN QUERY SELECT * FROM loans.application_result('ok', v_id);
+END
+$function$;
+REVOKE ALL ON FUNCTION loans.submit_application(uuid, uuid, uuid, bigint, text, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION loans.submit_application(uuid, uuid, uuid, bigint, text, text, text, text, text) TO alphakolect_app;

@@ -39,3 +39,15 @@ CREATE TABLE support.announcements (
   CONSTRAINT announcements_expiry_valid CHECK (expires_at IS NULL OR expires_at > publish_at)
 );
 CREATE INDEX announcements_publish_idx ON support.announcements (publish_at, id);
+
+-- the businesses of an announcement that is not for all
+CREATE TABLE support.announcement_targets (
+  announcement_id uuid NOT NULL,
+  merchant_id     uuid NOT NULL,
+  CONSTRAINT announcement_targets_pkey PRIMARY KEY (announcement_id, merchant_id),
+  CONSTRAINT announcement_targets_announcement_fkey FOREIGN KEY (announcement_id)
+    REFERENCES support.announcements (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT announcement_targets_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT
+);
+CREATE INDEX announcement_targets_merchant_idx ON support.announcement_targets (merchant_id, announcement_id);

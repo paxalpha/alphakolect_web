@@ -551,3 +551,23 @@ END
 $function$;
 REVOKE ALL ON FUNCTION loans.list_applications(uuid, uuid, uuid, text, integer, timestamp with time zone, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION loans.list_applications(uuid, uuid, uuid, text, integer, timestamp with time zone, uuid) TO alphakolect_app;
+
+-- One application's repayment schedule, under the same reach as the list.
+CREATE FUNCTION loans.application_schedule(p_session_id uuid, p_application_id uuid)
+ RETURNS TABLE(number integer, principal_minor bigint, interest_minor bigint, amount_minor bigint)
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT i.number, i.principal_minor, i.interest_minor, i.amount_minor
+    FROM identity.session_authority(p_session_id) s
+    JOIN loans.applications a ON a.merchant_id = s.merchant_id AND a.id = p_application_id
+    JOIN customers.customers c ON c.merchant_id = s.merchant_id AND c.id = a.customer_id
+    JOIN loans.application_installments i ON i.merchant_id = s.merchant_id AND i.application_id = a.id
+   WHERE s.audience = 'merchant' AND 'merchant.loans.read' = ANY (s.permissions)
+     AND (s.branch_id IS NULL OR (c.branch_id = s.branch_id AND s.branch_status = 'active'))
+   ORDER BY i.number;
+$function$;
+REVOKE ALL ON FUNCTION loans.application_schedule(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION loans.application_schedule(uuid, uuid) TO alphakolect_app;

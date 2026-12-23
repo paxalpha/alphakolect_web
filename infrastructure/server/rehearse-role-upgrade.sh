@@ -13,7 +13,8 @@ new=$(pwd)
 work=$(mktemp -d)
 export DATABASE_ENV="$work/database.env"
 echo "DATABASE_ENV=$DATABASE_ENV"
-compose=(docker compose --env-file "$DATABASE_ENV" -f infrastructure/server/compose.yaml)
+# Until the upgrade, the running release's compose file: the new one already asks for the password it does not have.
+compose=(docker compose --env-file "$DATABASE_ENV" -f "$work/before/infrastructure/server/compose.yaml")
 
 say() { printf '\n== %s\n' "$*"; }
 psql_super() { "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect -At "$@"; }
@@ -25,7 +26,7 @@ git worktree add --detach "$work/before" "$before" > /dev/null
   cd "$work/before"
   pnpm install --frozen-lockfile > /dev/null
   node infrastructure/server/make-secrets.mjs database --out "$DATABASE_ENV"
-  "${compose[@]}" up -d --wait
+  docker compose --env-file "$DATABASE_ENV" -f infrastructure/server/compose.yaml up -d --wait
 )
 set -a
 # shellcheck disable=SC1090
@@ -79,6 +80,8 @@ sed -n '/^```bash upgrade-role$/,/^```$/p' packages/db/README.md | sed '1d;$d' >
 cat "$work/commands.sh"
 test -s "$work/commands.sh"
 bash -euo pipefail "$work/commands.sh"
+
+compose=(docker compose --env-file "$DATABASE_ENV" -f infrastructure/server/compose.yaml)
 
 say "the data is unchanged"
 snapshot > "$work/after.txt"

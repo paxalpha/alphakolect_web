@@ -31,6 +31,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Upgrade it with the documented commands
         run: |
+          set -o pipefail # the rehearsal's output is piped: its failure must still fail the step
           script="$RUNNER_TEMP/rehearse.sh"
           infrastructure/server/rehearse-role-upgrade.sh alphakolect_core_jobs 20261223020200_jobs_scheduler \
             jobs.claim_schedule,jobs.record_schedule_run,jobs.run_scheduled_task | tee "$script.log"
@@ -54,6 +55,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Upgrade it with the documented commands
         run: |
+          set -o pipefail
           log="$RUNNER_TEMP/rehearse.log"
           infrastructure/server/rehearse-role-upgrade.sh alphakolect_platform 20261223020300_notifications \
             jobs.claim_events,jobs.record_event_dispatched,jobs.retry_event | tee "$log"

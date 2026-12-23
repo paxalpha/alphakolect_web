@@ -141,6 +141,21 @@
             "csrfToken": []
           }
         ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -211,7 +226,7 @@
             }
           },
           "409": {
-            "description": "SUPPORT_TOO_MANY_OPEN — five tickets are already open",
+            "description": "SUPPORT_TOO_MANY_OPEN — five tickets are already open; or IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {
@@ -344,6 +359,19 @@
             },
             "required": true,
             "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
           }
         ],
         "requestBody": {
@@ -401,7 +429,7 @@
             }
           },
           "409": {
-            "description": "SUPPORT_TICKET_CLOSED — open a new ticket",
+            "description": "SUPPORT_TICKET_CLOSED — open a new ticket; or IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {
@@ -631,6 +659,19 @@
             },
             "required": true,
             "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
           }
         ],
         "requestBody": {
@@ -688,7 +729,7 @@
             }
           },
           "409": {
-            "description": "SUPPORT_TICKET_CLOSED",
+            "description": "SUPPORT_TICKET_CLOSED or IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {

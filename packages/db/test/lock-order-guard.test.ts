@@ -783,7 +783,7 @@ describe('self-tests: each violation fails the guard, a conforming copy passes (
       cls: undefined as unknown as FnClass,
     },
     outside: {
-      sql: `() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM loans.no_such_function(NULL); END $$`,
+      sql: `() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM investments.no_such_function(NULL); END $$`,
       cls: IDENTITY,
     },
     // schema-level constructs on a table in scope: a default and a CHECK calling a non-allowlisted function, a cascading

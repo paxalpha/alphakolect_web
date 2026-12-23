@@ -55,6 +55,11 @@ const CATALOG: ReadonlyArray<readonly [string, 'merchant' | 'platform', boolean]
   ['merchant.loans.manage', 'merchant', true],
   ['merchant.loans.apply', 'merchant', true],
   ['merchant.loans.approve', 'merchant', true],
+  // P11: investments, first slice
+  ['merchant.investments.read', 'merchant', true],
+  ['merchant.investments.manage', 'merchant', true],
+  ['merchant.investments.apply', 'merchant', true],
+  ['merchant.investments.approve', 'merchant', true],
   // P9: payments (the owner's answers of 2026-10-26, Q8, Q6)
   ['merchant.wallet.read', 'merchant', true],
   ['merchant.wallet.classify', 'merchant', true],

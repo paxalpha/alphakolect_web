@@ -928,7 +928,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // P12: support tickets (manifest S-01 to S-08): the actor's rows, the ticket (25), then the event (27)
   'support.open_ticket': {
     class: 'operation',
-    planned: ['2:NKU', '3:S', '7:S', '+25', '27:NKU', '+27'],
+    planned: ['2:NKU', 'A3:NKU', '7:S', '27:NKU', '+27'],
     writes: [
       'support.tickets',
       'support.messages',
@@ -940,7 +940,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'support.add_message': {
     class: 'operation',
-    planned: ['2:NKU', '3:S', '7:S', '25:NKU', '27:NKU', '+27'],
+    planned: ['2:NKU', 'A3:NKU', '7:S', '25:NKU', '27:NKU', '+27'],
     writes: [
       'support.tickets',
       'support.messages',
@@ -952,7 +952,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'support.add_staff_message': {
     class: 'operation',
-    planned: ['1:S', '25:NKU', '27:NKU', '+27'],
+    planned: ['A1:S', '25:NKU', '27:NKU', '+27'],
     writes: [
       'support.tickets',
       'support.messages',
@@ -964,7 +964,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'support.set_status': {
     class: 'operation',
-    planned: ['1:S', '25:NKU', '27:NKU', '+27'],
+    planned: ['A1:S', '25:NKU', '27:NKU', '+27'],
     writes: [
       'support.tickets',
       'audit.audit_events',
@@ -975,12 +975,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'support.list_staff_tickets': {
     class: 'operation',
-    planned: ['1:S'],
+    planned: ['A1:S'],
     writes: ['audit.audit_events'],
   },
   'support.get_staff_ticket': {
     class: 'operation',
-    planned: ['1:S'],
+    planned: ['A1:S'],
     writes: ['audit.audit_events'],
   },
   'support.list_tickets': { class: 'reader' },
@@ -1111,6 +1111,10 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
 
 /** Readers with a session that read a tenant table without a session-derived business filter, each with its reason. */
 export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
+  'support.list_staff_tickets':
+    'a platform read, cross-tenant by design: platform.support.read under the reader’s lock, and recorded (P12)',
+  'support.get_staff_ticket':
+    'a platform read of one ticket of any business: platform.support.read under the reader’s lock, and recorded (P12)',
   'notifications.list_notifications':
     'a person’s own notices: joined to the session’s identity, audience and business (none for platform staff, so IS NOT DISTINCT FROM); notification-reads.test.ts shows another business’s session sees none',
   'notifications.unread_count': 'the count of the same rows as list_notifications, joined the same way',

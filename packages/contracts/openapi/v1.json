@@ -7859,7 +7859,7 @@
     "/v1/merchant/loan-applications/{applicationId}": {
       "get": {
         "operationId": "getLoanApplication",
-        "summary": "An application with its repayment schedule",
+        "summary": "An application with a preview of its repayment schedule",
         "tags": [
           "merchant"
         ],
@@ -8029,7 +8029,7 @@
     "/v1/merchant/customers/{customerId}/loan-applications": {
       "post": {
         "operationId": "submitLoanApplication",
-        "summary": "Submit a customer’s loan application; its schedule is worked out in whole kobo",
+        "summary": "Submit a customer’s loan application; a preview of its schedule is worked out in whole kobo",
         "tags": [
           "merchant"
         ],
@@ -8081,7 +8081,7 @@
         },
         "responses": {
           "201": {
-            "description": "The application and its schedule",
+            "description": "The application and its schedule preview",
             "content": {
               "application/json": {
                 "schema": {
@@ -14813,7 +14813,7 @@
           "createdAt": {
             "$ref": "#/components/schemas/Timestamp"
           },
-          "schedule": {
+          "schedulePreview": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/LoanInstallment"
@@ -14839,7 +14839,7 @@
           "decidedAt",
           "decisionReason",
           "createdAt",
-          "schedule"
+          "schedulePreview"
         ],
         "additionalProperties": false
       },

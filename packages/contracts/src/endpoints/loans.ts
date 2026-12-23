@@ -100,8 +100,11 @@ export const LoanInstallment = z
   .meta({ id: 'LoanInstallment' });
 
 export const LoanApplicationDetail = LoanApplication.extend({
-  /** In order; due dates follow from the day the money is handed over, which is not part of this release. */
-  schedule: z.array(LoanInstallment),
+  /**
+   * A preview only: how the amount would be repaid. Nothing is due, and due dates do not exist, until a loan is handed
+   * over, which this release does not do.
+   */
+  schedulePreview: z.array(LoanInstallment),
 }).meta({ id: 'LoanApplicationDetail' });
 export type LoanApplicationDetail = z.infer<typeof LoanApplicationDetail>;
 
@@ -222,10 +225,10 @@ export const submitLoanApplication = defineEndpoint({
   authorization: permission('merchant.loans.apply', 'branch'),
   audience: 'merchant',
   security: ['cookieSession'],
-  summary: 'Submit a customer’s loan application; its schedule is worked out in whole kobo',
+  summary: 'Submit a customer’s loan application; a preview of its schedule is worked out in whole kobo',
   request: { params: customerParams, headers: IdempotencyKeyHeader, body: SubmitLoanApplicationRequest },
   responses: {
-    201: { description: 'The application and its schedule', schema: LoanApplicationDetail },
+    201: { description: 'The application and its schedule preview', schema: LoanApplicationDetail },
     400: error('VALIDATION_ERROR'),
     ...forbidden('merchant.loans.apply'),
     404: error('NOT_FOUND — no such customer (in your branch) or product in this business'),
@@ -243,7 +246,7 @@ export const getLoanApplication = defineEndpoint({
   authorization: permission('merchant.loans.read', 'branch'),
   audience: 'merchant',
   security: ['cookieSession'],
-  summary: 'An application with its repayment schedule',
+  summary: 'An application with a preview of its repayment schedule',
   request: { params: applicationParams },
   responses: {
     200: { description: 'The application', schema: LoanApplicationDetail },

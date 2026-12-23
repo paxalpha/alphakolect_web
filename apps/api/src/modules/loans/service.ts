@@ -240,7 +240,7 @@ export class LoansService {
     const schedule = await repo.schedule(tx, row.id);
     return {
       ...toApplication(row),
-      schedule: schedule.map((i) => ({
+      schedulePreview: schedule.map((i) => ({
         number: i.number,
         principal: money(i.principal_minor),
         interest: money(i.interest_minor),

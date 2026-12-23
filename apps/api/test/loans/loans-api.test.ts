@@ -94,7 +94,12 @@ describe('a loan application, end to end', () => {
       interest: { amountMinor: '1000000' },
       total: { amountMinor: '11000000' },
     });
-    expect(a.schedule.map((i) => i.amount.amountMinor)).toEqual(['2750000', '2750000', '2750000', '2750000']);
+    expect(a.schedulePreview.map((i) => i.amount.amountMinor)).toEqual([
+      '2750000',
+      '2750000',
+      '2750000',
+      '2750000',
+    ]);
     expect((await submit(clerk.token, c, p.productId, '10000000', k)).body.applicationId).toBe(
       a.applicationId,
     );
@@ -226,9 +231,9 @@ describe('the schedule is in whole kobo', () => {
     const p = await product(b, { interestRateBp, installments, minPrincipalMinor: '1000' });
     const res = await submit(b.owner.token, await customer(b), p.productId, principalMinor);
     const a = LoanApplicationDetail.parse(res.body);
-    const sum = (f: (i: (typeof a.schedule)[number]) => string) =>
-      a.schedule.reduce((n, i) => n + BigInt(f(i)), 0n);
-    expect(a.schedule).toHaveLength(installments);
+    const sum = (f: (i: (typeof a.schedulePreview)[number]) => string) =>
+      a.schedulePreview.reduce((n, i) => n + BigInt(f(i)), 0n);
+    expect(a.schedulePreview).toHaveLength(installments);
     expect(BigInt(a.interest.amountMinor)).toBe((BigInt(principalMinor) * BigInt(interestRateBp)) / 10000n);
     expect(sum((i) => i.principal.amountMinor)).toBe(BigInt(principalMinor));
     expect(sum((i) => i.interest.amountMinor)).toBe(BigInt(a.interest.amountMinor));

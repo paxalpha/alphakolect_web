@@ -494,3 +494,24 @@ END
 $function$;
 REVOKE ALL ON FUNCTION loans.cancel_application(uuid, uuid, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION loans.cancel_application(uuid, uuid, text, text, text) TO alphakolect_app;
+
+-- The business's loan products, oldest first; or one of them; filtered by status.
+CREATE FUNCTION loans.list_products(p_session_id uuid, p_product_id uuid DEFAULT NULL::uuid, p_status text DEFAULT NULL::text)
+ RETURNS TABLE(id uuid, name text, interest_rate_bp integer, frequency text, installments integer, charge_minor bigint, min_principal_minor bigint, max_principal_minor bigint, status text, created_at timestamp with time zone, updated_at timestamp with time zone, archived_at timestamp with time zone)
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT p.id, p.name, p.interest_rate_bp, p.frequency, p.installments, p.charge_minor, p.min_principal_minor,
+         p.max_principal_minor, p.status, p.created_at, p.updated_at, p.archived_at
+    FROM identity.session_authority(p_session_id) s
+    JOIN loans.products p ON p.merchant_id = s.merchant_id
+   WHERE s.audience = 'merchant' AND 'merchant.loans.read' = ANY (s.permissions)
+     AND (p_product_id IS NULL OR p.id = p_product_id)
+     AND (p_status IS NULL OR p.status = p_status)
+   ORDER BY p.created_at, p.id
+   LIMIT 500;
+$function$;
+REVOKE ALL ON FUNCTION loans.list_products(uuid, uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION loans.list_products(uuid, uuid, text) TO alphakolect_app;

@@ -1,6 +1,6 @@
 import { destination } from 'pino';
 import { loadRelayConfig, RelayConfigError, type RelayConfig } from './modules/notifications/config.js';
-import { runRelayPass } from './modules/notifications/relay.js';
+import { relayTick } from './modules/notifications/relay.js';
 import { RULES } from './modules/notifications/rules.js';
 import { sleepUnlessAborted } from './modules/payments/worker-loop.js';
 import { createDb } from './platform/db.js';
@@ -45,13 +45,9 @@ process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 
 logger.info({}, 'Relay running');
+const said = { held: false };
 while (!stopping.signal.aborted) {
-  try {
-    await runRelayPass(db, RULES, logger);
-  } catch (err) {
-    // A held relay ends here: the database refuses the claim (55000), and the next pass asks again.
-    logger.error({ err }, 'A relay pass failed');
-  }
+  await relayTick(db, RULES, logger, said);
   await sleepUnlessAborted(config.passMs, stopping.signal);
 }
 await db.close();

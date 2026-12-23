@@ -60,6 +60,11 @@ export const BRANCH_RESOLVED_ENDPOINTS: ReadonlySet<string> = new Set([
   'getLoanApplication',
   'decideLoanApplication',
   'cancelLoanApplication',
+  'listInvestmentApplications',
+  'submitInvestmentApplication',
+  'getInvestmentApplication',
+  'decideInvestmentApplication',
+  'cancelInvestmentApplication',
 ]);
 const KNOWN_CAPABILITIES: ReadonlySet<string> = new Set(CAPABILITIES);
 const KNOWN_BRANCH_SCOPES: ReadonlySet<string> = new Set(BRANCH_SCOPES);

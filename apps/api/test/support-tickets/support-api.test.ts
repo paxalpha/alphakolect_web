@@ -66,7 +66,7 @@ describe('a ticket', () => {
     );
     expectError(await call(colleague.token, 'get', MERCHANT), 403, 'FORBIDDEN');
     expectError(await call(colleague.token, 'post', MERCHANT, question), 403, 'FORBIDDEN');
-    expectError(await call(a.owner.token, 'get', PLATFORM), 403, 'FORBIDDEN');
+    expectError(await call(a.owner.token, 'get', PLATFORM), 403, 'WRONG_AUDIENCE');
   });
 
   it('refuses text that is not plain, and a move that is not allowed', async () => {

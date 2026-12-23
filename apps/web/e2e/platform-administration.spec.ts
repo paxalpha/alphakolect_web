@@ -301,6 +301,26 @@ test('billing: a subscription is started and invoiced, and only its business and
   expect((await call(tenantPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
   expect((await call(tenantPage, 'POST', '/v1/platform/billing/invoices/issue')).status).toBe(403);
 
+  // The business reports its payment: nothing is paid until somebody else confirms it.
+  const report = tenantPage.getByRole('form', { name: /^Payment for / });
+  await report.getByLabel('Bank reference or receipt number').fill(`E2E-${Date.now()}`);
+  await report.getByRole('button', { name: 'Report this payment' }).click();
+  const reported = tenantPage.getByRole('table', { name: 'Your payments' });
+  await expect(reported).toContainText('Waiting for confirmation');
+  await expect(mine).toContainText('To be paid');
+  await page.reload();
+  const claim = page
+    .getByRole('table', { name: 'Platform payments' })
+    .getByRole('row')
+    .filter({ hasText: tenant.business });
+  await claim.getByRole('button', { name: 'Confirm' }).click();
+  await expect(claim).toContainText('Confirmed');
+  await expect(invoiceRow).toContainText('Paid');
+  await tenantPage.reload();
+  await expect(mine).toContainText('Paid');
+  await expect(reported).toContainText('Confirmed');
+  await expect(summary).toContainText('NGN 0.00');
+
   // Another business sees only its own, which is nothing.
   const otherContext = await browser.newContext();
   const otherPage = await otherContext.newPage();

@@ -7552,6 +7552,16 @@
             "description": "UUIDv7 identifier"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanWithdrawalRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The application",
@@ -7559,6 +7569,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LoanApplication"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -11667,6 +11687,19 @@
           "password"
         ]
       },
+      "LoanWithdrawalRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "CreateLoanProductRequest": {
         "type": "object",
         "properties": {
@@ -11729,11 +11762,13 @@
           },
           "reason": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 300
           }
         },
         "required": [
-          "decision"
+          "decision",
+          "reason"
         ]
       },
       "LoanApplicationStatus": {

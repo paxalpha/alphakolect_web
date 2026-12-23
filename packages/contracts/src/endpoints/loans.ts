@@ -131,15 +131,16 @@ export type SubmitLoanApplicationRequest = z.infer<typeof SubmitLoanApplicationR
 export const LoanDecisionRequest = z
   .object({
     decision: z.enum(['approved', 'rejected']),
-    /** Required for a rejection. */
-    reason: z.string().trim().max(300).optional(),
-  })
-  .refine((v) => v.decision === 'approved' || !!v.reason, {
-    message: 'a rejection gives its reason',
-    path: ['reason'],
+    /** Why: every decision is kept with its reason, on the application and in the audit history. */
+    reason: z.string().trim().min(1).max(300),
   })
   .meta({ id: 'LoanDecisionRequest' });
 export type LoanDecisionRequest = z.infer<typeof LoanDecisionRequest>;
+
+export const LoanWithdrawalRequest = z
+  .object({ reason: z.string().trim().min(1).max(300) })
+  .meta({ id: 'LoanWithdrawalRequest' });
+export type LoanWithdrawalRequest = z.infer<typeof LoanWithdrawalRequest>;
 
 const customerParams = z.object({ customerId: Id });
 const applicationParams = z.object({ applicationId: Id });
@@ -283,9 +284,10 @@ export const cancelLoanApplication = defineEndpoint({
   audience: 'merchant',
   security: ['cookieSession'],
   summary: 'Withdraw a waiting application',
-  request: { params: applicationParams },
+  request: { params: applicationParams, body: LoanWithdrawalRequest },
   responses: {
     200: { description: 'The application', schema: LoanApplication },
+    400: error('VALIDATION_ERROR'),
     ...forbidden('merchant.loans.apply'),
     ...applicationNotFound,
     409: error('INVALID_LIFECYCLE_TRANSITION — not waiting'),

@@ -237,6 +237,14 @@ describe('a repeated request (the same key)', () => {
     }
   });
 
+  it('still answers the opener when someone else has since used the same key on the ticket', async () => {
+    const first = await open(a.session, 'Once', 'Words', 'shared-by-two');
+    expect(await staffReply(first.ticket_id, 'Words', 'shared-by-two')).toBe('ok');
+    const before = await written();
+    expect(await open(a.session, 'Once', 'Words', 'shared-by-two')).toEqual(first);
+    expect(await written()).toEqual(before);
+  });
+
   it('gives another business its own ticket for the same key', async () => {
     const one = await open(a.session, 'Same', 'Words', 'shared-key');
     const two = await open(b.session, 'Same', 'Words', 'shared-key');

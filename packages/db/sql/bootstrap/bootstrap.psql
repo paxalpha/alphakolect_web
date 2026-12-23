@@ -1,7 +1,7 @@
 -- psql entry point for roles.sql + database.sql. Passwords are passed as psql variables, which :'var'
 -- quotes safely, e.g.:
 --   psql -v ON_ERROR_STOP=1 -v migrator_password=... -v app_password=... -v worker_password=... -v readonly_password=... \
---        -v core_jobs_password=... \
+--        -v core_jobs_password=... -v platform_password=... \
 --        -d <database> -f bootstrap.psql
 \set ON_ERROR_STOP on
 SELECT set_config('alphakolect.migrator_password', :'migrator_password', false) \gset ignored_
@@ -9,5 +9,6 @@ SELECT set_config('alphakolect.app_password', :'app_password', false) \gset igno
 SELECT set_config('alphakolect.worker_password', :'worker_password', false) \gset ignored_
 SELECT set_config('alphakolect.readonly_password', :'readonly_password', false) \gset ignored_
 SELECT set_config('alphakolect.core_jobs_password', :'core_jobs_password', false) \gset ignored_
+SELECT set_config('alphakolect.platform_password', :'platform_password', false) \gset ignored_
 \ir roles.sql
 \ir database.sql

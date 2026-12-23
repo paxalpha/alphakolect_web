@@ -90,3 +90,59 @@ CREATE POLICY messages_app_own_tenant ON support.messages TO alphakolect_app
 REVOKE ALL ON support.tickets, support.messages FROM PUBLIC, alphakolect_app, alphakolect_worker,
   alphakolect_readonly, alphakolect_core_jobs, alphakolect_platform;
 GRANT USAGE ON SCHEMA support TO alphakolect_app;
+
+-- ── S-01: a business's person opens a ticket ──
+-- At most 5 tickets not yet resolved or closed, and 20 new ones a day (Lagos), per business: the business's row is
+-- locked first, so two requests cannot both pass. Outcomes: 'ok', 'forbidden', 'too_many_open', 'daily_limit'.
+CREATE FUNCTION support.open_ticket(p_session_id uuid, p_category text, p_subject text, p_body text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, ticket_id uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_ticket uuid;
+  v_today date := (now() AT TIME ZONE 'Africa/Lagos')::date;
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id INTO v_merchant, v_actor, v_actor_identity, v_actor_role
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR NO KEY UPDATE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  IF tenancy.assert_authority(p_session_id, 'merchant.support.create') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  IF (SELECT count(*) FROM support.tickets t
+       WHERE t.merchant_id = v_merchant AND t.state NOT IN ('resolved', 'closed')) >= 5 THEN
+    RETURN QUERY SELECT 'too_many_open', NULL::uuid;
+    RETURN;
+  END IF;
+  IF (SELECT count(*) FROM support.tickets t
+       WHERE t.merchant_id = v_merchant AND (t.created_at AT TIME ZONE 'Africa/Lagos')::date = v_today) >= 20 THEN
+    RETURN QUERY SELECT 'daily_limit', NULL::uuid;
+    RETURN;
+  END IF;
+
+  INSERT INTO support.tickets (merchant_id, opened_by, category, subject, platform_sequence)
+  VALUES (v_merchant, v_actor_identity, p_category, btrim(p_subject), 1) RETURNING id INTO v_ticket;
+  INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body)
+  VALUES (v_merchant, v_ticket, v_actor_identity, false, p_body);
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'support.ticket_opened', 'support_ticket', v_ticket::text,
+          'success', p_ip, left(p_user_agent, 512), p_request_id, jsonb_build_object('category', p_category));
+  PERFORM jobs.enqueue_event('support.ticket.opened', 1, NULL, 'ticket:' || v_ticket, 1, 'ticket:' || v_ticket, v_today,
+                             jsonb_build_object('ticketId', v_ticket));
+  RETURN QUERY SELECT 'ok', v_ticket;
+END
+$function$;

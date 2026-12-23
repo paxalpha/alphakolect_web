@@ -30,7 +30,7 @@ export function LoanApplications({ customerId }: { customerId?: string }) {
             <tr>
               <th>Product</th>
               <th>Amount</th>
-              <th>To repay</th>
+              <th>To repay (preview)</th>
               <th>Status</th>
               <th />
             </tr>

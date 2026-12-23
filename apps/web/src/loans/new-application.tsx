@@ -55,7 +55,7 @@ export function NewLoanApplication({ customerId }: { customerId: string }) {
         purpose: String(form.get('purpose') ?? '').trim(),
       });
       setDone(
-        `Application submitted: ${formatMoney(made.principal)} in ${made.installments} repayments. Someone else approves or rejects it.`,
+        `Application submitted: ${formatMoney(made.principal)} in ${made.installments} repayments (a preview). Someone else approves or rejects it.`,
       );
     } catch {
       // The form keeps what was typed and shows the server's refusal.

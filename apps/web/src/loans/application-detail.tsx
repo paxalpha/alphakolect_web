@@ -73,9 +73,9 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
         <dd>{formatMoney(a.principal)}</dd>
         <dt>Interest ({formatRate(a.interestRateBp)} flat)</dt>
         <dd>{formatMoney(a.interest)}</dd>
-        <dt>Total to repay</dt>
+        <dt>Total to repay (preview)</dt>
         <dd>{formatMoney(a.total)}</dd>
-        <dt>Repayments</dt>
+        <dt>Repayments (preview)</dt>
         <dd>
           {a.installments}, {FREQUENCY[a.frequency].toLowerCase()}
         </dd>
@@ -128,7 +128,8 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
           ) : null}
         </section>
       ) : null}
-      <h2>Repayment schedule</h2>
+      <h2>Schedule preview</h2>
+      <p>A preview only. Nothing is due: no money has been handed over.</p>
       <div className="table">
         <table>
           <thead>
@@ -140,7 +141,7 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
             </tr>
           </thead>
           <tbody>
-            {a.schedule.map((i) => (
+            {a.schedulePreview.map((i) => (
               <tr key={i.number}>
                 <td>{i.number}</td>
                 <td>{formatMoney(i.principal)}</td>

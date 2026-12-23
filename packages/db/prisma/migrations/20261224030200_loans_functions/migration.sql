@@ -72,3 +72,66 @@ AS $function$
     FROM (SELECT 1) x LEFT JOIN loans.products p ON p.id = p_product_id;
 $function$;
 REVOKE ALL ON FUNCTION loans.product_result(text, uuid) FROM PUBLIC;
+
+-- A business's loan product: merchant.loans.manage. Outcomes: 'ok', 'forbidden', 'invalid', 'name_taken'.
+CREATE FUNCTION loans.create_product(p_session_id uuid, p_name text, p_interest_rate_bp integer, p_frequency text, p_installments integer, p_charge_minor bigint, p_min_principal_minor bigint, p_max_principal_minor bigint, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, name text, interest_rate_bp integer, frequency text, installments integer, charge_minor bigint, min_principal_minor bigint, max_principal_minor bigint, status text, created_at timestamp with time zone, updated_at timestamp with time zone, archived_at timestamp with time zone)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_actor_branch uuid;
+  v_id uuid;
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
+    INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT * FROM loans.product_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  IF tenancy.assert_authority(p_session_id, 'merchant.loans.manage') <> 'ok' THEN
+    RETURN QUERY SELECT * FROM loans.product_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  IF char_length(coalesce(btrim(p_name), '')) NOT BETWEEN 1 AND 80
+     OR p_interest_rate_bp IS NULL OR p_interest_rate_bp NOT BETWEEN 0 AND 100000
+     OR p_frequency IS NULL OR p_frequency NOT IN ('daily', 'weekly', 'monthly')
+     OR p_installments IS NULL OR p_installments NOT BETWEEN 1 AND 400
+     OR p_charge_minor IS NULL OR p_charge_minor NOT BETWEEN 0 AND 10000000000000
+     OR p_min_principal_minor IS NULL OR p_max_principal_minor IS NULL
+     OR p_min_principal_minor < p_installments OR p_min_principal_minor > p_max_principal_minor
+     OR p_max_principal_minor > 10000000000000 THEN
+    RETURN QUERY SELECT * FROM loans.product_result('invalid', NULL);
+    RETURN;
+  END IF;
+  -- The contested insert last (L3): one active product per name.
+  BEGIN
+    INSERT INTO loans.products
+      (merchant_id, name, interest_rate_bp, frequency, installments, charge_minor, min_principal_minor,
+       max_principal_minor, created_by_membership_id)
+    VALUES (v_merchant, btrim(p_name), p_interest_rate_bp, p_frequency, p_installments, p_charge_minor,
+            p_min_principal_minor, p_max_principal_minor, v_actor)
+    RETURNING loans.products.id INTO v_id;
+  EXCEPTION WHEN unique_violation THEN
+    RETURN QUERY SELECT * FROM loans.product_result('name_taken', NULL);
+    RETURN;
+  END;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.product_created', 'loan_product', v_id::text,
+          'success', p_ip, left(p_user_agent, 512), p_request_id, '{}'::jsonb);
+  RETURN QUERY SELECT * FROM loans.product_result('ok', v_id);
+END
+$function$;
+REVOKE ALL ON FUNCTION loans.create_product(uuid, text, integer, text, integer, bigint, bigint, bigint, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION loans.create_product(uuid, text, integer, text, integer, bigint, bigint, bigint, text, text, text) TO alphakolect_app;

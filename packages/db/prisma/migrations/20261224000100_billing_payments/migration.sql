@@ -80,3 +80,10 @@ $fn$;
 REVOKE ALL ON FUNCTION billing.protect_invoice_status() FROM PUBLIC;
 CREATE TRIGGER invoices_status_protect BEFORE UPDATE ON billing.invoices
   FOR EACH ROW EXECUTE FUNCTION billing.protect_invoice_status();
+
+ALTER TABLE billing.payments ENABLE ROW LEVEL SECURITY;
+CREATE POLICY payments_app_own_tenant ON billing.payments TO alphakolect_app
+  USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
+CREATE POLICY payments_readonly_all ON billing.payments FOR SELECT TO alphakolect_readonly USING (true);
+REVOKE ALL ON billing.payments FROM alphakolect_app;
+GRANT SELECT ON billing.payments TO alphakolect_readonly;

@@ -928,7 +928,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // P12: support tickets (manifest S-01 to S-08): the actor's rows, the ticket (25), then the event (27)
   'support.open_ticket': {
     class: 'operation',
-    planned: ['2:NKU', 'A3:NKU', '7:S', '+25', '+25', '27:NKU', '+27'],
+    planned: ['2:NKU', 'A3:NKU', '7:S', '27:NKU', '+27'],
     writes: [
       'support.tickets',
       'support.messages',
@@ -940,7 +940,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'support.add_message': {
     class: 'operation',
-    planned: ['2:NKU', 'A3:NKU', '7:S', '25:NKU', '+25', '27:NKU', '+27'],
+    planned: ['2:NKU', 'A3:NKU', '7:S', '25:NKU', '27:NKU', '+27'],
     writes: [
       'support.tickets',
       'support.messages',
@@ -952,7 +952,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'support.add_staff_message': {
     class: 'operation',
-    planned: ['A1:S', '25:NKU', '+25', '27:NKU', '+27'],
+    planned: ['A1:S', '25:NKU', '27:NKU', '+27'],
     writes: [
       'support.tickets',
       'support.messages',

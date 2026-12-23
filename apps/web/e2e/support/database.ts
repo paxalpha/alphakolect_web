@@ -42,6 +42,7 @@ export function startRelay() {
   const child = spawn(process.execPath, ['dist/relay-worker.js'], {
     cwd: apiDir,
     env: {
+      NODE_ENV: 'production',
       PATH: process.env.PATH ?? '',
       PLATFORM_DATABASE_URL: `postgresql://alphakolect_platform:${encodeURIComponent(password)}@127.0.0.1:5436/alphakolect`,
       RELAY_PASS_SECONDS: '1',

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { ApiError, unwrap } from '../api/errors';
+import { NotificationsLink } from '../ui/notifications';
 import { Failure, Loading } from '../ui/states';
 
 // Everything behind sign-in. The server is the authority: it says who this is, for which business and with which
@@ -99,6 +100,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
         <span>{membership.data.kind}</span>
         <nav aria-label="Sections">
           <a href="/dashboard">Dashboard</a>
+          <NotificationsLink href="/notifications" />
           {membership.data.kind === 'owner' && membership.data.permissions.includes('merchant.audit.read') ? (
             <a href="/audit">Audit activity</a>
           ) : null}

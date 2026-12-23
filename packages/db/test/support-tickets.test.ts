@@ -213,6 +213,30 @@ describe('a repeated request (the same key)', () => {
     expect(await written()).toEqual(before);
   });
 
+  it('two copies of one request at the same moment make one ticket', async () => {
+    const second = await connectAs('app');
+    try {
+      const pid = (await second.query(`SELECT pg_backend_pid() AS pid`)).rows[0].pid as number;
+      await app.query('BEGIN');
+      const first = await open(a.session, 'Race', 'Words', 'raced-key');
+      const pending = second.query(
+        `SELECT * FROM support.open_ticket($1, 'account', 'Race', 'Words', 'raced-key')`,
+        [a.session],
+      );
+      // the copy waits on the business's row until the first commits
+      for (let i = 0; i < 400; i++) {
+        if ((await owner.query(`SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted`, [pid])).rowCount)
+          break;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      await app.query('COMMIT');
+      expect((await pending).rows[0]).toEqual(first);
+      expect(await written()).toEqual({ tickets: 1, messages: 1, events: 1 });
+    } finally {
+      await second.end();
+    }
+  });
+
   it('gives another business its own ticket for the same key', async () => {
     const one = await open(a.session, 'Same', 'Words', 'shared-key');
     const two = await open(b.session, 'Same', 'Words', 'shared-key');

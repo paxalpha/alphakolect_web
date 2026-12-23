@@ -60,3 +60,23 @@ CREATE TABLE support.tickets (
 );
 CREATE INDEX tickets_merchant_updated_idx ON support.tickets (merchant_id, updated_at, id);
 CREATE INDEX tickets_updated_idx ON support.tickets (updated_at, id);
+
+CREATE TABLE support.messages (
+  id           uuid NOT NULL DEFAULT util.uuid_v7(),
+  merchant_id  uuid NOT NULL,
+  ticket_id    uuid NOT NULL,
+  author_id    uuid NOT NULL,
+  from_platform boolean NOT NULL,
+  body         text NOT NULL,
+  created_at   timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT messages_pkey PRIMARY KEY (id),
+  CONSTRAINT messages_merchant_id_id_key UNIQUE (merchant_id, id),
+  CONSTRAINT messages_ticket_fkey FOREIGN KEY (merchant_id, ticket_id) REFERENCES support.tickets (merchant_id, id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT messages_author_fkey FOREIGN KEY (author_id) REFERENCES identity.identities (id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  -- plain text: line breaks and tabs, no other control characters
+  CONSTRAINT messages_body_valid CHECK (length(btrim(body)) BETWEEN 1 AND 5000
+                                        AND body !~ '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
+);
+CREATE INDEX messages_ticket_idx ON support.messages (merchant_id, ticket_id, created_at, id);

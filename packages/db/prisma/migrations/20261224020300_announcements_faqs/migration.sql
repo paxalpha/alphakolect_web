@@ -213,3 +213,20 @@ BEGIN
   RETURN QUERY SELECT 'ok', v_id;
 END
 $function$;
+
+-- ── S-12: what a business reads: published, not ended, for all or for it ──
+CREATE FUNCTION support.list_announcements(p_session_id uuid)
+ RETURNS TABLE(id uuid, title text, body text, publish_at timestamptz, expires_at timestamptz)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT a.id, a.title, a.body, a.publish_at, a.expires_at
+    FROM identity.session_authority(p_session_id) s
+    JOIN support.announcements a ON a.publish_at <= now() AND (a.expires_at IS NULL OR a.expires_at > now())
+   WHERE s.audience = 'merchant' AND s.scope = 'full' AND 'merchant.support.read' = ANY (s.permissions)
+     AND (a.all_businesses OR EXISTS (SELECT 1 FROM support.announcement_targets t
+                                       WHERE t.announcement_id = a.id AND t.merchant_id = s.merchant_id))
+   ORDER BY a.publish_at DESC, a.id DESC
+   LIMIT 50;
+$function$;

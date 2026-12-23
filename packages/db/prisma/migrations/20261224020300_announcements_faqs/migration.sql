@@ -331,3 +331,9 @@ GRANT EXECUTE ON FUNCTION support.set_faq(uuid, uuid, text, text, integer, boole
 GRANT EXECUTE ON FUNCTION support.list_announcements(uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION support.list_staff_announcements(uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION support.list_faqs(uuid) TO alphakolect_app;
+
+-- ── the scheduled task: every minute, at most 500 businesses a run ──
+INSERT INTO jobs.task_catalog (task, internal_function, kind, max_per_run, gate, owner_module) VALUES
+  ('support.fan_out_announcements', 'support.fan_out_announcements(integer)', 'state_change', 500,
+   'a published announcement not yet told to every targeted business', 'support');
+INSERT INTO jobs.schedules (task, every_seconds) VALUES ('support.fan_out_announcements', 60);

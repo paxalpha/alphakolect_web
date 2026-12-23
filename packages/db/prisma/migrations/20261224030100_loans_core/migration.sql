@@ -86,8 +86,9 @@ CREATE TABLE loans.applications (
     REFERENCES tenancy.merchant_memberships (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT applications_decided_by_fkey FOREIGN KEY (merchant_id, decided_by_membership_id)
     REFERENCES tenancy.merchant_memberships (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT applications_amounts_valid CHECK (
-    principal_minor BETWEEN 1 AND 10000000000000 AND interest_minor >= 0 AND total_minor = principal_minor + interest_minor),
+  -- Two constraints: PostgreSQL rewrites a BETWEEN chained with AND on restore, and the restored schema would differ.
+  CONSTRAINT applications_principal_valid CHECK (principal_minor BETWEEN 1 AND 10000000000000),
+  CONSTRAINT applications_total_valid CHECK (interest_minor >= 0 AND total_minor = principal_minor + interest_minor),
   CONSTRAINT applications_status_valid CHECK (status IN ('submitted', 'approved', 'rejected', 'cancelled')),
   CONSTRAINT applications_decision_consistent CHECK ((status = 'submitted') = (decided_at IS NULL)),
   -- Nobody approves or rejects what they submitted.

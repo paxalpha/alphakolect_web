@@ -50,6 +50,59 @@ Amounts are whole kobo. **Rounding:** interest = `floor(principal × rate_bp / 1
 3. For each loan, `paid` equals the standing repayments and the sum paid on its instalments; instalments add up to the total.
 4. Every entry records its template version and its loan.
 
+## Loan states, and the one event that moves each
+
+An approved application (built in the first slice) is **only approved**: it posts nothing and no loan exists. The money slice adds a loan, created `awaiting_disbursement` from an approved application, with these states. No command takes a state from the request: each checks the current state under the loan's lock.
+
+| From | Event (a command) | To | Posts |
+|---|---|---|---|
+| (approved application) | open the loan | `awaiting_disbursement` | nothing |
+| `awaiting_disbursement` | disburse (cash recorded as handed over) | `active` | principal, interest, charge |
+| `awaiting_disbursement` | cancel | `cancelled` | nothing |
+| `active` | a repayment leaving something owed | `active` | repayment, interest earned |
+| `active`, `defaulted` | a repayment bringing `paid` to the total (early payoff included) | `repaid` | repayment, interest earned |
+| `active` | mark defaulted (by hand) | `defaulted` | nothing |
+| `active`, `defaulted` | write off | `written_off` | the two write-off entries |
+| `active`, `defaulted`, `repaid` | reverse the newest repayment | `active`, or `defaulted` if it was | the mirrors |
+| `active` with no standing repayment | reverse the disbursement | `reversed` | the mirrors |
+| `written_off` | reverse the write-off (a mistake) | as before the write-off | the mirrors |
+
+`repaid`, `written_off`, `reversed` and `cancelled` take no new repayment. Overdue is read from the dates, never stored, and posts nothing.
+
+## Idempotency of each posting
+
+Two keys guard every command. The request's `Idempotency-Key`, unique per member, returns the first answer to a retry and refuses the same key with another body. Each entry's ledger key is derived from the thing it records, so a second attempt under a different request key still cannot post twice; the state check under the lock refuses it first.
+
+| Posting | Ledger entry key |
+|---|---|
+| Principal | `loan:{loanId}:disbursement:principal` |
+| Interest charged | `loan:{loanId}:disbursement:interest` |
+| Charge | `loan:{loanId}:disbursement:charge` |
+| Repayment (any source) | `loan:repayment:{repaymentId}` |
+| Interest earned by it | `loan:repayment:{repaymentId}:interest` |
+| Write-off | `loan:{loanId}:write-off:{n}:interest` and `:principal`, `n` counting write-offs of the loan |
+| Any reversal | `reversal:{entryId}`; the ledger also allows one reversal per entry |
+
+All the entries of one command, the loan's row changes and its audit event commit in one transaction, or none do.
+
+## Reconciliation to the ledger
+
+`loans.verify_balances()` (read only, run daily by the scheduler, one snapshot per check) records a finding for every difference and changes nothing else. A finding is put right by a reversal and a new entry, never by editing a balance.
+
+| Check | Loan records | Ledger |
+|---|---|---|
+| R-1, per customer | sum of `total − paid − written off` over open loans | the customer's `1300` balance |
+| R-2, per business | sum of `interest − earned − interest written off` | the `2300` balance |
+| R-3, per business | sum of interest recognised on standing repayments | net of the `4200` entries the loans posted |
+| R-4, per loan | `paid` | standing repayments, their entries, and the instalments' paid amounts |
+| R-5, per entry | every entry the loans posted has its loan record, and every standing loan record its entry | entries by source and key |
+
+`ledger.verify_projections()` separately checks each balance against its lines. Manual journal entries on a customer's `1300` or `2100` would break R-1; the ledger's manual entry accepts any active account that is not a control account, so **the ledger's owner is asked to refuse manual entries on accounts a domain posts to**.
+
+## What is audited
+
+Every command writes one event in the same transaction: who (the member), when, the action, the loan and the amounts. Decisions also carry their reason: approval, rejection and withdrawal (built), and cancellation, default, write-off and every reversal (money slice). A refusal the database alone makes is recorded best effort. Names and contact details are never written into events or narratives; a reason is free text typed by a member, so the screens ask for no personal details in it, and the activity record's two-year retention applies.
+
 ## What does not exist yet, and needs its owner
 
 - `5400` and the two write-off templates: the ledger's (a forward migration adding them to the chart and to existing ledgers); the account's wording also needs the accountant.

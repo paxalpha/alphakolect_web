@@ -678,10 +678,13 @@ describe('a submitted payment is only a claim', () => {
   it('a bank reference cannot pay two invoices, however it is typed', async () => {
     const [a, b] = [await invoiced(), await invoiced()];
     const ref = reference();
-    expect((await submit(a.session, a.invoiceId, { ref })).outcome).toBe('ok');
-    expect((await submit(b.session, b.invoiceId, { ref: ` ${ref.toLowerCase()} ` })).outcome).toBe(
-      'reference_used',
-    );
+    const mine = await submit(a.session, a.invoiceId, { ref });
+    const theirs = await submit(b.session, b.invoiceId, { ref: ` ${ref.toLowerCase()} ` });
+    // a claim holds nothing: a false one cannot take the reference from the business that really paid
+    expect([mine.outcome, theirs.outcome]).toEqual(['ok', 'ok']);
+    expect(await decide(a.admin, mine.id!, 'confirmed')).toBe('ok');
+    expect(await decide(a.admin, theirs.id!, 'confirmed')).toBe('reference_used');
+    expect(await invoiceStatus(b.invoiceId)).toBe('issued');
   });
 
   it('refuses another business, a member without the permission and an agent', async () => {

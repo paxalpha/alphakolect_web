@@ -66,6 +66,7 @@ model Merchant {
   outboxEvents      OutboxEvent[]
   dedupeKeys        DedupeKey[]
   notifications     Notification[]
+  supportTickets    SupportTicket[]
 
   /// P5.7: the platform list of businesses, newest first (chosen from recorded query plans)
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
@@ -492,6 +493,8 @@ model Identity {
   customerAppInvitations        CustomerAppInvitation[]
 
   notifications Notification[]
+  supportTicketsOpened SupportTicket[]
+  supportMessages      SupportMessage[]
   @@map("identities")
   @@schema("identity")
 }
@@ -1484,4 +1487,49 @@ model Notification {
   @@index([identityId, createdAt, id], map: "notifications_person_idx")
   @@map("notifications")
   @@schema("notifications")
+}
+
+/// P12: a business's ticket to AlphaKolect support. Reached through the support functions alone.
+model SupportTicket {
+  id               String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId       String    @map("merchant_id") @db.Uuid
+  openedBy         String    @map("opened_by") @db.Uuid
+  category         String
+  subject          String
+  /// open | in_progress | waiting_on_business | resolved | closed (CHECK in SQL)
+  state            String    @default("open")
+  tenantSequence   Int       @default(0) @map("tenant_sequence")
+  platformSequence Int       @default(0) @map("platform_sequence")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  resolvedAt       DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_merchant_fkey")
+  opener   Identity         @relation(fields: [openedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_opened_by_fkey")
+  messages SupportMessage[]
+
+  @@unique([merchantId, id], map: "tickets_merchant_id_id_key")
+  @@index([merchantId, updatedAt, id], map: "tickets_merchant_updated_idx")
+  @@index([updatedAt, id], map: "tickets_updated_idx")
+  @@map("tickets")
+  @@schema("support")
+}
+
+/// P12: one message of a ticket; never edited or deleted. Plain text.
+model SupportMessage {
+  id           String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId   String   @map("merchant_id") @db.Uuid
+  ticketId     String   @map("ticket_id") @db.Uuid
+  authorId     String   @map("author_id") @db.Uuid
+  fromPlatform Boolean  @map("from_platform")
+  body         String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ticket SupportTicket @relation(fields: [merchantId, ticketId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "messages_ticket_fkey")
+  author Identity      @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "messages_author_fkey")
+
+  @@unique([merchantId, id], map: "messages_merchant_id_id_key")
+  @@index([merchantId, ticketId, createdAt, id], map: "messages_ticket_idx")
+  @@map("messages")
+  @@schema("support")
 }

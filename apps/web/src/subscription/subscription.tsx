@@ -7,9 +7,10 @@ import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
+import { PaymentForm, paymentMethods, paymentStatuses } from './payment-form';
 
 // The business's own billing page (P10): its trial, next billing date, amount owed and invoices. Payment is made
-// outside this app and recorded by AlphaKolect's team.
+// outside this app, reported here or recorded by AlphaKolect's team, and counts once somebody else confirms it.
 
 const statuses = { trial: 'Free trial', active: 'Active', suspended: 'Suspended', cancelled: 'Cancelled' };
 const invoiceStatuses = { issued: 'To be paid', paid: 'Paid', void: 'Cancelled' };
@@ -23,6 +24,7 @@ export function Subscription() {
         <>
           <Summary />
           <Invoices />
+          <Payments />
         </>
       ) : (
         <p role="alert">Your role cannot view the subscription.</p>
@@ -57,6 +59,7 @@ function Summary() {
 }
 
 function Invoices() {
+  const mayPay = useCan('merchant.subscription.pay');
   const { query, items } = useCursorPages(['subscription-invoices'], (cursor) =>
     unwrap(api().GET('/v1/merchant/subscription/invoices', { params: { query: { cursor } } })),
   );
@@ -89,6 +92,67 @@ function Invoices() {
                   <td>{invoice.agentsCounted}</td>
                   <td>{formatMoney(invoice.amount)}</td>
                   <td>{invoiceStatuses[invoice.status]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <More query={query} />
+      {mayPay
+        ? items
+            .filter((invoice) => invoice.status === 'issued')
+            .map((invoice) => (
+              <PaymentForm
+                key={invoice.invoiceId}
+                label={`Payment for ${invoice.billingOn}`}
+                invoiceId={invoice.invoiceId}
+                amount={invoice.amount}
+                by="business"
+                keys={['subscription-payments']}
+              />
+            ))
+        : null}
+    </section>
+  );
+}
+
+function Payments() {
+  const { query, items } = useCursorPages(['subscription-payments'], (cursor) =>
+    unwrap(api().GET('/v1/merchant/subscription/payments', { params: { query: { cursor } } })),
+  );
+  return (
+    <section aria-label="Payments">
+      <h2>Payments</h2>
+      {query.isPending ? (
+        <Loading what="your payments" />
+      ) : query.isError && !items.length ? (
+        <Failure error={query.error} retry={() => void query.refetch()} />
+      ) : !items.length ? (
+        <Empty>No payments yet.</Empty>
+      ) : (
+        <div className="table">
+          <table aria-label="Your payments">
+            <thead>
+              <tr>
+                <th scope="col">Invoice of</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Paid by</th>
+                <th scope="col">Reference</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((payment) => (
+                <tr key={payment.paymentId}>
+                  <th scope="row">{payment.billingOn}</th>
+                  <td>{formatMoney(payment.amount)}</td>
+                  <td>{paymentMethods[payment.method]}</td>
+                  <td>{payment.reference}</td>
+                  <td>
+                    {paymentStatuses[payment.status]}
+                    {payment.rejectionReason ? `: ${payment.rejectionReason}` : ''}
+                  </td>
                 </tr>
               ))}
             </tbody>

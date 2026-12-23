@@ -107,6 +107,40 @@ describe('a person’s own notices', () => {
     expect(await unread(a)).toBe(0);
   });
 
+  it('are not shown to, counted for or marked by a session that may only enrol a second factor', async () => {
+    const {
+      rows: [s],
+    } = await app.query(`SELECT * FROM identity.signup_merchant_owner($1, $2, 'Enrolling Ltd')`, [
+      `enrol-${randomBytes(6).toString('hex')}@example.test`,
+      ARGON,
+    ]);
+    const token = hash();
+    await app.query(`SELECT identity.issue_one_time_token($1, 'email_verification', $2, 3600, NULL)`, [
+      s.identity_id,
+      token,
+    ]);
+    await app.query(`SELECT identity.verify_email($1)`, [token]);
+    const {
+      rows: [membership],
+    } = await owner.query(`SELECT id FROM tenancy.merchant_memberships WHERE identity_id = $1`, [
+      s.identity_id,
+    ]);
+    const {
+      rows: [session],
+    } = await app.query(
+      `SELECT * FROM identity.create_session($1, 'merchant', $2, 'mfa_enrollment', $3, 900, 900, NULL, NULL)`,
+      [s.identity_id, membership.id, hash()],
+    );
+    const who = { identityId: s.identity_id, merchantId: s.merchant_id, session: session.session_id };
+    const id = await tell(who, 'private');
+    expect(await list(who)).toEqual([]);
+    expect(await unread(who)).toBe(0);
+    expect(await mark(who, id)).toBe('not_found');
+    expect((await app.query(`SELECT notifications.mark_all_read($1) AS n`, [who.session])).rows[0].n).toBe(0);
+    const { rows } = await owner.query(`SELECT read_at FROM notifications.notifications WHERE id = $1`, [id]);
+    expect(rows).toEqual([{ read_at: null }]);
+  });
+
   it('end with the session', async () => {
     await tell(b, 'for-b');
     await owner.query(

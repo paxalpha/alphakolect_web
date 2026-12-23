@@ -26,3 +26,10 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
   ('platform.support_queue_read', 'success', 'sensitive_read', NULL,
    '{"limit": {"type": "integer"}, "continued": {"type": "boolean"}}'),
   ('platform.support_ticket_read', 'success', 'sensitive_read', NULL, '{}');
+
+-- ── the outbox events: the ticket's id and nothing of its text ──
+INSERT INTO jobs.event_types (name, schema_version, scope, owner_module, payload_spec) VALUES
+  ('support.ticket.opened', 1, 'platform', 'support', '{"ticketId": {"type": "uuid", "required": true}}'),
+  ('support.request.replied', 1, 'platform', 'support', '{"ticketId": {"type": "uuid", "required": true}}'),
+  ('support.message.added', 1, 'tenant', 'support', '{"ticketId": {"type": "uuid", "required": true}}'),
+  ('support.ticket.status_changed', 1, 'tenant', 'support', '{"ticketId": {"type": "uuid", "required": true}}');

@@ -11,6 +11,7 @@ import { CustomerService } from '../../modules/customers/service.js';
 import { customerHandlers } from '../../modules/customers/routes.js';
 import { SavingsService } from '../../modules/savings/service.js';
 import { notificationHandlers } from '../../modules/notifications/routes.js';
+import { supportContentHandlers } from '../../modules/support/content.js';
 import { supportHandlers } from '../../modules/support/routes.js';
 import { savingsHandlers } from '../../modules/savings/routes.js';
 import { PaymentsService } from '../../modules/payments/service.js';
@@ -187,6 +188,7 @@ export function createApp({
     ...savingsHandlers({ savings }),
     ...notificationHandlers({ db }),
     ...supportHandlers({ db }),
+    ...supportContentHandlers({ db }),
     ...paymentRoutes,
     ...ledgerHandlers({ books: new LedgerService({ db, audit, idempotency: new IdempotencyStore(db) }) }),
   };

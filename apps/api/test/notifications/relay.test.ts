@@ -1,0 +1,147 @@
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { connectionUrl, createTestDatabase, dropTestDatabase, migrateDeploy } from '@alphakolect/db/testing';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadRelayConfig } from '../../src/modules/notifications/config.js';
+import { runRelayPass } from '../../src/modules/notifications/relay.js';
+import type { Rules } from '../../src/modules/notifications/rules.js';
+import { createDb, type Db } from '../../src/platform/db.js';
+
+// The relay against the real schema as its own role, with a synthetic event type and its rules (P12 plan §4.1). A
+// database of its own: the outbox is shared state.
+
+const apiDir = fileURLToPath(new URL('../..', import.meta.url));
+let database = '';
+let db: Db;
+let owner: pg.Client;
+let merchantId = '';
+let sequence = 0;
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  migrateDeploy(database);
+  db = createDb(connectionUrl('platform', database));
+  owner = new pg.Client({ connectionString: connectionUrl('migrator', database) });
+  await owner.connect();
+  const {
+    rows: [business],
+  } = await owner.query(`SELECT * FROM identity.signup_merchant_owner($1, $2, 'Relay Ltd')`, [
+    `relay-${randomBytes(6).toString('hex')}@example.test`,
+    '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$x',
+  ]);
+  merchantId = business.merchant_id as string;
+  await owner.query(
+    `INSERT INTO jobs.event_types (name, schema_version, scope, owner_module, payload_spec)
+     VALUES ('harness.tenant_thing', 1, 'tenant', 'harness', '{"note": {"type": "string", "required": true}}')`,
+  );
+  await owner.query(`SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state))`);
+}, 180_000);
+
+afterAll(async () => {
+  await db.close();
+  await owner.end();
+  await dropTestDatabase(database);
+});
+
+const rules: Rules = {
+  'harness.tenant_thing.v1': [
+    {
+      id: 'team',
+      permission: 'merchant.savings.read',
+      title: () => 'Something happened',
+      body: (payload) => `Note: ${String(payload.note)}`,
+    },
+  ],
+};
+
+async function write(note: string) {
+  sequence += 1;
+  const { rows } = await owner.query(
+    `SELECT event_id FROM jobs.enqueue_event('harness.tenant_thing', 1, $1, 'thing:1', $2, $3, '2026-12-23', $4)`,
+    [merchantId, sequence, `key-${sequence}`, JSON.stringify({ note })],
+  );
+  return rows[0].event_id as string;
+}
+
+function recorder() {
+  const lines: string[] = [];
+  const at = (obj: object, msg: string) => void lines.push(`${msg} ${JSON.stringify(obj)}`);
+  return { lines, logger: { info: at, warn: at, error: at } };
+}
+
+const event = async (id: string) =>
+  (await owner.query(`SELECT state, error_code, attempts FROM jobs.outbox_events WHERE id = $1`, [id]))
+    .rows[0];
+
+describe('the relay', () => {
+  it('turns an event into the owner’s notice, once, and logs nothing of its content', async () => {
+    const id = await write('private-words');
+    const { lines, logger } = recorder();
+    expect(await runRelayPass(db, rules, logger)).toBe(1);
+    expect(await runRelayPass(db, rules, logger)).toBe(0);
+    expect(await event(id)).toMatchObject({ state: 'dispatched' });
+    const { rows } = await owner.query(`SELECT title, body FROM notifications.notifications`);
+    expect(rows).toEqual([{ title: 'Something happened', body: 'Note: private-words' }]);
+    expect(lines.join('\n')).not.toContain('private-words');
+  });
+
+  it('keeps an event with no rule, or one that fails to render, for a later attempt', async () => {
+    const unknown = await write('a');
+    await runRelayPass(db, {}, recorder().logger);
+    expect(await event(unknown)).toEqual({ state: 'pending', error_code: 'no_rule', attempts: 1 });
+
+    const broken = await write('secret-in-error');
+    const { lines, logger } = recorder();
+    await runRelayPass(
+      db,
+      {
+        'harness.tenant_thing.v1': [
+          {
+            ...rules['harness.tenant_thing.v1']![0]!,
+            title: (payload) => {
+              throw new Error(String(payload.note));
+            },
+          },
+        ],
+      },
+      logger,
+    );
+    expect(await event(broken)).toEqual({ state: 'pending', error_code: 'render_failed', attempts: 1 });
+    expect(lines.join('\n')).not.toContain('secret-in-error');
+  });
+});
+
+describe('its configuration and process', () => {
+  const url = 'postgresql://alphakolect_platform:x@127.0.0.1:5432/a';
+
+  it('needs its own database and refuses another’s credentials without printing them', () => {
+    expect(loadRelayConfig({ PLATFORM_DATABASE_URL: url })).toMatchObject({ passMs: 5000 });
+    for (const name of ['DATABASE_URL', 'CORE_JOBS_DATABASE_URL', 'TRANSACTPAY_KEY', 'MAIL_FROM']) {
+      const load = () => loadRelayConfig({ PLATFORM_DATABASE_URL: url, [name]: 'do-not-print' });
+      expect(load).toThrow(name);
+      expect(load).not.toThrow('do-not-print');
+    }
+  });
+
+  it('refuses another role’s connection, with 78', () => {
+    const result = spawnSync(
+      process.execPath,
+      ['--conditions=@alphakolect/source', '--import', 'tsx', 'src/relay-worker.ts'],
+      {
+        cwd: apiDir,
+        env: {
+          PATH: process.env.PATH ?? '',
+          HOME: process.env.HOME ?? '',
+          SystemRoot: process.env.SystemRoot ?? '',
+          PLATFORM_DATABASE_URL: connectionUrl('core_jobs', database),
+        },
+        encoding: 'utf8',
+        timeout: 60_000,
+      },
+    );
+    expect(result.status).toBe(78);
+    expect(result.stderr).toContain('must connect as alphakolect_platform');
+  }, 90_000);
+});

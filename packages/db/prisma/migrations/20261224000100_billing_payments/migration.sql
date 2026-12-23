@@ -36,3 +36,10 @@ CREATE TABLE billing.payments (
   CONSTRAINT payments_invoice_fkey FOREIGN KEY (merchant_id, invoice_id)
     REFERENCES billing.invoices (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );
+
+CREATE UNIQUE INDEX payments_one_pending_key ON billing.payments (invoice_id) WHERE status = 'pending';
+CREATE UNIQUE INDEX payments_one_confirmed_key ON billing.payments (invoice_id) WHERE status = 'confirmed';
+-- Only confirmed payments hold a reference, so that a false claim cannot take another business's reference from it.
+CREATE UNIQUE INDEX payments_reference_key ON billing.payments (upper(reference)) WHERE status = 'confirmed';
+CREATE INDEX payments_created_idx ON billing.payments (submitted_at, id);
+CREATE INDEX payments_merchant_created_idx ON billing.payments (merchant_id, submitted_at, id);

@@ -215,7 +215,7 @@ export class LoansService {
     ctx: RequestContext,
   ): Promise<LoanApplication> {
     const r = await withTenant(this.deps.db, tenant, (tx) =>
-      repo.decide(tx, applicationId, input.decision, input.reason ?? null, ctx),
+      repo.decide(tx, applicationId, input.decision, input.reason, ctx),
     );
     if (r.outcome === 'ok') return toApplication(r as ApplicationFields);
     if (r.outcome === 'forbidden')
@@ -228,8 +228,13 @@ export class LoansService {
     throw this.applicationRefusal(r);
   }
 
-  async cancel(tenant: TenantContext, applicationId: string, ctx: RequestContext): Promise<LoanApplication> {
-    const r = await withTenant(this.deps.db, tenant, (tx) => repo.cancel(tx, applicationId, ctx));
+  async cancel(
+    tenant: TenantContext,
+    applicationId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<LoanApplication> {
+    const r = await withTenant(this.deps.db, tenant, (tx) => repo.cancel(tx, applicationId, reason, ctx));
     if (r.outcome === 'ok') return toApplication(r as ApplicationFields);
     if (r.outcome === 'forbidden')
       throw await this.refused(tenant, 'loans.application_cancelled', applicationId, ctx);

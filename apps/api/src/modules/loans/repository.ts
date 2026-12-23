@@ -162,7 +162,7 @@ export const loansRepository = {
     tx: TenantTx,
     applicationId: string,
     decision: string,
-    reason: string | null,
+    reason: string,
     ctx: RequestContext,
   ): Promise<ApplicationWrite> {
     const { sessionId } = scopeOf(tx);
@@ -173,11 +173,16 @@ export const loansRepository = {
     return row!;
   },
 
-  async cancel(tx: TenantTx, applicationId: string, ctx: RequestContext): Promise<ApplicationWrite> {
+  async cancel(
+    tx: TenantTx,
+    applicationId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<ApplicationWrite> {
     const { sessionId } = scopeOf(tx);
     const [row] = await tx.query<ApplicationWrite>(
-      `SELECT outcome, ${APPLICATION_FIELDS} FROM loans.cancel_application($1, $2, $3, $4, $5)`,
-      [sessionId, applicationId, ...audit(ctx)],
+      `SELECT outcome, ${APPLICATION_FIELDS} FROM loans.cancel_application($1, $2, $3, $4, $5, $6)`,
+      [sessionId, applicationId, reason, ...audit(ctx)],
     );
     return row!;
   },

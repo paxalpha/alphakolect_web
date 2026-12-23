@@ -3,6 +3,7 @@ import type {
   LoanApplicationListQuery,
   LoanDecisionRequest,
   LoanProductQuery,
+  LoanWithdrawalRequest,
   SubmitLoanApplicationRequest,
   UpdateLoanProductRequest,
 } from '@alphakolect/contracts';
@@ -75,7 +76,8 @@ export function loanHandlers({ loans: service }: { loans: LoansService }) {
   };
 
   const cancelLoanApplication: RequestHandler = async (req, res) => {
-    res.json(await service.cancel(tenant(req), applicationId(req), contextOf(req)));
+    const { reason } = req.body as LoanWithdrawalRequest;
+    res.json(await service.cancel(tenant(req), applicationId(req), reason, contextOf(req)));
   };
 
   return {

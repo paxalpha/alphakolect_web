@@ -230,9 +230,21 @@ export const AUDIT_CATALOG = [
     status: status16,
   }),
   atomicA('loans.application_submitted', { customerId: uuid, principalMinor: { type: 'string', max: 20 } }),
-  atomicA('loans.application_approved', { customerId: uuid, principalMinor: { type: 'string', max: 20 } }),
-  atomicA('loans.application_rejected', { customerId: uuid, principalMinor: { type: 'string', max: 20 } }),
-  atomicA('loans.application_cancelled', { customerId: uuid, principalMinor: { type: 'string', max: 20 } }),
+  atomicA('loans.application_approved', {
+    customerId: uuid,
+    principalMinor: { type: 'string', max: 20 },
+    reason: { type: 'string', max: 300 },
+  }),
+  atomicA('loans.application_rejected', {
+    customerId: uuid,
+    principalMinor: { type: 'string', max: 20 },
+    reason: { type: 'string', max: 300 },
+  }),
+  atomicA('loans.application_cancelled', {
+    customerId: uuid,
+    principalMinor: { type: 'string', max: 20 },
+    reason: { type: 'string', max: 300 },
+  }),
   // payments (P9): identifiers, kinds and amounts only (TA-14); the worker's events have no actor
   atomicA('payments.wallet_provisioned', { ownerKind: status16 }),
   atomicA('payments.money_received', { amountMinor: { type: 'string', max: 20 }, receiptId: uuid }),

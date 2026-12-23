@@ -2,7 +2,8 @@
 --
 -- Every function takes the session and answers only for it: the person, the audience and the business the session
 -- validates to now (none for platform staff). Another person's or business's notice is 'not_found'. The application
--- holds no privilege on the table. Forward-only; earlier migrations untouched.
+-- holds no privilege on the table. Only a full session counts: one that may only enrol a second factor answers as no
+-- session would, here as in the API. Forward-only; earlier migrations untouched.
 
 GRANT USAGE ON SCHEMA notifications TO alphakolect_app;
 
@@ -18,7 +19,7 @@ AS $function$
     FROM identity.validate_session(p_session_id) v
     JOIN notifications.notifications n
       ON n.identity_id = v.identity_id AND n.audience = v.audience AND n.merchant_id IS NOT DISTINCT FROM v.merchant_id
-   WHERE (NOT coalesce(p_unread_only, false) OR n.read_at IS NULL)
+   WHERE v.scope = 'full' AND (NOT coalesce(p_unread_only, false) OR n.read_at IS NULL)
      AND (p_before_at IS NULL OR (n.created_at, n.id) < (p_before_at, p_before_id))
    ORDER BY n.created_at DESC, n.id DESC
    LIMIT least(greatest(p_limit, 1), 100) + 1;
@@ -35,7 +36,7 @@ AS $function$
     FROM identity.validate_session(p_session_id) v
     JOIN notifications.notifications n
       ON n.identity_id = v.identity_id AND n.audience = v.audience AND n.merchant_id IS NOT DISTINCT FROM v.merchant_id
-   WHERE n.read_at IS NULL;
+   WHERE v.scope = 'full' AND n.read_at IS NULL;
 $function$;
 
 -- ── N-03: mark one read ──
@@ -51,7 +52,7 @@ DECLARE
 BEGIN
   UPDATE notifications.notifications n SET read_at = coalesce(n.read_at, now())
     FROM identity.validate_session(p_session_id) v
-   WHERE n.id = p_notification_id AND n.identity_id = v.identity_id AND n.audience = v.audience
+   WHERE v.scope = 'full' AND n.id = p_notification_id AND n.identity_id = v.identity_id AND n.audience = v.audience
      AND n.merchant_id IS NOT DISTINCT FROM v.merchant_id;
   GET DIAGNOSTICS v_count = ROW_COUNT;
   RETURN CASE WHEN v_count = 1 THEN 'read' ELSE 'not_found' END;
@@ -73,7 +74,7 @@ BEGIN
     SELECT n.id FROM notifications.notifications n
       JOIN identity.validate_session(p_session_id) v
         ON n.identity_id = v.identity_id AND n.audience = v.audience AND n.merchant_id IS NOT DISTINCT FROM v.merchant_id
-     WHERE n.read_at IS NULL
+     WHERE v.scope = 'full' AND n.read_at IS NULL
        FOR NO KEY UPDATE OF n SKIP LOCKED)
   UPDATE notifications.notifications n SET read_at = now() FROM mine WHERE n.id = mine.id;
   GET DIAGNOSTICS v_count = ROW_COUNT;

@@ -355,3 +355,83 @@ END
 $function$;
 REVOKE ALL ON FUNCTION loans.submit_application(uuid, uuid, uuid, bigint, text, text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION loans.submit_application(uuid, uuid, uuid, bigint, text, text, text, text, text) TO alphakolect_app;
+
+-- Approve or reject, by another person: merchant.loans.approve. An approved application is only approved: no money, no
+-- entry, no balance. Outcomes: 'ok', 'forbidden', 'not_found', 'invalid', 'invalid_status', 'self_decision',
+-- 'customer_inactive'.
+CREATE FUNCTION loans.decide_application(p_session_id uuid, p_application_id uuid, p_decision text, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, customer_id uuid, product_id uuid, product_name text, interest_rate_bp integer, frequency text, installments integer, charge_minor bigint, principal_minor bigint, interest_minor bigint, total_minor bigint, purpose text, status text, submitted_by_membership_id uuid, decided_by_membership_id uuid, decided_at timestamp with time zone, decision_reason text, created_at timestamp with time zone)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_actor_branch uuid;
+  v_application loans.applications%ROWTYPE;
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
+    INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT * FROM loans.application_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_application FROM loans.applications a WHERE a.id = p_application_id AND a.merchant_id = v_merchant;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
+  PERFORM 1 FROM customers.customers c WHERE c.id = v_application.customer_id FOR SHARE;
+  PERFORM 1 FROM loans.applications a WHERE a.id = v_application.id FOR NO KEY UPDATE;
+  IF tenancy.assert_authority(p_session_id, 'merchant.loans.approve') <> 'ok' THEN
+    RETURN QUERY SELECT * FROM loans.application_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_application FROM loans.applications a WHERE a.id = v_application.id;
+  IF v_application.id IS NULL OR (v_actor_branch IS NOT NULL AND (NOT EXISTS (
+           SELECT 1 FROM customers.customers c
+            WHERE c.merchant_id = v_merchant AND c.id = v_application.customer_id AND c.branch_id = v_actor_branch)
+         OR NOT EXISTS (SELECT 1 FROM tenancy.branches b WHERE b.id = v_actor_branch AND b.status = 'active'))) THEN
+    RETURN QUERY SELECT * FROM loans.application_result('not_found', NULL);
+    RETURN;
+  END IF;
+  IF p_decision NOT IN ('approved', 'rejected') OR char_length(btrim(coalesce(p_reason, ''))) > 300
+     OR (p_decision = 'rejected' AND nullif(btrim(p_reason), '') IS NULL) THEN
+    RETURN QUERY SELECT * FROM loans.application_result('invalid', NULL);
+    RETURN;
+  END IF;
+  IF v_application.status <> 'submitted' THEN
+    RETURN QUERY SELECT * FROM loans.application_result('invalid_status', NULL);
+    RETURN;
+  END IF;
+  -- Nobody approves or rejects what they submitted, the owner included.
+  IF v_application.submitted_by_membership_id = v_actor THEN
+    RETURN QUERY SELECT * FROM loans.application_result('self_decision', NULL);
+    RETURN;
+  END IF;
+  IF p_decision = 'approved' AND NOT EXISTS (
+       SELECT 1 FROM customers.customers c WHERE c.id = v_application.customer_id AND c.status = 'active') THEN
+    RETURN QUERY SELECT * FROM loans.application_result('customer_inactive', NULL);
+    RETURN;
+  END IF;
+  UPDATE loans.applications a
+     SET status = p_decision, decided_by_membership_id = v_actor, decided_at = now(),
+         decision_reason = nullif(btrim(p_reason), '')
+   WHERE a.id = v_application.id;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor,
+          CASE p_decision WHEN 'approved' THEN 'loans.application_approved' ELSE 'loans.application_rejected' END,
+          'loan_application', v_application.id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+          jsonb_build_object('customerId', v_application.customer_id::text,
+                             'principalMinor', v_application.principal_minor::text));
+  RETURN QUERY SELECT * FROM loans.application_result('ok', v_application.id);
+END
+$function$;
+REVOKE ALL ON FUNCTION loans.decide_application(uuid, uuid, text, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION loans.decide_application(uuid, uuid, text, text, text, text, text) TO alphakolect_app;

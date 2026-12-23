@@ -1130,6 +1130,10 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'P8’s check that an agent records collections only for their own customers (D1): called by its definer functions',
   'payments.template_accounts':
     'the accounts a posting template posts to, for payments.record_order to lock before it posts (P8-3)',
+  'loans.application_result':
+    'an application command’s answer: the application the command holds and wrote, returned by that definer command',
+  'loans.product_result':
+    'a product command’s answer: the product the command holds and wrote, returned by that definer command',
   'savings.package_result':
     'a package command’s answer: the package the command holds and wrote, returned by that definer command',
   'savings.collection_result':

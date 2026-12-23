@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
@@ -237,6 +238,28 @@ describe('hold and release', () => {
 
   it('a hold needs a reason', async () => {
     await expectSqlState(holdRelay('  '), SQLSTATE.checkViolation);
+  });
+});
+
+describe('a database made before the scheduler’s role', () => {
+  it('is told to run the role bootstrap again, before anything is created', async () => {
+    const migration = readFileSync(
+      new URL('../prisma/migrations/20261223020200_jobs_scheduler/migration.sql', import.meta.url),
+      'utf8',
+    );
+    // The role cannot be dropped here (roles belong to the whole cluster), so the migration is run naming one that was
+    // never made. It runs on a migrated database: only a check that comes before every statement can answer.
+    await owner.query('BEGIN');
+    try {
+      const error = await expectSqlState(
+        owner.query(migration.replaceAll('alphakolect_core_jobs', 'harness_no_such_role')),
+        '42704',
+      );
+      expect(error.message).toContain('harness_no_such_role does not exist');
+      expect(error.message).toContain('role bootstrap');
+    } finally {
+      await owner.query('ROLLBACK');
+    }
   });
 });
 

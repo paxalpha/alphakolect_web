@@ -38,3 +38,23 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
    '{"reason": {"type": "string", "max": 64}, "kind": {"type": "string", "max": 16}}'),
   ('loans.application_cancelled', 'denied', 'best_effort', NULL,
    '{"reason": {"type": "string", "max": 64}, "kind": {"type": "string", "max": 16}}');
+
+-- The schedule of a loan: the principal and the interest each divided into p_count whole-kobo parts, the odd kobo in the
+-- last instalment, so the parts always add up to the principal and to the interest (owner Q5).
+CREATE FUNCTION loans.schedule(p_principal_minor bigint, p_interest_minor bigint, p_count integer)
+ RETURNS TABLE(number integer, principal_minor bigint, interest_minor bigint, amount_minor bigint)
+ LANGUAGE sql
+ IMMUTABLE
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT n, p, i, p + i
+    FROM (SELECT n,
+                 CASE WHEN n < p_count THEN p_principal_minor / p_count
+                      ELSE p_principal_minor - (p_principal_minor / p_count) * (p_count - 1) END AS p,
+                 CASE WHEN n < p_count THEN p_interest_minor / p_count
+                      ELSE p_interest_minor - (p_interest_minor / p_count) * (p_count - 1) END AS i
+            FROM generate_series(1, p_count) AS n) s
+   ORDER BY n;
+$function$;
+REVOKE ALL ON FUNCTION loans.schedule(bigint, bigint, integer) FROM PUBLIC;

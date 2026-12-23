@@ -115,7 +115,7 @@ export class InvestmentsService {
     });
     const ofApplication: BranchResolver = async (req, auth) => ({
       branchId: await withTenant(this.deps.db, tenantContextOf(auth as AuthContext), (tx) =>
-        repo.applicationBranch(tx, String(req.params.applicationId)),
+        repo.applicationBranch(tx, String(req.params.investmentApplicationId)),
       ),
     });
     const own: BranchResolver = async (_req, auth) => ({ branchId: auth.branchId });

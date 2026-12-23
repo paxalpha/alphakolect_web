@@ -7522,7 +7522,7 @@
         }
       }
     },
-    "/v1/merchant/investment-applications/{applicationId}/cancellation": {
+    "/v1/merchant/investment-applications/{investmentApplicationId}/cancellation": {
       "post": {
         "operationId": "cancelInvestmentApplication",
         "summary": "Withdraw a waiting application",
@@ -7544,7 +7544,7 @@
         "parameters": [
           {
             "in": "path",
-            "name": "applicationId",
+            "name": "investmentApplicationId",
             "schema": {
               "$ref": "#/components/schemas/Id"
             },
@@ -7772,7 +7772,7 @@
         }
       }
     },
-    "/v1/merchant/investment-applications/{applicationId}/decision": {
+    "/v1/merchant/investment-applications/{investmentApplicationId}/decision": {
       "post": {
         "operationId": "decideInvestmentApplication",
         "summary": "Approve or reject an application someone else submitted; no money moves",
@@ -7794,7 +7794,7 @@
         "parameters": [
           {
             "in": "path",
-            "name": "applicationId",
+            "name": "investmentApplicationId",
             "schema": {
               "$ref": "#/components/schemas/Id"
             },
@@ -7876,7 +7876,7 @@
         }
       }
     },
-    "/v1/merchant/investment-applications/{applicationId}": {
+    "/v1/merchant/investment-applications/{investmentApplicationId}": {
       "get": {
         "operationId": "getInvestmentApplication",
         "summary": "An application with a preview of its return",
@@ -7897,7 +7897,7 @@
         "parameters": [
           {
             "in": "path",
-            "name": "applicationId",
+            "name": "investmentApplicationId",
             "schema": {
               "$ref": "#/components/schemas/Id"
             },
@@ -8173,7 +8173,7 @@
         }
       }
     },
-    "/v1/merchant/investment-products/{productId}": {
+    "/v1/merchant/investment-products/{investmentProductId}": {
       "patch": {
         "operationId": "updateInvestmentProduct",
         "summary": "Change or archive a investment product; applications already made keep their terms",
@@ -8195,7 +8195,7 @@
         "parameters": [
           {
             "in": "path",
-            "name": "productId",
+            "name": "investmentProductId",
             "schema": {
               "$ref": "#/components/schemas/Id"
             },

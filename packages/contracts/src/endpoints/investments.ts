@@ -121,7 +121,7 @@ export const InvestmentWithdrawalRequest = z
 export type InvestmentWithdrawalRequest = z.infer<typeof InvestmentWithdrawalRequest>;
 
 const customerParams = z.object({ customerId: Id });
-const applicationParams = z.object({ applicationId: Id });
+const applicationParams = z.object({ investmentApplicationId: Id });
 const permission = (
   name:
     | 'merchant.investments.read'
@@ -170,12 +170,12 @@ export const createInvestmentProduct = defineEndpoint({
 export const updateInvestmentProduct = defineEndpoint({
   id: 'updateInvestmentProduct',
   method: 'patch',
-  path: '/v1/merchant/investment-products/{productId}',
+  path: '/v1/merchant/investment-products/{investmentProductId}',
   authorization: permission('merchant.investments.manage', 'merchant_wide'),
   audience: 'merchant',
   security: ['cookieSession'],
   summary: 'Change or archive a investment product; applications already made keep their terms',
-  request: { params: z.object({ productId: Id }), body: UpdateInvestmentProductRequest },
+  request: { params: z.object({ investmentProductId: Id }), body: UpdateInvestmentProductRequest },
   responses: {
     200: { description: 'The product', schema: InvestmentProduct },
     400: error('VALIDATION_ERROR'),
@@ -229,7 +229,7 @@ export const submitInvestmentApplication = defineEndpoint({
 export const getInvestmentApplication = defineEndpoint({
   id: 'getInvestmentApplication',
   method: 'get',
-  path: '/v1/merchant/investment-applications/{applicationId}',
+  path: '/v1/merchant/investment-applications/{investmentApplicationId}',
   authorization: permission('merchant.investments.read', 'branch'),
   audience: 'merchant',
   security: ['cookieSession'],
@@ -245,7 +245,7 @@ export const getInvestmentApplication = defineEndpoint({
 export const decideInvestmentApplication = defineEndpoint({
   id: 'decideInvestmentApplication',
   method: 'post',
-  path: '/v1/merchant/investment-applications/{applicationId}/decision',
+  path: '/v1/merchant/investment-applications/{investmentApplicationId}/decision',
   authorization: permission('merchant.investments.approve', 'branch'),
   audience: 'merchant',
   security: ['cookieSession'],
@@ -265,7 +265,7 @@ export const decideInvestmentApplication = defineEndpoint({
 export const cancelInvestmentApplication = defineEndpoint({
   id: 'cancelInvestmentApplication',
   method: 'post',
-  path: '/v1/merchant/investment-applications/{applicationId}/cancellation',
+  path: '/v1/merchant/investment-applications/{investmentApplicationId}/cancellation',
   authorization: permission('merchant.investments.apply', 'branch'),
   audience: 'merchant',
   security: ['cookieSession'],

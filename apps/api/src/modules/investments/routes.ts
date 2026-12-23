@@ -23,7 +23,7 @@ const contextOf = (req: Request): RequestContext => ({
 
 export function investmentHandlers({ investments: service }: { investments: InvestmentsService }) {
   const tenant = (req: Request) => tenantContextOf(req.auth);
-  const applicationId = (req: Request) => String(req.params.applicationId);
+  const applicationId = (req: Request) => String(req.params.investmentApplicationId);
 
   const listInvestmentProducts: RequestHandler = async (req, res) => {
     const { status } = req.query as unknown as InvestmentProductQuery;
@@ -42,7 +42,7 @@ export function investmentHandlers({ investments: service }: { investments: Inve
     res.json(
       await service.updateProduct(
         tenant(req),
-        String(req.params.productId),
+        String(req.params.investmentProductId),
         req.body as UpdateInvestmentProductRequest,
         contextOf(req),
       ),

@@ -341,3 +341,20 @@ AS $function$
    ORDER BY t.updated_at DESC, t.id DESC
    LIMIT least(greatest(p_limit, 1), 100) + 1;
 $function$;
+
+-- ── S-04: one ticket of the business, with its messages; no row when it is not the business's ──
+CREATE FUNCTION support.get_ticket(p_session_id uuid, p_ticket_id uuid)
+ RETURNS TABLE(id uuid, category text, subject text, state text, created_at timestamptz, updated_at timestamptz, messages jsonb)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT t.id, t.category, t.subject, t.state, t.created_at, t.updated_at,
+         coalesce((SELECT jsonb_agg(jsonb_build_object('id', g.id, 'fromPlatform', g.from_platform, 'body', g.body,
+                                                       'createdAt', g.created_at) ORDER BY g.created_at, g.id)
+                     FROM support.messages g WHERE g.merchant_id = s.merchant_id AND g.ticket_id = t.id), '[]'::jsonb)
+    FROM identity.session_authority(p_session_id) s
+    JOIN support.tickets t ON t.merchant_id = s.merchant_id
+   WHERE t.id = p_ticket_id AND s.audience = 'merchant' AND s.scope = 'full'
+     AND 'merchant.support.read' = ANY (s.permissions);
+$function$;

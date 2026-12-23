@@ -38,8 +38,15 @@ async function setUp(name: string) {
     kind: 'agent',
   });
   expect(invited.status).toBe(201);
+  const ticket = await call(b.owner.token, 'post', '/v1/merchant/support/tickets', {
+    category: 'other',
+    subject: 'Matrix ticket',
+    message: 'A question',
+  });
+  expect(ticket.status).toBe(201);
   return {
     ...b,
+    ticketId: ticket.body.id as string,
     staff,
     agent,
     target,
@@ -65,6 +72,7 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   receiptId: (t) => t.payments.receiptId,
   transactionId: (t) => t.payments.transactionId,
   findingId: (t) => t.payments.findingId,
+  ticketId: (t) => t.ticketId,
 };
 
 /** A valid request body for each tenant endpoint that takes one (`t` is the CALLER's tenant). */
@@ -82,6 +90,8 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
   setRolePermissions: () => ({ permissions: [] }),
   assignMember: (t) => ({ roleId: t.roleId, branchId: null }),
   createInvitation: () => ({ email: uniqueEmail('matrix'), kind: 'agent' }),
+  openSupportTicket: () => ({ category: 'other', subject: 'Matrix', message: 'A question' }),
+  replySupportTicket: () => ({ message: 'More' }),
   // The caller's own password (merchant second factor, docs/mvp/MERCHANT_MFA.md).
   beginTotpEnrollmentWithPassword: () => ({ password: TEST_PASSWORD }),
 };

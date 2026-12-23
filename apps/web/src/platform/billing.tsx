@@ -1,55 +1,19 @@
 'use client';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { type FormEvent } from 'react';
 import { api } from '../api/client';
 import { unwrap } from '../api/errors';
-import { changeFailure } from '../api/messages';
 import { formatMoney, parseAmount } from '../money';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
-import { useHydrated } from '../ui/use-hydrated';
+import { useChange } from '../ui/use-change';
 import { usePlatformPermission } from './platform-session';
 
 // AlphaKolect's team (P10): prices, subscriptions and invoices. Payment happens outside the system.
 
 const statuses = { trial: 'Free trial', active: 'Active', suspended: 'Suspended', cancelled: 'Cancelled' };
 const invoiceStatuses = { issued: 'To be paid', paid: 'Paid', void: 'Cancelled' };
-
-/** One change at a time; says what happened, and reloads what it may have changed either way. */
-function useChange(keys: readonly string[]) {
-  const ready = useHydrated();
-  const cache = useQueryClient();
-  const sending = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string>();
-  const [issue, setIssue] = useState<string>();
-
-  async function run(change: () => Promise<string>) {
-    if (!ready || sending.current) return;
-    sending.current = true;
-    setBusy(true);
-    setNotice(undefined);
-    setIssue(undefined);
-    try {
-      setNotice(await change());
-    } catch (error) {
-      setIssue(changeFailure(error));
-    } finally {
-      await Promise.all(keys.map((key) => cache.invalidateQueries({ queryKey: [key] })));
-      sending.current = false;
-      setBusy(false);
-    }
-  }
-
-  const outcome = (
-    <>
-      {notice ? <p role="status">{notice}</p> : null}
-      {issue ? <p role="alert">{issue}</p> : null}
-    </>
-  );
-  return { run, disabled: !ready || busy, outcome, setIssue };
-}
 
 export function PlatformBilling() {
   const mayRead = usePlatformPermission('platform.billing.read');

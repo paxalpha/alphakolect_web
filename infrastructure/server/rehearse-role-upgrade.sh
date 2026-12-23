@@ -12,6 +12,7 @@ expected=$3
 new=$(pwd)
 work=$(mktemp -d)
 export DATABASE_ENV="$work/database.env"
+echo "DATABASE_ENV=$DATABASE_ENV"
 compose=(docker compose --env-file "$DATABASE_ENV" -f infrastructure/server/compose.yaml)
 
 say() { printf '\n== %s\n' "$*"; }

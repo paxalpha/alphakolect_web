@@ -1,7 +1,7 @@
 'use client';
 
 import type { Schemas } from '../api/client';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Failure } from '../ui/states';
 
 // What both sides of a ticket show: its messages, and a box to answer. Text is plain text: React escapes it, and line
@@ -37,7 +37,25 @@ export function Messages({ messages, team }: { messages: Schemas['SupportMessage
   );
 }
 
-export function Reply({ send }: { send: (message: string) => Promise<unknown> }) {
+/**
+ * One idempotency key for one thing said: the same words sent again after a lost answer keep their key, so the server
+ * keeps one; changed words, or a send that succeeded, get a new one.
+ */
+export function useRequestKey() {
+  const attempt = useRef<{ of: string; key: string }>(undefined);
+  return {
+    keyFor: (content: string) => {
+      if (attempt.current?.of !== content) attempt.current = { of: content, key: crypto.randomUUID() };
+      return attempt.current.key;
+    },
+    done: () => {
+      attempt.current = undefined;
+    },
+  };
+}
+
+export function Reply({ send }: { send: (message: string, key: string) => Promise<unknown> }) {
+  const request = useRequestKey();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -47,7 +65,8 @@ export function Reply({ send }: { send: (message: string) => Promise<unknown> })
     setSending(true);
     setError(undefined);
     try {
-      await send(text);
+      await send(text, request.keyFor(text));
+      request.done();
       setText('');
     } catch (problem) {
       setError(problem);

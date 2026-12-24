@@ -85,6 +85,37 @@ afterAll(async () => {
   await Promise.all([owner.end(), app.end()]);
 });
 
+/** A member limited to one branch of this business, with both support permissions: their session and membership. */
+async function branchMember(merchantId: string, branchId: string) {
+  const identity = await one(
+    `INSERT INTO identity.identities (email, email_verified_at, password_hash) VALUES ($1, now(), $2) RETURNING id`,
+    [email('b'), ARGON],
+  );
+  const role = await one(`INSERT INTO tenancy.roles (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+    merchantId,
+    email('r'),
+  ]);
+  await owner.query(
+    `INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission)
+     VALUES ($1, $2, 'merchant.support.read'), ($1, $2, 'merchant.support.create')`,
+    [merchantId, role.id],
+  );
+  const m = await one(
+    `INSERT INTO tenancy.merchant_memberships (merchant_id, identity_id, kind, role_id, branch_id)
+     VALUES ($1, $2, 'staff', $3, $4) RETURNING id`,
+    [merchantId, identity.id, role.id, branchId],
+  );
+  await giveSecondFactor(identity.id);
+  return { session: await session(identity.id, 'merchant', m.id), membershipId: m.id as string };
+}
+const branchOf = async (merchantId: string) =>
+  (
+    await one(`INSERT INTO tenancy.branches (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+      merchantId,
+      email('branch'),
+    ])
+  ).id as string;
+
 const key = () => `key-${randomBytes(8).toString('hex')}`;
 const open = async (s: string, subject = 'Cannot sign in', body = 'My secret-words are here', k = key()) =>
   (await app.query(`SELECT * FROM support.open_ticket($1, 'account', $2, $3, $4)`, [s, subject, body, k]))
@@ -298,5 +329,71 @@ describe('the platform team', () => {
     expect(recorded.map((r) => r.action)).toEqual(
       expect.arrayContaining(['platform.support_queue_read', 'platform.support_ticket_read']),
     );
+  });
+});
+
+describe('a member limited to a branch', () => {
+  const titles = async (s: string) => (await mine(s)).map((t) => t.subject).sort();
+
+  it('lists, reads and answers only their branch’s tickets; a member of all branches sees every one', async () => {
+    const [north, south] = [await branchOf(a.merchantId), await branchOf(a.merchantId)];
+    const inNorth = await branchMember(a.merchantId, north);
+    const inSouth = await branchMember(a.merchantId, south);
+    const northern = (await open(inNorth.session, 'North')).ticket_id;
+    const southern = (await open(inSouth.session, 'South')).ticket_id;
+    const whole = (await open(a.session, 'Whole')).ticket_id;
+
+    expect(await titles(a.session)).toEqual(['North', 'South', 'Whole']);
+    expect(await titles(inNorth.session)).toEqual(['North']);
+    expect(await ticket(inNorth.session, northern)).toBeDefined();
+    for (const hidden of [southern, whole]) {
+      expect(await ticket(inNorth.session, hidden)).toBeUndefined();
+      expect(await reply(inNorth.session, hidden)).toBe('not_found');
+    }
+    expect(await reply(inNorth.session, northern)).toBe('ok');
+    expect(await reply(a.session, southern)).toBe('ok');
+  });
+
+  it('keeps nothing of a branch they left, not even a repeat, and sees nothing while it is archived', async () => {
+    const [north, south] = [await branchOf(a.merchantId), await branchOf(a.merchantId)];
+    const member = await branchMember(a.merchantId, north);
+    const northern = (await open(member.session, 'North')).ticket_id;
+    expect(await reply(member.session, northern, 'Once', 'moved-key')).toBe('ok');
+    await owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+      member.membershipId,
+      south,
+    ]);
+    expect(await titles(member.session)).toEqual([]);
+    expect(await reply(member.session, northern, 'Once', 'moved-key')).toBe('not_found');
+    // the ticket kept its branch
+    expect((await one(`SELECT branch_id FROM support.tickets WHERE id = $1`, [northern])).branch_id).toBe(
+      north,
+    );
+
+    await owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+      member.membershipId,
+      north,
+    ]);
+    await owner.query(`UPDATE tenancy.branches SET status = 'archived', archived_at = now() WHERE id = $1`, [
+      north,
+    ]);
+    expect(await titles(member.session)).toEqual([]);
+    expect(await ticket(member.session, northern)).toBeUndefined();
+    expect(await reply(member.session, northern)).toBe('not_found');
+    expect((await open(member.session, 'Archived')).outcome).toBe('forbidden');
+  });
+
+  it('puts the ticket’s branch, and nothing else new, into the business’s events', async () => {
+    const north = await branchOf(a.merchantId);
+    const member = await branchMember(a.merchantId, north);
+    const northern = (await open(member.session)).ticket_id;
+    const whole = (await open(a.session)).ticket_id;
+    await staffReply(northern);
+    await staffReply(whole);
+    const tenant = (await events()).filter((e) => e.event_name === 'support.message.added');
+    expect(tenant.map((e) => e.payload)).toEqual([
+      { ticketId: northern, branchId: north },
+      { ticketId: whole },
+    ]);
   });
 });

@@ -1403,7 +1403,7 @@ describe('financial dates are the Lagos day, at the ends of a day and of the yea
       expect(entered.outcome).toBe('ok');
       const k = key();
       const fp = hash();
-      await run(`SELECT * FROM util.claim_idempotency($1, 'ledger.reverse_entry', $2, $3)`, [
+      await run(`SELECT * FROM util.claim_idempotency($1, 'ledger.entry_reversal', $2, $3)`, [
         b.session,
         k,
         fp,

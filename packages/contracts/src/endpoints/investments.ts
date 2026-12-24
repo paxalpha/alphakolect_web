@@ -48,13 +48,11 @@ export const CreateInvestmentProductRequest = z.object(terms).meta({ id: 'Create
 export type CreateInvestmentProductRequest = z.infer<typeof CreateInvestmentProductRequest>;
 
 export const UpdateInvestmentProductRequest = z
-  .object(terms)
-  .partial()
-  .extend({ status: z.enum(['active', 'archived']).optional() })
+  .strictObject({ name: terms.name.optional(), status: z.enum(['active', 'archived']).optional() })
   .refine((v) => Object.keys(v).length > 0, 'at least one field to change')
   .meta({
     id: 'UpdateInvestmentProductRequest',
-    description: 'A change never alters an application already made',
+    description: 'The terms of a product never change: a new rate or term is a new product',
   });
 export type UpdateInvestmentProductRequest = z.infer<typeof UpdateInvestmentProductRequest>;
 

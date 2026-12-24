@@ -12546,22 +12546,6 @@
             "minLength": 1,
             "maxLength": 80
           },
-          "rateBp": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100000
-          },
-          "termDays": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 3660
-          },
-          "minPrincipalMinor": {
-            "$ref": "#/components/schemas/AmountMinor"
-          },
-          "maxPrincipalMinor": {
-            "$ref": "#/components/schemas/AmountMinor"
-          },
           "status": {
             "type": "string",
             "enum": [
@@ -12570,7 +12554,8 @@
             ]
           }
         },
-        "description": "A change never alters an application already made"
+        "additionalProperties": false,
+        "description": "The terms of a product never change: a new rate or term is a new product"
       },
       "LoanWithdrawalRequest": {
         "type": "object",

@@ -179,6 +179,28 @@ jobs:
           Stop-Process -Id $closed.Id, $open.Id
           exit 0
 
+  recovery:
+    name: Continuous recovery, restore from an off-machine store (RPO 5 min, RTO 1 h)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: The shell scripts are well formed
+        run: shellcheck -S warning infrastructure/server/recovery.sh infrastructure/server/rehearse-recovery.sh
+
+      - name: Build the API the rehearsal brings back
+        run: pnpm --filter '@alphakolect/api...' build
+
+      - name: Destroy the database and restore it, to the latest point and to a chosen time
+        run: bash infrastructure/server/rehearse-recovery.sh
+
   server-pack:
     name: Server pack, production boot behind a TLS proxy (shared server)
     runs-on: ubuntu-latest

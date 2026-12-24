@@ -143,11 +143,13 @@ export const LoanWithdrawalRequest = z
   .meta({ id: 'LoanWithdrawalRequest' });
 export type LoanWithdrawalRequest = z.infer<typeof LoanWithdrawalRequest>;
 
-export const LoanStatus = z.enum(['awaiting_disbursement', 'active', 'cancelled', 'reversed']).meta({
-  id: 'LoanStatus',
-  description:
-    'awaiting_disbursement: no money has moved; active: the money was handed over; cancelled before it; reversed after it',
-});
+export const LoanStatus = z
+  .enum(['awaiting_disbursement', 'active', 'repaid', 'cancelled', 'reversed'])
+  .meta({
+    id: 'LoanStatus',
+    description:
+      'awaiting_disbursement: no money has moved; active: the money was handed over; repaid: nothing is owed; cancelled before the money; reversed after it',
+  });
 
 export const Loan = z
   .object({
@@ -174,7 +176,30 @@ export const Loan = z
   .meta({ id: 'Loan' });
 export type Loan = z.infer<typeof Loan>;
 
+export const LoanRepaymentSource = z.enum(['cash', 'savings', 'target_savings']).meta({
+  id: 'LoanRepaymentSource',
+  description: 'cash taken at the office, or moved from the customer’s savings or target savings',
+});
+
+export const LoanRepayment = z
+  .object({
+    repaymentId: Id,
+    /** 1, 2, 3… in the order recorded, reversed ones included. */
+    number: z.number().int(),
+    source: LoanRepaymentSource,
+    amount: Money,
+    /** The interest this repayment earned; the rest of it is principal. */
+    interest: Money,
+    recordedAt: Timestamp,
+    recordedOn: z.iso.date(),
+    reversedAt: Timestamp.nullable(),
+  })
+  .meta({ id: 'LoanRepayment' });
+export type LoanRepayment = z.infer<typeof LoanRepayment>;
+
 export const LoanDetail = Loan.extend({
+  /** Oldest first; empty until something is repaid. */
+  repayments: z.array(LoanRepayment),
   /** Empty until the money is handed over. */
   schedule: z.array(
     z.object({
@@ -183,6 +208,8 @@ export const LoanDetail = Loan.extend({
       principal: Money,
       interest: Money,
       amount: Money,
+      /** What the repayments have covered of it, oldest instalment first. */
+      paid: Money,
     }),
   ),
 }).meta({ id: 'LoanDetail' });
@@ -213,9 +240,27 @@ export const LoanReversalRequest = z
   .meta({ id: 'LoanReversalRequest' });
 export type LoanReversalRequest = z.infer<typeof LoanReversalRequest>;
 
+export const LoanRepaymentRequest = z
+  .object({ amountMinor: PositiveAmountMinor, source: LoanRepaymentSource })
+  .meta({ id: 'LoanRepaymentRequest' });
+export type LoanRepaymentRequest = z.infer<typeof LoanRepaymentRequest>;
+
+export const LoanRepaymentAccepted = z.object({ repaymentId: Id }).meta({ id: 'LoanRepaymentAccepted' });
+export type LoanRepaymentAccepted = z.infer<typeof LoanRepaymentAccepted>;
+
+export const LoanRepaymentReversalRequest = z
+  .object({ repaymentId: Id, reason: z.string().trim().min(1).max(500) })
+  .meta({ id: 'LoanRepaymentReversalRequest' });
+export type LoanRepaymentReversalRequest = z.infer<typeof LoanRepaymentReversalRequest>;
+
 export const WaitingLoanReversal = z
   .object({
     reversalId: Id,
+    kind: z.enum(['disbursement', 'repayment']),
+    /** The repayment it would undo; null for a disbursement. */
+    repaymentId: Id.nullable(),
+    /** The repayment's amount, or the loan's principal. */
+    amount: Money,
     loanId: Id,
     reference: z.string(),
     customerId: Id,
@@ -245,7 +290,8 @@ const permission = (
     | 'merchant.loans.apply'
     | 'merchant.loans.approve'
     | 'merchant.loans.disburse'
-    | 'merchant.loans.reverse',
+    | 'merchant.loans.reverse'
+    | 'merchant.loans.repay',
   branchScope: 'branch' | 'merchant_wide',
 ) => ({ class: 'permission', permission: name, branchScope }) as const;
 const forbidden = (name: string) => ({ 403: error(`FORBIDDEN — the caller does not hold ${name}`) });
@@ -401,6 +447,7 @@ const reversalNotFound = { 404: error('NOT_FOUND — no such request in this bus
 const keyRefusals = 'IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS';
 const disburser = permission('merchant.loans.disburse', 'branch');
 const reverser = permission('merchant.loans.reverse', 'branch');
+const repayer = permission('merchant.loans.repay', 'branch');
 
 export const listLoans = defineEndpoint({
   id: 'listLoans',
@@ -507,6 +554,68 @@ export const requestLoanDisbursementReversal = defineEndpoint({
     ...loanNotFound,
     409: error(
       `CONFIRMATION_WAITING; LOAN_HAS_REPAYMENTS; INVALID_LIFECYCLE_TRANSITION — not active; ${keyRefusals}`,
+    ),
+  },
+});
+
+export const recordLoanRepayment = defineEndpoint({
+  id: 'recordLoanRepayment',
+  method: 'post',
+  path: '/v1/merchant/loans/{loanId}/repayments',
+  authorization: repayer,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary:
+    'Record a repayment, in cash or from the customer’s savings: what is owed falls, its interest is earned',
+  request: { params: loanParams, headers: IdempotencyKeyHeader, body: LoanRepaymentRequest },
+  responses: {
+    201: { description: 'The repayment (or, for a retry, the first answer)', schema: LoanRepaymentAccepted },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.loans.repay'),
+    ...loanNotFound,
+    409: error(
+      `LOAN_OVERPAYMENT — more than is owed; INSUFFICIENT_SAVINGS; INVALID_LIFECYCLE_TRANSITION — nothing to repay; ${keyRefusals}`,
+    ),
+  },
+});
+
+export const requestLoanRepaymentReversal = defineEndpoint({
+  id: 'requestLoanRepaymentReversal',
+  method: 'post',
+  path: '/v1/merchant/loans/{loanId}/repayment-reversal-requests',
+  authorization: reverser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Ask for the newest repayment to be reversed: nothing changes until someone else confirms',
+  request: { params: loanParams, headers: IdempotencyKeyHeader, body: LoanRepaymentReversalRequest },
+  responses: {
+    201: { description: 'The request (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.loans.reverse'),
+    ...loanNotFound,
+    409: error(
+      `CONFIRMATION_WAITING; LOAN_NOT_NEWEST_REPAYMENT; INVALID_LIFECYCLE_TRANSITION; ${keyRefusals}`,
+    ),
+  },
+});
+
+export const confirmLoanRepaymentReversal = defineEndpoint({
+  id: 'confirmLoanRepaymentReversal',
+  method: 'post',
+  path: '/v1/merchant/loan-repayment-reversal-requests/{reversalId}/confirmation',
+  authorization: reverser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Confirm a repayment reversal someone else asked for: the mirror entries are posted',
+  request: { params: reversalParams, headers: IdempotencyKeyHeader },
+  responses: {
+    200: { description: 'Reversed (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    403: error(
+      'FORBIDDEN — the caller does not hold merchant.loans.reverse; SECOND_PERSON_NEEDED — someone else must confirm',
+    ),
+    ...reversalNotFound,
+    409: error(
+      `CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED; INSUFFICIENT_CASH — the books hold less cash than the repayment; ${keyRefusals}`,
     ),
   },
 });

@@ -12526,6 +12526,337 @@
         }
       }
     },
+    "/v1/merchant/loans/{loanId}/repayments": {
+      "post": {
+        "operationId": "recordLoanRepayment",
+        "summary": "Record a repayment, in cash or from the customer’s savings: what is owed falls, its interest is earned",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.repay",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loanId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanRepaymentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The repayment (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanRepaymentAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.repay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such loan in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "LOAN_OVERPAYMENT — more than is owed; INSUFFICIENT_SAVINGS; INVALID_LIFECYCLE_TRANSITION — nothing to repay; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/loans/{loanId}/repayment-reversal-requests": {
+      "post": {
+        "operationId": "requestLoanRepaymentReversal",
+        "summary": "Ask for the newest repayment to be reversed: nothing changes until someone else confirms",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.reverse",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loanId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanRepaymentReversalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The request (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.reverse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such loan in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIRMATION_WAITING; LOAN_NOT_NEWEST_REPAYMENT; INVALID_LIFECYCLE_TRANSITION; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/loan-repayment-reversal-requests/{reversalId}/confirmation": {
+      "post": {
+        "operationId": "confirmLoanRepaymentReversal",
+        "summary": "Confirm a repayment reversal someone else asked for: the mirror entries are posted",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.reverse",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reversalId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reversed (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.reverse; SECOND_PERSON_NEEDED — someone else must confirm",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such request in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED; INSUFFICIENT_CASH — the books hold less cash than the repayment; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/merchant/loans/{loanId}/disbursement": {
       "post": {
         "operationId": "disburseLoan",
@@ -17283,15 +17614,57 @@
           "reason"
         ]
       },
+      "LoanRepaymentRequest": {
+        "type": "object",
+        "properties": {
+          "amountMinor": {
+            "$ref": "#/components/schemas/AmountMinor"
+          },
+          "source": {
+            "$ref": "#/components/schemas/LoanRepaymentSource"
+          }
+        },
+        "required": [
+          "amountMinor",
+          "source"
+        ]
+      },
+      "LoanRepaymentSource": {
+        "type": "string",
+        "enum": [
+          "cash",
+          "savings",
+          "target_savings"
+        ],
+        "description": "cash taken at the office, or moved from the customer’s savings or target savings"
+      },
+      "LoanRepaymentReversalRequest": {
+        "type": "object",
+        "properties": {
+          "repaymentId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "repaymentId",
+          "reason"
+        ]
+      },
       "LoanStatus": {
         "type": "string",
         "enum": [
           "awaiting_disbursement",
           "active",
+          "repaid",
           "cancelled",
           "reversed"
         ],
-        "description": "awaiting_disbursement: no money has moved; active: the money was handed over; cancelled before it; reversed after it"
+        "description": "awaiting_disbursement: no money has moved; active: the money was handed over; repaid: nothing is owed; cancelled before the money; reversed after it"
       },
       "LoanReversalRequest": {
         "type": "object",
@@ -21792,6 +22165,18 @@
         ],
         "additionalProperties": false
       },
+      "LoanRepaymentAccepted": {
+        "type": "object",
+        "properties": {
+          "repaymentId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "required": [
+          "repaymentId"
+        ],
+        "additionalProperties": false
+      },
       "LoanDetail": {
         "type": "object",
         "properties": {
@@ -21868,6 +22253,12 @@
               }
             ]
           },
+          "repayments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoanRepayment"
+            }
+          },
           "schedule": {
             "type": "array",
             "items": {
@@ -21891,6 +22282,9 @@
                 },
                 "amount": {
                   "$ref": "#/components/schemas/Money"
+                },
+                "paid": {
+                  "$ref": "#/components/schemas/Money"
                 }
               },
               "required": [
@@ -21898,7 +22292,8 @@
                 "dueOn",
                 "principal",
                 "interest",
-                "amount"
+                "amount",
+                "paid"
               ],
               "additionalProperties": false
             }
@@ -21921,7 +22316,59 @@
           "disbursedAt",
           "disbursedOn",
           "closedAt",
+          "repayments",
           "schedule"
+        ],
+        "additionalProperties": false
+      },
+      "LoanRepayment": {
+        "type": "object",
+        "properties": {
+          "repaymentId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "source": {
+            "$ref": "#/components/schemas/LoanRepaymentSource"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "interest": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "recordedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "recordedOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "reversedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "repaymentId",
+          "number",
+          "source",
+          "amount",
+          "interest",
+          "recordedAt",
+          "recordedOn",
+          "reversedAt"
         ],
         "additionalProperties": false
       },
@@ -21946,6 +22393,26 @@
         "properties": {
           "reversalId": {
             "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "disbursement",
+              "repayment"
+            ]
+          },
+          "repaymentId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
           },
           "loanId": {
             "$ref": "#/components/schemas/Id"
@@ -21980,6 +22447,9 @@
         },
         "required": [
           "reversalId",
+          "kind",
+          "repaymentId",
+          "amount",
           "loanId",
           "reference",
           "customerId",

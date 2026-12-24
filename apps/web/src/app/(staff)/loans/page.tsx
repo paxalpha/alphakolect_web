@@ -10,8 +10,8 @@ export default function LoansPage() {
     <>
       <h1>Loans</h1>
       <p>
-        Applications and previews of their repayment schedules. Handing over money is not part of this
-        release.
+        Applications and previews of their repayment schedules. Open an approved application to hand its money
+        over. Repayments cannot be recorded yet.
       </p>
       <section aria-label="Loan applications">
         <h2>Applications</h2>

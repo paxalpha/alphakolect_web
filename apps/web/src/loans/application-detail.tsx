@@ -9,6 +9,7 @@ import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
 import { Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
+import { LoanPanel } from './loan-panel';
 import { FREQUENCY, STATUS, formatRate } from './terms';
 
 export function LoanApplicationDetail({ applicationId }: { applicationId: string }) {
@@ -139,8 +140,9 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
           ) : null}
         </section>
       ) : null}
+      {a.status === 'approved' ? <LoanPanel applicationId={applicationId} /> : null}
       <h2>Schedule preview</h2>
-      <p>A preview only. Nothing is due: no money has been handed over.</p>
+      <p>A preview only: due dates are set on the day the money is handed over.</p>
       <div className="table">
         <table>
           <thead>

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { createTestApp } from '../support/app.js';
 import { expectError, tenancyFixtures } from '../support/tenancy.js';
 
@@ -25,6 +25,9 @@ async function deadEvent(merchantId: string) {
   );
   return row as { id: string; event_name: string };
 }
+
+// The database is shared with other suites: leave no dead event behind.
+afterAll(() => owner.query(`DELETE FROM jobs.outbox_events WHERE dedupe_key LIKE 'private-key-%'`));
 
 describe('failed background work', () => {
   it('lists a dead event with its business and nothing of its content', async () => {

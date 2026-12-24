@@ -53,6 +53,17 @@ jobs:
           done > infrastructure/.env
           docker compose -f infrastructure/compose.yaml up -d --wait
 
+      # Temporary, to find the slow statement: the plan of anything over 500 ms goes to the database log.
+      - name: Log slow plans
+        run: |
+          docker compose -f infrastructure/compose.yaml exec -T postgres psql -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect \
+            -c "LOAD 'auto_explain'" \
+            -c "ALTER SYSTEM SET session_preload_libraries = 'auto_explain'" \
+            -c "ALTER SYSTEM SET auto_explain.log_min_duration = '500ms'" \
+            -c "ALTER SYSTEM SET auto_explain.log_analyze = on" \
+            -c "ALTER SYSTEM SET auto_explain.log_nested_statements = on" \
+            -c "SELECT pg_reload_conf()"
+
       - name: Migrate the fresh database
         run: |
           DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:5436/alphakolect" \
@@ -111,6 +122,13 @@ jobs:
       - name: API warnings, errors and slow requests of a failure
         if: failure()
         run: grep -E '"level":(40|50|60|"warn"|"error"|"fatal")|"responseTime":[0-9]{4,}' logs/api.log | tail -n 80 || true
+
+      - name: Slow plans of a failure
+        if: failure()
+        run: |
+          docker compose -f infrastructure/compose.yaml logs --no-log-prefix postgres > pg.log
+          grep -c 'duration:' pg.log || true
+          grep -A45 'duration:' pg.log | head -n 260 || true
 
       - name: Report and logs of a failure
         if: failure()

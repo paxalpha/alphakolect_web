@@ -1166,6 +1166,58 @@
         }
       }
     },
+    "/v1/platform/support/retention": {
+      "get": {
+        "operationId": "getSupportPurgePreview",
+        "summary": "How many closed tickets and messages the retention purge would delete now",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.support.read",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Counts only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportPurgePreview"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold the permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/platform/support/tickets": {
       "get": {
         "operationId": "listPlatformSupportTickets",
@@ -15659,6 +15711,26 @@
           "fromPlatform",
           "body",
           "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "SupportPurgePreview": {
+        "type": "object",
+        "properties": {
+          "tickets": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "messages": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "tickets",
+          "messages"
         ],
         "additionalProperties": false
       },

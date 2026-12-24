@@ -167,6 +167,21 @@ export const replySupportTicket = defineEndpoint({
   },
 });
 
+export const SupportPurgePreview = z
+  .object({ tickets: z.number().int().min(0), messages: z.number().int().min(0) })
+  .meta({ id: 'SupportPurgePreview' });
+export type SupportPurgePreview = z.infer<typeof SupportPurgePreview>;
+
+export const getSupportPurgePreview = defineEndpoint({
+  id: 'getSupportPurgePreview',
+  method: 'get',
+  path: '/v1/platform/support/retention',
+  authorization: platform('platform.support.read'),
+  ...platformSession,
+  summary: 'How many closed tickets and messages the retention purge would delete now',
+  responses: { 200: { description: 'Counts only', schema: SupportPurgePreview }, ...forbidden },
+});
+
 export const listPlatformSupportTickets = defineEndpoint({
   id: 'listPlatformSupportTickets',
   method: 'get',

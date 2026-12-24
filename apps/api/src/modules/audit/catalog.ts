@@ -94,6 +94,8 @@ export const AUDIT_CATALOG = [
   atomicA('support.message_added', { reopened: flag }),
   atomicA('platform.support_message_added', {}),
   atomicA('support.ticket_closed', {}),
+  atomicA('platform.support_ticket_held', { reason: { type: 'string', max: 300 } }),
+  atomicA('platform.support_ticket_released', { reason: { type: 'string', max: 300 } }),
   atomicA('platform.announcement_published', { allBusinesses: flag, targets: { type: 'integer' } }),
   atomicA('platform.announcement_updated', {}),
   atomicA('platform.faq_set', { published: flag }),

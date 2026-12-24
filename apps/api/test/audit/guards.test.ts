@@ -257,6 +257,8 @@ const INVENTORY: Record<
     pattern: 'A',
     writer: 'support.add_staff_message',
   },
+  'platform.support_ticket_held/success': { class: 'atomic', pattern: 'A', writer: 'support.set_hold' },
+  'platform.support_ticket_released/success': { class: 'atomic', pattern: 'A', writer: 'support.set_hold' },
   'platform.support_ticket_status_changed/success': {
     class: 'atomic',
     pattern: 'A',

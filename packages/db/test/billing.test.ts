@@ -1520,6 +1520,25 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
     expect(await listed(b.admin, b.late)).toMatchObject({ warning: 'nobody', last_pay_on: null });
   });
 
+  const failNotice = (invoiceId: string) =>
+    owner.query(
+      `UPDATE jobs.outbox_events SET state = 'dead', error_code = 'attempts_exhausted', terminal_at = now()
+        WHERE id = (SELECT event_id FROM billing.queued_notices
+                     WHERE kind = 'invoice_issued' AND subject_id = $1)`,
+      [invoiceId],
+    );
+
+  it('a notice that failed for good restricts nothing, and the team sees it', async () => {
+    const b = await untold(30);
+    await queueNotices();
+    await failNotice(b.late);
+    await queueNotices();
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect(await listed(b.admin, b.late)).toMatchObject({ warning: 'failed', last_pay_on: null });
+    expect(await deliveryOf(b.late)).toEqual([{ outcome: 'failed', shown_at: null }]);
+  });
+
   it('the reminder is timed from the real last day, not the billing date', async () => {
     const notYet = await invoiced();
     const due = await invoiced();

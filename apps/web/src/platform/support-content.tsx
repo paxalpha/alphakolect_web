@@ -103,6 +103,7 @@ function Announcements({ manage }: { manage: boolean }) {
 
 function Faqs({ manage }: { manage: boolean }) {
   const [error, setError] = useState<unknown>();
+  const request = useRequestKey();
   const list = useQuery({
     queryKey: ['platform-support', 'faqs'],
     queryFn: () => unwrap(api().GET('/v1/platform/support/faqs')),
@@ -112,18 +113,21 @@ function Faqs({ manage }: { manage: boolean }) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
+    const body = {
+      question: String(data.get('question')),
+      answer: String(data.get('answer')),
+      position: (list.data?.items.length ?? 0) + 1,
+      published: true,
+    };
     setError(undefined);
     try {
       await unwrap(
         api().POST('/v1/platform/support/faqs', {
-          body: {
-            question: String(data.get('question')),
-            answer: String(data.get('answer')),
-            position: (list.data?.items.length ?? 0) + 1,
-            published: true,
-          },
+          params: { header: { 'idempotency-key': request.keyFor(JSON.stringify(body)) } },
+          body,
         }),
       );
+      request.done();
       form.reset();
       await list.refetch();
     } catch (problem) {

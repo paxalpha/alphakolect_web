@@ -988,7 +988,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.decide_payment': {
     class: 'operation',
     // the payment and its invoice are updated under the subscription every payment command queues on
-    planned: ['A1:S', '2:S', '19:NKU', '19:W', '19:W', '19:W', '+19'],
+    planned: ['A1:S', '2:S', '19:NKU', '19:W', '19:W'],
     writes: [
       'billing.payments',
       'billing.invoices',
@@ -997,10 +997,10 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'audit.audit_events',
     ],
   },
-  // it passes over a held subscription rather than wait for it
+  // it passes over a held subscription rather than wait for it, so it waits for nothing
   'billing.restrict_overdue': {
     class: 'operation',
-    planned: ['19:W', '+19'],
+    planned: [],
     writes: ['billing.subscriptions', 'billing.standing_changes', 'audit.audit_events'],
   },
   'billing.platform_list_payments': {

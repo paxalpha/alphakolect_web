@@ -1460,6 +1460,7 @@ model BillingInvoice {
   payments     BillingPayment[]
   standingChanges BillingStandingChange[]
   cancellations   BillingInvoiceCancellation[]
+  deliveries      BillingNoticeDelivery[]
 
   @@unique([merchantId, id], map: "invoices_merchant_id_id_key")
   @@unique([subscriptionId, billingOn], map: "invoices_date_key")
@@ -1538,6 +1539,24 @@ model BillingInvoiceCancellation {
   @@schema("billing")
 }
 
+/// P10: what the relay did with the notice of an invoice — delivered to an owner, and when, or to nobody. One row for
+/// an invoice, never changed.
+model BillingNoticeDelivery {
+  id          String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId  String    @map("merchant_id") @db.Uuid
+  invoiceId   String    @map("invoice_id") @db.Uuid
+  outcome     String
+  deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(6)
+  recordedAt  DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  invoice BillingInvoice @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "notice_deliveries_invoice_fkey")
+
+  @@unique([merchantId, id], map: "notice_deliveries_merchant_id_id_key")
+  @@unique([invoiceId], map: "notice_deliveries_invoice_key")
+  @@map("notice_deliveries")
+  @@schema("billing")
+}
+
 /// P10: notices queued for the owner about the subscription, so that nothing is queued twice. Not proof of delivery.
 model BillingQueuedNotice {
   id         String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
@@ -1545,6 +1564,7 @@ model BillingQueuedNotice {
   kind       String
   subjectId  String   @map("subject_id") @db.Uuid
   queuedAt   DateTime @default(now()) @map("queued_at") @db.Timestamptz(6)
+  eventId    String?  @map("event_id") @db.Uuid
 
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "queued_notices_merchant_fkey")
 

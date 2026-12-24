@@ -553,7 +553,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // operator only: a business's product switch
   'tenancy.set_product_access': {
     class: 'operation',
-    planned: ['2:S', '+9'],
+    planned: ['2:S', '9:W'],
     writes: ['tenancy.product_access', 'audit.audit_events'],
   },
   // ── the retention purge (P5.8 step (a), Part 2; plan §8.6, §7.2's purge rows): operator only ──

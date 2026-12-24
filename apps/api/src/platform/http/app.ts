@@ -199,7 +199,7 @@ export function createApp({
     ...investmentHandlers({ investments }),
     ...notificationHandlers({ db }),
     ...supportHandlers({ db }),
-    ...jobsHandlers({ db }),
+    ...jobsHandlers({ db, audit }),
     ...supportContentHandlers({ db }),
     ...paymentRoutes,
     ...billingHandlers({ billing: new BillingService({ db, audit }) }),

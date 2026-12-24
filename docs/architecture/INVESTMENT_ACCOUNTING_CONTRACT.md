@@ -1,66 +1,115 @@
 # Investment accounting contract
 
-**For the independent reviewer. No money code is written until this is accepted.** The first investment slice (products and applications, with a preview of the return) posts nothing.
+**Not approved.** The reviewer approved the application slice and held this contract; merging the slice does not approve it. No investment money code is written until the reviewer accepts this. The slice itself posts nothing.
 
-Sources: the owner's answers of 29 and 30 November 2026 (fixed term, flat rate, interest at maturity, no early withdrawal; funded by staff from the customer's Collection savings), the P11 plan §5.7 (PR #15, a draft, not approved) and the ledger on `main`.
+**Where each rule comes from.** The owner answered (29 and 30 November 2026): a fixed term, a flat rate, funding by staff from the customer's Collection savings, interest *paid* at maturity, no early withdrawal. Marked **[D]** below: chosen under the owner's delegation; **no accountant has confirmed it**.
 
-## Accounts and postings
+## Accounts and templates
 
-| Code | Account | Kind | Never below zero | Per customer |
-|---|---|---|---|---|
-| 2100 | Customer savings (Collection) | liability | yes | yes |
-| 2120 | Customer investments | liability | yes | yes |
-| 5300 | Interest on investments | expense | no | no |
+| Code | Account | Kind | Never below zero | Per customer | On `main` |
+|---|---|---|---|---|---|
+| 2100 | Customer savings (Collection) | liability | yes | yes | yes |
+| 2120 | Customer investments | liability | yes | yes | yes |
+| 2310 | **Accrued interest on investments** [D] | liability | yes | no | **no, new** |
+| 5300 | Interest on investments | expense | no | no | yes |
 
-All three accounts and all three templates exist. Every posting goes through `ledger.post_template_locked` in the command's own transaction, after its accounts are locked in one sorted call. A posting that would take a never-below-zero account below zero is refused and nothing is written. Entries are never edited or deleted: a correction is `ledger.post_reversal_locked`. No cash moves in any of these: money passes between what the business owes the customer in savings and in investments.
+The chart has no account for interest owed but not yet payable. The nearest, `2300 Unearned loan interest`, is money customers owe the business, the opposite of this. `2310` is one account per business, as `2300` is; which investment each kobo belongs to is on the investment's own row.
 
-**Rounding.** Amounts are whole kobo. Interest = `floor(principal × rate_bp / 10000)`, in `numeric`, fixed when the application is made and copied to the investment. It is posted once, whole, so there is no remainder to carry.
+| Template | Debit | Credit | On `main` |
+|---|---|---|---|
+| `investment.created` | 2100 | 2120 | yes |
+| `investment.interest_accrued` [D] | 5300 | 2310 | **no, new** |
+| `investment.interest_matured` [D] | 2310 | 2120 | **no, new** |
+| `investment.withdrawn` | 2120 | 2100 | yes |
 
-## The worked investment
+`investment.interest` (Dr 5300 / Cr 2120), on `main`, posts the whole interest at maturity. This contract does not use it.
 
-₦100,001 for 90 days at 3.33% flat: principal `10,000,100`, interest `floor(10,000,100 × 333 / 10000) = 333,003`, total `10,333,103` kobo.
+Every posting goes through `ledger.post_template_locked`, in the command's own transaction, after its accounts are locked in one sorted call. A posting that would take a never-below-zero account below zero is refused and nothing is written. Entries are never edited or deleted; a correction is `ledger.post_reversal_locked`. No cash moves in any of these.
 
-| Event, and when it is recognised | Debit | Credit | Kobo | Template | Entry key | Reversal |
+## Interest: accrued daily, cumulatively [D]
+
+Interest for the term is `I = floor(principal × rate_bp / 10000)`, in `numeric`, fixed at application and copied to the investment. The term is `n` days. Dates are West Africa Time calendar dates (`util.wat_date()`).
+
+- **F**, the funding date, is day 1. The term is the `n` days F to F + n − 1. The **maturity date is M = F + n**.
+- At the end of day X, `d = min(X − F + 1, n)` days of the term have passed, and **`floor(I × d / n)` has been recognised**.
+- **Each run posts the difference** between that and what the investment has already recognised. A missed run is made good by the next, and day `n` always completes exactly `I`: there is no rounding remainder.
+
+| Moment | d | Recognised in total |
+|---|---|---|
+| At funding, during day F | 0 | nothing |
+| The end of a month, last day L | `min(L − F + 1, n)` | `floor(I × d / n)`, dated L |
+| The end of the day before maturity (M − 1) | `n` | `I` |
+| Maturity (M or later) | `n` | `I`; nothing further accrues |
+
+The run for day X happens after X has ended, and its entry's effective date is X. **A run that catches up over a month end posts one entry per month end passed, dated that month end, and then one for the latest day**, so a late run never moves expense into the wrong month or year. A difference of zero posts nothing.
+
+## The worked investment, crossing a year end
+
+₦100,001 at 3.33% flat for 90 days, funded 1 December 2026. Principal `10,000,100`; `I = floor(10,000,100 × 333 / 10000) = 333,003`; M is 1 March 2027. Amounts in kobo. Runs are shown at month ends only: daily runs reach the same totals.
+
+| Date | Event | d | Debit | Credit | Kobo | 2310 after |
 |---|---|---|---|---|---|---|
-| **Funding**: when staff fund an approved application (not at approval) | 2100 | 2120 | 10,000,100 | `investment.created` | `investment:{id}:fund` | mirror; only while `active` |
-| **Maturity**: on or after the maturity date | 5300 | 2120 | 333,003 | `investment.interest` | `investment:{id}:interest` | none planned; a mistake needs a reviewed correction |
-| **Withdrawal**: back to Collection, only when `matured`, whole | 2120 | 2100 | 10,333,103 | `investment.withdrawn` | `investment:{id}:withdraw` | mirror, mistakes only |
+| 1 Dec 2026 | Funding | 0 | 2100 | 2120 | 10,000,100 | 0 |
+| 31 Dec 2026 | Accrual | 31 | 5300 | 2310 | 114,701 | 114,701 |
+| 31 Jan 2027 | Accrual | 62 | 5300 | 2310 | 114,701 | 229,402 |
+| 28 Feb 2027 | Accrual | 90 | 5300 | 2310 | 103,601 | 333,003 |
+| 1 Mar 2027 | Maturity | 90 | 2310 | 2120 | 333,003 | 0 |
+| later | Withdrawal | | 2120 | 2100 | 10,333,103 | 0 |
 
-**Balance:** 2120 receives `10,000,100 + 333,003 − 10,333,103 = 0`; 2100 ends `333,003` higher than it began; 5300 holds `333,003`. Each entry debits and credits the same amount.
+**Check.** 2310: `114,701 + 114,701 + 103,601 − 333,003 = 0`. 2120: `10,000,100 + 333,003 − 10,333,103 = 0`. 2100 ends `333,003` higher than it began. 5300 holds `333,003`: `114,701` in 2026 and `218,302` in 2027. The first daily run alone would post `floor(333,003 × 1 / 90) = 3,700`.
 
-**Not offered:** early withdrawal, part withdrawal, top-up, rollover, periodic interest, penalties. Interest is recognised as an expense when it is due, not accrued daily; **the accountant has not confirmed this**, and a term crossing a month or year end is where it matters.
+Until maturity the customer's `2120` balance is the principal alone: accrued interest is the business's liability, not yet the customer's to withdraw.
 
 ## States, and the one event that moves each
 
-An approved application is **only approved**: it posts nothing and no investment exists. No command takes a state from the request.
+An approved application is **only approved**: it posts nothing and no investment exists. No command takes a state from the request; each checks the state under the investment's lock.
 
-| From | Event (a command) | To | Posts |
+| From | Event | To | Posts |
 |---|---|---|---|
-| (approved application) | fund, refused above the Collection balance | `active` | funding |
-| `active` | mature, on or after the date | `matured` | interest |
-| `matured` | withdraw | `withdrawn` | withdrawal |
-| `active` | reverse the funding, with a reason | `reversed` | the mirror |
-| `withdrawn` | reverse the withdrawal, with a reason | `matured` | the mirror |
+| (approved application) | fund; refused above the Collection balance | `active` | funding |
+| `active` | accrue, daily | `active` | the difference, if any |
+| `active` | mature, on or after M; accrues to `n` first if a run was missed | `matured` | the move from 2310 to 2120 |
+| `matured` | withdraw, whole | `withdrawn` | withdrawal |
+| `active` | reverse the funding | `reversed` | the mirrors of every standing accrual, newest first, then of the funding |
+| `matured` | reverse the maturity [D] | `active` | the mirror of the maturity move |
+| `withdrawn` | reverse the withdrawal | `matured` | the mirror |
 
-The maturity date is the funding date in West Africa Time plus the term in days. For a business under a restriction that blocks posting, maturity is deferred whole: nothing is written, and it matures once, at the same amount, after the restriction is lifted (P11-24).
+**Reversal rules [D].** Every reversal needs a reason. Its entries are dated the day it is made; earlier months are not restated. **A maturity can be reversed only while nothing has been withdrawn, and by someone other than the person who funded the investment and the person who matured it** (a scheduled run has no person). Its accruals stand, since the days did pass. An investment funded by mistake is then put right by reversing its funding, which removes the accruals too. `reversed` is final.
+
+**A restricted business.** Maturity is deferred whole while a restriction blocks posting (P11-24). Accrual is deferred with it [D]; the first run after the restriction lifts catches up by the rule above.
+
+**Not offered:** early or part withdrawal, top-up, rollover, periodic payment of interest, penalties.
 
 ## Idempotency
 
-The request's `Idempotency-Key`, unique per member, returns the first answer to a retry. Each entry key above is derived from the investment, and the state is checked under the investment's lock, so a repeat under another key, or two maturity runs at once, cannot post twice. The entries, the state change and the audit event commit together or not at all. A withdrawal reversed and made again needs its key numbered (`…:withdraw:{n}`).
+The request's `Idempotency-Key`, unique per member, returns the first answer to a retry. Each entry's key is derived from what it records, so a repeat under another key, or two runs at once, cannot post twice. The entries, the investment's row and the audit event commit together or not at all.
+
+| Posting | Ledger entry key |
+|---|---|
+| Funding | `investment:{id}:fund` |
+| Accrual reaching day d | `investment:{id}:accrual:{d}` |
+| Maturity | `investment:{id}:mature:{k}`, `k` counting maturities of this investment |
+| Withdrawal | `investment:{id}:withdraw:{k}`, `k` counting its withdrawals |
+| Any reversal | `reversal:{entryId}`; the ledger also allows one reversal per entry |
 
 ## Reconciliation to the ledger
 
-A read-only daily check records a finding for every difference and changes nothing else.
+A read-only daily check records a finding for every difference and changes nothing else. "Recognised" is the total on the investment's row.
 
 | Check | Investment records | Ledger |
 |---|---|---|
 | I-1, per customer | principal of `active`, plus principal and interest of `matured` | the customer's `2120` balance |
-| I-2, per business | interest of every investment that matured | net of the `5300` entries investments posted |
-| I-3, per investment | its state | exactly the entries that state implies, by key and amount |
-| I-4, per entry | every entry investments posted | has its investment |
+| I-2, per business | recognised on `active` | the `2310` balance |
+| I-3, per business | recognised on `active`, `matured` and `withdrawn` | net of the `5300` entries investments posted |
+| I-4, per investment | recognised is `floor(I × d / n)` for the last day it reached, and that day is yesterday (an older day is a missed run, unless the business is restricted) | the investment's standing accrual entries |
+| I-5, per entry | every entry investments posted has its investment, and each state has exactly the entries it implies | entries by source and key |
 
-`ledger.verify_projections()` separately checks balances against lines. A manual journal entry on a customer's `2120` or `2100` would break I-1: as for loans, **the ledger's owner is asked to refuse manual entries on accounts a domain posts to**.
+`ledger.verify_projections()` separately checks each balance against its lines. A manual journal entry on `2100`, `2120` or `2310` would break these checks; refusing them is the separate ledger controls change.
 
 ## What is audited
 
-Who, when, the action, the investment and the amounts, in the command's own transaction. Approval, rejection, withdrawal of an application (built) and every reversal carry a reason. A reason is free text typed by a member; the activity record's two-year retention applies. No name goes into an event or a narrative.
+Who, when, the action, the investment and the amounts, in the command's own transaction. A scheduled run is recorded as the system's, not a person's. Approval, rejection, withdrawal of an application (built) and every reversal carry a reason. A reason is free text typed by a member; the activity record's two-year retention applies. No name goes into an event or a narrative.
+
+## For the reviewer: this differs from loans
+
+Investment interest is an expense **as time passes**. Loan interest is income **only as it is repaid**, because the owner answered so (`LOAN_ACCOUNTING_CONTRACT.md`). A business therefore records what it owes customers sooner than what customers owe it: the cautious direction, but two bases in one set of books, which an accountant should confirm.

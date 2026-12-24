@@ -235,8 +235,9 @@ describe('CurrentSession.permissions (GET /v1/auth/session)', () => {
       CurrentSession.parse((await call(admin.token, 'get', '/v1/auth/session')).body).permissions,
     ).toEqual(sorted('platform.'));
     const b = await fx.business();
+    // Every one but those of loans and investments, which are off until the platform switches them on.
     expect((await call(b.owner.token, 'get', '/v1/auth/session')).body.permissions).toEqual(
-      sorted('merchant.'),
+      sorted('merchant.').filter((p) => !/^merchant\.(loans|investments)\./.test(p)),
     );
     const staff = await fx.member(b, 'staff');
     expect((await call(staff.token, 'get', '/v1/auth/session')).body.permissions).toEqual([]);

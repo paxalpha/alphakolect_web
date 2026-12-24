@@ -30,7 +30,7 @@ RETURNS TABLE (outcome text, id uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
-  v_reference text := btrim(coalesce(p_reference, ''));
+  v_reference text := upper(btrim(coalesce(p_reference, '')));
   v_existing billing.payments%ROWTYPE;
   v_invoice billing.invoices%ROWTYPE;
   v_id uuid;
@@ -222,7 +222,7 @@ BEGIN
     RETURN;
   END IF;
   IF p_decision = 'confirmed' AND EXISTS (
-       SELECT 1 FROM billing.payments x WHERE x.status = 'confirmed' AND upper(x.reference) = upper(v_payment.reference))
+       SELECT 1 FROM billing.payments x WHERE x.status = 'confirmed' AND x.reference = v_payment.reference)
   THEN
     RETURN QUERY SELECT 'reference_used';
     RETURN;

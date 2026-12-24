@@ -2,7 +2,8 @@ import type { Permission } from '@alphakolect/contracts';
 
 // The closed table of what an event becomes (P12 plan §4.2, §19): for each event name and version, the notices and the
 // permission whose holders get each. The database picks the people, inside the event's own business; this names none.
-// No producer on main writes an event yet, so the table is empty: each producing slice adds its rows with its event type.
+// Each producing slice adds its rows with its event type. The words are fixed, with no amount, name or date: a notice
+// stays visible after its recipient loses the permission it was sent under.
 
 export type Rule = Readonly<{
   /** Stable within the event: a person gets one notice per event and rule. */
@@ -17,4 +18,27 @@ export type Rule = Readonly<{
 /** Keyed `<event name>.v<version>`. */
 export type Rules = Readonly<Record<string, readonly Rule[]>>;
 
-export const RULES: Rules = {};
+// Only the owner holds merchant.members.manage.
+const owner = (title: string, body: string): readonly Rule[] => [
+  { id: 'owner', permission: 'merchant.members.manage', title: () => title, body: () => body },
+];
+
+export const RULES: Rules = {
+  // P10: the subscription. Paid by hand, the notice at issue is the seven days' notice of the amount (Q7).
+  'billing.invoice.issued.v1': owner(
+    'A subscription invoice was issued',
+    'Open Subscription to see the amount. It is to be paid within seven days of its billing date.',
+  ),
+  'billing.invoice.due_soon.v1': owner(
+    'A subscription payment is due soon',
+    'Open Subscription to see what is owed and the last day to pay it.',
+  ),
+  'billing.subscription.restricted.v1': owner(
+    'Your subscription payment is overdue',
+    'You can still read your records. Open Subscription to report a payment.',
+  ),
+  'billing.subscription.restored.v1': owner(
+    'Your business is restored',
+    'Nothing is owed. You can use the business as before.',
+  ),
+};

@@ -1,4 +1,9 @@
-import type { Authorization, EndpointContract, Permission } from '@alphakolect/contracts';
+import {
+  KEPT_WHEN_RESTRICTED,
+  type Authorization,
+  type EndpointContract,
+  type Permission,
+} from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
 import type { Logger } from 'pino';
 import type { AuditLog } from '../modules/audit/audit-log.js';
@@ -20,10 +25,12 @@ import type { AuthContext } from './http/authenticate.js';
 // handler and the authorization_resolution_failure signal (§9.4) — never next() without a decision, never a 401/403,
 // never a recorded denial.
 
-export type Actor = Pick<AuthContext, 'permissions' | 'branchId' | 'branchStatus'>;
+export type Actor = Pick<AuthContext, 'permissions' | 'branchId' | 'branchStatus'> &
+  Partial<Pick<AuthContext, 'restricted'>>;
 export type PermissionRequirement = Extract<Authorization, { class: 'permission' }>;
 export type Decision =
   | { allowed: true }
+  | { allowed: false; status: 402; reason: 'restricted' }
   | { allowed: false; status: 403; reason: 'missing_permission' }
   | { allowed: false; status: 404; reason: 'other_branch' | 'archived_branch' };
 
@@ -39,6 +46,9 @@ export function decide(
   resource?: { branchId: string | null },
 ): Decision {
   if (!actor.permissions.includes(required.permission)) {
+    if (actor.restricted && !KEPT_WHEN_RESTRICTED.has(required.permission)) {
+      return { allowed: false, status: 402, reason: 'restricted' };
+    }
     return { allowed: false, status: 403, reason: 'missing_permission' };
   }
   if (required.branchScope === 'merchant_wide') return { allowed: true };
@@ -54,6 +64,8 @@ const ASK_THE_OWNER = "You don't have permission to do this. Ask the business ow
 const ASK_A_SUPER_ADMIN = "You don't have permission to do this. Ask a super admin if you need it.";
 const OWNER_ONLY = 'Only the business owner can do this';
 const SUPER_ADMIN_ONLY = 'Only a platform super admin can do this';
+const RESTRICTED =
+  'Your subscription payment is overdue. You can still see your records and report a payment.';
 
 /**
  * What a refusal says, by the permission refused (the owner's answers R1–R4, 2026-10-14; P5 plan §14). A permission
@@ -196,9 +208,11 @@ export function authorize(endpoint: EndpointContract, deps: AuthorizeDeps): Requ
       return;
     }
     next(
-      decision.status === 403
-        ? new AppError(403, 'FORBIDDEN', refusalMessage(required.permission))
-        : new AppError(404, 'NOT_FOUND', 'Not found'),
+      decision.status === 402
+        ? new AppError(402, 'SUBSCRIPTION_SUSPENDED', RESTRICTED)
+        : decision.status === 403
+          ? new AppError(403, 'FORBIDDEN', refusalMessage(required.permission))
+          : new AppError(404, 'NOT_FOUND', 'Not found'),
     );
   };
 }

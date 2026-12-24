@@ -1067,3 +1067,125 @@ describe('what a restricted business may still do (BR-10.4)', () => {
     expect(added.outcome).toBe('invalid_branch');
   });
 });
+
+const askToCancel = async (session: string, invoiceId: string, reason = 'Issued in error') =>
+  (await one(`SELECT outcome, cancellation_id AS id FROM billing.request_cancellation($1, $2, $3)`, [
+    session,
+    invoiceId,
+    reason,
+  ])) as { outcome: string; id: string | null };
+const decideCancel = async (session: string, id: string, decision: string) =>
+  (await one(`SELECT outcome FROM billing.decide_cancellation($1, $2, $3)`, [session, id, decision]))
+    .outcome as string;
+const cancellationsOf = async (invoiceId: string) =>
+  (
+    await owner.query(
+      `SELECT status, reason FROM billing.invoice_cancellations WHERE invoice_id = $1 ORDER BY requested_at, id`,
+      [invoiceId],
+    )
+  ).rows;
+
+describe('cancelling an invoice issued by mistake takes two people', () => {
+  it('needs a reason, is confirmed by somebody else, and keeps its history', async () => {
+    const b = await invoiced();
+    const second = await platformMember('super_admin');
+    expect((await askToCancel(b.admin, b.invoiceId, '  ')).outcome).toBe('invalid');
+    const asked = await askToCancel(b.admin, b.invoiceId);
+    expect(asked.outcome).toBe('ok');
+    expect((await askToCancel(b.admin, b.invoiceId)).outcome).toBe('replayed');
+    expect((await askToCancel(second, b.invoiceId, 'Another reason')).outcome).toBe('already_requested');
+    expect(await invoiceStatus(b.invoiceId)).toBe('issued');
+
+    expect(await decideCancel(b.admin, asked.id!, 'confirmed')).toBe('same_person');
+    const before = await journals(b.merchantId);
+    expect(await decideCancel(second, asked.id!, 'confirmed')).toBe('ok');
+    expect(await decideCancel(second, asked.id!, 'confirmed')).toBe('replayed');
+    expect(await decideCancel(second, asked.id!, 'declined')).toBe('already_decided');
+    expect(await invoiceStatus(b.invoiceId)).toBe('void');
+    expect(await cancellationsOf(b.invoiceId)).toEqual([{ status: 'confirmed', reason: 'Issued in error' }]);
+    expect(await journals(b.merchantId)).toBe(before);
+    expect((await submit(b.session, b.invoiceId)).outcome).toBe('not_payable');
+    expect((await askToCancel(b.admin, b.invoiceId)).outcome).toBe('not_payable');
+  });
+
+  it('is history: the request cannot be rewritten, and nothing voids an invoice without it', async () => {
+    const b = await invoiced();
+    const { id } = await askToCancel(b.admin, b.invoiceId);
+    for (const change of [
+      `UPDATE billing.invoice_cancellations SET reason = 'other' WHERE id = $1`,
+      `DELETE FROM billing.invoice_cancellations WHERE id = $1`,
+    ])
+      await expectSqlState(owner.query(change, [id]), SQLSTATE.restrictViolation);
+    await expectSqlState(
+      owner.query(
+        `UPDATE billing.invoice_cancellations SET status = 'confirmed', decided_at = now(),
+                decided_by_identity_id = requested_by_identity_id WHERE id = $1`,
+        [id],
+      ),
+      SQLSTATE.checkViolation,
+    );
+    await expectSqlState(
+      owner.query(`UPDATE billing.invoices SET status = 'void' WHERE id = $1`, [b.invoiceId]),
+      SQLSTATE.restrictViolation,
+    );
+  });
+
+  it('a declined request leaves the invoice owed, and it can be asked again', async () => {
+    const b = await invoiced();
+    const { id } = await askToCancel(b.admin, b.invoiceId);
+    // Whoever asked may withdraw their own request.
+    expect(await decideCancel(b.admin, id!, 'declined')).toBe('ok');
+    expect(await invoiceStatus(b.invoiceId)).toBe('issued');
+    expect((await askToCancel(b.admin, b.invoiceId, 'Still wrong')).outcome).toBe('ok');
+    expect(await cancellationsOf(b.invoiceId)).toHaveLength(2);
+  });
+
+  it('never a paid invoice, and not while a payment waits to be decided', async () => {
+    const b = await invoiced();
+    const second = await platformMember('super_admin');
+    const claim = await submit(b.session, b.invoiceId);
+    expect((await askToCancel(b.admin, b.invoiceId)).outcome).toBe('payment_pending');
+    expect(await decide(b.admin, claim.id!, 'rejected', 'Invoice to be cancelled')).toBe('ok');
+    const { id } = await askToCancel(b.admin, b.invoiceId);
+    // A payment reported after the request blocks the confirmation in the same way.
+    const later = await submit(b.session, b.invoiceId);
+    expect(await decideCancel(second, id!, 'confirmed')).toBe('payment_pending');
+    expect(await decide(b.admin, later.id!, 'confirmed')).toBe('ok');
+    expect(await decideCancel(second, id!, 'confirmed')).toBe('already_paid');
+    expect((await askToCancel(second, b.invoiceId)).outcome).toBe('already_paid');
+    expect(await invoiceStatus(b.invoiceId)).toBe('paid');
+  });
+
+  it('needs the grant to record to ask, and the grant to verify to confirm', async () => {
+    const b = await invoiced();
+    const recorder = await platformMember('support', ['platform.billing.record']);
+    const verifier = await platformMember('support', ['platform.billing.verify']);
+    expect((await askToCancel(verifier, b.invoiceId)).outcome).toBe('forbidden');
+    expect((await askToCancel(b.session, b.invoiceId)).outcome).toBe('forbidden');
+    const { id } = await askToCancel(recorder, b.invoiceId);
+    expect(await decideCancel(recorder, id!, 'confirmed')).toBe('forbidden');
+    expect(await decideCancel(b.session, id!, 'confirmed')).toBe('forbidden');
+    expect(await decideCancel(verifier, id!, 'confirmed')).toBe('ok');
+  });
+
+  it('restores a restricted business in the same step, once nothing else is owed', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    const second = await platformMember('super_admin');
+    const cancel = async (invoiceId: string) => {
+      const { id } = await askToCancel(b.admin, invoiceId);
+      expect(await decideCancel(second, id!, 'confirmed')).toBe('ok');
+    };
+    await cancel(late);
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    await cancel(b.invoiceId);
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect((await changesOf(b.merchantId))[1]).toMatchObject({
+      restricted: false,
+      made_by: 'team',
+      invoice_id: b.invoiceId,
+    });
+    expect(await recordedEvents(b.merchantId, 'billing.restored')).toBe(1);
+  });
+});

@@ -1,3 +1,4 @@
+import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../support/app.js';
 import { withIssuing } from '../support/billing.js';
@@ -12,6 +13,9 @@ const fx = tenancyFixtures(app, auth);
 const { owner } = fx;
 
 type Business = Awaited<ReturnType<typeof fx.business>>;
+// Agents are a mobile audience: they present a bearer token, never the web cookie.
+const asAgent = (token: string, path: string) =>
+  request(app).get(path).set('Authorization', `Bearer ${token}`);
 const DAY = 86_400_000;
 
 /** A business whose trial has ended: it signed up and confirmed its email 100 days ago. */
@@ -220,8 +224,8 @@ describe('a business restricted for an overdue invoice (BR-10.4)', () => {
       402,
       'SUBSCRIPTION_SUSPENDED',
     );
-    expectError(await fx.call(agent.token, 'get', '/v1/agent/membership'), 403, 'MERCHANT_SUSPENDED');
-    expectError(await fx.call(agent.token, 'get', '/v1/agent/customers'), 403, 'MERCHANT_SUSPENDED');
+    expectError(await asAgent(agent.token, '/v1/agent/membership'), 403, 'MERCHANT_SUSPENDED');
+    expectError(await asAgent(agent.token, '/v1/agent/customers'), 403, 'MERCHANT_SUSPENDED');
 
     const invoices = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription/invoices').expect(200);
     const claimed = await fx
@@ -241,6 +245,6 @@ describe('a business restricted for an overdue invoice (BR-10.4)', () => {
       .expect(204);
     expect((await fx.call(b.owner.token, 'get', '/v1/merchant/membership')).body.restricted).toBe(false);
     await fx.call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Second' }).expect(201);
-    await fx.call(agent.token, 'get', '/v1/agent/membership').expect(200);
+    await asAgent(agent.token, '/v1/agent/membership').expect(200);
   });
 });

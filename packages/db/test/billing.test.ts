@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
@@ -977,5 +977,93 @@ describe('the restriction’s activity event', () => {
     }
     expect(await statusOf(b.merchantId)).toBe('active');
     expect(await changesOf(b.merchantId)).toEqual([]);
+  });
+});
+
+describe('what a restricted business may still do (BR-10.4)', () => {
+  async function restricted() {
+    const b = await invoiced();
+    const agent = await member(b, 'agent');
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    return { ...b, agent, late };
+  }
+  const authorityOf = async (session: string) =>
+    (await app.query(`SELECT * FROM identity.session_authority($1)`, [session])).rows[0];
+  const may = async (session: string, permission: string) =>
+    (await one(`SELECT tenancy.assert_authority($1, $2) AS outcome`, [session, permission]))
+      .outcome as string;
+
+  it('keeps every merchant read and reporting a payment, and nothing that changes the business', async () => {
+    const { rows } = await owner.query(
+      `SELECT identifier FROM identity.permission_catalog
+        WHERE scope = 'merchant' AND status = 'active'
+          AND kept_when_restricted IS DISTINCT FROM (identifier LIKE '%.read' OR identifier = 'merchant.subscription.pay')`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('resolves only those for its owner, in the resolver and in the re-check', async () => {
+    const b = await invoiced();
+    const before = await authorityOf(b.session);
+    expect(before.restricted).toBe(false);
+    await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    const after = await authorityOf(b.session);
+    expect(after.restricted).toBe(true);
+    expect(after.permissions).toEqual(
+      (before.permissions as string[]).filter(
+        (p) => p.endsWith('.read') || p === 'merchant.subscription.pay',
+      ),
+    );
+    expect(await may(b.session, 'merchant.subscription.pay')).toBe('ok');
+    expect(await may(b.session, 'merchant.customers.read')).toBe('ok');
+    expect(await may(b.session, 'merchant.customers.manage')).toBe('forbidden');
+    expect(await may(b.session, 'merchant.roles.manage')).toBe('forbidden');
+  });
+
+  it('still requires the owner’s second factor', async () => {
+    const b = await restricted();
+    const { required } = await one(
+      `SELECT identity.second_factor_required('merchant', v.membership_id) AS required
+         FROM identity.validate_session($1) v`,
+      [b.session],
+    );
+    expect(required).toBe(true);
+  });
+
+  it('refuses its agents a new customer and a collection', async () => {
+    const b = await restricted();
+    const added = await one(
+      `SELECT outcome FROM customers.agent_create_customer($1, $2, 'Bola Ade', '+2348030000001')`,
+      [b.agent.session, randomUUID()],
+    );
+    expect(added.outcome).toBe('forbidden');
+    const recorded = await one(`SELECT outcome FROM savings.record_collection($1, $2, 100, $3)`, [
+      b.agent.session,
+      randomUUID(),
+      hash(),
+    ]);
+    expect(recorded.outcome).toBe('forbidden');
+  });
+
+  it('gives everything back when it is restored, and never touches another business', async () => {
+    const neighbour = await invoiced();
+    const b = await restricted();
+    expect((await authorityOf(neighbour.session)).restricted).toBe(false);
+    const confirmer = await platformMember('super_admin');
+    for (const invoiceId of [b.late, b.invoiceId]) {
+      const { id } = await submit(b.session, invoiceId);
+      expect(await decide(confirmer, id!, 'confirmed')).toBe('ok');
+    }
+    const after = await authorityOf(b.session);
+    expect(after.restricted).toBe(false);
+    expect(after.permissions).toContain('merchant.customers.manage');
+    const added = await one(
+      `SELECT outcome FROM customers.agent_create_customer($1, $2, 'Bola Ade', '+2348030000001')`,
+      [b.agent.session, randomUUID()],
+    );
+    expect(added.outcome).toBe('invalid_branch');
   });
 });

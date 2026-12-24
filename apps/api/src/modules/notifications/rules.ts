@@ -33,6 +33,10 @@ export const RULES: Rules = {
     'A subscription payment is due soon',
     'Open Subscription to see what is owed and the last day to pay it.',
   ),
+  'billing.invoice.cancelled.v1': owner(
+    'A subscription invoice was cancelled',
+    'It is not to be paid. Open Subscription to see what is owed now.',
+  ),
   'billing.subscription.restricted.v1': owner(
     'Your subscription payment is overdue',
     'You can still read your records. Open Subscription to report a payment.',

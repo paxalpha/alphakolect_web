@@ -182,6 +182,8 @@ export type Catalog = {
   freshColumns: Set<string>;
   /** Tables some foreign key references. */
   referenced: Set<string>;
+  /** Each foreign key's referenced table and the table that holds it. */
+  references: { table: string; by: string }[];
   /** Function names of pg_catalog (built-ins), for the unrecognised-call check. */
   builtins: Set<string>;
 };
@@ -250,14 +252,14 @@ export async function loadCatalog(client: pg.Client, schemas: string[]): Promise
          WHERE pg_get_expr(d.adbin, d.adrelid) = 'util.uuid_v7()'`)
     ).rows.map((r) => r.col),
   );
-  const referenced = new Set(
-    (
-      await client.query<{ t: string }>(`
-        SELECT DISTINCT n.nspname || '.' || c.relname AS t
-          FROM pg_constraint k JOIN pg_class c ON c.oid = k.confrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE k.contype = 'f'`)
-    ).rows.map((r) => r.t),
-  );
+  const references = (
+    await client.query<{ table: string; by: string }>(`
+      SELECT DISTINCT n.nspname || '.' || c.relname AS table, hn.nspname || '.' || h.relname AS by
+        FROM pg_constraint k JOIN pg_class c ON c.oid = k.confrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_class h ON h.oid = k.conrelid JOIN pg_namespace hn ON hn.oid = h.relnamespace
+       WHERE k.contype = 'f'`)
+  ).rows;
+  const referenced = new Set(references.map((r) => r.table));
   const builtins = new Set(
     (
       await client.query<{ name: string }>(`
@@ -265,7 +267,7 @@ export async function loadCatalog(client: pg.Client, schemas: string[]): Promise
          WHERE n.nspname = 'pg_catalog'`)
     ).rows.map((r) => r.name),
   );
-  return { functions, triggers, uniqueIndexes, freshColumns, referenced, builtins };
+  return { functions, triggers, uniqueIndexes, freshColumns, referenced, references, builtins };
 }
 
 /** A unique index is contested unless one of its columns holds fresh values (L3): a uuid_v7() id or a *_hash. */
@@ -674,6 +676,52 @@ export type Analysis = {
  * Analyses every function of `catalog.functions` (and any function they call) against its class. `classes` must
  * classify every one of them.
  */
+/**
+ * The one delete of a referenced row that is allowed (P12 retention): support.purge_closed deleting support.tickets.
+ * Every other delete of a referenced row is an L1 finding, another one by this function included. That a foreign-key
+ * check never waits (L2) rests here on referencedDeleteFindings instead.
+ */
+export const REFERENCED_DELETE = {
+  fn: 'support.purge_closed',
+  table: 'support.tickets',
+  referencedBy: 'support.messages',
+} as const;
+
+/**
+ * What makes REFERENCED_DELETE safe. The delete takes the ticket's row FOR UPDATE, which a new message's foreign-key
+ * check would wait for, so: messages alone reference tickets; the function holds the tickets before it deletes them;
+ * and every writer of a message has locked its ticket, or has just made it, before the insert.
+ */
+function referencedDeleteFindings(parsed: ReadonlyMap<string, Parsed>, catalog: Catalog): Finding[] {
+  const { fn, table, referencedBy } = REFERENCED_DELETE;
+  const findings: Finding[] = [];
+  const add = (kind: FindingKind, at: string, detail: string) => findings.push({ kind, fn: at, detail });
+  const purge = parsed.get(fn);
+  if (!purge) return findings;
+  for (const r of catalog.references)
+    if (r.table === table && r.by !== referencedBy)
+      add('schema', fn, `${r.by} references ${table}: the allowed delete covers ${referencedBy} only`);
+  const holds = purge.events.findIndex(
+    (e) => e.t === 'lock' && e.table === table && e.mode === 'no key update',
+  );
+  const deletes = purge.events.findIndex((e) => e.t === 'delete' && e.table === table);
+  if (deletes >= 0 && (holds < 0 || holds > deletes))
+    add('L1', fn, `${purge.events[deletes]!.line} DELETE of ${table} without holding its rows first`);
+  for (const [key, p] of parsed) {
+    let held = false;
+    for (const e of p.events) {
+      // one row, waited for: a lock that skips a held row may lock nothing
+      if (e.t === 'lock' && e.table === table && e.mode === 'no key update' && e.wait && e.pinned)
+        held = true;
+      if (e.t === 'insert' && e.table === table) held = true;
+      const writes = e.t === 'insert' || (e.t === 'update' && e.upsert);
+      if (writes && e.table === referencedBy && !held)
+        add('L1', key, `${e.line} insert into ${referencedBy} without its ticket locked or just made`);
+    }
+  }
+  return findings;
+}
+
 export function analyse(
   catalog: Catalog,
   classes: Readonly<Record<string, FnClass>>,
@@ -876,7 +924,8 @@ export function analyse(
       if (e.t === 'lock' && e.mode === 'update') add('L1', key, `${e.line} FOR UPDATE on ${e.table}`);
       if (e.t === 'update' && e.keyColumns.length)
         add('L1', key, `${e.line} key update of ${e.table} (${e.keyColumns.join(', ')})`);
-      if (e.t === 'delete' && catalog.referenced.has(e.table))
+      const allowed = key === REFERENCED_DELETE.fn && e.t === 'delete' && e.table === REFERENCED_DELETE.table;
+      if (e.t === 'delete' && catalog.referenced.has(e.table) && !allowed)
         add('L1', key, `${e.line} DELETE of ${e.table}, which a foreign key references`);
     }
     const own = steps(key, []);
@@ -1005,6 +1054,7 @@ export function analyse(
       p.events.filter((e) => e.t !== 'lock' && e.t !== 'call').map((e) => (e as { table: string }).table),
     ),
   );
+  findings.push(...referencedDeleteFindings(parsed, catalog));
   return { findings: dedupe(findings), footprints, writtenTables, reachableWrites };
 }
 

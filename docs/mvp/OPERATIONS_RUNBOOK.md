@@ -233,3 +233,25 @@ curl -fsS -m 5 http://127.0.0.1:14000/v1/health
 If the health check hangs or fails while `systemctl status alphakolect-pilot-api` says active, look at the disk and the journal first, free space, then restart the API. The server's older application shares this disk: do not delete its files or logs to make room.
 
 **Revisit before scaling:** more users, more processes or busier logging make this wait matter more.
+
+## 8. Support tickets: closing and deleting
+
+Two daily tasks. `support.close_resolved` closes a ticket resolved more than 14 days ago. `support.purge_closed` **deletes** a ticket, with its messages, more than 24 months after it closed; the activity record stays. A ticket with an event not yet delivered, or with a message someone holds, waits for a later run.
+
+**Look first.** The platform team reads how many tickets and messages would be deleted now: `GET /v1/platform/support/retention`. Counts only.
+
+**Stop the deletions**, as the database owner. The scheduler skips a disabled task; nothing else changes. Set `true` to start them again.
+
+```sql
+UPDATE jobs.task_catalog SET enabled = false WHERE task = 'support.purge_closed';
+```
+
+**Gates before real data.** The purge is not approved until each is done:
+
+| Gate | State |
+|---|---|
+| **A hold on a ticket under dispute or investigation**, under a written policy | **Not built: today nothing is preserved.** |
+| A backup restored in rehearsal, showing how a wrongly deleted ticket comes back | Not done |
+| Numbers and an alert for what each purge deleted, and for a run that failed | Not built |
+| The time `outbox_events_undelivered_subject_idx` takes to build on an outbox of production size (writes wait for it) | Not measured |
+| This section's way of stopping the task tried once | Not done |

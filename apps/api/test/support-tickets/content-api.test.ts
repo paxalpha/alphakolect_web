@@ -76,7 +76,7 @@ describe('FAQs', () => {
       answer: 'So.',
       position: 1,
       published: false,
-    });
+    }).set('Idempotency-Key', key());
     expect(made.status).toBe(201);
     const asked = async () =>
       (await call(a.owner.token, 'get', `${MERCHANT}/faqs`)).body.items.map(
@@ -86,6 +86,23 @@ describe('FAQs', () => {
     const published = { question, answer: 'So.', position: 1, published: true };
     expect((await call(admin.token, 'put', `${PLATFORM}/faqs/${made.body.id}`, published)).status).toBe(204);
     expect(await asked()).toContain(question);
+  });
+});
+
+describe('a repeated FAQ addition', () => {
+  it('adds one, and the key with other words is refused', async () => {
+    const admin = await platformAdmin();
+    const faq = { question: `Twice ${key()}?`, answer: 'Once.', position: 1, published: false };
+    const add = (body: object) =>
+      call(admin.token, 'post', `${PLATFORM}/faqs`, body).set('Idempotency-Key', 'one-faq-key');
+    const first = await add(faq);
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expect((await add(faq)).body.id).toBe(first.body.id);
+    expectError(await add({ ...faq, answer: 'Other.' }), 409, 'IDEMPOTENCY_KEY_REUSED');
+    const listed = (await call(admin.token, 'get', `${PLATFORM}/faqs`)).body.items.filter(
+      (f: { question: string }) => f.question === faq.question,
+    );
+    expect(listed).toHaveLength(1);
   });
 });
 
@@ -119,6 +136,10 @@ describe('refusals', () => {
       403,
       'FORBIDDEN',
     );
-    expectError(await call(reader.token, 'post', `${PLATFORM}/faqs`, faq), 403, 'FORBIDDEN');
+    expectError(
+      await call(reader.token, 'post', `${PLATFORM}/faqs`, faq).set('Idempotency-Key', key()),
+      403,
+      'FORBIDDEN',
+    );
   });
 });

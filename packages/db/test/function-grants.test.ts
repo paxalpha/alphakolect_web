@@ -366,6 +366,9 @@ const EXPECTED: Record<string, Grantee[]> = {
   'ledger.update_account(uuid, uuid, text, text, text, text, text)': APP,
   'ledger.read_entry(uuid, uuid)': APP,
   'ledger.account_movements(uuid, date, date)': APP,
+  'ledger.first_open_month(uuid)': OWNER_ONLY,
+  'ledger.read_periods(uuid)': APP,
+  'ledger.close_period(uuid, date, text, text, text)': APP,
   // util — id default and RLS helper run as the querying role; the rate limiter is a request path
   'util.current_merchant_id()': APP,
   // P6 (TA-6): a command's key is claimed and released in its own transaction

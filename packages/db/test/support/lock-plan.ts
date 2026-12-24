@@ -170,7 +170,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'ledger.post_manual_entry': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '14:NKU', '+15'],
+    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '13:S', '14:NKU', '+15'],
     writes: [
       'util.idempotency_records',
       'ledger.journal_entries',
@@ -178,6 +178,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'ledger.balance_projection',
       'audit.audit_events',
     ],
+  },
+  // period close: the ledger's row against a manual entry dating into the month, every projection against a posting
+  'ledger.close_period': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '13:NKU', '14:NKU'],
+    writes: ['ledger.ledgers', 'audit.audit_events'],
   },
   'ledger.reverse_entry': {
     class: 'operation',
@@ -868,6 +874,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'ledger.statement_balances': { class: 'reader' },
   'ledger.read_entry': { class: 'reader' },
   'ledger.account_movements': { class: 'reader' },
+  'ledger.first_open_month': { class: 'reader' },
+  'ledger.read_periods': { class: 'reader' },
   'ledger.verify_projections': { class: 'reader' },
   // P7: the customer reads, the phone normalisation and P8's current-agent lookup
   'customers.normalise_phone': { class: 'reader' },
@@ -1281,6 +1289,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'customers.read_self',
   'identity.session_authority',
   'ledger.account_movements',
+  'ledger.read_periods',
   'ledger.list_accounts',
   'ledger.read_account',
   'ledger.read_entry',
@@ -1363,6 +1372,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'the permissions of a membership session_authority or assert_authority has already resolved from the session',
   'identity.second_factor_required':
     'whether a membership must sign in with a second factor; called by the session and sign-in definer functions with a membership they already hold',
+  'ledger.first_open_month':
+    'the month to close next, of a ledger ledger.read_periods or ledger.close_period took from the session’s business',
   'ledger.verify_projections':
     'the operator’s nightly check of every projection against its lines (§3.4, P12): all businesses by design',
   'customers.customer_result':

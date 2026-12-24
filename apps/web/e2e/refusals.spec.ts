@@ -737,6 +737,29 @@ test('loans and investments are applied for by one person and approved by anothe
   await owner.getByRole('button', { name: 'Approve' }).click();
   await expect(owner.getByRole('alert').filter({ hasText: 'Someone else must approve' })).toBeVisible();
 
+  // Opening balances are the owner's alone: the clerk is refused, the owner records one, once, and reverses it.
+  const openingsPath = `/v1/merchant/customers/${borrower.customerId}/opening-balances`;
+  expect((await call(page, 'GET', openingsPath)).status).toBe(403);
+  await owner.goto(`/customers/${borrower.customerId}`);
+  const openings = section(owner, 'Opening balances');
+  const openOnce = async () => {
+    await openings.getByLabel('Opening amount (NGN)').fill('2,500');
+    await openings.getByLabel(/^Reason \(/).fill('Balance in the old passbook');
+    await openings.getByRole('button', { name: 'Review opening balance' }).click();
+    await openings.getByRole('button', { name: 'Record opening balance' }).click();
+  };
+  await openOnce();
+  await expect(openings.getByRole('status')).toHaveText('Opening balance recorded.');
+  expect((await savingsOf(borrower.customerId)).savings).toBe('250000');
+  await openOnce();
+  await expect(openings.getByRole('alert')).toContainText('already has an opening balance');
+  await openings.getByRole('button', { name: 'Back' }).click();
+  await openings.getByRole('button', { name: 'Reverse' }).click();
+  await openings.getByLabel(/^Reason for reversing/).fill('Entered on the wrong customer');
+  await openings.getByRole('button', { name: 'Confirm reversal' }).click();
+  await expect(openings.getByText(/^Reversed .*Entered on the wrong customer$/)).toBeVisible();
+  expect((await savingsOf(borrower.customerId)).savings).toBe('0');
+
   // Another branch: the clerk, moved to a second branch, sees nothing of this customer's.
   const second = await call(owner, 'POST', '/v1/merchant/branches', { name: 'Loans second branch' });
   expect(second.status).toBe(201);

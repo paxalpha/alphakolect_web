@@ -344,6 +344,12 @@ async function overdue(merchantId: string) {
      SELECT merchant_id, id, util.wat_date() - 8, util.wat_date() + 19, 0, 500000 FROM s`,
     [merchantId],
   );
+  // its owner was told the day it was billed
+  await owner.query(
+    `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, delivered_at)
+     SELECT merchant_id, id, 'delivered', util.wat_midnight(billing_on) FROM billing.invoices WHERE merchant_id = $1`,
+    [merchantId],
+  );
 }
 const restrict = () => owner.query(`SELECT billing.restrict_overdue(5000)`);
 const unrestrict = (merchantId: string) =>

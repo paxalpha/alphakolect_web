@@ -1371,9 +1371,11 @@ const CASES: Case[] = [
         },
         changed: async () => {
           const row = await one(
-            `SELECT (SELECT status FROM tenancy.confirmation_requests WHERE merchant_id = $1) AS status,
+            // The ledger fixture leaves a request of its own about another month.
+            `SELECT (SELECT status FROM tenancy.confirmation_requests
+                      WHERE merchant_id = $1 AND subject_id = $3) AS status,
                       (SELECT closed_through IS NOT NULL FROM ledger.ledgers WHERE id = $2) AS still_closed`,
-            [b.merchantId, ledgerId],
+            [b.merchantId, ledgerId, month],
           );
           if (action === 'confirmation.requested') return row.status === 'waiting';
           if (action === 'confirmation.withdrawn') return row.status === 'withdrawn';

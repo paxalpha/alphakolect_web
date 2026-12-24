@@ -299,7 +299,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(mine).toContainText('To be paid');
   // There is no last day to pay until the owner has been told, so no restriction can follow.
   await expect(mine).toContainText('Not set yet');
-  await expect(invoiceRow).toContainText('Not set: notice not delivered yet');
+  await expect(invoiceRow).toContainText('Not set: not yet shown to the owner');
   // The scheduler queues the notice and the relay delivers it; the sweep then keeps that it was delivered.
   releaseRelay();
   await expect(async () => {

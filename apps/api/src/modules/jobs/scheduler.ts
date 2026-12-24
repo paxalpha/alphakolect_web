@@ -16,6 +16,11 @@ const MAX_TASKS = 20;
 /** The catalog's own bound applies when it is smaller. */
 const BATCH = 5000;
 
+const RUN = 'SELECT outcome, processed FROM jobs.run_scheduled_task($1, $2, $3)';
+// The notice sweep adds outbox events, which the lock order keeps apart from tasks that write notices themselves.
+const RUN_NOTICES = 'SELECT outcome, processed FROM jobs.run_notice_task($1, $2, $3)';
+const OWN_ENTRY: Readonly<Record<string, string>> = { 'billing.queue_notices': RUN_NOTICES };
+
 /** Tasks that do one item a run: run again while they say there is more, up to the bound. */
 const ONE_AT_A_TIME = new Set(['billing.queue_notices']);
 const DRAIN_LIMIT = 500;
@@ -36,10 +41,11 @@ export async function runDueTasks(db: Db, logger: SchedulerLogger): Promise<numb
     try {
       // Each run is a transaction of its own.
       const runOnce = async () => {
-        const [run] = await db.query<{ outcome: string; processed: number }>(
-          'SELECT outcome, processed FROM jobs.run_scheduled_task($1, $2, $3)',
-          [task, token, BATCH],
-        );
+        const [run] = await db.query<{ outcome: string; processed: number }>(OWN_ENTRY[task] ?? RUN, [
+          task,
+          token,
+          BATCH,
+        ]);
         return run!;
       };
       let { outcome, processed } = await runOnce();

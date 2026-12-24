@@ -1248,6 +1248,18 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'audit.audit_events',
     ],
   },
+  // P10: the notice sweep's own entry (the schedule row, then the event it adds)
+  'jobs.run_notice_task': {
+    class: 'operation',
+    planned: ['26:NKU', '27:NKU', '+27', '+19'],
+    writes: [
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'billing.queued_notices',
+      'billing.notice_deliveries',
+    ],
+  },
   'jobs.record_schedule_run': {
     class: 'operation',
     planned: ['26:NKU'],

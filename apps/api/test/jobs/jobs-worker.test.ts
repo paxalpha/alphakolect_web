@@ -137,7 +137,7 @@ describe('a task that does one item a run', () => {
           claimed = true;
           return [{ task, lease_token: 'token' }];
         }
-        if (sql.includes('run_scheduled_task')) {
+        if (sql.includes(task === 'billing.queue_notices' ? 'run_notice_task' : 'run_scheduled_task')) {
           const outcome = outcomes[runs++]!;
           return [{ outcome, processed: outcome === 'bound_reached' ? 1 : 0 }];
         }

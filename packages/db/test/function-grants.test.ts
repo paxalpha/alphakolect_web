@@ -142,6 +142,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'jobs.record_schedule_run(text, uuid, jsonb)': CORE_JOBS,
   'jobs.relay_hold(text)': OWNER_ONLY,
   'jobs.relay_release(bigint)': OWNER_ONLY,
+  'jobs.run_notice_task(text, uuid, integer, uuid)': CORE_JOBS,
   'jobs.run_scheduled_task(text, uuid, integer, uuid)': CORE_JOBS,
   'jobs.claim_events(integer, integer)': PLATFORM,
   'jobs.record_event_dispatched(uuid, uuid, jsonb)': PLATFORM,

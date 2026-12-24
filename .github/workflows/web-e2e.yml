@@ -75,11 +75,6 @@ jobs:
           mkdir -p logs
           nohup pnpm --filter @alphakolect/api start > logs/api.log 2>&1 &
           nohup pnpm --filter @alphakolect/web start > logs/web.log 2>&1 &
-          # The scheduler and the relay, each as its own database role. The relay starts held: a journey releases it.
-          CORE_JOBS_DATABASE_URL="postgresql://alphakolect_core_jobs:${DB_CORE_JOBS_PASSWORD}@127.0.0.1:5436/alphakolect" \
-            JOBS_PASS_SECONDS=1 nohup pnpm --filter @alphakolect/api run jobs > logs/jobs.log 2>&1 &
-          PLATFORM_DATABASE_URL="postgresql://alphakolect_platform:${DB_PLATFORM_PASSWORD}@127.0.0.1:5436/alphakolect" \
-            RELAY_PASS_SECONDS=1 nohup pnpm --filter @alphakolect/api run relay > logs/relay.log 2>&1 &
           for url in http://127.0.0.1:4000/v1/health http://127.0.0.1:3000/login http://127.0.0.1:3000/v1/health; do
             curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-all-errors --output /dev/null "$url"
           done

@@ -7,6 +7,9 @@
 -- - support.purge_closed deletes a ticket, with its messages, closed more than 24 months ago. A ticket with an event
 --   not yet delivered (pending or dead) is left for a later run. Notices name no ticket and link to none, so none is
 --   left pointing at a deleted one; they keep their own retention. Audit events keep theirs and stay.
+-- - A hold, set and lifted by the platform team with a reason (a dispute, an investigation), keeps both tasks off a
+--   ticket until it is lifted. The business is not told: the two audit events carry no business, so they are in the
+--   platform's activity record only.
 --
 -- Neither writes a notice, so the relay's hold does not apply. Forward-only; earlier migrations untouched.
 
@@ -15,6 +18,9 @@ ALTER TABLE support.tickets ADD COLUMN closed_at timestamptz(6);
 -- Closed is final: every writer of a ticket refuses a closed one, so its last change was the closing.
 UPDATE support.tickets SET closed_at = updated_at WHERE state = 'closed';
 ALTER TABLE support.tickets ADD CONSTRAINT tickets_closed_at_valid CHECK ((state = 'closed') = (closed_at IS NOT NULL));
+ALTER TABLE support.tickets ADD COLUMN held_at timestamptz(6), ADD COLUMN hold_reason text;
+ALTER TABLE support.tickets ADD CONSTRAINT tickets_hold_valid CHECK ((held_at IS NULL) = (hold_reason IS NULL)
+  AND (hold_reason IS NULL OR (length(btrim(hold_reason)) BETWEEN 1 AND 300 AND hold_reason !~ '[\x00-\x1f\x7f]')));
 -- what each task looks for, and nothing else
 CREATE INDEX tickets_resolved_due_idx ON support.tickets (resolved_at, id) WHERE state = 'resolved';
 CREATE INDEX tickets_closed_due_idx ON support.tickets (closed_at, id) WHERE state = 'closed';
@@ -23,7 +29,67 @@ CREATE INDEX tickets_closed_due_idx ON support.tickets (closed_at, id) WHERE sta
 CREATE INDEX outbox_events_undelivered_subject_idx ON jobs.outbox_events (subject_ref) WHERE state <> 'dispatched';
 
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
-  ('support.ticket_closed', 'success', 'atomic', 'A', '{}');
+  ('support.ticket_closed', 'success', 'atomic', 'A', '{}'),
+  ('platform.support_ticket_held', 'success', 'atomic', 'A', '{reason}'),
+  ('platform.support_ticket_released', 'success', 'atomic', 'A', '{reason}');
+
+-- ── setting and lifting a hold ──
+-- A closed ticket can be held too: that is what keeps it from the purge. Nothing the business sees changes.
+CREATE FUNCTION support.set_hold(p_session_id uuid, p_ticket_id uuid, p_held boolean, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_held boolean;
+  v_reason text := btrim(p_reason);
+BEGIN
+  SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
+  IF v_actor IS NULL THEN
+    RETURN 'forbidden';
+  END IF;
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor], NULL);
+  IF tenancy.assert_authority(p_session_id, 'platform.support.manage') <> 'ok' THEN
+    RETURN 'forbidden';
+  END IF;
+  IF p_held IS NULL OR v_reason IS NULL OR length(v_reason) NOT BETWEEN 1 AND 300 THEN
+    RAISE EXCEPTION 'SUPPORT_HOLD_REJECTED: say whether to hold, and why' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT t.held_at IS NOT NULL INTO v_held FROM support.tickets t WHERE t.id = p_ticket_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN 'not_found';
+  END IF;
+  IF v_held = p_held THEN
+    RETURN 'not_allowed';
+  END IF;
+
+  UPDATE support.tickets
+     SET held_at = CASE WHEN p_held THEN now() END, hold_reason = CASE WHEN p_held THEN v_reason END
+   WHERE id = p_ticket_id;
+  IF p_held THEN
+    INSERT INTO audit.audit_events
+      (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+       ip, user_agent, request_id, summary)
+    VALUES (NULL, v_actor_identity, 'platform', v_actor, 'platform.support_ticket_held', 'support_ticket',
+            p_ticket_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+            jsonb_build_object('reason', v_reason));
+  ELSE
+    INSERT INTO audit.audit_events
+      (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+       ip, user_agent, request_id, summary)
+    VALUES (NULL, v_actor_identity, 'platform', v_actor, 'platform.support_ticket_released', 'support_ticket',
+            p_ticket_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+            jsonb_build_object('reason', v_reason));
+  END IF;
+  RETURN 'ok';
+END
+$function$;
+REVOKE ALL ON FUNCTION support.set_hold(uuid, uuid, boolean, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION support.set_hold(uuid, uuid, boolean, text, text, text, text) TO alphakolect_app;
 
 -- ── S-08 again: closing records when ──
 CREATE OR REPLACE FUNCTION support.set_status(p_session_id uuid, p_ticket_id uuid, p_status text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
@@ -97,7 +163,7 @@ BEGIN
   END IF;
   WITH due AS (
     SELECT t.id FROM support.tickets t
-     WHERE t.state = 'resolved' AND t.resolved_at < now() - interval '14 days'
+     WHERE t.state = 'resolved' AND t.resolved_at < now() - interval '14 days' AND t.held_at IS NULL
      ORDER BY t.resolved_at, t.id
      LIMIT p_batch
        FOR NO KEY UPDATE SKIP LOCKED),
@@ -134,7 +200,7 @@ BEGIN
   END IF;
   SELECT array_agg(due.id), array_agg(due.merchant_id) INTO v_ids, v_merchants FROM (
     SELECT t.id, t.merchant_id FROM support.tickets t
-     WHERE t.state = 'closed' AND t.closed_at < now() - interval '24 months'
+     WHERE t.state = 'closed' AND t.closed_at < now() - interval '24 months' AND t.held_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM jobs.outbox_events e
                         WHERE e.subject_ref = 'ticket:' || t.id AND e.state <> 'dispatched')
      ORDER BY t.closed_at, t.id
@@ -163,21 +229,28 @@ $function$;
 REVOKE ALL ON FUNCTION support.purge_closed(integer) FROM PUBLIC;
 
 -- ── what the next purge would delete ──
--- For the platform team to look before it runs: two counts, with no business, ticket or word in them, so the look is
--- not recorded. The conditions are support.purge_closed's. No row unless the caller may read support.
+-- For the platform team to look before it runs: counts only, with no business, ticket or word in them, so the look is
+-- not recorded. Of the tickets closed long enough ago: those the purge would delete, with their messages; those a hold
+-- keeps; and those waiting on an undelivered event. A ticket someone holds locked at the moment of a run cannot be
+-- known beforehand. No row unless the caller may read support.
 CREATE FUNCTION support.count_purgeable(p_session_id uuid)
- RETURNS TABLE(tickets bigint, messages bigint)
+ RETURNS TABLE(tickets bigint, messages bigint, held bigint, awaiting_delivery bigint)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
-  SELECT count(DISTINCT t.id), count(g.id)
+  SELECT count(DISTINCT d.id) FILTER (WHERE NOT d.held AND NOT d.waiting),
+         count(g.id) FILTER (WHERE NOT d.held AND NOT d.waiting),
+         count(DISTINCT d.id) FILTER (WHERE d.held),
+         count(DISTINCT d.id) FILTER (WHERE NOT d.held AND d.waiting)
     FROM identity.session_authority(p_session_id) s
-    LEFT JOIN support.tickets t
-      ON t.state = 'closed' AND t.closed_at < now() - interval '24 months'
-     AND NOT EXISTS (SELECT 1 FROM jobs.outbox_events e
-                      WHERE e.subject_ref = 'ticket:' || t.id AND e.state <> 'dispatched')
-    LEFT JOIN support.messages g ON g.merchant_id = t.merchant_id AND g.ticket_id = t.id
+    LEFT JOIN LATERAL (
+      SELECT t.id, t.merchant_id, t.held_at IS NOT NULL AS held,
+             EXISTS (SELECT 1 FROM jobs.outbox_events e
+                      WHERE e.subject_ref = 'ticket:' || t.id AND e.state <> 'dispatched') AS waiting
+        FROM support.tickets t
+       WHERE t.state = 'closed' AND t.closed_at < now() - interval '24 months') d ON true
+    LEFT JOIN support.messages g ON g.merchant_id = d.merchant_id AND g.ticket_id = d.id
    WHERE s.audience = 'platform' AND s.scope = 'full' AND 'platform.support.read' = ANY (s.permissions)
    GROUP BY s.audience;
 $function$;

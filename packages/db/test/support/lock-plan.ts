@@ -1088,6 +1088,90 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['jobs.dedupe_keys'],
   },
   'jobs.assert_payload': { class: 'reader' },
+  // P12: announcements and FAQs
+  'support.publish_announcement': {
+    class: 'operation',
+    planned: ['A1:S', '+26'],
+    writes: ['support.announcements', 'support.announcement_targets', 'audit.audit_events'],
+  },
+  'support.update_announcement': {
+    class: 'operation',
+    planned: ['A1:S', '26:NKU'],
+    writes: ['support.announcements', 'audit.audit_events'],
+  },
+  'support.set_faq': {
+    class: 'operation',
+    planned: ['A1:S', '26:NKU', '+26'],
+    writes: ['support.faqs', 'audit.audit_events'],
+  },
+  'support.fan_out_announcements': {
+    class: 'operation',
+    planned: ['26:S', '+28'],
+    writes: ['notifications.notifications', 'support.announcements'],
+  },
+  'support.list_announcements': { class: 'reader' },
+  'support.list_staff_announcements': { class: 'reader' },
+  'support.list_faqs': { class: 'reader' },
+  // P12: support tickets (manifest S-01 to S-08): the actor's rows, the ticket (25), then the event (27)
+  'support.open_ticket': {
+    class: 'operation',
+    planned: ['2:NKU', 'A3:NKU', '7:S', '27:NKU', '+27'],
+    writes: [
+      'support.tickets',
+      'support.messages',
+      'audit.audit_events',
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+    ],
+  },
+  'support.add_message': {
+    class: 'operation',
+    planned: ['2:NKU', 'A3:NKU', '7:S', '25:NKU', '27:NKU', '+27'],
+    writes: [
+      'support.tickets',
+      'support.messages',
+      'audit.audit_events',
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+    ],
+  },
+  'support.add_staff_message': {
+    class: 'operation',
+    planned: ['A1:S', '25:NKU', '27:NKU', '+27'],
+    writes: [
+      'support.tickets',
+      'support.messages',
+      'audit.audit_events',
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+    ],
+  },
+  'support.set_status': {
+    class: 'operation',
+    planned: ['A1:S', '25:NKU', '27:NKU', '+27'],
+    writes: [
+      'support.tickets',
+      'audit.audit_events',
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+    ],
+  },
+  'support.list_staff_tickets': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'support.get_staff_ticket': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'support.list_tickets': { class: 'reader' },
+  'support.get_ticket': { class: 'reader' },
   'notifications.purge_old': { class: 'operation', planned: [], writes: ['notifications.notifications'] },
   // P12: a person's own notices (category 28), by their session alone
   'notifications.list_notifications': { class: 'reader' },
@@ -1122,8 +1206,13 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'jobs.run_scheduled_task': {
     class: 'operation',
-    planned: ['26:NKU', '26:S', '26:S', '26:S'],
-    writes: ['jobs.outbox_events', 'jobs.dedupe_keys', 'notifications.notifications'],
+    planned: ['26:NKU', '26:S', '26:S', '26:S', '26:S', '26:S', '+28'],
+    writes: [
+      'jobs.outbox_events',
+      'jobs.dedupe_keys',
+      'notifications.notifications',
+      'support.announcements',
+    ],
   },
   'jobs.record_schedule_run': {
     class: 'operation',
@@ -1178,6 +1267,9 @@ export const BASELINE: readonly string[] = [
  * check by not being listed, nor by naming its session parameter otherwise (the P5.8 hold-point review).
  */
 export const MERCHANT_SCOPED_READS: readonly string[] = [
+  'support.list_announcements',
+  'support.get_ticket',
+  'support.list_tickets',
   'audit.read_merchant_events',
   'billing.merchant_invoices',
   'billing.merchant_payments',
@@ -1223,6 +1315,10 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
 
 /** Readers with a session that read a tenant table without a session-derived business filter, each with its reason. */
 export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
+  'support.list_staff_tickets':
+    'a platform read, cross-tenant by design: platform.support.read under the reader’s lock, and recorded (P12)',
+  'support.get_staff_ticket':
+    'a platform read of one ticket of any business: platform.support.read under the reader’s lock, and recorded (P12)',
   'billing.platform_list_subscriptions':
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'billing.platform_list_invoices':
@@ -1306,6 +1402,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
  * one of these functions).
  */
 export const SENSITIVE_READS: Readonly<Record<string, string>> = {
+  'platform.support_queue_read/success': 'support.list_staff_tickets',
+  'platform.support_ticket_read/success': 'support.get_staff_ticket',
   'platform.grant_catalogue_read/success': 'identity.read_platform_grant_catalogue',
   'platform.merchant_list_read/success': 'tenancy.platform_list_merchants',
   'platform.merchant_members_read/success': 'tenancy.platform_list_merchant_members',

@@ -83,14 +83,15 @@ describe('a pass', () => {
   it('runs every due task once, records each, and then has nothing to do', async () => {
     await makeDue();
     const { lines, logger } = recorder();
-    expect(await runDueTasks(db, logger)).toBe(4);
+    expect(await runDueTasks(db, logger)).toBe(5);
     expect(lines.filter((l) => l.level === 'error')).toEqual([]);
-    // the relay starts held, so the two purges say so and remove nothing
+    // the relay starts held, so the two purges and the announcements' telling say so and write nothing
     expect(await recordedRuns()).toEqual([
       { task: 'jobs.purge_dedupe_keys', outcome: 'relay_held' },
       { task: 'jobs.purge_reminder_state', outcome: expect.stringMatching(/^(nothing|purge_due)$/) },
       { task: 'jobs.purge_terminal', outcome: 'relay_held' },
       { task: 'notifications.purge_old', outcome: 'done' },
+      { task: 'support.fan_out_announcements', outcome: 'relay_held' },
     ]);
     expect(await runDueTasks(db, logger)).toBe(0);
   });
@@ -109,7 +110,7 @@ describe('a pass', () => {
     try {
       await owner.query(`UPDATE jobs.schedules SET last_result = NULL`);
       const { lines, logger } = recorder();
-      expect(await runDueTasks(db, logger)).toBe(3);
+      expect(await runDueTasks(db, logger)).toBe(4);
       expect(lines.filter((l) => l.level === 'error').map((l) => l.obj.task)).toEqual([
         'jobs.purge_terminal',
       ]);

@@ -271,6 +271,24 @@ const EXPECTED: Record<string, Grantee[]> = {
   'identity.lock_one_time_tokens(uuid[], uuid[])': OWNER_ONLY,
   'identity.lock_platform_memberships(uuid[], uuid[])': OWNER_ONLY,
   // tenancy
+  // P12: support tickets
+  'support.add_message(uuid, uuid, text, text, text, text, text)': APP,
+  'support.add_staff_message(uuid, uuid, text, text, text, text, text)': APP,
+  'support.get_staff_ticket(uuid, uuid, text, text, text)': APP,
+  'support.get_ticket(uuid, uuid)': APP,
+  'support.list_staff_tickets(uuid, text, timestamp with time zone, uuid, integer, text, text, text)': APP,
+  'support.list_tickets(uuid, timestamp with time zone, uuid, integer)': APP,
+  'support.open_ticket(uuid, text, text, text, text, text, text, text)': APP,
+  'support.set_status(uuid, uuid, text, text, text, text)': APP,
+  // P12: announcements and FAQs
+  'support.fan_out_announcements(integer)': OWNER_ONLY,
+  'support.list_announcements(uuid)': APP,
+  'support.list_faqs(uuid)': APP,
+  'support.list_staff_announcements(uuid)': APP,
+  'support.publish_announcement(uuid, text, text, uuid[], timestamp with time zone, timestamp with time zone, text, text, text, text)':
+    APP,
+  'support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text, text)': APP,
+  'support.update_announcement(uuid, uuid, text, text, timestamp with time zone, text, text, text)': APP,
   'tenancy.accept_invitation(text, uuid, text, text, text)': APP,
   'tenancy.issue_invitation(uuid, text, text, uuid, uuid, text, text, integer, text, text, text)': APP,
   'tenancy.list_members(uuid, uuid, integer, timestamp with time zone, uuid)': APP, // P5.8: paginated (O9)

@@ -69,6 +69,8 @@ const APPROVED: Record<string, string> = {
   'merchant.wallet.read':
     "See the business's Live wallet: its account number, balance and the money received.",
   'merchant.wallet.classify': 'Record what money received in the Live wallet was for.',
+  'merchant.support.read': "Read the business's support tickets to AlphaKolect.",
+  'merchant.support.create': 'Open support tickets to AlphaKolect and reply to them.',
   // P10: the owner approved this wording on 2026-11-11 (docs/business/P10_OWNER_BILLING.md on the P10 branch)
   // P10 slice 2: proposed wording, not yet approved by the owner
   'merchant.subscription.pay': 'Report a payment made to AlphaKolect for an invoice',
@@ -146,6 +148,14 @@ describe('the merchant permission descriptions (O13)', () => {
       {
         identifier: 'platform.payments.resolve',
         description: 'Resolve money we have no record of, and differences found by reconciliation.',
+      },
+      {
+        identifier: 'platform.support.manage',
+        description: 'Reply to support tickets and change their state.',
+      },
+      {
+        identifier: 'platform.support.read',
+        description: "Read every business's support tickets.",
       },
       {
         identifier: 'platform.wallet.create',

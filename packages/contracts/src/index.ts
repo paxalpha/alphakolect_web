@@ -1,6 +1,26 @@
 // @alphakolect/contracts — API shapes only: zod schemas, the endpoint registry and API primitives.
 // No application behaviour, database access, Express handlers, authentication or business rules.
 
+import {
+  listSupportTickets,
+  openSupportTicket,
+  getSupportTicket,
+  replySupportTicket,
+  listPlatformSupportTickets,
+  getPlatformSupportTicket,
+  replyPlatformSupportTicket,
+  setPlatformSupportTicketStatus,
+} from './endpoints/support.js';
+import {
+  listAnnouncements,
+  listFaqs,
+  listPlatformAnnouncements,
+  publishAnnouncement,
+  updateAnnouncement,
+  listPlatformFaqs,
+  createFaq,
+  updateFaq,
+} from './endpoints/announcements.js';
 import { agentLogin, agentRefresh, agentSelectMembership, getAgentMembership } from './endpoints/agent.js';
 import {
   getUnreadNotificationCount,
@@ -187,11 +207,29 @@ export * from './endpoints/investments.js';
 export * from './endpoints/payments.js';
 export * from './endpoints/billing.js';
 export * from './endpoints/notifications.js';
+export * from './endpoints/support.js';
+export * from './endpoints/announcements.js';
 export { HealthResponse, getHealth } from './endpoints/health.js';
 
 /** Every endpoint of the v1 API, keyed by operation id. Add new endpoints here. */
 export const endpoints = {
   getHealth,
+  listAnnouncements,
+  listFaqs,
+  listPlatformAnnouncements,
+  publishAnnouncement,
+  updateAnnouncement,
+  listPlatformFaqs,
+  createFaq,
+  updateFaq,
+  listSupportTickets,
+  openSupportTicket,
+  getSupportTicket,
+  replySupportTicket,
+  listPlatformSupportTickets,
+  getPlatformSupportTicket,
+  replyPlatformSupportTicket,
+  setPlatformSupportTicketStatus,
   createBillingPrice,
   getMerchantSubscription,
   issueBillingInvoices,

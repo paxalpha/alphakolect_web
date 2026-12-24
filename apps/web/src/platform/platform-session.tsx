@@ -72,6 +72,7 @@ export function PlatformSession({ children }: { children: ReactNode }) {
           {permissions.includes('platform.merchants.read') ? (
             <a href="/platform/merchants">Businesses</a>
           ) : null}
+          {permissions.includes('platform.support.read') ? <a href="/platform/support">Support</a> : null}
           {permissions.includes('platform.billing.read') ? <a href="/platform/billing">Billing</a> : null}
           {permissions.includes('platform.audit.read') ? <a href="/platform/audit">Platform audit</a> : null}
         </nav>

@@ -51,6 +51,12 @@ const MESSAGES: Record<string, string> = {
   CASH_MISMATCH:
     'The cash entered does not match the chosen collections. Nothing was approved. Count the cash again and check the selection.',
   INVALID_LIFECYCLE_TRANSITION: 'The record changed in the meantime. Reload the page and look again.',
+  SUPPORT_BRANCH_CLOSED:
+    'Your branch is closed, so you cannot open a ticket. Ask the business owner to move you to an open branch.',
+  SUPPORT_TOO_MANY_OPEN: 'Five tickets are already open. Wait for one to be resolved.',
+  SUPPORT_DAILY_LIMIT: 'No more today. Try again tomorrow.',
+  SUPPORT_TICKET_CLOSED: 'This ticket is closed. Open a new one.',
+  SUPPORT_STATE_NOT_ALLOWED: 'The ticket cannot move to that state from here.',
 };
 
 export function refusalMessage(error: unknown): string {

@@ -132,6 +132,7 @@ DECLARE
   v_branch_status text;
   v_ticket uuid;
   v_same boolean;
+  v_visible boolean;
   v_today date := (now() AT TIME ZONE 'Africa/Lagos')::date;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id INTO v_merchant, v_actor, v_actor_identity, v_actor_role
@@ -149,15 +150,21 @@ BEGIN
   END IF;
   SELECT s.branch_id, s.branch_status INTO v_branch, v_branch_status FROM identity.session_authority(p_session_id) s;
   -- the same request again, before any cap: what it made the first time
-  SELECT t.id, t.category = p_category AND t.subject = btrim(p_subject)
+  SELECT t.id, (v_branch IS NULL OR (t.branch_id = v_branch AND v_branch_status = 'active')) IS TRUE,
+         t.category = p_category AND t.subject = btrim(p_subject)
          -- the opener's own first message: someone else may since have used the same key on this ticket
          AND (SELECT g.body FROM support.messages g WHERE g.merchant_id = t.merchant_id AND g.ticket_id = t.id
                  AND g.author_id = t.opened_by AND g.idem_key = t.idem_key) = p_body
-    INTO v_ticket, v_same
+    INTO v_ticket, v_visible, v_same
     FROM support.tickets t
    WHERE t.merchant_id = v_merchant AND t.opened_by = v_actor_identity AND t.idem_key = p_idempotency_key;
   IF FOUND THEN
-    RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_ticket END;
+    -- a ticket the member can no longer open is not answered about at all, whatever the request says now
+    IF NOT v_visible THEN
+      RETURN QUERY SELECT 'not_found', NULL::uuid;
+    ELSE
+      RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_ticket END;
+    END IF;
     RETURN;
   END IF;
   IF v_branch IS NOT NULL AND v_branch_status IS DISTINCT FROM 'active' THEN

@@ -782,10 +782,16 @@ describe('a different person decides', () => {
 // only confirmed payments of everything owed restore it. The scheduler restricts; it never restores.
 
 const RESTRICT = 'billing.restrict_overdue';
-/** Run the scheduler's task, as the scheduler does. Returns how many businesses it restricted. */
+const switchRestriction = (enabled: boolean) =>
+  owner.query(`UPDATE jobs.task_catalog SET enabled = $2 WHERE task = $1`, [RESTRICT, enabled]);
+/**
+ * Run the scheduler's task, as the scheduler does once the task is switched on. Returns how many businesses it
+ * restricted.
+ */
 async function restrictOverdue() {
   const jobs = await connectAs('core_jobs');
   try {
+    await switchRestriction(true);
     await owner.query(`UPDATE jobs.schedules SET next_run_at = now() + interval '1 day' WHERE task <> $1`, [
       RESTRICT,
     ]);
@@ -805,6 +811,7 @@ async function restrictOverdue() {
     ]);
     return run.processed as number;
   } finally {
+    await switchRestriction(false);
     await jobs.end();
   }
 }
@@ -839,6 +846,37 @@ const recordedEvents = async (merchantId: string, action: string) =>
   ).n as number;
 
 describe('an overdue invoice restricts the business (BR-10.4)', () => {
+  it('not while the task is switched off, which is how it ships (review 73.3)', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 30);
+    const jobs = await connectAs('core_jobs');
+    try {
+      await owner.query(
+        `UPDATE jobs.schedules SET next_run_at = now(), lease_until = NULL, lease_token = NULL`,
+      );
+      const claimed: string[] = [];
+      for (let next; (next = (await jobs.query(`SELECT * FROM jobs.claim_schedule(60)`)).rows[0]);)
+        claimed.push(next.task as string);
+      expect(claimed.length).toBeGreaterThan(0);
+      expect(claimed).not.toContain(RESTRICT);
+      // Nor by a lease it should never have been given.
+      const token = randomUUID();
+      await owner.query(
+        `UPDATE jobs.schedules SET lease_until = now() + interval '1 minute', lease_token = $2 WHERE task = $1`,
+        [RESTRICT, token],
+      );
+      await expectSqlState(
+        jobs.query(`SELECT * FROM jobs.run_scheduled_task($1, $2, 5000)`, [RESTRICT, token]),
+        SQLSTATE.checkViolation,
+      );
+    } finally {
+      await owner.query(`UPDATE jobs.schedules SET lease_until = NULL, lease_token = NULL`);
+      await jobs.end();
+    }
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect(await changesOf(b.merchantId)).toEqual([]);
+  });
+
   it('not on the day it falls due, and from the day after', async () => {
     const b = await invoiced();
     await invoiceFrom(b.merchantId, 7);

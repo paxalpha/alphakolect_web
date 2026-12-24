@@ -41,23 +41,23 @@ BEGIN
    WHERE NOT EXISTS (SELECT 1 FROM billing.queued_notices n WHERE n.kind = f.kind AND n.subject_id = f.subject_id)
    ORDER BY f.happened_at, f.subject_id, f.kind DESC
    LIMIT 1;
-  IF v_kind IS NULL THEN
-    -- nothing left to queue: keep what the relay has delivered since
-    RETURN billing.record_delivery_locked();
+  IF v_kind IS NOT NULL THEN
+    v_event := CASE v_kind
+                 WHEN 'invoice_issued' THEN 'billing.invoice.issued'
+                 WHEN 'due_soon' THEN 'billing.invoice.due_soon'
+                 WHEN 'invoice_cancelled' THEN 'billing.invoice.cancelled'
+                 WHEN 'restricted' THEN 'billing.subscription.restricted'
+                 ELSE 'billing.subscription.restored'
+               END;
+    v_ref := 'billing:' || v_kind || ':' || v_subject;
+    SELECT e.event_id INTO v_event_id
+      FROM jobs.enqueue_event(v_event, 1, v_merchant, v_ref, 1, v_ref, v_today, '{}'::jsonb) e;
+    INSERT INTO billing.queued_notices (merchant_id, kind, subject_id, event_id)
+    VALUES (v_merchant, v_kind, v_subject, v_event_id);
+    RETURN 1;
   END IF;
-  v_event := CASE v_kind
-               WHEN 'invoice_issued' THEN 'billing.invoice.issued'
-               WHEN 'due_soon' THEN 'billing.invoice.due_soon'
-               WHEN 'invoice_cancelled' THEN 'billing.invoice.cancelled'
-               WHEN 'restricted' THEN 'billing.subscription.restricted'
-               ELSE 'billing.subscription.restored'
-             END;
-  v_ref := 'billing:' || v_kind || ':' || v_subject;
-  SELECT e.event_id INTO v_event_id
-    FROM jobs.enqueue_event(v_event, 1, v_merchant, v_ref, 1, v_ref, v_today, '{}'::jsonb) e;
-  INSERT INTO billing.queued_notices (merchant_id, kind, subject_id, event_id)
-  VALUES (v_merchant, v_kind, v_subject, v_event_id);
-  RETURN 1;
+  -- nothing left to queue: keep what the relay has delivered since
+  RETURN billing.record_delivery_locked();
 END
 $fn$;
 

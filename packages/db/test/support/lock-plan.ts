@@ -1014,6 +1014,11 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.merchant_invoices': { class: 'reader' },
   'billing.next_billing_date': { class: 'reader' },
   'billing.active_agents': { class: 'reader' },
+  'billing.request_cancellation': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '19:NKU', '+19'],
+    writes: ['billing.invoice_cancellations', 'audit.audit_events'],
+  },
   'billing.lock_subscriptions': { class: 'helper' },
   'billing.is_restricted': { class: 'reader' },
 

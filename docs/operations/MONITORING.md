@@ -20,7 +20,7 @@ received an alert._
 | Scheduler                  | a task is 15 minutes overdue                                                       |
 | Outbox                     | any dead event; the relay held                                                     |
 | A task asking for a person | the audit purge is due, or a purge report copy is awaited                          |
-| Failures in a row          | a service logged 3 errors within 10 minutes                                        |
+| Failures in a row          | a scheduled task failed 3 times, or a service logged 3 errors within 10 minutes    |
 | Activity record, sign-in   | a record could not be written; a sign-in, refresh or second-factor request got 500 |
 
 To keep a quiet database sending, each look writes a few bytes to the log that is archived; so five minutes of silence
@@ -63,6 +63,7 @@ message arrive on the owner's own phone. Do this before the first real record.
 | disk full                   | `df -h`; old releases, backups and the `aside` volume after a restore                    |
 | scheduler overdue           | `journalctl -u alphakolect-pilot-jobs`                                                   |
 | dead events                 | `docs/operations/BACKGROUND_SERVICES.md`; the event's `error_code`                       |
+| has failed 3 times in a row | the platform team's "Background work" screen, or `last_error_code` in `jobs.schedules` |
 | activity record not written | treat as a security matter: the action happened without its record                       |
 
 ## Logs

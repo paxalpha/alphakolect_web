@@ -22,6 +22,8 @@ export const OPERATIONS = [
   ['get', '/v1/merchant/membership', 'getCurrentMembership'],
   ['get', '/v1/merchant/subscription', 'getMerchantSubscription'],
   ['get', '/v1/merchant/subscription/invoices', 'listMerchantInvoices'],
+  ['get', '/v1/merchant/subscription/payments', 'listMerchantPayments'],
+  ['post', '/v1/merchant/subscription/payments', 'submitSubscriptionPayment'],
   ['get', '/v1/notifications', 'listNotifications'],
   ['get', '/v1/notifications/unread-count', 'getUnreadNotificationCount'],
   ['post', '/v1/notifications/{notificationId}/read', 'markNotificationRead'],

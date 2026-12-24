@@ -149,7 +149,7 @@ Loan interest is income **only as it is repaid**, because the owner answered so.
 
 ## Before real books
 
-Period close is required (`PERIOD_CLOSE_CONTRACT.md`): nothing posts into a closed month, and a correction to an entry of a closed month posts in the first open month and names the month it belongs to.
+Period close is required (`PERIOD_CLOSE_CONTRACT.md`): nothing posts into a closed month. A reversal or correction is dated the day it is made and names the month it belongs to.
 
 ## What does not exist yet
 

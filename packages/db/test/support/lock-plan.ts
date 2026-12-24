@@ -1018,6 +1018,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.is_restricted': { class: 'reader' },
 
   // ── trigger functions (L4) ──
+  'billing.protect_cancellation': { class: 'trigger' },
   'billing.protect_history': { class: 'trigger' },
   'billing.protect_invoice': { class: 'trigger' },
   'billing.protect_invoice_status': { class: 'trigger' },

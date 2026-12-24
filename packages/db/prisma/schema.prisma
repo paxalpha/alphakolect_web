@@ -1458,6 +1458,7 @@ model BillingInvoice {
   periods      BillingPeriod[]
   payments     BillingPayment[]
   standingChanges BillingStandingChange[]
+  cancellations   BillingInvoiceCancellation[]
 
   @@unique([merchantId, id], map: "invoices_merchant_id_id_key")
   @@unique([subscriptionId, billingOn], map: "invoices_date_key")
@@ -1512,6 +1513,27 @@ model BillingStandingChange {
   @@unique([merchantId, id], map: "standing_changes_merchant_id_id_key")
   @@index([merchantId, changedAt], map: "standing_changes_merchant_idx")
   @@map("standing_changes")
+  @@schema("billing")
+}
+
+/// P10: a request to cancel an invoice issued by mistake, and its decision by a second person.
+model BillingInvoiceCancellation {
+  id                    String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId            String    @map("merchant_id") @db.Uuid
+  invoiceId             String    @map("invoice_id") @db.Uuid
+  reason                String
+  status                String    @default("requested")
+  requestedByIdentityId String    @map("requested_by_identity_id") @db.Uuid
+  requestedAt           DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  decidedByIdentityId   String?   @map("decided_by_identity_id") @db.Uuid
+  decidedAt             DateTime? @map("decided_at") @db.Timestamptz(6)
+
+  invoice BillingInvoice @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "invoice_cancellations_invoice_fkey")
+
+  @@unique([merchantId, id], map: "invoice_cancellations_merchant_id_id_key")
+  @@index([requestedAt, id], map: "invoice_cancellations_requested_idx")
+  @@index([merchantId, requestedAt, id], map: "invoice_cancellations_merchant_idx")
+  @@map("invoice_cancellations")
   @@schema("billing")
 }
 

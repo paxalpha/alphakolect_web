@@ -98,6 +98,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'billing.platform_list_plans(uuid)': APP,
   'billing.platform_list_subscriptions(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
   'billing.platform_list_unbilled(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
+  'billing.protect_cancellation()': OWNER_ONLY,
   'billing.protect_history()': OWNER_ONLY,
   'billing.protect_invoice()': OWNER_ONLY,
   'billing.set_custom_price(uuid, uuid, bigint, text, text, text)': APP,

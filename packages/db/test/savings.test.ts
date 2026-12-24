@@ -1347,3 +1347,140 @@ describe('the books and the activity record', () => {
     for (const r of rows) expect(r.summary).not.toMatch(/Ada|Obi|\+234/);
   });
 });
+
+// Every financial date is the Lagos business date. The clock is set by replacing util.wat_date inside a transaction
+// that is rolled back, so that the commands run in it see the instant and no other connection does.
+describe('financial dates are the Lagos day, at the ends of a day and of the year', () => {
+  it.each([
+    ['00:30 in Lagos, still the day before in UTC', '2026-06-30T23:30:00Z', '2026-07-01', '2026-07-02'],
+    ['23:59 in Lagos', '2026-06-30T22:59:00Z', '2026-06-30', '2026-07-01'],
+    ['00:30 in Lagos on 1 January', '2026-12-31T23:30:00Z', '2027-01-01', '2027-01-02'],
+    ['23:59 in Lagos on 31 December', '2026-12-31T22:59:00Z', '2026-12-31', '2027-01-01'],
+  ])('%s', async (_, instant, day, next) => {
+    const { b, agent, customerId } = await saver({
+      kind: 'flexible',
+      amount: 1,
+      rule: 'percentage',
+      bp: 100,
+    });
+    const account = async (code: string) =>
+      (
+        await one(
+          `SELECT id FROM ledger.accounts WHERE merchant_id = $1 AND code = $2 AND subject_id IS NULL`,
+          [b.merchantId, code],
+        )
+      ).id as string;
+    const lines = JSON.stringify([
+      { accountId: await account('1200'), side: 'debit', amountMinor: '500' },
+      { accountId: await account('3000'), side: 'credit', amountMinor: '500' },
+    ]);
+    await owner.query('BEGIN');
+    try {
+      await owner.query(
+        `CREATE OR REPLACE FUNCTION util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date
+         LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp
+         AS $fn$ SELECT (TIMESTAMPTZ '${instant}' AT TIME ZONE 'Africa/Lagos')::date $fn$`,
+      );
+      const run = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
+      const manual = async (date: string) => {
+        const k = key();
+        const fp = hash();
+        await run(`SELECT * FROM util.claim_idempotency($1, 'ledger.manual_entry', $2, $3)`, [
+          b.session,
+          k,
+          fp,
+        ]);
+        return run(`SELECT * FROM ledger.post_manual_entry($1, $2, $3, $4::date, 'Cash put in', $5)`, [
+          b.session,
+          k,
+          fp,
+          date,
+          lines,
+        ]);
+      };
+      expect((await manual(next)).outcome).not.toBe('ok');
+      const entered = await manual(day);
+      expect(entered.outcome).toBe('ok');
+      const k = key();
+      const fp = hash();
+      await run(`SELECT * FROM util.claim_idempotency($1, 'ledger.reverse_entry', $2, $3)`, [
+        b.session,
+        k,
+        fp,
+      ]);
+      expect(
+        (
+          await run(`SELECT * FROM ledger.reverse_entry($1, $2, $3, $4)`, [
+            b.session,
+            entered.entry_id,
+            k,
+            fp,
+          ])
+        ).outcome,
+      ).toBe('ok');
+
+      const collect = () =>
+        run(`SELECT * FROM savings.record_collection($1, $2, 100000, $3)`, [
+          agent.session,
+          customerId,
+          key(),
+        ]);
+      const first = await collect();
+      expect(first).toMatchObject({ outcome: 'ok' });
+      expect(
+        (await run(`SELECT collected_on::text AS day FROM savings.collections WHERE id = $1`, [first.id]))
+          .day,
+      ).toBe(day);
+      expect(
+        (
+          await run(`SELECT * FROM savings.approve_remittance($1, $2, $3, 100000)`, [
+            b.session,
+            agent.membershipId,
+            [first.id],
+          ])
+        ).outcome,
+      ).toBe('ok');
+      const second = await collect();
+      expect(
+        (
+          await run(`SELECT * FROM savings.cancel_collection($1, $2, 'Recorded twice')`, [
+            b.session,
+            second.id,
+          ])
+        ).outcome,
+      ).toBe('ok');
+      expect(
+        (
+          await run(`SELECT * FROM savings.move_savings($1, $2, 'savings_withdrawal', 1000, $3)`, [
+            b.session,
+            customerId,
+            key(),
+          ])
+        ).outcome,
+      ).toBe('ok');
+
+      const goal = async (offset: number) =>
+        (
+          await run(`SELECT * FROM savings.set_target_goal($1, $2, 5000, $3::date + $4::int)`, [
+            b.session,
+            customerId,
+            day,
+            offset,
+          ])
+        ).outcome;
+      expect(await goal(-1)).toBe('invalid');
+      expect(await goal(0)).toBe('ok');
+
+      // Every entry this transaction wrote: the manual one and its reversal, two collections, the approval and its
+      // fee, the cancellation and the withdrawal.
+      const dates = await owner.query(
+        `SELECT effective_date::text AS day, count(*)::int AS n FROM ledger.journal_entries
+          WHERE merchant_id = $1 AND created_at = now() GROUP BY 1`,
+        [b.merchantId],
+      );
+      expect(dates.rows).toEqual([{ day, n: 8 }]);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+  });
+});

@@ -433,6 +433,33 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(mine).toContainText('Cancelled');
   await expect(summary).toContainText('NGN 0.00');
 
+  // A request that a payment overtakes can only be declined.
+  billOverdue(tenant.email, 10);
+  await page.reload();
+  await ask.getByLabel('Why cancel').fill('Asked before it was paid');
+  await ask.getByRole('button', { name: 'Ask to cancel' }).click();
+  await tenantPage.reload();
+  const overtaking = `E2E-OVERTAKEN-${Date.now()}`;
+  await overdue.getByLabel('Bank reference or receipt number').fill(overtaking);
+  await overdue.getByRole('button', { name: 'Report this payment' }).click();
+  await expect(reported).toContainText(overtaking);
+  await page.reload();
+  const third = page
+    .getByRole('table', { name: 'Platform payments' })
+    .getByRole('row')
+    .filter({ hasText: overtaking });
+  await third.getByRole('button', { name: 'Confirm' }).click();
+  await expect(third).toContainText('Confirmed');
+  await page.reload();
+  const overtaken = page
+    .getByRole('table', { name: 'Platform cancellations' })
+    .getByRole('row')
+    .filter({ hasText: 'Asked before it was paid' });
+  await expect(overtaken).toContainText('Paid since it was asked for: it can only be declined.');
+  await expect(overtaken.getByRole('button', { name: 'Confirm the cancellation' })).toHaveCount(0);
+  await overtaken.getByRole('button', { name: 'Withdraw' }).click();
+  await expect(overtaken).toContainText('Declined');
+
   await clerkContext.close();
   await otherContext.close();
   await tenantContext.close();

@@ -1,4 +1,5 @@
 import { AUTH_COOKIES, CSRF_HEADER, endpoints, type EndpointContract } from '@alphakolect/contracts';
+import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createTestApp, TEST_WEB_ORIGIN } from './support/app.js';
@@ -46,5 +47,11 @@ describe('who every secured route turns away', () => {
 
   it('a caller with no credential: 401 everywhere', async () => {
     expect(await answers()).toEqual(all(401, 'UNAUTHENTICATED'));
+  });
+
+  it('a forged token, as a cookie or as a bearer: 401 everywhere', async () => {
+    const forged = `not.a.token.${randomBytes(8).toString('hex')}`;
+    expect(await answers(forged, 'cookie')).toEqual(all(401, 'UNAUTHENTICATED'));
+    expect(await answers(forged, 'bearer')).toEqual(all(401, 'UNAUTHENTICATED'));
   });
 });

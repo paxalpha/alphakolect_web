@@ -2,6 +2,8 @@ import type {
   CreatePriceRequest,
   CustomPriceRequest,
   PageQuery,
+  PaymentClaimRequest,
+  RejectPaymentRequest,
   StartSubscriptionRequest,
 } from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
@@ -68,7 +70,44 @@ export function billingHandlers({ billing: service }: { billing: BillingService 
     res.json(await service.platformUnbilled(req.auth!, page(req), contextOf(req)));
   };
 
+  const idempotencyKey = (req: Request) => req.get('idempotency-key')!;
+
+  const submitSubscriptionPayment: RequestHandler = async (req, res) => {
+    const body = req.body as PaymentClaimRequest;
+    res.status(201).json(await service.submitPayment(req.auth!, body, idempotencyKey(req), contextOf(req)));
+  };
+
+  const listMerchantPayments: RequestHandler = async (req, res) => {
+    res.json(await service.payments(tenant(req), page(req)));
+  };
+
+  const recordBillingPayment: RequestHandler = async (req, res) => {
+    const body = req.body as PaymentClaimRequest;
+    res.status(201).json(await service.recordPayment(req.auth!, body, idempotencyKey(req), contextOf(req)));
+  };
+
+  const listBillingPayments: RequestHandler = async (req, res) => {
+    res.json(await service.platformPayments(req.auth!, page(req), contextOf(req)));
+  };
+
+  const confirmBillingPayment: RequestHandler = async (req, res) => {
+    await service.decidePayment(req.auth!, String(req.params.paymentId), 'confirmed', null, contextOf(req));
+    res.status(204).end();
+  };
+
+  const rejectBillingPayment: RequestHandler = async (req, res) => {
+    const { reason } = req.body as RejectPaymentRequest;
+    await service.decidePayment(req.auth!, String(req.params.paymentId), 'rejected', reason, contextOf(req));
+    res.status(204).end();
+  };
+
   return {
+    submitSubscriptionPayment,
+    listMerchantPayments,
+    recordBillingPayment,
+    listBillingPayments,
+    confirmBillingPayment,
+    rejectBillingPayment,
     getMerchantSubscription,
     listMerchantInvoices,
     listBillingPlans,

@@ -11,6 +11,7 @@ import {
   replyPlatformSupportTicket,
   setPlatformSupportTicketStatus,
 } from './endpoints/support.js';
+import { listDeadEvents, listScheduledTasks } from './endpoints/jobs.js';
 import { agentLogin, agentRefresh, agentSelectMembership, getAgentMembership } from './endpoints/agent.js';
 import {
   getUnreadNotificationCount,
@@ -195,6 +196,7 @@ export * from './endpoints/payments.js';
 export * from './endpoints/billing.js';
 export * from './endpoints/notifications.js';
 export * from './endpoints/support.js';
+export * from './endpoints/jobs.js';
 export { HealthResponse, getHealth } from './endpoints/health.js';
 
 /** Every endpoint of the v1 API, keyed by operation id. Add new endpoints here. */
@@ -208,6 +210,8 @@ export const endpoints = {
   getPlatformSupportTicket,
   replyPlatformSupportTicket,
   setPlatformSupportTicketStatus,
+  listDeadEvents,
+  listScheduledTasks,
   createBillingPrice,
   getMerchantSubscription,
   issueBillingInvoices,

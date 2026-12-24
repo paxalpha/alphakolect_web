@@ -116,6 +116,10 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   'merchant.wallet.classify': ASK_THE_OWNER,
   'platform.payments.read': ASK_A_SUPER_ADMIN,
   'platform.payments.resolve': ASK_A_SUPER_ADMIN,
+  'platform.support.read': ASK_A_SUPER_ADMIN,
+  'platform.support.manage': ASK_A_SUPER_ADMIN,
+  'merchant.support.read': ASK_THE_OWNER,
+  'merchant.support.create': ASK_THE_OWNER,
   'platform.wallet.create': SUPER_ADMIN_ONLY,
   // P10: billing
   'merchant.subscription.read': ASK_THE_OWNER,

@@ -325,7 +325,14 @@ jobs:
             -keyout /etc/alphakolect-pilot/tls/privkey.pem -out /etc/alphakolect-pilot/tls/fullchain.pem 2> /dev/null
           sed "s/127.0.0.1:13000/127.0.0.1:$WEBP/" infrastructure/server/nginx/alphakolect-pilot-proxy.conf | sudo tee /etc/nginx/snippets/alphakolect-pilot-proxy.conf > /dev/null
           sed 's/PILOT_HOST/pilot.test/g' infrastructure/server/nginx/alphakolect-pilot.conf | sudo tee /etc/nginx/sites-enabled/zz-alphakolect-pilot > /dev/null
+          # The configuration exactly as a server gets it.
           sudo nginx -t
+          # Some runners keep a process of their own on 127.0.0.2:443, so nginx cannot take 443 on every address there.
+          # Both sites move together to the address the tests call, so which one is read first still decides.
+          for site in legacy zz-alphakolect-pilot; do
+            sudo sed -i 's/listen 443 ssl;/listen 127.0.0.1:443 ssl;/' "/etc/nginx/sites-enabled/$site"
+            sudo grep -q 'listen 127.0.0.1:443 ssl;' "/etc/nginx/sites-enabled/$site"
+          done
           if ! sudo systemctl start nginx; then
             # Say why, then fail. No nginx configuration is printed: the older site's holds a secret.
             set +e
@@ -376,7 +383,8 @@ jobs:
             grep -q 'port 14000: IN USE' "$RUNNER_TEMP/$f.txt"
             grep -q 'alphakolect-pilot-postgres' "$RUNNER_TEMP/$f.txt"
           done
-          CHANGED=$(sudo find /etc/nginx /etc/alphakolect-pilot /opt /var/backups -newer /tmp/inspect-marker 2>/dev/null | head -n 5)
+          # /opt/hca is GitHub's own runner agent, which writes to its log at any moment. Everything else counts.
+          CHANGED=$(sudo find /etc/nginx /etc/alphakolect-pilot /opt /var/backups -path /opt/hca -prune -o -newer /tmp/inspect-marker -print 2>/dev/null | head -n 5)
           test -z "$CHANGED" || { echo "::error::files changed: $CHANGED"; exit 1; }
           docker rm -f legacy-decoy > /dev/null
           cat "$RUNNER_TEMP/inspection.txt" | head -n 60

@@ -184,14 +184,32 @@ const FROZEN: Record<string, unknown> = {
   getUnreadNotificationCount: SELF,
   markNotificationRead: SELF,
   markAllNotificationsRead: SELF,
+  // P12: support tickets
+  listSupportTickets: perm('merchant.support.read'),
+  openSupportTicket: perm('merchant.support.create'),
+  getSupportTicket: perm('merchant.support.read'),
+  replySupportTicket: perm('merchant.support.create'),
+  listPlatformSupportTickets: perm('platform.support.read'),
+  getPlatformSupportTicket: perm('platform.support.read'),
+  replyPlatformSupportTicket: perm('platform.support.manage'),
+  setPlatformSupportTicketStatus: perm('platform.support.manage'),
+  // P12: announcements and FAQs
+  listAnnouncements: perm('merchant.support.read'),
+  listFaqs: perm('merchant.support.read'),
+  listPlatformAnnouncements: perm('platform.support.read'),
+  publishAnnouncement: perm('platform.support.manage'),
+  updateAnnouncement: perm('platform.support.manage'),
+  listPlatformFaqs: perm('platform.support.read'),
+  createFaq: perm('platform.support.manage'),
+  updateFaq: perm('platform.support.manage'),
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 152 operations, one class each', () => {
+  it('declare exactly the frozen route map: 168 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(152);
+    expect(Object.keys(declared)).toHaveLength(168);
     expect(declared).toEqual(FROZEN);
   });
 

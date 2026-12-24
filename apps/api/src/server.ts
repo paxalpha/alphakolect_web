@@ -57,6 +57,10 @@ const listening = () => {
 const server = config.host
   ? app.listen(config.port, config.host, listening)
   : app.listen(config.port, listening);
+// Node closes an idle connection after 5 s by default. The web server's proxy keeps its connections to the API and can
+// send a request on one just as it closes, which fails with ECONNRESET. So the API keeps them for longer than that.
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
 
 function shutdown(signal: NodeJS.Signals): void {
   logger.info({ signal }, 'Shutting down');

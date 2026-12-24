@@ -37,6 +37,8 @@ export const PERMISSIONS = [
   'merchant.investments.approve',
   'merchant.wallet.read',
   'merchant.wallet.classify',
+  'merchant.support.read',
+  'merchant.support.create',
   'platform.merchants.read',
   'platform.audit.read',
   'platform.merchants.lifecycle',
@@ -44,6 +46,8 @@ export const PERMISSIONS = [
   'platform.staff.manage',
   'platform.payments.read',
   'platform.payments.resolve',
+  'platform.support.manage',
+  'platform.support.read',
   'platform.wallet.create',
   'merchant.subscription.read',
   'platform.billing.read',
@@ -59,12 +63,14 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number];
 
 /**
- * What a business restricted for an overdue invoice keeps (BR-10.4): every merchant read, and reporting a payment. The
- * database withholds the rest (identity.permission_catalog.kept_when_restricted); this list only lets the API say why,
+ * What a business restricted for an overdue invoice keeps (BR-10.4): every merchant read, reporting a payment and
+ * contacting support. The database withholds the rest (identity.permission_catalog.kept_when_restricted); this list only lets the API say why,
  * and an API test compares the two.
  */
 export const KEPT_WHEN_RESTRICTED: ReadonlySet<Permission> = new Set(
   PERMISSIONS.filter(
-    (p) => p.startsWith('merchant.') && (p.endsWith('.read') || p === 'merchant.subscription.pay'),
+    (p) =>
+      p.startsWith('merchant.') &&
+      (p.endsWith('.read') || p === 'merchant.subscription.pay' || p === 'merchant.support.create'),
   ),
 );

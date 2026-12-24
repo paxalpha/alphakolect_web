@@ -223,6 +223,31 @@ jobs:
       - name: Run, kill, hang and misconfigure the services
         run: bash infrastructure/server/rehearse-services.sh
 
+  monitoring:
+    name: Monitoring and alerts, and no personal detail in any log
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: What is wrong, and when a person is told
+        run: node --test infrastructure/server/monitor.test.mjs
+
+      - name: The shell script is well formed
+        run: shellcheck -S warning infrastructure/server/rehearse-monitoring.sh
+
+      - name: Build the API the rehearsal watches
+        run: pnpm --filter '@alphakolect/api...' build
+
+      - name: Break one thing at a time and read what reaches a person
+        run: bash infrastructure/server/rehearse-monitoring.sh
+
   server-pack:
     name: Server pack, production boot behind a TLS proxy (shared server)
     runs-on: ubuntu-latest

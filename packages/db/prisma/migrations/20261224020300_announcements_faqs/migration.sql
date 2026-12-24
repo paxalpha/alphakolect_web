@@ -63,7 +63,15 @@ CREATE TABLE support.faqs (
   position   integer NOT NULL,
   published  boolean NOT NULL,
   updated_at timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- the request that added it, so that a retry adds nothing
+  created_by     uuid NOT NULL,
+  idem_key       text NOT NULL,
+  request_digest text NOT NULL,
   CONSTRAINT faqs_pkey PRIMARY KEY (id),
+  CONSTRAINT faqs_request_key UNIQUE (created_by, idem_key),
+  CONSTRAINT faqs_author_fkey FOREIGN KEY (created_by) REFERENCES identity.identities (id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT faqs_digest_valid CHECK (request_digest ~ '^[0-9a-f]{64}$'),
   CONSTRAINT faqs_question_valid CHECK (length(btrim(question)) >= 1 AND length(btrim(question)) <= 200
                                         AND question !~ '[\x00-\x1f\x7f]'),
   CONSTRAINT faqs_answer_valid CHECK (length(btrim(answer)) >= 1 AND length(btrim(answer)) <= 5000
@@ -196,7 +204,9 @@ END
 $function$;
 
 -- ── S-13: add or change a FAQ (p_faq_id NULL adds one) ──
-CREATE FUNCTION support.set_faq(p_session_id uuid, p_faq_id uuid, p_question text, p_answer text, p_position integer, p_published boolean, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+-- Adding takes a request key: the same request with it again answers with the first FAQ, also after it was changed.
+-- Outcomes: 'ok', 'forbidden', 'not_found', 'key_reused'.
+CREATE FUNCTION support.set_faq(p_session_id uuid, p_faq_id uuid, p_question text, p_answer text, p_position integer, p_published boolean, p_idempotency_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, faq_id uuid)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -206,6 +216,8 @@ DECLARE
   v_actor uuid;
   v_actor_identity uuid;
   v_id uuid;
+  v_digest text;
+  v_same boolean;
 BEGIN
   SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
     FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
@@ -218,10 +230,7 @@ BEGIN
     RETURN QUERY SELECT 'forbidden', NULL::uuid;
     RETURN;
   END IF;
-  IF p_faq_id IS NULL THEN
-    INSERT INTO support.faqs (question, answer, position, published)
-    VALUES (btrim(p_question), p_answer, p_position, p_published) RETURNING id INTO v_id;
-  ELSE
+  IF p_faq_id IS NOT NULL THEN
     SELECT q.id INTO v_id FROM support.faqs q WHERE q.id = p_faq_id FOR NO KEY UPDATE;
     IF NOT FOUND THEN
       RETURN QUERY SELECT 'not_found', NULL::uuid;
@@ -230,6 +239,19 @@ BEGIN
     UPDATE support.faqs SET question = btrim(p_question), answer = p_answer, position = p_position,
                             published = p_published, updated_at = now()
      WHERE id = p_faq_id;
+  ELSE
+    v_digest := encode(sha256(convert_to(
+      jsonb_build_array(btrim(p_question), p_answer, p_position, p_published)::text, 'UTF8')), 'hex');
+    INSERT INTO support.faqs (question, answer, position, published, created_by, idem_key, request_digest)
+    VALUES (btrim(p_question), p_answer, p_position, p_published, v_actor_identity, p_idempotency_key, v_digest)
+    ON CONFLICT (created_by, idem_key) DO NOTHING
+    RETURNING id INTO v_id;
+    IF v_id IS NULL THEN
+      SELECT q.id, q.request_digest = v_digest INTO v_id, v_same
+        FROM support.faqs q WHERE q.created_by = v_actor_identity AND q.idem_key = p_idempotency_key;
+      RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_id END;
+      RETURN;
+    END IF;
   END IF;
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
@@ -346,14 +368,14 @@ $function$;
 
 REVOKE ALL ON FUNCTION support.publish_announcement(uuid, text, text, uuid[], timestamptz, timestamptz, text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION support.update_announcement(uuid, uuid, text, text, timestamptz, text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION support.list_announcements(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION support.list_staff_announcements(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION support.list_faqs(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION support.fan_out_announcements(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION support.publish_announcement(uuid, text, text, uuid[], timestamptz, timestamptz, text, text, text, text) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION support.update_announcement(uuid, uuid, text, text, timestamptz, text, text, text) TO alphakolect_app;
-GRANT EXECUTE ON FUNCTION support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text, text) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION support.list_announcements(uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION support.list_staff_announcements(uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION support.list_faqs(uuid) TO alphakolect_app;

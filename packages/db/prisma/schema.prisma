@@ -497,6 +497,7 @@ model Identity {
   supportTicketsOpened SupportTicket[]
   supportMessages      SupportMessage[]
   supportAnnouncements SupportAnnouncement[]
+  supportFaqs          SupportFaq[]
   @@map("identities")
   @@schema("identity")
 }
@@ -1588,7 +1589,13 @@ model SupportFaq {
   position  Int
   published Boolean
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  createdBy     String @map("created_by") @db.Uuid
+  idemKey       String @map("idem_key")
+  requestDigest String @map("request_digest")
 
+  author Identity @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "faqs_author_fkey")
+
+  @@unique([createdBy, idemKey], map: "faqs_request_key")
   @@map("faqs")
   @@schema("support")
 }

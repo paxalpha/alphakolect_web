@@ -1120,6 +1120,45 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
   });
 
+  // The clock is set by replacing util.wat_date inside a transaction that is rolled back: the commands run in it,
+  // so both see the instant and no other connection does.
+  it.each([
+    ['00:30 in Lagos, still the day before in UTC', '2026-06-30T23:30:00Z', '2026-07-01'],
+    ['00:30 in Lagos on 1 January', '2026-12-31T23:30:00Z', '2027-01-01'],
+    ['23:59 in Lagos on 31 December', '2026-12-31T22:59:00Z', '2026-12-31'],
+  ])('dates the opening and its reversal by the Lagos day: %s', async (_, instant, day) => {
+    const { b, c } = await held();
+    await owner.query('BEGIN');
+    try {
+      await owner.query(
+        `CREATE OR REPLACE FUNCTION util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date
+         LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp
+         AS $fn$ SELECT (TIMESTAMPTZ '${instant}' AT TIME ZONE 'Africa/Lagos')::date $fn$`,
+      );
+      const recorded = await one(
+        `SELECT outcome, id, entry_id FROM savings.record_opening_balance($1, $2, 'savings', 1000, 'Passbook', $3)`,
+        [b.session, c, key()],
+      );
+      expect(recorded.outcome).toBe('ok');
+      expect(
+        (
+          await one(`SELECT outcome FROM savings.reverse_opening_balance($1, $2, 'Wrong')`, [
+            b.session,
+            recorded.id,
+          ])
+        ).outcome,
+      ).toBe('ok');
+      const dates = await owner.query(
+        `SELECT e.effective_date::text AS day FROM ledger.journal_entries e
+          WHERE e.id = $1 OR e.reverses_entry_id = $1`,
+        [recorded.entry_id],
+      );
+      expect(dates.rows).toEqual([{ day }, { day }]);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+  });
+
   it('is not reversed once the money has left the wallet, nor through the journal', async () => {
     const { b, c } = await held();
     const first = await open(b.session, c);

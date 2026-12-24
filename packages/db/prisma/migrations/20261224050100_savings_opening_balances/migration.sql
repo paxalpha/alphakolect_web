@@ -198,7 +198,7 @@ BEGIN
   BEGIN
     SELECT * INTO v_post
       FROM ledger.post_entry_locked(v_ledger, 'savings.opening.' || v_id::text || '.recorded',
-                                    'savings.opening_balance', current_date,
+                                    'savings.opening_balance', util.wat_date(),
                                     CASE p_wallet WHEN 'savings' THEN 'Opening savings balance'
                                                   ELSE 'Opening target savings balance' END,
                                     'savings_opening_balance', v_id::text,
@@ -299,7 +299,7 @@ BEGIN
   END IF;
   SELECT * INTO v_post
     FROM ledger.post_reversal_locked(v_ledger, v_opening.entry_id, 'savings.opening.' || v_opening.id::text || '.reversed',
-                                     current_date, 'Opening savings balance reversed', v_actor_identity, v_actor);
+                                     util.wat_date(), 'Opening savings balance reversed', v_actor_identity, v_actor);
   IF v_post.outcome = 'insufficient_balance' THEN
     RETURN QUERY SELECT * FROM savings.opening_balance_result('insufficient_balance', NULL);
     RETURN;

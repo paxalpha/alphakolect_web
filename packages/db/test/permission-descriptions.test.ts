@@ -53,6 +53,15 @@ const APPROVED: Record<string, string> = {
     "Check an agent's cash and approve or leave out the collections it covers, or cancel a collection recorded by mistake.",
   'merchant.withdrawals.create':
     "Record a customer's withdrawal and pay it out, and move savings into target savings.",
+  // P11: the loan permissions, wording decided under the standing rule (the accounting contract in this change)
+  'merchant.loans.read': 'See loan products, loan applications and their repayment schedules.',
+  'merchant.loans.manage': 'Add, change and archive loan products.',
+  'merchant.loans.apply': 'Record or cancel a loan application for a customer.',
+  'merchant.loans.approve': 'Approve or reject loan applications that someone else recorded.',
+  'merchant.investments.read': 'See investment products and investment applications.',
+  'merchant.investments.manage': 'Add, change and archive investment products.',
+  'merchant.investments.apply': 'Record or cancel an investment application for a customer.',
+  'merchant.investments.approve': 'Approve or reject investment applications that someone else recorded.',
   // P9: the Live wallet's permissions — approved by the owner as written on 2026-10-26
   // (docs/business/P9_OWNER_PAYMENTS.md Q8)
   'merchant.wallet.read':

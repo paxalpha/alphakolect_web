@@ -4,6 +4,7 @@ import type {
   PlatformSupportQuery,
   PlatformSupportTicketDetail,
   PlatformSupportTicketList,
+  SupportHoldRequest,
   SupportMessage,
   SupportPurgePreview,
   SupportReplyRequest,
@@ -137,13 +138,31 @@ export function supportHandlers({ db }: { db: Db }) {
   };
 
   const getSupportPurgePreview: RequestHandler = async (req, res) => {
-    const [row] = await db.query<{ tickets: string; messages: string }>(
-      'SELECT tickets, messages FROM support.count_purgeable($1)',
+    const [row] = await db.query<Record<'tickets' | 'messages' | 'held' | 'awaiting_delivery', string>>(
+      'SELECT * FROM support.count_purgeable($1)',
       [session(req)],
     );
     check(row ? 'ok' : 'forbidden');
-    const body: SupportPurgePreview = { tickets: Number(row!.tickets), messages: Number(row!.messages) };
+    const body: SupportPurgePreview = {
+      tickets: Number(row!.tickets),
+      messages: Number(row!.messages),
+      held: Number(row!.held),
+      awaitingDelivery: Number(row!.awaiting_delivery),
+    };
     res.json(body);
+  };
+
+  const setPlatformSupportTicketHold: RequestHandler = async (req, res) => {
+    const input = req.body as SupportHoldRequest;
+    const [row] = await db.query<{ r: string }>('SELECT support.set_hold($1, $2, $3, $4, $5, $6, $7) AS r', [
+      session(req),
+      ticketId(req),
+      input.held,
+      input.reason,
+      ...context(req),
+    ]);
+    check(row!.r);
+    res.status(204).end();
   };
 
   const listPlatformSupportTickets: RequestHandler = async (req, res) => {
@@ -197,6 +216,7 @@ export function supportHandlers({ db }: { db: Db }) {
     getSupportTicket,
     replySupportTicket,
     getSupportPurgePreview,
+    setPlatformSupportTicketHold,
     listPlatformSupportTickets,
     getPlatformSupportTicket,
     replyPlatformSupportTicket,

@@ -1378,6 +1378,7 @@ model BillingSubscription {
   invoices     BillingInvoice[]
   customPrices BillingCustomPrice[]
   periods      BillingPeriod[]
+  standingChanges BillingStandingChange[]
 
   @@unique([merchantId, id], map: "subscriptions_merchant_id_id_key")
   @@index([nextInvoiceOn], map: "subscriptions_due_idx")
@@ -1454,6 +1455,7 @@ model BillingInvoice {
   subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "invoices_subscription_fkey")
   periods      BillingPeriod[]
   payments     BillingPayment[]
+  standingChanges BillingStandingChange[]
 
   @@unique([merchantId, id], map: "invoices_merchant_id_id_key")
   @@unique([subscriptionId, billingOn], map: "invoices_date_key")
@@ -1488,6 +1490,26 @@ model BillingPayment {
   @@index([submittedAt, id], map: "payments_created_idx")
   @@index([merchantId, submittedAt, id], map: "payments_merchant_created_idx")
   @@map("payments")
+  @@schema("billing")
+}
+
+/// P10: every restriction and restoration of a business, with what or who made it.
+model BillingStandingChange {
+  id             String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId     String   @map("merchant_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  restricted     Boolean
+  invoiceId      String   @map("invoice_id") @db.Uuid
+  madeBy         String   @map("made_by")
+  identityId     String?  @map("identity_id") @db.Uuid
+  changedAt      DateTime @default(dbgenerated("clock_timestamp()")) @map("changed_at") @db.Timestamptz(6)
+
+  subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "standing_changes_subscription_fkey")
+  invoice      BillingInvoice      @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "standing_changes_invoice_fkey")
+
+  @@unique([merchantId, id], map: "standing_changes_merchant_id_id_key")
+  @@index([merchantId, changedAt], map: "standing_changes_merchant_idx")
+  @@map("standing_changes")
   @@schema("billing")
 }
 

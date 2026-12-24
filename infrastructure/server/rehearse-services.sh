@@ -131,11 +131,12 @@ echo "── the scheduler and the relay, each as its own role ──"
 # Type=notify: the start returns only once the process has checked its settings and its role.
 sudo systemctl enable --now "$jobs" "$relay" 2>/dev/null
 wait_for "the scheduler's connection" connected alphakolect_core_jobs
-wait_for "the relay's connection" connected alphakolect_platform
 wait_for "a scheduler pass" said "$jobs" "$started" 'Scheduler pass completed'
 wait_for "the relay to say it is held" said "$relay" "$started" 'Relay is held'
 [ "$(sql "SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state WHERE id = 1))")" = released ]
 wait_for "the released relay" said "$relay" "$started" 'Relay is running again'
+# Only now: a held pass ends in the database's error, and the pool drops a connection that failed.
+wait_for "the relay's connection" connected alphakolect_platform
 for unit in "$jobs" "$relay"; do
   systemctl is-enabled --quiet "$unit" || fail "$unit would not start after a reboot"
   left_alone "$unit"

@@ -612,9 +612,6 @@ export const listCustomerSelfCollections = defineEndpoint({
 // ── opening balances: what a customer had already saved before the business used AlphaKolect (owner only) ──
 
 export const OpeningWallet = z.enum(['savings', 'target_savings']).meta({ id: 'OpeningWallet' });
-export const OpeningHeldIn = z
-  .enum(['office_cash', 'bank'])
-  .meta({ id: 'OpeningHeldIn', description: 'Where the business holds this money' });
 const OpeningReason = z.string().trim().min(1).max(300);
 
 export const OpeningBalance = z
@@ -623,8 +620,7 @@ export const OpeningBalance = z
     customerId: Id,
     wallet: OpeningWallet,
     amount: Money,
-    heldIn: OpeningHeldIn,
-    reason: z.string(),
+    reason: z.string().nullable().meta({ description: 'Null once the customer is anonymised' }),
     entryId: Id,
     recordedAt: Timestamp,
     reversedAt: Timestamp.nullable(),
@@ -642,7 +638,6 @@ export const CreateOpeningBalanceRequest = z
   .strictObject({
     wallet: OpeningWallet,
     amountMinor: PositiveAmountMinor,
-    heldIn: OpeningHeldIn,
     reason: OpeningReason,
   })
   .meta({ id: 'CreateOpeningBalanceRequest' });
@@ -691,7 +686,7 @@ export const createOpeningBalance = defineEndpoint({
     ...forbidden('merchant.savings.opening'),
     404: error('NOT_FOUND — no such customer in this business'),
     409: error(
-      'OPENING_BALANCE_EXISTS — the wallet already has one; IDEMPOTENCY_KEY_REUSED — the key was used with another request; INVALID_LIFECYCLE_TRANSITION — the customer is not active',
+      'OPENING_BALANCE_EXISTS — the wallet already has one; WALLET_HAS_HISTORY — the wallet has had an entry and never an opening balance; IDEMPOTENCY_KEY_REUSED — the key was used with another request; INVALID_LIFECYCLE_TRANSITION — the customer is not active',
     ),
   },
 });
@@ -711,6 +706,6 @@ export const reverseOpeningBalance = defineEndpoint({
     ...forbidden('merchant.savings.opening'),
     404: error('NOT_FOUND — no such opening balance in this business'),
     409: error('ALREADY_REVERSED; INVALID_LIFECYCLE_TRANSITION — the customer is not active'),
-    422: error('INSUFFICIENT_BALANCE — the money has since left the wallet, or the cash or bank account'),
+    422: error('INSUFFICIENT_BALANCE — the wallet no longer holds the amount'),
   },
 });

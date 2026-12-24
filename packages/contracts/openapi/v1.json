@@ -10485,7 +10485,7 @@
             }
           },
           "409": {
-            "description": "OPENING_BALANCE_EXISTS — the wallet already has one; IDEMPOTENCY_KEY_REUSED — the key was used with another request; INVALID_LIFECYCLE_TRANSITION — the customer is not active",
+            "description": "OPENING_BALANCE_EXISTS — the wallet already has one; WALLET_HAS_HISTORY — the wallet has had an entry and never an opening balance; IDEMPOTENCY_KEY_REUSED — the key was used with another request; INVALID_LIFECYCLE_TRANSITION — the customer is not active",
             "content": {
               "application/json": {
                 "schema": {
@@ -10599,7 +10599,7 @@
             }
           },
           "422": {
-            "description": "INSUFFICIENT_BALANCE — the money has since left the wallet, or the cash or bank account",
+            "description": "INSUFFICIENT_BALANCE — the wallet no longer holds the amount",
             "content": {
               "application/json": {
                 "schema": {
@@ -13902,9 +13902,6 @@
           "amountMinor": {
             "$ref": "#/components/schemas/AmountMinor"
           },
-          "heldIn": {
-            "$ref": "#/components/schemas/OpeningHeldIn"
-          },
           "reason": {
             "type": "string",
             "minLength": 1,
@@ -13914,7 +13911,6 @@
         "required": [
           "wallet",
           "amountMinor",
-          "heldIn",
           "reason"
         ],
         "additionalProperties": false
@@ -13925,14 +13921,6 @@
           "savings",
           "target_savings"
         ]
-      },
-      "OpeningHeldIn": {
-        "type": "string",
-        "enum": [
-          "office_cash",
-          "bank"
-        ],
-        "description": "Where the business holds this money"
       },
       "ReverseOpeningBalanceRequest": {
         "type": "object",
@@ -17921,11 +17909,12 @@
           "amount": {
             "$ref": "#/components/schemas/Money"
           },
-          "heldIn": {
-            "$ref": "#/components/schemas/OpeningHeldIn"
-          },
           "reason": {
-            "type": "string"
+            "description": "Null once the customer is anonymised",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "entryId": {
             "$ref": "#/components/schemas/Id"
@@ -17955,7 +17944,6 @@
           "customerId",
           "wallet",
           "amount",
-          "heldIn",
           "reason",
           "entryId",
           "recordedAt",

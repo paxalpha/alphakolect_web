@@ -187,6 +187,8 @@ export const InvoiceCancellation = z
     amount: Money,
     reason: z.string(),
     status: InvoiceCancellationStatus,
+    /** Where the invoice stands now: one paid since the request was made can only be declined. */
+    invoiceStatus: InvoiceStatus,
     /** The caller asked, so somebody else confirms; the caller may still withdraw it. */
     requestedByYou: z.boolean(),
     requestedAt: Timestamp,

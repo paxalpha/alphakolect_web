@@ -15472,6 +15472,14 @@
               "declined"
             ]
           },
+          "invoiceStatus": {
+            "type": "string",
+            "enum": [
+              "issued",
+              "paid",
+              "void"
+            ]
+          },
           "requestedByYou": {
             "type": "boolean"
           },
@@ -15488,6 +15496,7 @@
           "amount",
           "reason",
           "status",
+          "invoiceStatus",
           "requestedByYou",
           "requestedAt"
         ],

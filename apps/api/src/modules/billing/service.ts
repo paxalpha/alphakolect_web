@@ -116,6 +116,7 @@ type CancellationListRow = Positioned & {
   status: 'requested' | 'confirmed' | 'declined';
   requested_by_you: boolean;
   created_at: Date;
+  invoice_status: 'issued' | 'paid' | 'void';
 };
 
 type SubscriptionListRow = Positioned & {
@@ -639,7 +640,7 @@ export class BillingService {
     const rows = await this.deps.db.transaction((tx) =>
       tx.query<CancellationListRow>(
         `SELECT outcome, id, merchant_id, merchant_name, invoice_id, billing_on::text AS billing_on, amount_minor,
-                reason, status, requested_by_you, created_at, ${POSITION_AT}
+                reason, status, invoice_status, requested_by_you, created_at, ${POSITION_AT}
            FROM billing.platform_list_cancellations($1, $2, $3::timestamptz, $4, $5, $6, $7)`,
         [
           auth.sessionId,
@@ -669,6 +670,7 @@ export class BillingService {
       amount: money(r.amount_minor),
       reason: r.reason,
       status: r.status,
+      invoiceStatus: r.invoice_status,
       requestedByYou: r.requested_by_you,
       requestedAt: r.created_at.toISOString(),
     }));

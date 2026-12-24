@@ -107,7 +107,7 @@ An approved application (built in the first slice) is **only approved**: it post
 
 ## A restricted business [D]
 
-No accountant has confirmed this. A restriction stops what people start: opening a loan's money (disbursement), a repayment recorded by staff, a write-off and every reversal are refused and nothing is written. Loans have no posting the system makes by itself (interest is recognised only as it is repaid), so nothing accrues or waits. What is owed and overdue stays readable, and the daily check still runs.
+No accountant has confirmed this. A restriction stops what people start: disbursement, a repayment recorded by staff, a write-off and every reversal are refused and nothing is written. Loans have no posting the system makes by itself (interest is recognised only as it is repaid), so nothing accrues or waits. What is owed and overdue stays readable, and the daily check still runs.
 
 ## Idempotency of each posting
 

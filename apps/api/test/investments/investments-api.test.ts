@@ -98,7 +98,7 @@ describe('an investment application, end to end', () => {
     );
   });
 
-  it('refuses whoever submitted it, keeps its terms when the product changes, and needs a reason', async () => {
+  it('refuses whoever submitted it, keeps a product’s terms fixed, and needs a reason', async () => {
     const b = await business();
     const p = await product(b);
     const res = await submit(b.owner.token, await customer(b), p.productId, '100000');
@@ -113,7 +113,14 @@ describe('an investment application, end to end', () => {
       400,
       'VALIDATION_ERROR',
     );
-    await call(b.owner.token, 'patch', `/v1/merchant/investment-products/${p.productId}`, { rateBp: 5000 });
+    expectError(
+      await call(b.owner.token, 'patch', `/v1/merchant/investment-products/${p.productId}`, { rateBp: 5000 }),
+      400,
+      'VALIDATION_ERROR',
+    );
+    await call(b.owner.token, 'patch', `/v1/merchant/investment-products/${p.productId}`, {
+      name: 'Renamed',
+    });
     const read = await call(b.owner.token, 'get', `/v1/merchant/investment-applications/${applicationId}`);
     expect(InvestmentApplication.parse(read.body)).toMatchObject({
       rateBp: 1000,

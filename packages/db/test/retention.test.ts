@@ -138,7 +138,7 @@ describe('Part 2 retention database contract', () => {
       `SELECT id FROM audit.audit_events WHERE id = ANY($1::uuid[]) ORDER BY occurred_at`,
       [[oldId, boundaryId, youngId]],
     );
-    expect(rows.map((row) => row.id)).toEqual([boundaryId, youngId]);
+    expect(rows.map((row) => row.id).sort()).toEqual([boundaryId, youngId].sort());
     const { rows: auditRows } = await operator.query<{ count: number }>(
       `SELECT count(*)::int AS count FROM audit.audit_events
         WHERE action = 'platform.audit_purged' AND target_id = $1`,

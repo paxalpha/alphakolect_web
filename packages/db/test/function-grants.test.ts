@@ -74,6 +74,23 @@ const EXPECTED: Record<string, Grantee[]> = {
   'audit.request_purge_report(text)': OWNER_ONLY,
   'audit.reserve_purge_run(timestamp with time zone)': OWNER_ONLY,
   'audit.validate_event()': OWNER_ONLY,
+  // billing (P10): the app calls the commands and reads, each deciding authority inside; the date rule and the agent
+  // count are called by definer functions only, and the invoice trigger by the database
+  'billing.active_agents(uuid, date)': OWNER_ONLY,
+  'billing.lock_subscriptions(uuid[], uuid[])': OWNER_ONLY,
+  'billing.create_price(uuid, integer, integer, bigint, date, text, text, text)': APP,
+  'billing.issue_invoices(uuid, text, text, text)': APP,
+  'billing.merchant_invoices(uuid, integer, timestamp with time zone, uuid)': APP,
+  'billing.merchant_subscription(uuid)': APP,
+  'billing.next_billing_date(date, integer)': OWNER_ONLY,
+  'billing.platform_list_invoices(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
+  'billing.platform_list_plans(uuid)': APP,
+  'billing.platform_list_subscriptions(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
+  'billing.platform_list_unbilled(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
+  'billing.protect_history()': OWNER_ONLY,
+  'billing.protect_invoice()': OWNER_ONLY,
+  'billing.set_custom_price(uuid, uuid, bigint, text, text, text)': APP,
+  'billing.start_subscription(uuid, uuid, text, text, text)': APP,
   // customers (P7): the commands and reads the app calls, each deciding authority inside; the onboarding core, the
   // phone normalisation and P8's current-agent lookup are called only by definer functions
   'customers.accept_app_invitation(text, uuid, text, text, text, text)': APP,
@@ -301,6 +318,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'util.rate_limit_hit(text, integer, integer)': APP,
   'util.uuid_v7()': APP,
   'util.reject_modification()': OWNER_ONLY,
+  'util.wat_date(timestamp with time zone)': OWNER_ONLY,
+  'util.wat_midnight(date)': OWNER_ONLY,
   'util.set_authorization_containment(boolean, boolean, text)': OWNER_ONLY, // P5.5 step 6: operator only (§11.1)
 };
 

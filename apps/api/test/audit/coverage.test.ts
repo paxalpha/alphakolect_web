@@ -14,6 +14,7 @@ import { ledgerBodies, ledgerResources } from '../support/ledger.js';
 import { customerOf, uniquePhone } from '../support/customers.js';
 import { savingsResources } from '../support/savings.js';
 import { paymentResources } from '../support/payments.js';
+import { withIssuing } from '../support/billing.js';
 import { completeSecondStep } from '../support/second-factor.js';
 import { TEST_PASSWORD, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
 
@@ -71,6 +72,10 @@ const sessionsOf = (identityId: string) =>
 const passwordOf = async (identityId: string) =>
   (await one(`SELECT password_hash FROM identity.identities WHERE id = $1`, [identityId])).password_hash as
     string | null;
+
+/** Start a business's subscription, so a case can act on it. */
+const billingSubscription = (token: string, merchantId: string) =>
+  fx.call(token, 'post', '/v1/platform/billing/subscriptions', { merchantId }).expect(201);
 
 /** A person with a password and no membership. */
 async function person(tag: string) {
@@ -1342,6 +1347,136 @@ const CASES: Case[] = [
         changed: async () =>
           (await one(`SELECT status FROM payments.reconciliation_findings WHERE id = $1`, [p.findingId]))
             .status === 'resolved',
+      };
+    },
+  },
+  // ── billing (P10): pattern A, each command's definer function ────────────────────────────────
+  {
+    pair: 'billing.price_set/success',
+    audience: 'platform',
+    status: 201,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      // A date no other case uses: one price for a band and a date.
+      const { d } = await one(`SELECT (util.wat_date() + 40 + floor(random() * 30000)::int)::text AS d`, []);
+      const res = await fx
+        .call(admin.token, 'post', '/v1/platform/billing/plans', {
+          minAgents: 1,
+          maxAgents: 3,
+          priceMinor: '600000',
+          effectiveFrom: d,
+        })
+        .set('X-Request-ID', rid);
+      const planId = (res.body as { planId?: string }).planId;
+      return {
+        res,
+        expected: {
+          merchant_id: null,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'billing_plan',
+          ...(planId ? { target_id: planId } : {}),
+        },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM billing.plans WHERE effective_from = $1`, [d])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'billing.subscription_started/success',
+    audience: 'platform',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const admin = await fx.platformAdmin();
+      const res = await fx
+        .call(admin.token, 'post', '/v1/platform/billing/subscriptions', { merchantId: b.merchantId })
+        .set('X-Request-ID', rid);
+      const subscriptionId = (res.body as { subscriptionId?: string }).subscriptionId;
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'billing_subscription',
+          ...(subscriptionId ? { target_id: subscriptionId } : {}),
+        },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM billing.subscriptions WHERE merchant_id = $1`, [
+            b.merchantId,
+          ])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'billing.custom_price_set/success',
+    audience: 'platform',
+    status: 204,
+    run: async (rid) => {
+      const b = await fx.business();
+      const admin = await fx.platformAdmin();
+      await billingSubscription(admin.token, b.merchantId);
+      const res = await fx
+        .call(admin.token, 'put', `/v1/platform/billing/subscriptions/${b.merchantId}/custom-price`, {
+          priceMinor: '9000000',
+        })
+        .set('X-Request-ID', rid);
+      const { id } = await one(`SELECT id FROM billing.subscriptions WHERE merchant_id = $1`, [b.merchantId]);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'billing_subscription',
+          target_id: id,
+        },
+        changed: async () =>
+          (await count(
+            `SELECT count(*)::int AS n FROM billing.custom_prices WHERE subscription_id = $1 AND price_minor = 9000000`,
+            [id],
+          )) === 1,
+      };
+    },
+  },
+  {
+    pair: 'billing.invoice_issued/success',
+    audience: 'platform',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const admin = await fx.platformAdmin();
+      // Whatever else is due is issued first, so the marked request issues this business's invoice alone.
+      const res = await withIssuing(owner, async () => {
+        await fx.call(admin.token, 'post', '/v1/platform/billing/invoices/issue').expect(200);
+        await billingSubscription(admin.token, b.merchantId);
+        await owner.query(
+          `UPDATE billing.subscriptions SET next_invoice_on = util.wat_date() WHERE merchant_id = $1`,
+          [b.merchantId],
+        );
+        return await fx
+          .call(admin.token, 'post', '/v1/platform/billing/invoices/issue')
+          .set('X-Request-ID', rid);
+      });
+      const invoice = await one(`SELECT id FROM billing.invoices WHERE merchant_id = $1`, [b.merchantId]);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'billing_invoice',
+          ...(invoice ? { target_id: invoice.id } : {}),
+        },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM billing.invoices WHERE merchant_id = $1`, [
+            b.merchantId,
+          ])) === 1,
       };
     },
   },

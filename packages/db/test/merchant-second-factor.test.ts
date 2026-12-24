@@ -254,6 +254,7 @@ const DOES_NOT_FORCE = [
   'merchant.profile.read',
   'merchant.roles.read',
   'merchant.savings.read',
+  'merchant.subscription.read',
   'merchant.wallet.read',
 ];
 

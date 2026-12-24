@@ -52,6 +52,7 @@ const SCHEMAS = [
   'customers',
   'savings',
   'payments',
+  'billing',
   'jobs',
   'notifications',
 ];
@@ -192,6 +193,11 @@ describe('enforcing mode (R34): no finding at all', () => {
       'audit.purge_run_events(run_id, page_no, ordinal)',
       'audit.purge_run_pages(run_id, page_no)',
       'audit.purge_runs(run_id)',
+      // P10: one price for a band and date, one subscription for a business, one invoice for a billing date
+      'billing.invoices(subscription_id, billing_on)',
+      'billing.periods(subscription_id, billing_on)',
+      'billing.plans(min_agents, effective_from)',
+      'billing.subscriptions(merchant_id)',
       // P7: the customers' unique keys — a link, an agent, a sign-in and a phone number per business
       'customers.app_invitations(customer_id) partial',
       'customers.assignments(customer_id) partial',

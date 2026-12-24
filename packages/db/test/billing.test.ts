@@ -1,0 +1,596 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { giveSecondFactor } from './support/second-factor.js';
+
+// Billing by hand (P10 slice 1): prices, a business's subscription and its invoices. Called as the API
+// (alphakolect_app); effects are read as the table owner.
+
+let app: pg.Client;
+let owner: pg.Client;
+beforeAll(async () => {
+  [app, owner] = await Promise.all([connectAs('app'), connectAs('migrator')]);
+});
+afterAll(async () => {
+  await Promise.all([app.end(), owner.end()]);
+});
+
+const hash = () => createHash('sha256').update(randomBytes(32)).digest('hex');
+const ARGON = `$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$x`;
+const email = (tag: string) => `${tag}-${process.pid}-${randomBytes(4).toString('hex')}@example.test`;
+const unique = (tag: string) => `${tag} ${randomBytes(3).toString('hex')}`;
+const one = async (sql: string, params: unknown[] = []) => (await owner.query(sql, params)).rows[0];
+const call = async (sql: string, params: unknown[] = []) => (await app.query(sql, params)).rows[0];
+
+async function session(identityId: string, audience: string, membershipId: string) {
+  if (audience === 'merchant') await giveSecondFactor(identityId);
+  const { rows } = await app.query(
+    `SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, $5, $6, NULL, NULL)`,
+    audience === 'platform'
+      ? [identityId, audience, membershipId, hash(), 3600, 43200]
+      : [identityId, audience, membershipId, hash(), 86400, 1209600],
+  );
+  return rows[0].session_id as string;
+}
+
+/** A business whose owner confirmed their email `daysAgo` days ago. */
+async function business(daysAgo = 0) {
+  const s = await call(`SELECT * FROM identity.signup_merchant_owner($1, $2, $3)`, [
+    email('owner'),
+    ARGON,
+    unique('Billing'),
+  ]);
+  const verification = hash();
+  await app.query(`SELECT identity.issue_one_time_token($1, 'email_verification', $2, 3600, NULL)`, [
+    s.identity_id,
+    verification,
+  ]);
+  await app.query(`SELECT identity.verify_email($1)`, [verification]);
+  await owner.query(
+    `UPDATE tenancy.merchants SET created_at = now() - make_interval(days => $2) WHERE id = $1`,
+    [s.merchant_id, daysAgo],
+  );
+  await owner.query(
+    `UPDATE identity.identities SET email_verified_at = now() - make_interval(days => $2) WHERE id = $1`,
+    [s.identity_id, daysAgo],
+  );
+  const membershipId = (
+    await one(`SELECT id FROM tenancy.merchant_memberships WHERE identity_id = $1`, [s.identity_id])
+  ).id as string;
+  return {
+    merchantId: s.merchant_id as string,
+    session: await session(s.identity_id, 'merchant', membershipId),
+  };
+}
+type Business = Awaited<ReturnType<typeof business>>;
+
+async function member(b: Business, kind: 'staff' | 'agent', permissions: string[] = []) {
+  let roleId: string | null = null;
+  if (kind === 'staff') {
+    roleId = (
+      await one(`INSERT INTO tenancy.roles (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+        b.merchantId,
+        unique('Role'),
+      ])
+    ).id as string;
+    if (permissions.length)
+      await call(`SELECT outcome FROM tenancy.set_role_permissions($1, $2, $3)`, [
+        b.session,
+        roleId,
+        permissions,
+      ]);
+  }
+  const identityId = (
+    await one(
+      `INSERT INTO identity.identities (email, email_verified_at, password_hash) VALUES ($1, now(), $2) RETURNING id`,
+      [email(kind), ARGON],
+    )
+  ).id as string;
+  const membershipId = (
+    await one(
+      `INSERT INTO tenancy.merchant_memberships (merchant_id, identity_id, kind, role_id)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [b.merchantId, identityId, kind, roleId],
+    )
+  ).id as string;
+  return {
+    membershipId,
+    session: await session(identityId, kind === 'agent' ? 'agent' : 'merchant', membershipId),
+  };
+}
+
+/** Agents who signed in `daysAgo` days ago: two, to count at today's billing date. */
+async function activeAgents(b: Business, n: number, daysAgo = 2) {
+  for (let i = 0; i < n; i++) {
+    const a = await member(b, 'agent');
+    await owner.query(
+      `UPDATE identity.sessions SET created_at = now() - make_interval(days => $2) WHERE id = $1`,
+      [a.session, daysAgo],
+    );
+  }
+}
+
+async function platformMember(role: 'super_admin' | 'support', grants: string[] = []) {
+  const identityId = (
+    await one(`INSERT INTO identity.identities (email, email_verified_at) VALUES ($1, now()) RETURNING id`, [
+      email(role),
+    ])
+  ).id as string;
+  const membershipId = (
+    await one(`INSERT INTO identity.platform_memberships (identity_id, role) VALUES ($1, $2) RETURNING id`, [
+      identityId,
+      role,
+    ])
+  ).id as string;
+  await owner.query(
+    `INSERT INTO identity.totp_credentials (identity_id, secret_ciphertext, secret_key_id, confirmed_at)
+     VALUES ($1, '\\x00', 'k1', now())`,
+    [identityId],
+  );
+  for (const g of grants)
+    await owner.query(
+      `INSERT INTO identity.platform_membership_grants (platform_membership_id, permission) VALUES ($1, $2)`,
+      [membershipId, g],
+    );
+  return session(identityId, 'platform', membershipId);
+}
+
+const start = async (s: string, merchantId: string) =>
+  (await call(`SELECT outcome FROM billing.start_subscription($1, $2)`, [s, merchantId])).outcome as string;
+const issue = async (s: string) =>
+  call(`SELECT outcome, issued, unbilled FROM billing.issue_invoices($1)`, [s]);
+const invoicesOf = async (merchantId: string) =>
+  (
+    await owner.query(
+      `SELECT billing_on::text AS billing_on, period_end::text AS period_end, agents_counted,
+              amount_minor::text AS amount, status
+         FROM billing.invoices WHERE merchant_id = $1 ORDER BY billing_on`,
+      [merchantId],
+    )
+  ).rows;
+const subscriptionOf = async (merchantId: string) =>
+  one(
+    `SELECT status, trial_ends_on::text AS trial_ends_on, next_invoice_on::text AS next_invoice_on
+       FROM billing.subscriptions WHERE merchant_id = $1`,
+    [merchantId],
+  );
+const today = async () => (await one(`SELECT util.wat_date()::text AS d`)).d as string;
+const plus = async (days: number) =>
+  (await one(`SELECT (util.wat_date() + $1::int)::text AS d`, [days])).d as string;
+
+describe('the trial (BR-2.5) and the subscription', () => {
+  it('a new business is on trial for 90 days and is not invoiced', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business();
+    expect(await start(admin, b.merchantId)).toBe('ok');
+    expect(await subscriptionOf(b.merchantId)).toEqual({
+      status: 'trial',
+      trial_ends_on: await plus(90),
+      next_invoice_on: await plus(90),
+    });
+    expect((await issue(admin)).outcome).toBe('ok');
+    expect(await invoicesOf(b.merchantId)).toEqual([]);
+  });
+
+  it('one subscription for a business: a repeat answers already_exists and changes nothing', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    expect(await start(admin, b.merchantId)).toBe('ok');
+    const before = await subscriptionOf(b.merchantId);
+    expect(await start(admin, b.merchantId)).toBe('already_exists');
+    expect(await subscriptionOf(b.merchantId)).toEqual(before);
+    // Q12: a trial that ended before enrolment is billed from today, never backwards.
+    expect(before).toMatchObject({ status: 'active', next_invoice_on: await today() });
+  });
+
+  it('refuses an unknown business and a platform member without the grant', async () => {
+    const admin = await platformMember('super_admin');
+    const support = await platformMember('support', ['platform.billing.read']);
+    const b = await business();
+    expect(await start(admin, '01900000-0000-7000-8000-ffffffffffff')).toBe('not_found');
+    expect(await start(support, b.merchantId)).toBe('forbidden');
+    expect(await start(b.session, b.merchantId)).toBe('forbidden');
+    expect(await subscriptionOf(b.merchantId)).toBeUndefined();
+  });
+});
+
+describe('invoices (BR-10, BR-11)', () => {
+  it.each([
+    [0, '500000'],
+    [3, '500000'],
+    [4, '1000000'],
+  ])('%i active agents are billed %s kobo, once', async (agents, amount) => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, agents);
+    expect(await start(admin, b.merchantId)).toBe('ok');
+    expect((await issue(admin)).outcome).toBe('ok');
+    const expected = [
+      expect.objectContaining({
+        billing_on: await today(),
+        agents_counted: agents,
+        amount,
+        status: 'issued',
+      }),
+    ];
+    expect(await invoicesOf(b.merchantId)).toEqual(expected);
+    await issue(admin);
+    expect(await invoicesOf(b.merchantId)).toEqual(expected);
+  });
+
+  it('posts no journal entry', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await start(admin, b.merchantId);
+    const entries = async () =>
+      (
+        await one(`SELECT count(*)::int AS n FROM ledger.journal_entries WHERE merchant_id = $1`, [
+          b.merchantId,
+        ])
+      ).n as number;
+    const before = await entries();
+    await issue(admin);
+    expect(await invoicesOf(b.merchantId)).toHaveLength(1);
+    expect(await entries()).toBe(before);
+  });
+
+  it('an issued invoice neither changes nor is deleted, even by the table owner', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await start(admin, b.merchantId);
+    await issue(admin);
+    await expectSqlState(
+      owner.query(`UPDATE billing.invoices SET amount_minor = 1 WHERE merchant_id = $1`, [b.merchantId]),
+      SQLSTATE.restrictViolation,
+    );
+    await expectSqlState(
+      owner.query(`DELETE FROM billing.invoices WHERE merchant_id = $1`, [b.merchantId]),
+      SQLSTATE.restrictViolation,
+    );
+  });
+
+  it('a business deactivated on the date is not invoiced, and the date moves on (G1)', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await overdue(admin, b.merchantId, 5);
+    await recorded(b.merchantId, true, 7);
+    expect(await issue(admin)).toMatchObject({ outcome: 'ok' });
+    expect(await invoicesOf(b.merchantId)).toEqual([]);
+    expect((await subscriptionOf(b.merchantId)).next_invoice_on > (await today())).toBe(true);
+  });
+
+  it('21 or more agents: an invoice only with a custom price set before the date (F3, Q9)', async () => {
+    const admin = await platformMember('super_admin');
+    const unpriced = await business(100);
+    const priced = await business(100);
+    await activeAgents(unpriced, 21, 7);
+    await activeAgents(priced, 21, 7);
+    await overdue(admin, unpriced.merchantId, 5);
+    await overdue(admin, priced.merchantId, 5);
+    await pricedSince(priced.merchantId, 9000000, 8);
+    await issue(admin);
+    expect(await invoicesOf(unpriced.merchantId)).toEqual([]);
+    expect(await invoicesOf(priced.merchantId)).toEqual([
+      expect.objectContaining({ agents_counted: 21, amount: '9000000' }),
+    ]);
+  });
+});
+
+describe('prices (BR-12.2)', () => {
+  const price = async (s: string, from: string) =>
+    (await call(`SELECT outcome FROM billing.create_price($1, 1, 3, 600000, $2)`, [s, from]))
+      .outcome as string;
+
+  it('a price starts at least 30 days ahead, and one band has one price a date', async () => {
+    const admin = await platformMember('super_admin');
+    expect(await price(admin, await plus(29))).toBe('invalid');
+    // A date far enough ahead that no other test's clock reaches it.
+    const from = await plus(3650);
+    expect(await price(admin, from)).toBe('ok');
+    expect(await price(admin, from)).toBe('already_exists');
+  });
+
+  it('refuses bands that overlap on one start date, even when two people add them at once', async () => {
+    const admin = await platformMember('super_admin');
+    const from = await plus(3700);
+    const band = async (min: number, max: number, on = from) =>
+      (await call(`SELECT outcome FROM billing.create_price($1, $2, $3, 600000, $4)`, [admin, min, max, on]))
+        .outcome as string;
+    expect(await band(1, 5)).toBe('ok');
+    expect(await band(4, 6)).toBe('already_exists');
+    expect(await band(6, 10)).toBe('ok');
+    const later = await plus(3701);
+    const other = await connectAs('app');
+    try {
+      const [mine, theirs] = await Promise.all([
+        band(1, 8, later),
+        other.query(`SELECT outcome FROM billing.create_price($1, 8, 20, 600000, $2)`, [admin, later]),
+      ]);
+      expect([mine, theirs.rows[0].outcome].sort()).toEqual(['already_exists', 'ok']);
+    } finally {
+      await other.end();
+    }
+  });
+
+  it('sets no price when the row price changes queue on is missing', async () => {
+    const admin = await platformMember('super_admin');
+    const from = await plus(3750);
+    // the row is removed inside a transaction that is rolled back
+    await owner.query('BEGIN');
+    try {
+      const gone = await owner.query(
+        `DELETE FROM billing.plans WHERE min_agents = 1 AND effective_from = DATE '2026-01-01'`,
+      );
+      expect(gone.rowCount).toBe(1);
+      await owner.query('SAVEPOINT without_the_row');
+      const err = await expectSqlState(
+        owner.query(`SELECT outcome FROM billing.create_price($1, 1, 3, 600000, $2)`, [admin, from]),
+        '55000',
+      );
+      expect(err.message).toContain('BILLING_PRICE_GATE_MISSING');
+      await owner.query('ROLLBACK TO SAVEPOINT without_the_row');
+      const { n } = await one(`SELECT count(*)::int AS n FROM billing.plans WHERE effective_from = $1`, [
+        from,
+      ]);
+      expect(n).toBe(0);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    // the row is back, and the same change goes through
+    expect(await price(admin, from)).toBe('ok');
+  });
+
+  it('keeps exactly one price in force for every count from 1 to 20, on any date', async () => {
+    const admin = await platformMember('super_admin');
+    await call(`SELECT outcome FROM billing.create_price($1, 2, 12, 700000, $2)`, [admin, await plus(3800)]);
+    for (const on of [await today(), await plus(30), await plus(3800), await plus(9000)]) {
+      const { rows } = await owner.query(
+        `SELECT n FROM generate_series(1, 20) n
+           LEFT JOIN billing.plans p ON n BETWEEN p.min_agents AND p.max_agents
+            AND p.effective_from = (SELECT max(q.effective_from) FROM billing.plans q
+                                     WHERE n BETWEEN q.min_agents AND q.max_agents AND q.effective_from <= $1::date)
+          GROUP BY n HAVING count(p.id) <> 1`,
+        [on],
+      );
+      expect(rows, on).toEqual([]);
+    }
+  });
+
+  it('needs the prices grant', async () => {
+    const reader = await platformMember('support', ['platform.billing.read', 'platform.billing.manage']);
+    expect(await price(reader, await plus(400))).toBe('forbidden');
+  });
+});
+
+describe('who may see what', () => {
+  it('a business sees its own subscription and invoices, never another’s', async () => {
+    const admin = await platformMember('super_admin');
+    const mine = await business(100);
+    const other = await business(100);
+    await start(admin, mine.merchantId);
+    await start(admin, other.merchantId);
+    await issue(admin);
+
+    const { rows } = await app.query(`SELECT * FROM billing.merchant_invoices($1, 50)`, [mine.session]);
+    expect(rows).toHaveLength(1);
+    const ids = await owner.query(`SELECT id FROM billing.invoices WHERE merchant_id = $1`, [
+      mine.merchantId,
+    ]);
+    expect(rows[0].id).toBe(ids.rows[0].id);
+    const sub = await call(`SELECT owed_minor::text AS owed FROM billing.merchant_subscription($1)`, [
+      mine.session,
+    ]);
+    expect(sub.owed).toBe('500000');
+  });
+
+  it('staff need the permission; an agent and a platform member read nothing through the merchant reads', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await start(admin, b.merchantId);
+    await issue(admin);
+    const allowed = await member(b, 'staff', ['merchant.subscription.read']);
+    const denied = await member(b, 'staff');
+    const agent = await member(b, 'agent');
+    const count = async (s: string) =>
+      (await app.query(`SELECT * FROM billing.merchant_invoices($1, 50)`, [s])).rowCount;
+    expect(await count(allowed.session)).toBe(1);
+    expect(await count(denied.session)).toBe(0);
+    expect(await count(agent.session)).toBe(0);
+    expect(await count(admin)).toBe(0);
+  });
+
+  it('the platform lists need the read grant, and every read is recorded', async () => {
+    const reader = await platformMember('support', ['platform.billing.read']);
+    const without = await platformMember('support', ['platform.merchants.read']);
+    for (const fn of ['platform_list_subscriptions', 'platform_list_invoices', 'platform_list_unbilled']) {
+      const { rows } = await app.query(`SELECT outcome FROM billing.${fn}($1, 1)`, [without]);
+      expect(rows.map((r) => r.outcome)).toEqual(['forbidden']);
+      await app.query(`SELECT outcome FROM billing.${fn}($1, 1)`, [reader]);
+    }
+    const { rows } = await owner.query(
+      `SELECT DISTINCT action FROM audit.audit_events WHERE action LIKE 'platform.billing%' ORDER BY action`,
+    );
+    expect(rows.map((r) => r.action)).toEqual([
+      'platform.billing_invoices_read',
+      'platform.billing_subscriptions_read',
+      'platform.billing_unbilled_read',
+    ]);
+  });
+
+  it('the app holds no privilege on the billing tables', async () => {
+    for (const t of ['billing.plans', 'billing.subscriptions', 'billing.invoices'])
+      await expectSqlState(app.query(`SELECT 1 FROM ${t} LIMIT 1`), SQLSTATE.insufficientPrivilege);
+  });
+});
+
+/** A subscription started `daysAgo + 5` days ago whose next billing date is `daysAgo` days old: a late issue. */
+async function overdue(admin: string, merchantId: string, daysAgo: number) {
+  expect(await start(admin, merchantId)).toBe('ok');
+  await owner.query(
+    `UPDATE billing.subscriptions
+        SET next_invoice_on = util.wat_date() - $2::int,
+            anchor_day = extract(day FROM util.wat_date() - $2::int)::int,
+            created_at = now() - make_interval(days => $2::int + 5)
+      WHERE merchant_id = $1`,
+    [merchantId, daysAgo],
+  );
+}
+/** A custom price as it was set `daysAgo` days ago. */
+const pricedSince = (merchantId: string, priceMinor: number, daysAgo: number) =>
+  owner.query(
+    `INSERT INTO billing.custom_prices (merchant_id, subscription_id, price_minor, set_at)
+     SELECT merchant_id, id, $2, now() - make_interval(days => $3::int)
+       FROM billing.subscriptions WHERE merchant_id = $1`,
+    [merchantId, priceMinor, daysAgo],
+  );
+const setPrice = async (admin: string, merchantId: string, priceMinor: number) =>
+  (await call(`SELECT outcome FROM billing.set_custom_price($1, $2, $3)`, [admin, merchantId, priceMinor]))
+    .outcome as string;
+/** A deactivation or reactivation as it was recorded `daysAgo` days ago. */
+const recorded = (merchantId: string, deactivated: boolean, daysAgo: number) =>
+  owner.query(
+    `INSERT INTO billing.lifecycle_history (merchant_id, deactivated, changed_at)
+     VALUES ($1, $2, now() - make_interval(days => $3::int))`,
+    [merchantId, deactivated, daysAgo],
+  );
+const lifecycle = async (admin: string, merchantId: string, action: 'deactivate' | 'reactivate') =>
+  (
+    await call(`SELECT outcome FROM tenancy.set_merchant_status($1, $2, $3, $4)`, [
+      admin,
+      merchantId,
+      action,
+      'billing test',
+    ])
+  ).outcome as string;
+const periodsOf = async (merchantId: string) =>
+  (
+    await owner.query(
+      `SELECT p.billing_on::text AS billing_on, p.outcome, p.reason, i.amount_minor::text AS amount
+         FROM billing.periods p LEFT JOIN billing.invoices i ON i.id = p.invoice_id
+        WHERE p.merchant_id = $1 ORDER BY p.billing_on`,
+      [merchantId],
+    )
+  ).rows;
+
+describe('a date is decided by what was true on it, however late it is issued (F3, G1)', () => {
+  it('lists an unbilled date and its reason for the platform team (Q9)', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, 21);
+    await start(admin, b.merchantId);
+    expect(await issue(admin)).toMatchObject({ outcome: 'ok' });
+    const { rows } = await app.query(
+      `SELECT merchant_id, billing_on::text AS billing_on, reason FROM billing.platform_list_unbilled($1, 100)`,
+      [admin],
+    );
+    expect(rows.filter((r) => r.merchant_id === b.merchantId)).toEqual([
+      { merchant_id: b.merchantId, billing_on: await today(), reason: 'awaiting_price' },
+    ]);
+  });
+
+  it('21 agents with no price on the date stays unbilled, though a price is set before the issue', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, 21, 7);
+    await overdue(admin, b.merchantId, 5);
+    expect(await setPrice(admin, b.merchantId, 9000000)).toBe('ok');
+    await issue(admin);
+    expect(await periodsOf(b.merchantId)).toEqual([
+      { billing_on: await plus(-5), outcome: 'unbilled', reason: 'awaiting_price', amount: null },
+    ]);
+  });
+
+  it('a custom price changed after the date does not reprice it', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, 21, 7);
+    await overdue(admin, b.merchantId, 5);
+    await pricedSince(b.merchantId, 9000000, 8);
+    expect(await setPrice(admin, b.merchantId, 8000000)).toBe('ok');
+    await issue(admin);
+    expect(await periodsOf(b.merchantId)).toEqual([
+      expect.objectContaining({ outcome: 'invoiced', amount: '9000000' }),
+    ]);
+  });
+
+  it('active on the date and deactivated afterwards: still invoiced', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await overdue(admin, b.merchantId, 5);
+    expect(await lifecycle(admin, b.merchantId, 'deactivate')).toBe('ok');
+    await issue(admin);
+    expect(await periodsOf(b.merchantId)).toEqual([expect.objectContaining({ outcome: 'invoiced' })]);
+  });
+
+  it('deactivated on the date and reactivated afterwards: never billed for it', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await overdue(admin, b.merchantId, 5);
+    await recorded(b.merchantId, true, 7);
+    await recorded(b.merchantId, false, 3);
+    await issue(admin);
+    expect(await periodsOf(b.merchantId)).toEqual([
+      { billing_on: await plus(-5), outcome: 'unbilled', reason: 'deactivated', amount: null },
+    ]);
+  });
+
+  it('the lifecycle records each deactivation and reactivation with its time', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business();
+    expect(await lifecycle(admin, b.merchantId, 'deactivate')).toBe('ok');
+    expect(await lifecycle(admin, b.merchantId, 'reactivate')).toBe('ok');
+    const { rows } = await owner.query(
+      `SELECT deactivated FROM billing.lifecycle_history WHERE merchant_id = $1 ORDER BY changed_at`,
+      [b.merchantId],
+    );
+    expect(rows).toEqual([{ deactivated: true }, { deactivated: false }]);
+  });
+
+  it('a first date on the day the subscription starts is decided at the start: a later price is too late', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, 21);
+    expect(await start(admin, b.merchantId)).toBe('ok');
+    expect(await setPrice(admin, b.merchantId, 9000000)).toBe('ok');
+    await issue(admin);
+    expect(await periodsOf(b.merchantId)).toEqual([
+      expect.objectContaining({ outcome: 'unbilled', reason: 'awaiting_price' }),
+    ]);
+  });
+});
+
+describe('late and concurrent issuing', () => {
+  it('decides every overdue date at once, each by its own day', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await overdue(admin, b.merchantId, 75);
+    // Deactivated over the first overdue date alone.
+    await recorded(b.merchantId, true, 80);
+    await recorded(b.merchantId, false, 60);
+    await issue(admin);
+    const rows = await periodsOf(b.merchantId);
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    expect(rows.map((r) => r.outcome)).toEqual(['unbilled', ...rows.slice(1).map(() => 'invoiced')]);
+    expect(new Set(rows.map((r) => r.billing_on)).size).toBe(rows.length);
+    expect((await subscriptionOf(b.merchantId)).next_invoice_on > (await today())).toBe(true);
+  });
+
+  it('two people pressing the button at once give one row and one invoice for a date', async () => {
+    const [first, second] = [await platformMember('super_admin'), await platformMember('super_admin')];
+    const b = await business(100);
+    await overdue(first, b.merchantId, 5);
+    const other = await connectAs('app');
+    try {
+      const results = await Promise.all([
+        issue(first),
+        other.query(`SELECT outcome FROM billing.issue_invoices($1)`, [second]),
+      ]);
+      expect(results[0].outcome).toBe('ok');
+    } finally {
+      await other.end();
+    }
+    expect(await periodsOf(b.merchantId)).toHaveLength(1);
+    expect(await invoicesOf(b.merchantId)).toHaveLength(1);
+  });
+});

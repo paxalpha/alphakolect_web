@@ -1,0 +1,83 @@
+import type {
+  CreatePriceRequest,
+  CustomPriceRequest,
+  PageQuery,
+  StartSubscriptionRequest,
+} from '@alphakolect/contracts';
+import type { Request, RequestHandler } from 'express';
+import type { RequestContext } from '../../platform/request-context.js';
+import { tenantContextOf } from '../../platform/tenant.js';
+import type { BillingService } from './service.js';
+
+// /v1/merchant/subscription… and /v1/platform/billing… (contracts: packages/contracts/src/endpoints/billing.ts). A session
+// is already authenticated and its permission checked by the policy middleware; bodies and queries are already validated.
+// The database decides again (B1).
+
+const contextOf = (req: Request): RequestContext => ({
+  ip: req.ip ?? 'unknown',
+  userAgent: req.get('user-agent') ?? null,
+  requestId: String(req.id),
+});
+
+export function billingHandlers({ billing: service }: { billing: BillingService }) {
+  const tenant = (req: Request) => tenantContextOf(req.auth);
+  const page = (req: Request) => req.query as unknown as PageQuery;
+
+  const getMerchantSubscription: RequestHandler = async (req, res) => {
+    res.json(await service.subscription(tenant(req)));
+  };
+
+  const listMerchantInvoices: RequestHandler = async (req, res) => {
+    res.json(await service.invoices(tenant(req), page(req)));
+  };
+
+  const listBillingPlans: RequestHandler = async (req, res) => {
+    res.json(await service.plans(req.auth!));
+  };
+
+  const createBillingPrice: RequestHandler = async (req, res) => {
+    res
+      .status(201)
+      .json(await service.createPrice(req.auth!, req.body as CreatePriceRequest, contextOf(req)));
+  };
+
+  const startBillingSubscription: RequestHandler = async (req, res) => {
+    const { merchantId } = req.body as StartSubscriptionRequest;
+    res.status(201).json(await service.startSubscription(req.auth!, merchantId, contextOf(req)));
+  };
+
+  const setBillingCustomPrice: RequestHandler = async (req, res) => {
+    const { priceMinor } = req.body as CustomPriceRequest;
+    await service.setCustomPrice(req.auth!, String(req.params.merchantId), priceMinor, contextOf(req));
+    res.status(204).end();
+  };
+
+  const issueBillingInvoices: RequestHandler = async (req, res) => {
+    res.json(await service.issueInvoices(req.auth!, contextOf(req)));
+  };
+
+  const listBillingSubscriptions: RequestHandler = async (req, res) => {
+    res.json(await service.platformSubscriptions(req.auth!, page(req), contextOf(req)));
+  };
+
+  const listBillingInvoices: RequestHandler = async (req, res) => {
+    res.json(await service.platformInvoices(req.auth!, page(req), contextOf(req)));
+  };
+
+  const listUnbilledDates: RequestHandler = async (req, res) => {
+    res.json(await service.platformUnbilled(req.auth!, page(req), contextOf(req)));
+  };
+
+  return {
+    getMerchantSubscription,
+    listMerchantInvoices,
+    listBillingPlans,
+    createBillingPrice,
+    startBillingSubscription,
+    setBillingCustomPrice,
+    issueBillingInvoices,
+    listBillingSubscriptions,
+    listBillingInvoices,
+    listUnbilledDates,
+  };
+}

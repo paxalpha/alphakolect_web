@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { call, section, setUpFactor, signIn } from './support/browser';
+import { call, section, setUpFactor, signIn, type Factor } from './support/browser';
+import { endTrial } from './support/clock';
 import { API, mailedToken, newBusiness, person } from './support/synthetic';
 
 async function setPassword(request: APIRequestContext, identity: { email: string; password: string }) {
@@ -26,6 +27,10 @@ async function signInToPlatform(page: Page, identity: { email: string; password:
   return factor;
 }
 
+const admin = { ...person('platform-admin'), email: 'platform-e2e@example.test' };
+// The one bootstrapped administrator's second factor, set up by the first journey and used again by the billing one.
+let adminFactor: Factor;
+
 test('platform admins manage businesses and audit history while read grants and merchant sessions stay isolated', async ({
   page,
   request,
@@ -34,7 +39,6 @@ test('platform admins manage businesses and audit history while read grants and 
   test.setTimeout(120_000);
   const tenant = await newBusiness(request, 'platform-tenant');
   const other = await newBusiness(request, 'platform-other');
-  const admin = { ...person('platform-admin'), email: 'platform-e2e@example.test' };
   await setPassword(request, admin);
 
   const tenantContext = await browser.newContext();
@@ -54,6 +58,7 @@ test('platform admins manage businesses and audit history while read grants and 
 
   await page.setViewportSize({ width: 390, height: 844 });
   const factor = await signInToPlatform(page, admin);
+  adminFactor = factor;
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/platform\/login$/);
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -238,5 +243,89 @@ test('platform admins manage businesses and audit history while read grants and 
     await expect(eventRow).toContainText(id);
   }
   await staffContext.close();
+  await tenantContext.close();
+});
+
+test('billing: a subscription is started and invoiced, and only its business and the billing team see it', async ({
+  page,
+  request,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const tenant = await newBusiness(request, 'billing-tenant');
+  const other = await newBusiness(request, 'billing-other');
+  // Its free 90 days are over (the only way a browser test can reach a billing date).
+  endTrial(tenant.email);
+
+  const tenantContext = await browser.newContext();
+  const tenantPage = await tenantContext.newPage();
+  await signIn(tenantPage, tenant, tenant.business);
+  await tenantPage.getByRole('link', { name: 'Subscription' }).click();
+  await expect(tenantPage.getByText('Your subscription has not been started yet.')).toBeVisible();
+
+  await page.goto('/platform/login');
+  await page.getByLabel('Email').fill(admin.email);
+  await page.getByLabel('Password').fill(admin.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/\/platform\/login\/code$/);
+  await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
+  await page.getByLabel('Recovery code', { exact: true }).fill(adminFactor.recoveryCodes[1]!);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(/\/platform$/);
+  await page.getByRole('link', { name: 'Businesses' }).click();
+  await page.getByRole('button', { name: `View ${tenant.business}` }).click();
+  const billing = section(page, 'Business billing');
+  await billing.getByRole('button', { name: 'Start subscription' }).click();
+  await expect(billing.getByRole('status')).toHaveText('The subscription was started.');
+  await billing.getByRole('button', { name: 'Start subscription' }).click();
+  await expect(billing.getByRole('alert')).toContainText('This already exists.');
+
+  await page.getByRole('link', { name: 'Billing' }).click();
+  await section(page, 'Issue invoices').getByRole('button', { name: 'Issue invoices due' }).click();
+  await expect(section(page, 'Issue invoices').getByRole('status')).toContainText('Invoices issued:');
+  const invoiceRow = page
+    .getByRole('table', { name: 'Platform invoices' })
+    .getByRole('row')
+    .filter({ hasText: tenant.business });
+  await expect(invoiceRow).toContainText('NGN 5,000.00');
+  await expect(invoiceRow).toContainText('To be paid');
+
+  await tenantPage.reload();
+  const summary = section(tenantPage, 'Subscription summary');
+  await expect(summary).toContainText('Active');
+  await expect(summary).toContainText('NGN 5,000.00');
+  const mine = tenantPage.getByRole('table', { name: 'Your invoices' });
+  await expect(mine.getByRole('row')).toHaveCount(2);
+  await expect(mine).toContainText('To be paid');
+  // The business cannot reach the team's billing.
+  expect((await call(tenantPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
+  expect((await call(tenantPage, 'POST', '/v1/platform/billing/invoices/issue')).status).toBe(403);
+
+  // Another business sees only its own, which is nothing.
+  const otherContext = await browser.newContext();
+  const otherPage = await otherContext.newPage();
+  await signIn(otherPage, other, other.business);
+  await otherPage.getByRole('link', { name: 'Subscription' }).click();
+  await expect(otherPage.getByText('Your subscription has not been started yet.')).toBeVisible();
+  await expect(otherPage.getByText('No invoices yet.')).toBeVisible();
+  expect((await call(otherPage, 'GET', '/v1/merchant/subscription/invoices')).body.items).toEqual([]);
+
+  // A platform member without the billing grant sees none of it.
+  const clerk = person('billing-clerk');
+  expect(
+    (await call(page, 'POST', '/v1/platform/staff', { email: clerk.email, role: 'support' })).status,
+  ).toBe(201);
+  await setPassword(request, clerk);
+  const clerkContext = await browser.newContext();
+  const clerkPage = await clerkContext.newPage();
+  await signInToPlatform(clerkPage, clerk);
+  await expect(clerkPage.getByRole('link', { name: 'Billing' })).toHaveCount(0);
+  await clerkPage.goto('/platform/billing');
+  await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot view billing');
+  expect((await call(clerkPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
+  expect((await call(clerkPage, 'GET', '/v1/platform/billing/subscriptions')).status).toBe(403);
+
+  await clerkContext.close();
+  await otherContext.close();
   await tenantContext.close();
 });

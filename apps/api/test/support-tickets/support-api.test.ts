@@ -75,9 +75,24 @@ describe('a ticket', () => {
     const path = '/v1/platform/support/retention';
     const seen = await call(admin.token, 'get', path);
     expect(seen.status, JSON.stringify(seen.body)).toBe(200);
-    expect(seen.body).toEqual({ tickets: 0, messages: 0 });
+    expect(seen.body).toEqual({ tickets: 0, messages: 0, held: 0, awaitingDelivery: 0 });
     expectError(await call(a.owner.token, 'get', path), 403, 'WRONG_AUDIENCE');
     expectError(await call((await platformAdmin('support')).token, 'get', path), 403, 'FORBIDDEN');
+  });
+
+  it('is held and released by the platform team with a reason, and by nobody else', async () => {
+    const a = await business('Support A');
+    const admin = await platformAdmin();
+    const id = (await call(a.owner.token, 'post', MERCHANT, question)).body.id as string;
+    const hold = (token: string, body: object) => call(token, 'post', `${PLATFORM}/${id}/hold`, body);
+    const reason = 'A dispute';
+
+    expectError(await hold(a.owner.token, { held: true, reason }), 403, 'WRONG_AUDIENCE');
+    expectError(await hold((await platformAdmin('support')).token, { held: true, reason }), 403, 'FORBIDDEN');
+    expectError(await hold(admin.token, { held: true, reason: '  ' }), 400, 'VALIDATION_ERROR');
+    expect((await hold(admin.token, { held: true, reason })).status).toBe(204);
+    expectError(await hold(admin.token, { held: true, reason }), 409, 'SUPPORT_STATE_NOT_ALLOWED');
+    expect((await hold(admin.token, { held: false, reason: 'Settled' })).status).toBe(204);
   });
 
   it('refuses text that is not plain, and a move that is not allowed', async () => {

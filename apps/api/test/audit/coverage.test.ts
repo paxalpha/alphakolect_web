@@ -806,6 +806,36 @@ const CASES: Case[] = [
       };
     },
   })),
+  ...(['held', 'released'] as const).map((what): Case => ({
+    pair: `platform.support_ticket_${what}/success`,
+    status: 204,
+    run: async (rid) => {
+      const { id } = await supportTicket();
+      const admin = await fx.platformAdmin();
+      const hold = (held: boolean) =>
+        fx.call(admin.token, 'post', `/v1/platform/support/tickets/${id}/hold`, {
+          held,
+          reason: 'A dispute',
+        });
+      if (what === 'released') expect((await hold(true)).status).toBe(204);
+      const res = await marked(hold(what === 'held'), rid);
+      return {
+        res,
+        expected: {
+          // no business: its own activity record does not show that it is held
+          merchant_id: null,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'support_ticket',
+          target_id: id,
+        },
+        changed: async () =>
+          (await one(`SELECT held_at IS NOT NULL AS held FROM support.tickets WHERE id = $1`, [id])).held ===
+          (what === 'held'),
+      };
+    },
+  })),
   ...(['announcement_published', 'announcement_updated', 'faq_set'] as const).map((what): Case => ({
     pair: `platform.${what}/success`,
     status: what === 'announcement_updated' ? 204 : 201,

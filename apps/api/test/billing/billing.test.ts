@@ -305,6 +305,33 @@ describe('an invoice notice that failed', () => {
   });
 });
 
+describe('a dead invoice notice', () => {
+  it('is not put back from the background work screen, which says where to send it again', async () => {
+    const b = await invoiced('Billing Notice Dead');
+    // as the relay leaves one it gave up on
+    const {
+      rows: [dead],
+    } = await owner.query(
+      `INSERT INTO jobs.outbox_events (event_name, schema_version, merchant_id, subject_ref, sequence, dedupe_key,
+                                       occurred_on, payload, state, attempts, error_code, terminal_at, created_epoch)
+       VALUES ('billing.invoice.issued', 1, $1::uuid, 'billing-dead:' || $1::text, 1, 'billing-dead:' || $1::text,
+               '2026-12-24', '{}', 'dead', 6, 'render_failed', now(), 1)
+       RETURNING id`,
+      [b.merchantId],
+    );
+    try {
+      const res = await fx.call(b.admin.token, 'post', `/v1/platform/jobs/dead-events/${dead.id}/requeue`, {
+        reason: 'The rule is fixed',
+      });
+      expectError(res, 409, 'INVALID_LIFECYCLE_TRANSITION');
+      expect(res.body.error.message).toBe('This is an invoice notice: send it again from the Billing screen');
+    } finally {
+      // the database is shared with other suites: leave no event behind
+      await owner.query(`DELETE FROM jobs.outbox_events WHERE id = $1`, [dead.id]);
+    }
+  });
+});
+
 describe('a business restricted for an overdue invoice (BR-10.4)', () => {
   it('reads and reports a payment, is refused everything else, and is restored by the confirmation', async () => {
     const admin = await fx.platformAdmin();

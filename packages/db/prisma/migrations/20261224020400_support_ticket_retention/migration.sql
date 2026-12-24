@@ -12,6 +12,10 @@
 --   platform's activity record only.
 --
 -- Neither writes a notice, so the relay's hold does not apply. Forward-only; earlier migrations untouched.
+--
+-- The deletion ships switched off in the task catalogue: the scheduler never offers it. Switching it on waits for a
+-- written retention policy, a rehearsed restore of a wrongly deleted ticket, monitoring of what each run deleted and
+-- the index's build time at volume (docs/mvp/OPERATIONS_RUNBOOK.md §8). The close deletes nothing and is on.
 
 -- ── when a ticket was closed ──
 ALTER TABLE support.tickets ADD COLUMN closed_at timestamptz(6);
@@ -257,11 +261,11 @@ $function$;
 REVOKE ALL ON FUNCTION support.count_purgeable(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION support.count_purgeable(uuid) TO alphakolect_app;
 
-INSERT INTO jobs.task_catalog (task, internal_function, kind, max_per_run, gate, owner_module) VALUES
+INSERT INTO jobs.task_catalog (task, internal_function, kind, max_per_run, gate, owner_module, enabled) VALUES
   ('support.close_resolved', 'support.close_resolved(integer)', 'state_change', 1000,
-   'tickets resolved more than 14 days ago', 'support'),
+   'tickets resolved more than 14 days ago', 'support', true),
   ('support.purge_closed', 'support.purge_closed(integer)', 'destructive', 1000,
-   'tickets closed more than 24 months ago, with every event delivered', 'support');
+   'tickets closed more than 24 months ago, with every event delivered', 'support', false);
 INSERT INTO jobs.schedules (task, every_seconds) VALUES
   ('support.close_resolved', 86400), ('support.purge_closed', 86400);
 

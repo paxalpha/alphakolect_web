@@ -1,6 +1,7 @@
 -- The savings a customer already had when the business started using AlphaKolect: recorded by the owner, with a
 -- reason. Dr 3200 Opening balances / Cr the customer's 2100 or 2110: it records what is owed and claims no cash.
 -- One standing opening per customer and wallet; a mistake is reversed, with a reason, and may then be recorded again.
+-- A first opening only on a wallet with no history, so that nothing already entered is counted twice.
 -- Forward-only.
 
 INSERT INTO identity.permission_catalog (identifier, scope, grantable, description) VALUES
@@ -104,7 +105,8 @@ AS $function$
 $function$;
 
 -- Outcomes: 'ok', 'replayed', 'key_reused', 'forbidden', 'not_found', 'invalid', 'invalid_status' (the customer is not
--- active), 'already_recorded' (a standing opening exists for the wallet).
+-- active), 'already_recorded' (a standing opening exists for the wallet), 'wallet_in_use' (the wallet has had an entry
+-- and never an opening).
 CREATE FUNCTION savings.record_opening_balance(p_session_id uuid, p_customer_id uuid, p_wallet text, p_amount_minor bigint, p_reason text, p_idem_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, id uuid, customer_id uuid, wallet text, amount_minor bigint, reason text,
                entry_id uuid, created_at timestamp with time zone, reversed_at timestamp with time zone,
@@ -181,6 +183,14 @@ BEGIN
   IF EXISTS (SELECT 1 FROM savings.opening_balances o
               WHERE o.customer_id = v_customer.id AND o.wallet = p_wallet AND o.reversed_at IS NULL) THEN
     RETURN QUERY SELECT * FROM savings.opening_balance_result('already_recorded', NULL);
+    RETURN;
+  END IF;
+  -- A wallet with history may already hold this money: it waits for a migration procedure of its own. One that was
+  -- opened before was unused then, so it may be opened again after the reversal. The wallet is locked above.
+  IF NOT EXISTS (SELECT 1 FROM savings.opening_balances o
+                  WHERE o.customer_id = v_customer.id AND o.wallet = p_wallet)
+     AND EXISTS (SELECT 1 FROM ledger.journal_lines j WHERE j.account_id = v_savings) THEN
+    RETURN QUERY SELECT * FROM savings.opening_balance_result('wallet_in_use', NULL);
     RETURN;
   END IF;
   v_id := util.uuid_v7();

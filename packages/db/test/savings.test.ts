@@ -1027,6 +1027,60 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
   });
 
+  it('is refused on a wallet an old manual entry already filled, so it is not counted twice', async () => {
+    const { b, c } = await held();
+    const account = async (where: string, params: unknown[]) =>
+      (await one(`SELECT id, ledger_id FROM ledger.accounts WHERE ${where}`, params)) as {
+        id: string;
+        ledger_id: string;
+      };
+    const wallet = await account(`subject_id = $1 AND code = '2100'`, [c]);
+    const cash = await account(`merchant_id = $1 AND code = '1200' AND subject_id IS NULL`, [b.merchantId]);
+    // As a journal entry made before customer savings were closed to hand posting would look.
+    const old = await one(
+      `SELECT outcome FROM ledger.post_entry($1, $2, 'manual', CURRENT_DATE, 'Passbook', NULL, NULL, $3, NULL, NULL)`,
+      [
+        wallet.ledger_id,
+        key(),
+        JSON.stringify([
+          { accountId: cash.id, side: 'debit', amountMinor: '50000' },
+          { accountId: wallet.id, side: 'credit', amountMinor: '50000' },
+        ]),
+      ],
+    );
+    expect(old.outcome).toBe('ok');
+    expect((await open(b.session, c, { amount: 50_000 })).outcome).toBe('wallet_in_use');
+    expect(await balance(c, '2100')).toBe(50_000);
+    expect((await written(b.merchantId)).openings).toBe(0);
+    // The other wallet has no history.
+    expect((await open(b.session, c, { wallet: 'target_savings' })).outcome).toBe('ok');
+  });
+
+  it('is refused once a collection has reached the wallet, even one since withdrawn', async () => {
+    const { b, agent, customerId } = await saver();
+    const recorded = await record(agent.session, customerId, 200_000);
+    expect((await approve(b.session, agent.membershipId, [recorded.id], 200_000)).outcome).toBe('ok');
+    const saved = await balance(customerId, '2100');
+    expect(saved).toBeGreaterThan(0);
+    expect((await open(b.session, customerId)).outcome).toBe('wallet_in_use');
+    expect(await balance(customerId, '2100')).toBe(saved);
+    expect((await move(b.session, customerId, 'savings_withdrawal', saved)).outcome).toBe('ok');
+    expect((await open(b.session, customerId)).outcome).toBe('wallet_in_use');
+    expect((await written(b.merchantId)).openings).toBe(0);
+  });
+
+  it('after a reversal may be recorded again, whatever has happened in the wallet since', async () => {
+    const { b, agent, customerId } = await saver();
+    const first = await open(b.session, customerId);
+    expect(first.outcome).toBe('ok');
+    expect((await reverse(b.session, first.id!)).outcome).toBe('ok');
+    const recorded = await record(agent.session, customerId, 200_000);
+    expect((await approve(b.session, agent.membershipId, [recorded.id], 200_000)).outcome).toBe('ok');
+    const saved = await balance(customerId, '2100');
+    expect((await open(b.session, customerId, { amount: 90_000 })).outcome).toBe('ok');
+    expect(await balance(customerId, '2100')).toBe(saved + 90_000);
+  });
+
   it('the cash and bank held are entered by hand, and what stays in Opening balances is money no longer held', async () => {
     const { b, c } = await held();
     const first = await open(b.session, c);

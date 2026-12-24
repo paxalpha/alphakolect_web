@@ -738,6 +738,21 @@ test('loans and investments are applied for by one person and approved by anothe
   await expect(loan.getByText('Money handed over', { exact: true })).toBeVisible();
   await expect(loan.getByRole('cell', { name: 'NGN 27,500.00' })).toHaveCount(4);
 
+  // A part repayment in cash pays the oldest instalment first; with nobody else to confirm, the owner reverses it.
+  const repayment = section(owner, 'Record a repayment');
+  await repayment.getByLabel('Amount (NGN)').fill('10,000');
+  await repayment.getByRole('button', { name: 'Review repayment' }).click();
+  await repayment.getByRole('button', { name: 'Record the repayment' }).click();
+  await expect(loan.getByText('NGN 100,000.00', { exact: true })).toBeVisible();
+  await expect(loan.getByRole('table', { name: 'Repayments made' })).toContainText('NGN 10,000.00');
+  const undo = section(owner, 'Reverse the newest repayment');
+  await undo.getByLabel('Why it must be reversed').fill('Recorded on the wrong customer');
+  await undo.getByRole('button', { name: 'Review request' }).click();
+  await undo.getByRole('button', { name: 'Ask to reverse' }).click();
+  await undo.getByRole('button', { name: 'Review reversal' }).click();
+  await undo.getByRole('button', { name: 'Confirm reversal' }).click();
+  await expect(loan.getByText('NGN 110,000.00', { exact: true })).toBeVisible();
+
   // It was a mistake. With nobody else who may reverse, the owner confirms alone and is told what is recorded.
   const reversal = section(owner, 'Reverse the disbursement');
   await reversal.getByLabel('Why it must be reversed').fill('The cash was never handed over');

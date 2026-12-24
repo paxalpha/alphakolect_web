@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { call, setUpFactor, signIn } from './support/browser';
-import { identityLike, quote, sql, startScheduler } from './support/database';
+import { identityLike, quote, releaseRelay, sql, startScheduler } from './support/database';
 import { newBusiness, person } from './support/synthetic';
 
 // An announcement and a FAQ from the platform team to one business, on the built web app, API and scheduler process,
@@ -9,6 +9,7 @@ import { newBusiness, person } from './support/synthetic';
 
 let stopScheduler: (() => void) | undefined;
 test.beforeAll(() => {
+  sql(`SELECT jobs.relay_hold('browser test');`);
   stopScheduler = startScheduler();
 });
 test.afterAll(() => stopScheduler?.());
@@ -55,14 +56,28 @@ test('an announcement reaches the business it is for, and only that one', async 
   await team.getByRole('button', { name: 'Add question' }).click();
   await expect(team.getByRole('list', { name: 'Questions' })).toContainText(question);
 
-  // the scheduler's next pass, not its next minute
-  sql(`UPDATE jobs.schedules SET next_run_at = now() WHERE task = 'support.fan_out_announcements';`);
+  // the scheduler's next pass, not its next minute. Held, it says so and tells nobody
+  const due = `UPDATE jobs.schedules SET next_run_at = now(), last_result = NULL
+     WHERE task = 'support.fan_out_announcements';`;
+  sql(due);
+  await expect(async () => {
+    sql(`DO $$ BEGIN
+      IF (SELECT last_result ->> 'outcome' FROM jobs.schedules WHERE task = 'support.fan_out_announcements')
+         IS DISTINCT FROM 'relay_held' THEN RAISE EXCEPTION 'not yet'; END IF;
+    END $$;`);
+  }).toPass({ timeout: 60_000 });
+  await page.goto('/notifications');
+  await expect(page.getByText('No notifications.')).toBeVisible();
+
+  releaseRelay();
+  sql(due);
   await expect(async () => {
     await page.goto('/notifications');
     await expect(page.getByRole('heading', { level: 2, name: 'A new announcement' }).first()).toBeVisible({
       timeout: 2000,
     });
   }).toPass({ timeout: 90_000 });
+  await expect(page.getByRole('heading', { level: 2, name: 'A new announcement' })).toHaveCount(1);
   await page.goto('/support');
   await expect(page.getByRole('heading', { level: 3, name: title })).toBeVisible();
   await expect(page.getByText(question)).toBeVisible();

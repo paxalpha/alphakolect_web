@@ -1015,6 +1015,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.next_billing_date': { class: 'reader' },
   'billing.active_agents': { class: 'reader' },
   'billing.lock_subscriptions': { class: 'helper' },
+  'billing.is_restricted': { class: 'reader' },
 
   // ── trigger functions (L4) ──
   'billing.protect_history': { class: 'trigger' },
@@ -1281,6 +1282,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'a collection command’s answer: the collection the command holds and wrote, returned by that definer command',
   'savings.summary_of':
     'a customer’s savings summary, called by the savings reads once they have resolved the customer from the session',
+  'billing.is_restricted':
+    'whether one business is restricted, asked for the business already resolved from a session',
   'billing.active_agents':
     'the billable agents of one business at a billing date (BR-10.6a), called only by billing.issue_invoices for the business it holds',
   'ledger.assert_entry_balanced':

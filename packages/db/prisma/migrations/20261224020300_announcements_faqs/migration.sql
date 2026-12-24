@@ -79,7 +79,7 @@ REVOKE ALL ON support.announcements, support.announcement_targets, support.faqs 
 
 -- ── S-10: publish ──
 -- p_merchant_ids NULL: every business; otherwise 1 to 100 of them. The same request with its key again answers with the
--- first announcement. Outcomes: 'ok', 'forbidden', 'invalid_targets', 'key_reused'.
+-- first announcement, however late. Outcomes: 'ok', 'forbidden', 'invalid_targets', 'key_reused', 'invalid_window'.
 CREATE FUNCTION support.publish_announcement(p_session_id uuid, p_title text, p_body text, p_merchant_ids uuid[], p_publish_at timestamptz, p_expires_at timestamptz, p_idempotency_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, announcement_id uuid)
  LANGUAGE plpgsql
@@ -119,6 +119,18 @@ BEGIN
   v_digest := encode(sha256(convert_to(jsonb_build_array(btrim(p_title), p_body, to_jsonb(v_targets),
     extract(epoch FROM p_publish_at), extract(epoch FROM p_expires_at))::text, 'UTF8')), 'hex');
 
+  -- a repeat is answered before the window is judged: its end may have passed since it was first accepted
+  SELECT a.id, a.request_digest = v_digest INTO v_id, v_same
+    FROM support.announcements a WHERE a.created_by = v_actor_identity AND a.idem_key = p_idempotency_key;
+  IF FOUND THEN
+    RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_id END;
+    RETURN;
+  END IF;
+  IF p_expires_at <= coalesce(p_publish_at, now()) THEN
+    RETURN QUERY SELECT 'invalid_window', NULL::uuid;
+    RETURN;
+  END IF;
+
   INSERT INTO support.announcements
     (title, body, all_businesses, publish_at, expires_at, created_by, idem_key, request_digest)
   VALUES (btrim(p_title), p_body, p_merchant_ids IS NULL, coalesce(p_publish_at, now()), p_expires_at,
@@ -154,6 +166,7 @@ AS $function$
 DECLARE
   v_actor uuid;
   v_actor_identity uuid;
+  v_from timestamptz;
 BEGIN
   SELECT v.identity_id, v.membership_id INTO v_actor_identity, v_actor
     FROM identity.validate_session(p_session_id) v WHERE v.audience = 'platform';
@@ -164,9 +177,12 @@ BEGIN
   IF tenancy.assert_authority(p_session_id, 'platform.support.manage') <> 'ok' THEN
     RETURN 'forbidden';
   END IF;
-  PERFORM 1 FROM support.announcements a WHERE a.id = p_announcement_id FOR NO KEY UPDATE;
+  SELECT a.publish_at INTO v_from FROM support.announcements a WHERE a.id = p_announcement_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RETURN 'not_found';
+  END IF;
+  IF p_expires_at <= v_from THEN
+    RETURN 'invalid_window';
   END IF;
   UPDATE support.announcements SET title = btrim(p_title), body = p_body, expires_at = p_expires_at
    WHERE id = p_announcement_id;

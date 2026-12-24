@@ -35,6 +35,8 @@ const refused = (outcome: string) => {
   if (outcome === 'ok') return;
   if (outcome === 'forbidden') throw new AppError(403, 'FORBIDDEN', "You don't have permission to do this.");
   if (outcome === 'not_found') throw notFound('Not found');
+  if (outcome === 'invalid_window')
+    throw new AppError(400, 'VALIDATION_ERROR', 'The end must be after the start.');
   if (outcome === 'invalid_targets')
     throw new AppError(400, 'VALIDATION_ERROR', 'One of those businesses does not exist.');
   if (outcome === 'key_reused')
@@ -74,13 +76,6 @@ export function supportContentHandlers({ db }: { db: Db }) {
 
   const publishAnnouncement: RequestHandler = async (req, res) => {
     const input = req.body as PublishAnnouncementRequest;
-    // an end that is not after the start is the database's check; answer it as a validation error
-    if (
-      input.expiresAt &&
-      Date.parse(input.expiresAt) <= Date.parse(input.publishAt ?? new Date().toISOString())
-    ) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'The end must be after the start.');
-    }
     const [row] = await db.query<{ outcome: string; announcement_id: string }>(
       `SELECT outcome, announcement_id FROM support.publish_announcement($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [

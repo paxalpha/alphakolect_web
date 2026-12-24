@@ -1,4 +1,5 @@
 import { scopeOf, type TenantTx } from '../../platform/tenant.js';
+import type { ConfirmationResult } from '../confirmations/index.js';
 import type { RequestContext } from '../../platform/request-context.js';
 
 // The ledger module's scoped repository (P6; ADR-15 T13–T15, B1). The app holds no privilege on the ledger's tables
@@ -94,6 +95,18 @@ export type PostingOutcome =
 export type Periods = { closed_through: string | null; next_month: string; next_has_ended: boolean };
 export type ClosedPeriod = {
   outcome: 'ok' | 'replayed' | 'forbidden' | 'invalid' | 'not_ended' | 'out_of_order';
+};
+
+export type WaitingConfirmation = {
+  id: string;
+  subject_id: string;
+  reason: string;
+  requested_by_membership_id: string;
+  requested_at: Date;
+  expires_at: Date;
+  mine: boolean;
+  may_confirm: boolean;
+  would_be_alone: boolean;
 };
 
 export type Posting = {
@@ -237,6 +250,69 @@ export const ledgerRepository = {
       [sessionId, `${month}-01`, ctx.ip, ctx.userAgent, ctx.requestId],
     );
     return row!;
+  },
+
+  /** tenancy.list_confirmations, of the one kind the ledger has. */
+  async reopenRequests(tx: TenantTx): Promise<WaitingConfirmation[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<WaitingConfirmation>(
+      `SELECT id, subject_id, reason, requested_by_membership_id, requested_at, expires_at, mine, may_confirm,
+              would_be_alone
+         FROM tenancy.list_confirmations($1) WHERE kind = 'ledger.period_reopen'`,
+      [sessionId],
+    );
+  },
+
+  /** ledger.request_period_reopen: the request recorded under its claim, or refused. */
+  async requestReopen(
+    tx: TenantTx,
+    claim: { key: string; fingerprint: string },
+    body: { month: string; reason: string },
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<ConfirmationResult>(
+      `SELECT outcome, confirmation_id FROM ledger.request_period_reopen($1, $2, $3, $4::date, $5, $6, $7, $8)`,
+      [
+        sessionId,
+        claim.key,
+        claim.fingerprint,
+        `${body.month}-01`,
+        body.reason,
+        ctx.ip,
+        ctx.userAgent,
+        ctx.requestId,
+      ],
+    );
+    return row!;
+  },
+
+  /** ledger.confirm_period_reopen: the month reopened by the member confirming, or refused. */
+  async confirmReopen(
+    tx: TenantTx,
+    claim: { key: string; fingerprint: string },
+    confirmationId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
+      `SELECT outcome FROM ledger.confirm_period_reopen($1, $2, $3, $4, $5, $6, $7)`,
+      [sessionId, confirmationId, claim.key, claim.fingerprint, ctx.ip, ctx.userAgent, ctx.requestId],
+    );
+    return { outcome: row!.outcome, confirmation_id: confirmationId };
+  },
+
+  async withdrawConfirmation(
+    tx: TenantTx,
+    confirmationId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
+      `SELECT outcome FROM tenancy.withdraw_confirmation($1, $2, $3, $4, $5)`,
+      [sessionId, confirmationId, ctx.ip, ctx.userAgent, ctx.requestId],
+    );
+    return { outcome: row!.outcome, confirmation_id: confirmationId };
   },
 
   /** ledger.post_manual_entry: the claim locked, the entry posted and recorded, the claim completed — or refused. */

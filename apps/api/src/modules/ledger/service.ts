@@ -1,11 +1,14 @@
 import type {
   AccountStatement,
   BalanceSheet,
+  ConfirmationAccepted,
   CreateLedgerAccountRequest,
   JournalEntry,
   JournalEntryPosted,
   LedgerAccount,
   LedgerPeriods,
+  PeriodReopenRequest,
+  PeriodReopenRequestList,
   PostJournalEntryRequest,
   ProfitAndLoss,
   TrialBalance,
@@ -19,6 +22,7 @@ import { decodeCursor, encodeCursor } from '../../platform/pagination.js';
 import type { RequestContext } from '../../platform/request-context.js';
 import { withTenant, type TenantContext } from '../../platform/tenant.js';
 import type { AuditLog } from '../audit/index.js';
+import { confirmationRefusal, keyedConfirmation } from '../confirmations/index.js';
 import {
   ledgerRepository as repo,
   type AccountRow,
@@ -293,6 +297,86 @@ export class LedgerService {
     }
   }
 
+  async reopenRequests(tenant: TenantContext): Promise<PeriodReopenRequestList> {
+    const rows = await withTenant(this.deps.db, tenant, (tx) => repo.reopenRequests(tx));
+    return {
+      items: rows.map((r) => ({
+        confirmationId: r.id,
+        month: r.subject_id,
+        reason: r.reason,
+        requestedByMembershipId: r.requested_by_membership_id,
+        requestedAt: r.requested_at.toISOString(),
+        expiresAt: r.expires_at.toISOString(),
+        mine: r.mine,
+        mayConfirm: r.may_confirm,
+        wouldBeAlone: r.would_be_alone,
+      })),
+    };
+  }
+
+  /** Ask to reopen the latest closed month: nothing changes until it is confirmed. */
+  async requestReopen(
+    tenant: TenantContext,
+    key: string,
+    body: PeriodReopenRequest,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const claim: Claim = {
+      operation: 'ledger.period_reopen_request',
+      key,
+      fingerprint: fingerprintOf('ledger.period_reopen_request', null, body),
+    };
+    return keyedConfirmation(
+      this.deps.idempotency,
+      tenant,
+      claim,
+      () => withTenant(this.deps.db, tenant, (tx) => repo.requestReopen(tx, claim, body, ctx)),
+      async () => {
+        await this.denied(tenant, 'confirmation.requested', 'confirmation_request', null, ctx);
+        return new AppError(403, 'FORBIDDEN', refusalMessage('merchant.periods.close'));
+      },
+    );
+  }
+
+  async confirmReopen(
+    tenant: TenantContext,
+    key: string,
+    confirmationId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const claim: Claim = {
+      operation: 'ledger.period_reopen_confirm',
+      key,
+      fingerprint: fingerprintOf('ledger.period_reopen_confirm', confirmationId, {}),
+    };
+    return keyedConfirmation(
+      this.deps.idempotency,
+      tenant,
+      claim,
+      () => withTenant(this.deps.db, tenant, (tx) => repo.confirmReopen(tx, claim, confirmationId, ctx)),
+      async () => {
+        await this.denied(tenant, 'confirmation.confirmed', 'confirmation_request', confirmationId, ctx);
+        return new AppError(403, 'FORBIDDEN', refusalMessage('merchant.periods.reopen.confirm'));
+      },
+    );
+  }
+
+  async withdrawReopen(
+    tenant: TenantContext,
+    confirmationId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const { outcome } = await withTenant(this.deps.db, tenant, (tx) =>
+      repo.withdrawConfirmation(tx, confirmationId, ctx),
+    );
+    if (outcome === 'ok' || outcome === 'replayed') return { confirmationId };
+    if (outcome === 'forbidden') {
+      await this.denied(tenant, 'confirmation.withdrawn', 'confirmation_request', confirmationId, ctx);
+      throw new AppError(403, 'FORBIDDEN', refusalMessage('merchant.periods.close'));
+    }
+    throw confirmationRefusal(outcome);
+  }
+
   async entry(tenant: TenantContext, entryId: string): Promise<JournalEntry> {
     const { rows, reversed } = await withTenant(this.deps.db, tenant, async (tx) => {
       const rows = await repo.entry(tx, entryId);
@@ -442,7 +526,10 @@ export class LedgerService {
       | 'ledger.account_updated'
       | 'ledger.manual_entry_posted'
       | 'ledger.entry_reversed'
-      | 'ledger.period_closed',
+      | 'ledger.period_closed'
+      | 'confirmation.requested'
+      | 'confirmation.confirmed'
+      | 'confirmation.withdrawn',
     targetType: string,
     targetId: string | null,
     ctx: RequestContext,

@@ -162,6 +162,28 @@ END
 $function$;
 REVOKE ALL ON FUNCTION support.purge_closed(integer) FROM PUBLIC;
 
+-- ── what the next purge would delete ──
+-- For the platform team to look before it runs: two counts, with no business, ticket or word in them, so the look is
+-- not recorded. The conditions are support.purge_closed's. No row unless the caller may read support.
+CREATE FUNCTION support.count_purgeable(p_session_id uuid)
+ RETURNS TABLE(tickets bigint, messages bigint)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT count(DISTINCT t.id), count(g.id)
+    FROM identity.session_authority(p_session_id) s
+    LEFT JOIN support.tickets t
+      ON t.state = 'closed' AND t.closed_at < now() - interval '24 months'
+     AND NOT EXISTS (SELECT 1 FROM jobs.outbox_events e
+                      WHERE e.subject_ref = 'ticket:' || t.id AND e.state <> 'dispatched')
+    LEFT JOIN support.messages g ON g.merchant_id = t.merchant_id AND g.ticket_id = t.id
+   WHERE s.audience = 'platform' AND s.scope = 'full' AND 'platform.support.read' = ANY (s.permissions)
+   GROUP BY s.audience;
+$function$;
+REVOKE ALL ON FUNCTION support.count_purgeable(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION support.count_purgeable(uuid) TO alphakolect_app;
+
 INSERT INTO jobs.task_catalog (task, internal_function, kind, max_per_run, gate, owner_module) VALUES
   ('support.close_resolved', 'support.close_resolved(integer)', 'state_change', 1000,
    'tickets resolved more than 14 days ago', 'support'),

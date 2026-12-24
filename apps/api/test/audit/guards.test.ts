@@ -430,6 +430,8 @@ const INVENTORY: Record<
         'remittance_approved',
         'money_moved',
         'target_goal_set',
+        'opening_balance_recorded',
+        'opening_balance_reversed',
       ].map((i) => `savings.${i}/denied`),
       // P11: a loan command refused by the database
       ...[

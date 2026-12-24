@@ -1171,6 +1171,15 @@ describe('cancelling an invoice issued by mistake takes two people', () => {
     expect(await decideCancel(verifier, id!, 'confirmed')).toBe('ok');
   });
 
+  it('does not hold off the restriction while it waits', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 8);
+    expect((await askToCancel(b.admin, late)).outcome).toBe('ok');
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    expect(await cancellationsOf(late)).toEqual([{ status: 'requested', reason: 'Issued in error' }]);
+  });
+
   it('restores a restricted business in the same step, once nothing else is owed', async () => {
     const b = await invoiced();
     const late = await invoiceFrom(b.merchantId, 8);

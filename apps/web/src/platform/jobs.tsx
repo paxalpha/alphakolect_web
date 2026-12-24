@@ -152,15 +152,23 @@ function DeadEvents() {
                   </td>
                   {mayRequeue ? (
                     <td>
-                      <form aria-label={`Put back event ${event.id}`} onSubmit={(e) => requeue(e, event.id)}>
-                        <label>
-                          Reason
-                          <input name="reason" required maxLength={200} autoComplete="off" />
-                        </label>
-                        <button type="submit" disabled={change.disabled}>
-                          Put back
-                        </button>
-                      </form>
+                      {event.eventName === 'billing.invoice.issued' ? (
+                        // sent again from billing, which keeps each attempt apart; listed there within minutes
+                        <a href="/platform/billing">Send the notice again from Billing</a>
+                      ) : (
+                        <form
+                          aria-label={`Put back event ${event.id}`}
+                          onSubmit={(e) => requeue(e, event.id)}
+                        >
+                          <label>
+                            Reason
+                            <input name="reason" required maxLength={200} autoComplete="off" />
+                          </label>
+                          <button type="submit" disabled={change.disabled}>
+                            Put back
+                          </button>
+                        </form>
+                      )}
                     </td>
                   ) : null}
                 </tr>

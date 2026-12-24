@@ -29,9 +29,13 @@ const SECURED = (Object.entries(endpoints) as Array<[string, EndpointContract]>)
 const NOTHING = '01900000-0000-7000-8000-00000000beef';
 const CSRF = 'csrf-token-for-the-test';
 
+/** A request to the route, with a well-formed id of nothing in each place of its path. */
+function open(e: EndpointContract) {
+  return request(app)[e.method](e.path.replace(/\{[A-Za-z]+\}/g, NOTHING));
+}
+
 function send(e: EndpointContract, token?: string, transport?: Transport) {
-  const path = e.path.replace(/\{[A-Za-z]+\}/g, NOTHING);
-  const req = request(app)[e.method](path);
+  const req = open(e);
   if (token && transport === 'bearer') req.set('Authorization', `Bearer ${token}`);
   if (token && transport === 'cookie') {
     req
@@ -134,8 +138,7 @@ describe('who every secured route turns away', () => {
       expect(changes.length).toBeGreaterThan(0);
       const got: string[] = [];
       for (const [id, e] of changes) {
-        const res = await request(app)
-          [e.method](e.path.replace(/\{[A-Za-z]+\}/g, NOTHING))
+        const res = await open(e)
           .set('Cookie', `${AUTH_COOKIES.access}=${live[audience].token}; ${AUTH_COOKIES.csrf}=${CSRF}`)
           .set('Origin', TEST_WEB_ORIGIN)
           .send({});

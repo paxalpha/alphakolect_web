@@ -191,7 +191,7 @@ async function seed(ledgerId: string, accountId: string, amount: bigint) {
 }
 
 describe('ledgers and the chart (TA-1, owner Q1)', () => {
-  it('every business has one ledger with the 26 system accounts of the chart, each with its projection', async () => {
+  it('every business has one ledger with the 27 system accounts of the chart, each with its projection', async () => {
     const b = await business();
     const { rows } = await owner.query(
       `SELECT a.code, a.name, a.type, a.non_negative, a.is_system, p.balance_minor::text AS balance
@@ -204,7 +204,7 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
         `SELECT code, name, type, non_negative FROM ledger.chart_template WHERE ledger_kind = 'merchant' ORDER BY code`,
       )
     ).rows;
-    expect(rows).toHaveLength(26);
+    expect(rows).toHaveLength(27);
     expect(rows.map(({ code, name, type, non_negative }) => ({ code, name, type, non_negative }))).toEqual(
       chart,
     );
@@ -216,7 +216,10 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
       `SELECT ledger_kind, code FROM ledger.chart_template WHERE domain_posted ORDER BY 1, 2`,
     );
     expect(marked.rows).toEqual(
-      ['1210', '1300', '2120', '2190', '2300', '2310'].map((code) => ({ ledger_kind: 'merchant', code })),
+      ['1210', '1300', '2100', '2110', '2120', '2190', '2300', '2310'].map((code) => ({
+        ledger_kind: 'merchant',
+        code,
+      })),
     );
     const b = await business();
     const added = await owner.query(
@@ -250,7 +253,7 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
           WHERE l.merchant_id = $1`,
         [id],
       );
-      expect(n).toBe(26);
+      expect(n).toBe(27);
     } finally {
       await owner.query('ROLLBACK');
     }
@@ -281,7 +284,7 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
     const { n } = await one(`SELECT count(*)::int AS n FROM ledger.accounts WHERE ledger_id = $1`, [
       b.ledgerId,
     ]);
-    expect(n).toBe(26);
+    expect(n).toBe(27);
   });
 
   it('every template names accounts of its own chart, with the right subject (checked at migration, here again)', async () => {
@@ -1215,10 +1218,12 @@ describe('the session commands (§5; P6-3)', () => {
     const k = key();
     const fp = hash();
     await claim(b.session, 'ledger.manual_entry', k, fp);
-    const savings = (await subaccount(b.ledgerId, '2100', 'customer', await newCustomer(b))).account_id;
+    // Cash that is not there: office cash never goes below zero.
+    const bank = await account(b.ledgerId, '1000');
+    const cash = await account(b.ledgerId, '1200');
     const r = await manual(b.session, k, fp, [
-      { accountId: savings, side: 'debit', amountMinor: '1' },
-      { accountId: await account(b.ledgerId, '1200'), side: 'credit', amountMinor: '1' },
+      { accountId: bank, side: 'debit', amountMinor: '1' },
+      { accountId: cash, side: 'credit', amountMinor: '1' },
     ]);
     expect(r).toEqual({ outcome: 'insufficient_balance', entry_id: null, refused_account: null });
     expect((await one(`SELECT state FROM util.idempotency_records WHERE idem_key = $1`, [k])).state).toBe(
@@ -1231,13 +1236,36 @@ describe('the session commands (§5; P6-3)', () => {
           k,
           fp,
           [
-            { accountId: savings, side: 'debit', amountMinor: '1' },
-            { accountId: savings, side: 'credit', amountMinor: '1' },
+            { accountId: cash, side: 'debit', amountMinor: '1' },
+            { accountId: cash, side: 'credit', amountMinor: '1' },
           ],
           '2999-01-01',
         )
       ).outcome,
     ).toBe('invalid');
+  });
+
+  it('a customer’s savings and target savings are not posted to by hand', async () => {
+    const b = await business();
+    const cash = await account(b.ledgerId, '1200');
+    const customer = await newCustomer(b);
+    for (const code of ['2100', '2110']) {
+      const wallet = (await subaccount(b.ledgerId, code, 'customer', customer)).account_id;
+      const k = key();
+      const fp = hash();
+      await claim(b.session, 'ledger.manual_entry', k, fp);
+      const r = await manual(b.session, k, fp, [
+        { accountId: cash, side: 'debit', amountMinor: '100' },
+        { accountId: wallet, side: 'credit', amountMinor: '100' },
+      ]);
+      expect(r).toEqual({
+        outcome: 'domain_account',
+        entry_id: null,
+        refused_account: expect.stringMatching(new RegExp(`^${code} `)),
+      });
+      expect(await balance(wallet)).toBe(0n);
+    }
+    expect(await balance(cash)).toBe(0n);
   });
 
   it('a reversal of a manual entry; an entry posted by a template is not reversed by hand', async () => {
@@ -1400,11 +1428,11 @@ describe('the reads (§3.5): the business from the session', () => {
 
   it('the chart with balances: a control account includes its sub-accounts; sub-accounts on request', async () => {
     const { rows } = await app.query(`SELECT * FROM ledger.list_accounts($1)`, [b.session]);
-    expect(rows).toHaveLength(26);
+    expect(rows).toHaveLength(27);
     const byCode = Object.fromEntries(rows.map((r) => [r.code, r.balance_minor]));
     expect(byCode).toMatchObject({ '1200': '1750', '2100': '1650', '4400': '100' });
     const all = (await app.query(`SELECT * FROM ledger.list_accounts($1, true)`, [b.session])).rows;
-    expect(all).toHaveLength(28);
+    expect(all).toHaveLength(29);
     expect(all.find((r) => r.id === customerSavings)).toMatchObject({
       subject_type: 'customer',
       balance_minor: '1150',

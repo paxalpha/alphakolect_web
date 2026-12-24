@@ -100,7 +100,19 @@ No accountant has confirmed this. A reversed maturity does **not** return the in
 | C-6 | the same request twice | posts once |
 | C-7 | the funder or the person who matured it reverses the maturity | refused |
 
-**A restricted business.** Maturity is deferred whole while a restriction blocks posting (P11-24). Accrual is deferred with it [D]; the first run after the restriction lifts catches up by the rule above.
+## A restricted business [D]
+
+No accountant has confirmed this. A restriction stops **what people start**. It does not stop **the system recognising what is already owed**.
+
+| While a restriction blocks posting | Result |
+|---|---|
+| Funding, withdrawal, the staff maturity command, mature again, every reversal | refused; nothing is written |
+| The daily accrual | posts, as for any business |
+| Maturity by the scheduled run | posts, as for any business: `2310` moves to `2120`, and the customer cannot withdraw until the restriction is lifted |
+
+So the books of a restricted business show the whole liability on its date, and nothing waits for the restriction to lift. This **replaces P11-24** (maturity deferred whole) and, for investment accrual and maturity, the cross-phase rule that a restricted business's scheduled money movement is deferred: there is no `deferred_restricted` outcome. An investment already in `correction_pending` needs a person's command, so it waits.
+
+A run missed for any other reason (the scheduler was down, a failure) still catches up by the rule above.
 
 **Not offered:** early or part withdrawal, top-up, rollover, periodic payment of interest, penalties.
 
@@ -125,7 +137,7 @@ A read-only daily check records a finding for every difference and changes nothi
 | I-1, per customer | principal of `active` and `correction_pending`, plus principal and interest of `matured` | the customer's `2120` balance |
 | I-2, per business | recognised on `active` and `correction_pending` | the `2310` balance |
 | I-3, per business | recognised on `active`, `correction_pending`, `matured` and `withdrawn` | net of the `5300` entries investments posted |
-| I-4, per investment | recognised is `floor(I × d / n)` for the last day it reached, and that day is yesterday (an older day is a missed run, unless the business is restricted) | the investment's standing accrual entries |
+| I-4, per investment | recognised is `floor(I × d / n)` for the last day it reached, and that day is yesterday or the last day of the term (an older day is a missed run, restricted business or not) | the investment's standing accrual entries |
 | I-5, per entry | every entry investments posted has its investment, and each state has exactly the entries it implies | entries by source and key |
 
 `ledger.verify_projections()` separately checks each balance against its lines. A manual journal entry on `2100`, `2120` or `2310` would break these checks; refusing them is the separate ledger controls change.

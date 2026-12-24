@@ -114,8 +114,9 @@ $function$;
 REVOKE ALL ON FUNCTION support.close_resolved(integer) FROM PUBLIC;
 
 -- ── the retention purge ──
--- Owner-only, as above. The tickets are held first, then their messages; a row someone holds is left for a later run.
--- Nothing else writes a closed ticket or its messages, so the deletes wait for nothing.
+-- Owner-only, as above. The tickets are held first, then their messages. A ticket someone holds is skipped, and so
+-- is one with any message someone holds: it goes whole, in a later run, so no delete waits and none is half done. No
+-- message can join a held ticket, as every writer of one holds its ticket first.
 CREATE FUNCTION support.purge_closed(p_batch integer)
  RETURNS integer
  LANGUAGE plpgsql
@@ -125,6 +126,7 @@ AS $function$
 DECLARE
   v_ids uuid[];
   v_merchants uuid[];
+  v_messages uuid[];
   v_count integer := 0;
 BEGIN
   IF p_batch IS NULL OR p_batch < 1 OR p_batch > 1000 THEN
@@ -141,9 +143,17 @@ BEGIN
   IF v_ids IS NULL THEN
     RETURN 0;
   END IF;
-  PERFORM 1 FROM support.messages g
-   WHERE g.merchant_id = ANY (v_merchants) AND g.ticket_id = ANY (v_ids)
-     FOR NO KEY UPDATE SKIP LOCKED;
+  SELECT array_agg(held.id) INTO v_messages FROM (
+    SELECT g.id FROM support.messages g
+     WHERE g.merchant_id = ANY (v_merchants) AND g.ticket_id = ANY (v_ids)
+       FOR NO KEY UPDATE SKIP LOCKED) held;
+  -- leave out every ticket with a message not obtained
+  v_ids := ARRAY(
+    SELECT unnest(v_ids)
+    EXCEPT
+    SELECT g.ticket_id FROM support.messages g
+      LEFT JOIN unnest(v_messages) AS held ON held = g.id
+     WHERE g.merchant_id = ANY (v_merchants) AND g.ticket_id = ANY (v_ids) AND held IS NULL);
   DELETE FROM support.messages g WHERE g.merchant_id = ANY (v_merchants) AND g.ticket_id = ANY (v_ids);
   DELETE FROM support.tickets t WHERE t.id = ANY (v_ids);
   GET DIAGNOSTICS v_count = ROW_COUNT;

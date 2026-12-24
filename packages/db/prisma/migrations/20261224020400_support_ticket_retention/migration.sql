@@ -111,7 +111,8 @@ $function$;
 REVOKE ALL ON FUNCTION support.close_resolved(integer) FROM PUBLIC;
 
 -- ── the retention purge ──
--- Owner-only, as above. The tickets are locked first, then their messages go, then they do.
+-- Owner-only, as above. The tickets are held first, then their messages; a row someone holds is left for a later run.
+-- Nothing else writes a closed ticket or its messages, so the deletes wait for nothing.
 CREATE FUNCTION support.purge_closed(p_batch integer)
  RETURNS integer
  LANGUAGE plpgsql
@@ -120,24 +121,27 @@ CREATE FUNCTION support.purge_closed(p_batch integer)
 AS $function$
 DECLARE
   v_ids uuid[];
+  v_merchants uuid[];
   v_count integer := 0;
 BEGIN
   IF p_batch IS NULL OR p_batch < 1 OR p_batch > 1000 THEN
     RAISE EXCEPTION 'JOBS_PURGE_REJECTED: the batch is 1 to 1000' USING ERRCODE = 'check_violation';
   END IF;
-  SELECT array_agg(due.id) INTO v_ids FROM (
-    SELECT t.id FROM support.tickets t
+  SELECT array_agg(due.id), array_agg(due.merchant_id) INTO v_ids, v_merchants FROM (
+    SELECT t.id, t.merchant_id FROM support.tickets t
      WHERE t.state = 'closed' AND t.closed_at < now() - interval '24 months'
        AND NOT EXISTS (SELECT 1 FROM jobs.outbox_events e
                         WHERE e.subject_ref = 'ticket:' || t.id AND e.state <> 'dispatched')
      ORDER BY t.closed_at, t.id
      LIMIT p_batch
-       FOR UPDATE SKIP LOCKED) due;
+       FOR NO KEY UPDATE SKIP LOCKED) due;
   IF v_ids IS NULL THEN
     RETURN 0;
   END IF;
-  DELETE FROM support.messages g USING support.tickets t
-   WHERE t.id = ANY (v_ids) AND g.merchant_id = t.merchant_id AND g.ticket_id = t.id;
+  PERFORM 1 FROM support.messages g
+   WHERE g.merchant_id = ANY (v_merchants) AND g.ticket_id = ANY (v_ids)
+     FOR NO KEY UPDATE SKIP LOCKED;
+  DELETE FROM support.messages g WHERE g.merchant_id = ANY (v_merchants) AND g.ticket_id = ANY (v_ids);
   DELETE FROM support.tickets t WHERE t.id = ANY (v_ids);
   GET DIAGNOSTICS v_count = ROW_COUNT;
   RETURN v_count;

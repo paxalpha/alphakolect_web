@@ -517,6 +517,21 @@
             "csrfToken": []
           }
         ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -586,6 +601,16 @@
           },
           "403": {
             "description": "FORBIDDEN — the caller does not hold the permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {

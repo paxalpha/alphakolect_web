@@ -5,6 +5,7 @@ import type {
   PlatformSupportTicketDetail,
   PlatformSupportTicketList,
   SupportMessage,
+  SupportPurgePreview,
   SupportReplyRequest,
   SupportStatusRequest,
   SupportTicket,
@@ -135,6 +136,16 @@ export function supportHandlers({ db }: { db: Db }) {
     res.status(204).end();
   };
 
+  const getSupportPurgePreview: RequestHandler = async (req, res) => {
+    const [row] = await db.query<{ tickets: string; messages: string }>(
+      'SELECT tickets, messages FROM support.count_purgeable($1)',
+      [session(req)],
+    );
+    check(row ? 'ok' : 'forbidden');
+    const body: SupportPurgePreview = { tickets: Number(row!.tickets), messages: Number(row!.messages) };
+    res.json(body);
+  };
+
   const listPlatformSupportTickets: RequestHandler = async (req, res) => {
     const query = req.query as unknown as PlatformSupportQuery;
     const scope = `listPlatformSupportTickets|${query.state ?? ''}`;
@@ -185,6 +196,7 @@ export function supportHandlers({ db }: { db: Db }) {
     openSupportTicket,
     getSupportTicket,
     replySupportTicket,
+    getSupportPurgePreview,
     listPlatformSupportTickets,
     getPlatformSupportTicket,
     replyPlatformSupportTicket,

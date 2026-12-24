@@ -25,7 +25,12 @@ export const TEST_MFA_KEY = { kid: 'test-mfa', key: randomBytes(32) };
 export async function createTestApp({
   serverRequestIds = false,
   ...options
-}: Partial<Pick<AppDeps, 'trustProxy' | 'signupGuard' | 'email' | 'logger' | 'paymentProvider'>> & {
+}: Partial<
+  Pick<
+    AppDeps,
+    'trustProxy' | 'signupGuard' | 'email' | 'logger' | 'paymentProvider' | 'customerApp' | 'auth'
+  >
+> & {
   serverRequestIds?: boolean;
 } = {}) {
   const db = createDb(inject('apiDatabaseUrl'));

@@ -9673,6 +9673,16 @@
               }
             }
           },
+          "503": {
+            "description": "CUSTOMER_APP_UNAVAILABLE — there is no customer app yet, so no link is sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error (standard error envelope)",
             "content": {

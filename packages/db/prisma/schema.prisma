@@ -80,6 +80,8 @@ model Merchant {
   openingBalances        SavingsOpeningBalance[]
   confirmationRequests   ConfirmationRequest[]
   productAccess          ProductAccess[]
+  loans                  Loan[]
+  loanInstallmentRows    LoanInstallment[]
 
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
   @@map("merchants")
@@ -808,6 +810,9 @@ model MerchantMembership {
   openingsReversed                SavingsOpeningBalance[] @relation("OpeningReversedBy")
   confirmationsAsked              ConfirmationRequest[]   @relation("ConfirmationAskedBy")
   confirmationsDecided            ConfirmationRequest[]   @relation("ConfirmationDecidedBy")
+  loansOpened                     Loan[]                  @relation("loanOpenedBy")
+  loansDisbursed                  Loan[]                  @relation("loanDisbursedBy")
+  loansClosed                     Loan[]                  @relation("loanClosedBy")
 
   @@unique([merchantId, id])
   @@unique([merchantId, identityId])
@@ -857,6 +862,7 @@ model Customer {
   loanApplications       LoanApplication[]
   investmentApplications InvestmentApplication[]
   openingBalances        SavingsOpeningBalance[]
+  loans                  Loan[]
 
   @@unique([merchantId, id], map: "customers_merchant_id_id_key")
   @@index([merchantId, branchId, createdAt, id], map: "customers_merchant_branch_idx")
@@ -1873,6 +1879,7 @@ model LoanApplication {
   submittedBy MerchantMembership           @relation("LoanApplicationSubmittedBy", fields: [merchantId, submittedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_submitted_by_fkey")
   decidedBy   MerchantMembership?          @relation("LoanApplicationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_decided_by_fkey")
   schedule    LoanApplicationInstallment[]
+  loans       Loan[]
 
   @@unique([merchantId, id], map: "applications_merchant_id_id_key")
   @@unique([merchantId, submittedByMembershipId, idemKey], map: "applications_actor_key")
@@ -1997,4 +2004,65 @@ model ProductAccess {
   @@unique([merchantId, product], map: "product_access_one_per_product")
   @@map("product_access")
   @@schema("tenancy")
+}
+
+/// A loan opened from an approved application; its money is recorded by the loans commands alone.
+model Loan {
+  id                      String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId              String    @map("merchant_id") @db.Uuid
+  applicationId           String    @map("application_id") @db.Uuid
+  customerId              String    @map("customer_id") @db.Uuid
+  reference               String
+  principalMinor          BigInt    @map("principal_minor")
+  interestMinor           BigInt    @map("interest_minor")
+  totalMinor              BigInt    @map("total_minor")
+  chargeMinor             BigInt    @map("charge_minor")
+  frequency               String
+  installments            Int
+  status                  String    @default("awaiting_disbursement")
+  paidMinor               BigInt    @default(0) @map("paid_minor")
+  interestEarnedMinor     BigInt    @default(0) @map("interest_earned_minor")
+  openedByMembershipId    String    @map("opened_by_membership_id") @db.Uuid
+  openedAt                DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  disbursedByMembershipId String?   @map("disbursed_by_membership_id") @db.Uuid
+  disbursedAt             DateTime? @map("disbursed_at") @db.Timestamptz(6)
+  disbursedOn             DateTime? @map("disbursed_on") @db.Date
+  principalEntryId        String?   @map("principal_entry_id") @db.Uuid
+  interestEntryId         String?   @map("interest_entry_id") @db.Uuid
+  chargeEntryId           String?   @map("charge_entry_id") @db.Uuid
+  closedByMembershipId    String?   @map("closed_by_membership_id") @db.Uuid
+  closedAt                DateTime? @map("closed_at") @db.Timestamptz(6)
+
+  merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "loans_merchant_fkey")
+  application LoanApplication     @relation(fields: [merchantId, applicationId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_application_fkey")
+  customer    Customer            @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_customer_fkey")
+  openedBy    MerchantMembership  @relation("loanOpenedBy", fields: [merchantId, openedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_opened_by_fkey")
+  disbursedBy MerchantMembership? @relation("loanDisbursedBy", fields: [merchantId, disbursedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_disbursed_by_fkey")
+  closedBy    MerchantMembership? @relation("loanClosedBy", fields: [merchantId, closedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_closed_by_fkey")
+  schedule    LoanInstallment[]
+
+  @@unique([merchantId, id], map: "loans_merchant_id_id_key")
+  @@unique([merchantId, reference], map: "loans_reference_key")
+  @@index([merchantId, openedAt, id], map: "loans_merchant_opened_idx")
+  @@index([customerId, openedAt, id], map: "loans_customer_idx")
+  @@map("loans")
+  @@schema("loans")
+}
+
+/// The schedule of a disbursed loan, with its due dates.
+model LoanInstallment {
+  merchantId     String   @map("merchant_id") @db.Uuid
+  loanId         String   @map("loan_id") @db.Uuid
+  number         Int
+  dueOn          DateTime @map("due_on") @db.Date
+  principalMinor BigInt   @map("principal_minor")
+  interestMinor  BigInt   @map("interest_minor")
+  amountMinor    BigInt   @map("amount_minor")
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "installments_merchant_fkey")
+  loan     Loan     @relation(fields: [merchantId, loanId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "installments_loan_fkey")
+
+  @@id([merchantId, loanId, number], map: "installments_pkey")
+  @@map("installments")
+  @@schema("loans")
 }

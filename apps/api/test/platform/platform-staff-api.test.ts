@@ -116,6 +116,7 @@ describe('the platform grant editor', () => {
       'platform.billing.read',
       'platform.billing.record',
       'platform.billing.verify',
+      'platform.jobs.read',
       'platform.merchants.read',
       // the support permissions are offered too: a super admin gives them to staff
       'platform.support.manage',

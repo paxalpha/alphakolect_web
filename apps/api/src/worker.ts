@@ -43,6 +43,13 @@ if (!provider) {
 }
 const db = createDb(config.workerDatabaseUrl);
 
+// Least privilege, checked: another role's connection string is refused, whatever it could do.
+const [who] = await db.query<{ role: string }>('SELECT current_user AS role');
+if (who?.role !== 'alphakolect_worker') {
+  await db.close();
+  process.stderr.write('WORKER_DATABASE_URL must connect as alphakolect_worker.\nRefusing to start.\n');
+  process.exit(78);
+}
 const worker = new PaymentsWorker({ db, provider, logger });
 
 const stopping = new AbortController();

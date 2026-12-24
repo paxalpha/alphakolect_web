@@ -24,21 +24,7 @@ export async function ledgerResources(owner: pg.Client, merchantId: string): Pro
     ).rows[0].id as string;
   const accountId = await account('1000');
   const capitalId = await account('3000');
-  const { rows } = await owner.query(
-    `SELECT p.outcome, p.entry_id
-       FROM ledger.ledgers l,
-            ledger.post_entry(l.id, $2, 'test', CURRENT_DATE, 'Fixture', NULL, NULL, $3::jsonb, NULL, NULL) p
-      WHERE l.merchant_id = $1`,
-    [
-      merchantId,
-      `fixture-${randomBytes(8).toString('hex')}`,
-      JSON.stringify([
-        { accountId, side: 'debit', amountMinor: '100000' },
-        { accountId: capitalId, side: 'credit', amountMinor: '100000' },
-      ]),
-    ],
-  );
-  if (rows[0]?.outcome !== 'ok') throw new Error(`ledger fixture: ${String(rows[0]?.outcome)}`);
+  const entryId = await fixtureEntry(owner, merchantId, { accountId, capitalId });
   // A request to reopen a month, already set aside: confirming or withdrawing it finds it decided, so an allowed
   // caller passes both layers and nothing moves.
   const request = await owner.query(
@@ -51,12 +37,34 @@ export async function ledgerResources(owner: pg.Client, merchantId: string): Pro
      RETURNING id`,
     [merchantId],
   );
-  return {
-    accountId,
-    capitalId,
-    entryId: rows[0].entry_id as string,
-    confirmationId: request.rows[0].id as string,
-  };
+  return { accountId, capitalId, entryId, confirmationId: request.rows[0].id as string };
+}
+
+/** One entry of N1,000 cash put in, dated `date` (today, unless given). */
+export async function fixtureEntry(
+  owner: pg.Client,
+  merchantId: string,
+  { accountId, capitalId }: Pick<LedgerResources, 'accountId' | 'capitalId'>,
+  date: string | null = null,
+): Promise<string> {
+  const { rows } = await owner.query(
+    `SELECT p.outcome, p.entry_id
+       FROM ledger.ledgers l,
+            ledger.post_entry(l.id, $2, 'test', coalesce($4::date, CURRENT_DATE), 'Fixture', NULL, NULL, $3::jsonb,
+                              NULL, NULL) p
+      WHERE l.merchant_id = $1`,
+    [
+      merchantId,
+      `fixture-${randomBytes(8).toString('hex')}`,
+      JSON.stringify([
+        { accountId, side: 'debit', amountMinor: '100000' },
+        { accountId: capitalId, side: 'credit', amountMinor: '100000' },
+      ]),
+      date,
+    ],
+  );
+  if (rows[0]?.outcome !== 'ok') throw new Error(`ledger fixture: ${String(rows[0]?.outcome)}`);
+  return rows[0].entry_id as string;
 }
 
 /** Valid request bodies of the ledger's commands, addressed to the caller's own accounts. */
@@ -75,7 +83,8 @@ export const ledgerBodies = {
     ],
   }),
   reverseJournalEntry: () => ({}),
-  // A month long before any fixture's books: refused as out of order once both layers have let the caller through.
+  // A month long before the fixtures' books: refused as out of order once both layers have let the caller through.
+  // The isolation test gives its businesses an entry in it, so that its owner closes it.
   closeLedgerPeriod: () => ({ month: '2020-01' }),
   requestPeriodReopen: () => ({ month: '2020-01', reason: 'Matrix' }),
   updateLedgerAccount: () => ({ name: `Account ${randomBytes(3).toString('hex')}` }),

@@ -120,6 +120,50 @@ describe('who reads an announcement', () => {
   });
 });
 
+describe('a reused request key', () => {
+  const send = async (over: Record<string, unknown>) => {
+    const r = { title: 'Same', body: 'The words', targets: [a.merchantId], at: null, until: null, ...over };
+    return (
+      await app.query(`SELECT * FROM support.publish_announcement($1, $2, $3, $4, $5, $6, 'same-key')`, [
+        team,
+        r.title,
+        r.body,
+        r.targets,
+        r.at,
+        r.until,
+      ])
+    ).rows[0] as { outcome: string; announcement_id: string | null };
+  };
+  const later = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+  it('answers key_reused when any part of the request differs', async () => {
+    expect((await send({})).outcome).toBe('ok');
+    const different = [
+      { title: 'Other' },
+      { body: 'Other words' },
+      { targets: [b.merchantId] },
+      { targets: [a.merchantId, b.merchantId] },
+      { targets: null },
+      { at: later(1) },
+      { until: later(2) },
+    ];
+    for (const over of different) {
+      expect((await send(over)).outcome, JSON.stringify(over)).toBe('key_reused');
+    }
+  });
+
+  it('answers a retry with the first announcement, also after its words were edited', async () => {
+    const until = later(2);
+    const first = await send({ targets: [a.merchantId, b.merchantId], until });
+    await app.query(`SELECT support.update_announcement($1, $2, 'Edited', 'Edited words', NULL)`, [
+      team,
+      first.announcement_id,
+    ]);
+    // the same businesses named in another order are the same request
+    expect(await send({ targets: [b.merchantId, a.merchantId], until })).toEqual(first);
+  });
+});
+
 describe('telling the owners, a batch at a time', () => {
   it('tells each targeted owner once, over as many runs as it takes', async () => {
     await publish({ targets: [a.merchantId, b.merchantId] });

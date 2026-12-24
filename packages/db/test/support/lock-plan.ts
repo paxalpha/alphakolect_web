@@ -1035,7 +1035,13 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.queue_next_notice': {
     class: 'operation',
     planned: ['27:NKU', '+27', '+19'],
-    writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events', 'billing.queued_notices'],
+    writes: [
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'billing.queued_notices',
+      'billing.notice_deliveries',
+    ],
   },
   'billing.record_notice_shown_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
   'billing.record_failure_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },

@@ -58,6 +58,12 @@ const REFUSALS: Record<string, () => AppError> = {
   forbidden: () => new AppError(403, 'FORBIDDEN', "You don't have permission to do this."),
   not_found: () => notFound('No such ticket'),
   closed: () => new AppError(409, 'SUPPORT_TICKET_CLOSED', 'This ticket is closed. Open a new one.'),
+  branch_closed: () =>
+    new AppError(
+      409,
+      'SUPPORT_BRANCH_CLOSED',
+      'Your branch is closed, so you cannot open a ticket. Ask the business owner to move you to an open branch.',
+    ),
   too_many_open: () =>
     new AppError(409, 'SUPPORT_TOO_MANY_OPEN', 'Five tickets are already open. Wait for one to be resolved.'),
   key_reused: () =>
@@ -95,8 +101,6 @@ export function supportHandlers({ db }: { db: Db }) {
       'SELECT outcome, ticket_id FROM support.open_ticket($1, $2, $3, $4, $5, $6, $7, $8)',
       [session(req), input.category, input.subject, input.message, idempotencyKey(req), ...context(req)],
     );
-    // the one way opening finds nothing: the caller's branch is archived
-    if (row!.outcome === 'not_found') throw notFound('Your branch is archived, so it opens no tickets');
     check(row!.outcome);
     // The caller may open tickets without being allowed to read them: answer from what was just written.
     const now = new Date().toISOString();

@@ -233,6 +233,53 @@ export const AUDIT_CATALOG = [
     goalAmountMinor: { type: 'string', max: 20, nullable: true },
     goalDate: { type: 'string', max: 10, nullable: true },
   }),
+  // loans (P11): identifiers and amounts only (TA-14)
+  atomicA('loans.product_created', {}),
+  atomicA('loans.product_updated', {
+    fields: { type: 'string_list', maxItems: 8, max: 32 },
+    status: status16,
+  }),
+  atomicA('loans.application_submitted', { customerId: uuid, principalMinor: { type: 'string', max: 20 } }),
+  atomicA('loans.application_approved', {
+    customerId: uuid,
+    principalMinor: { type: 'string', max: 20 },
+    reason: { type: 'string', max: 300 },
+  }),
+  atomicA('loans.application_rejected', {
+    customerId: uuid,
+    principalMinor: { type: 'string', max: 20 },
+    reason: { type: 'string', max: 300 },
+  }),
+  atomicA('loans.application_cancelled', {
+    customerId: uuid,
+    principalMinor: { type: 'string', max: 20 },
+    reason: { type: 'string', max: 300 },
+  }),
+  // investments (P11): identifiers and amounts only (TA-14)
+  atomicA('investments.product_created', {}),
+  atomicA('investments.product_updated', {
+    fields: { type: 'string_list', maxItems: 8, max: 32 },
+    status: status16,
+  }),
+  atomicA('investments.application_submitted', {
+    customerId: uuid,
+    principalMinor: { type: 'string', max: 20 },
+  }),
+  atomicA('investments.application_approved', {
+    customerId: uuid,
+    principalMinor: { type: 'string', max: 20 },
+    reason: { type: 'string', max: 300 },
+  }),
+  atomicA('investments.application_rejected', {
+    customerId: uuid,
+    principalMinor: { type: 'string', max: 20 },
+    reason: { type: 'string', max: 300 },
+  }),
+  atomicA('investments.application_cancelled', {
+    customerId: uuid,
+    principalMinor: { type: 'string', max: 20 },
+    reason: { type: 'string', max: 300 },
+  }),
   // payments (P9): identifiers, kinds and amounts only (TA-14); the worker's events have no actor
   atomicA('payments.wallet_provisioned', { ownerKind: status16 }),
   atomicA('payments.money_received', { amountMinor: { type: 'string', max: 20 }, receiptId: uuid }),
@@ -383,6 +430,26 @@ export const AUDIT_CATALOG = [
       'savings.remittance_approved',
       'savings.money_moved',
       'savings.target_goal_set',
+    ] as const
+  ).map((identifier) => bestEffort(identifier, 'denied', denial)),
+  ...(
+    [
+      'loans.product_created',
+      'loans.product_updated',
+      'loans.application_submitted',
+      'loans.application_approved',
+      'loans.application_rejected',
+      'loans.application_cancelled',
+    ] as const
+  ).map((identifier) => bestEffort(identifier, 'denied', denial)),
+  ...(
+    [
+      'investments.product_created',
+      'investments.product_updated',
+      'investments.application_submitted',
+      'investments.application_approved',
+      'investments.application_rejected',
+      'investments.application_cancelled',
     ] as const
   ).map((identifier) => bestEffort(identifier, 'denied', denial)),
   // best effort — the policy middleware's refusal (P5.4): the refused operation and the permission it requires

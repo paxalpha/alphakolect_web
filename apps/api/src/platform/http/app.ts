@@ -9,10 +9,14 @@ import { agentHandlers } from '../../modules/identity/agent-routes.js';
 import { customerAuthHandlers } from '../../modules/identity/customer-routes.js';
 import { CustomerService } from '../../modules/customers/service.js';
 import { customerHandlers } from '../../modules/customers/routes.js';
+import { LoansService } from '../../modules/loans/service.js';
+import { InvestmentsService } from '../../modules/investments/service.js';
 import { SavingsService } from '../../modules/savings/service.js';
 import { notificationHandlers } from '../../modules/notifications/routes.js';
 import { supportContentHandlers } from '../../modules/support/content.js';
 import { supportHandlers } from '../../modules/support/routes.js';
+import { loanHandlers } from '../../modules/loans/routes.js';
+import { investmentHandlers } from '../../modules/investments/routes.js';
 import { savingsHandlers } from '../../modules/savings/routes.js';
 import { PaymentsService } from '../../modules/payments/service.js';
 import { billingHandlers } from '../../modules/billing/routes.js';
@@ -163,6 +167,8 @@ export function createApp({
   const settings = new MerchantSettingsService({ db, audit });
   const customers = new CustomerService({ db, identity: auth.identity, audit, limiter, mailer, webAppUrl });
   const savings = new SavingsService({ db, audit });
+  const loans = new LoansService({ db, audit });
+  const investments = new InvestmentsService({ db, audit });
   // None when payments are disabled: every payment route then answers unavailable.
   const paymentRoutes = paymentProvider
     ? paymentHandlers({ payments: new PaymentsService({ db, audit, limiter, provider: paymentProvider }) })
@@ -188,6 +194,8 @@ export function createApp({
     ...customerAuthHandlers({ identity: auth.identity, sessions, limiter }),
     ...customerHandlers({ customers }),
     ...savingsHandlers({ savings }),
+    ...loanHandlers({ loans }),
+    ...investmentHandlers({ investments }),
     ...notificationHandlers({ db }),
     ...supportHandlers({ db }),
     ...supportContentHandlers({ db }),
@@ -206,7 +214,12 @@ export function createApp({
         authorize(endpoint, {
           audit,
           logger,
-          branchResolvers: { ...customers.branchResolvers(), ...savings.branchResolvers() },
+          branchResolvers: {
+            ...customers.branchResolvers(),
+            ...savings.branchResolvers(),
+            ...loans.branchResolvers(),
+            ...investments.branchResolvers(),
+          },
         }),
     ),
   );

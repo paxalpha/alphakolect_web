@@ -63,6 +63,8 @@ const KEYED = new Set([
   'createWithdrawal',
   'createTargetTransfer',
   'recordCollection',
+  'submitSubscriptionPayment',
+  'recordBillingPayment',
 ]);
 
 /** The headers an endpoint requires before any check can answer it: a fresh Idempotency-Key on a posting command. */

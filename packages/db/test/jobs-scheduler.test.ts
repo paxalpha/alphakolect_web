@@ -13,6 +13,7 @@ const NOT_RUNNING = '55000';
 const PURGE = 'jobs.purge_terminal';
 const TASKS = [
   'billing.restrict_overdue',
+  'billing.send_notices',
   'jobs.purge_dedupe_keys',
   'jobs.purge_reminder_state',
   PURGE,

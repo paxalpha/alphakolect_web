@@ -24,7 +24,8 @@ const owner = (title: string, body: string): readonly Rule[] => [
 ];
 
 export const RULES: Rules = {
-  // P10: the subscription. Paid by hand, the notice at issue is the seven days' notice of the amount (Q7).
+  // P10: the subscription. Paid by hand, the notice at issue starts the seven days' notice (Q7); the amount is on
+  // the Subscription page, not in these words.
   'billing.invoice.issued.v1': owner(
     'A subscription invoice is due',
     'Open Subscription for the amount, the last day to pay it, and whether it is still owed.',

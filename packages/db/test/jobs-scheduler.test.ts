@@ -93,14 +93,15 @@ describe('the schedule', () => {
         await claimSchedule(),
         await claimSchedule(),
         await claimSchedule(),
+        await claimSchedule(),
       ];
       expect(
         claimed
-          .slice(0, 4)
+          .slice(0, 5)
           .map((c) => c?.task)
           .sort(),
       ).toEqual(TASKS.filter((t) => t !== PURGE));
-      expect(claimed[4]).toBeUndefined();
+      expect(claimed[5]).toBeUndefined();
     } finally {
       await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [PURGE]);
     }

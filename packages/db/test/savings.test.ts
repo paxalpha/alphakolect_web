@@ -881,6 +881,32 @@ describe('opening balances: what a customer had saved before (owner only; ledger
       [merchantId],
     );
 
+  /** The owner’s ordinary journal entry for the cash and bank actually held, against Opening balances. */
+  async function enterAsHeld(b: Business, held: Partial<Record<'1000' | '1200', number>>) {
+    const own = async (code: string) =>
+      (
+        await one(
+          `SELECT id FROM ledger.accounts WHERE merchant_id = $1 AND code = $2 AND subject_id IS NULL`,
+          [b.merchantId, code],
+        )
+      ).id as string;
+    const lines = [];
+    let total = 0;
+    for (const [code, amount] of Object.entries(held)) {
+      lines.push({ accountId: await own(code), side: 'debit', amountMinor: String(amount) });
+      total += amount;
+    }
+    lines.push({ accountId: await own('3200'), side: 'credit', amountMinor: String(total) });
+    const k = key();
+    const fp = hash();
+    await call(`SELECT * FROM util.claim_idempotency($1, 'ledger.manual_entry', $2, $3)`, [b.session, k, fp]);
+    const entered = await call(
+      `SELECT * FROM ledger.post_manual_entry($1, $2, $3, CURRENT_DATE, 'Held when AlphaKolect started', $4, NULL, NULL, NULL)`,
+      [b.session, k, fp, JSON.stringify(lines)],
+    );
+    expect(entered.outcome).toBe('ok');
+  }
+
   async function held() {
     const b = await business();
     const c = await customer(b, null);
@@ -1084,30 +1110,7 @@ describe('opening balances: what a customer had saved before (owner only; ledger
   it('the cash and bank held are entered by hand, and what stays in Opening balances is money no longer held', async () => {
     const { b, c } = await held();
     const first = await open(b.session, c);
-    const own = async (code: string) =>
-      (
-        await one(
-          `SELECT id FROM ledger.accounts WHERE merchant_id = $1 AND code = $2 AND subject_id IS NULL`,
-          [b.merchantId, code],
-        )
-      ).id as string;
-    const k = key();
-    const fp = hash();
-    await call(`SELECT * FROM util.claim_idempotency($1, 'ledger.manual_entry', $2, $3)`, [b.session, k, fp]);
-    const actuallyHeld = await call(
-      `SELECT * FROM ledger.post_manual_entry($1, $2, $3, CURRENT_DATE, 'Held when AlphaKolect started', $4, NULL, NULL, NULL)`,
-      [
-        b.session,
-        k,
-        fp,
-        JSON.stringify([
-          { accountId: await own('1200'), side: 'debit', amountMinor: '100000' },
-          { accountId: await own('1000'), side: 'debit', amountMinor: '50000' },
-          { accountId: await own('3200'), side: 'credit', amountMinor: '150000' },
-        ]),
-      ],
-    );
-    expect(actuallyHeld.outcome).toBe('ok');
+    await enterAsHeld(b, { '1200': 100_000, '1000': 50_000 });
     expect(await systemBalance(b, '1200')).toBe(100_000);
     expect(await systemBalance(b, '1000')).toBe(50_000);
     // Owed 250,000, held 150,000: the difference stays in sight.
@@ -1159,9 +1162,26 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     }
   });
 
-  it('is not reversed once the money has left the wallet, nor through the journal', async () => {
+  // The rule is that the reversal's entries are valid now. It does not prove the original money was never withdrawn.
+  it('is reversed after the money was withdrawn and the wallet filled again', async () => {
+    const { b, agent, customerId } = await saver();
+    const first = await open(b.session, customerId);
+    await enterAsHeld(b, { '1200': 250_000 });
+    expect((await move(b.session, customerId, 'savings_withdrawal', 250_000)).outcome).toBe('ok');
+    expect((await reverse(b.session, first.id!)).outcome).toBe('insufficient_balance');
+    const recorded = await record(agent.session, customerId, 400_000);
+    expect((await approve(b.session, agent.membershipId, [recorded.id], 400_000)).outcome).toBe('ok');
+    const refilled = await balance(customerId, '2100');
+    expect(refilled).toBeGreaterThanOrEqual(250_000);
+    expect((await reverse(b.session, first.id!)).outcome).toBe('ok');
+    expect(await balance(customerId, '2100')).toBe(refilled - 250_000);
+    expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
+  });
+
+  it('is not reversed while the wallet holds less than it, nor through the journal', async () => {
     const { b, c } = await held();
     const first = await open(b.session, c);
+    await enterAsHeld(b, { '1200': 250_000 });
     expect((await move(b.session, c, 'savings_withdrawal', 1)).outcome).toBe('ok');
     expect((await reverse(b.session, first.id!)).outcome).toBe('insufficient_balance');
     expect(await balance(c, '2100')).toBe(249_999);

@@ -26,8 +26,8 @@ const owner = (title: string, body: string): readonly Rule[] => [
 export const RULES: Rules = {
   // P10: the subscription. Paid by hand, the notice at issue is the seven days' notice of the amount (Q7).
   'billing.invoice.issued.v1': owner(
-    'A subscription invoice was issued',
-    'Open Subscription to see the amount. It is to be paid within seven days of its billing date.',
+    'A subscription invoice is due',
+    'The amount and the last day to pay it are on the Subscription page.',
   ),
   'billing.invoice.due_soon.v1': owner(
     'A subscription payment is due soon',

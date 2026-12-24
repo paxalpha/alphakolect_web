@@ -703,22 +703,76 @@ describe('the ticket purge’s exception to L1 (REFERENCED_DELETE)', () => {
     ]);
   });
 
+  const writes = (body: string) =>
+    found([...catalog.functions, probe('writer', `BEGIN ${body} END`)], ['writer']);
+  const lockOf = (ticket: string, mode = 'FOR NO KEY UPDATE') =>
+    `PERFORM 1 FROM support.tickets t WHERE t.id = ${ticket} ${mode};`;
+  const missed = 'IF NOT FOUND THEN RETURN; END IF;';
+  const locked = `${lockOf('p_ticket')} ${missed}`;
+  const insert = (ticket = 'p_ticket') => `INSERT INTO support.messages (ticket_id) VALUES (${ticket});`;
+  const make = `INSERT INTO support.tickets (id) VALUES (p_new) RETURNING id INTO v_ticket;`;
+
   it.each([
-    ['takes no ticket lock', `BEGIN INSERT INTO support.messages (id) VALUES (1); END`],
+    ['locks the ticket and leaves without it', `${locked} ${insert()}`],
+    ['makes the ticket', `${make} ${insert('v_ticket')}`],
+    ['locks before a branch and writes inside it', `${locked} IF p_flag THEN ${insert()} END IF;`],
+    ['locks and writes inside one branch', `IF p_flag THEN ${locked} ${insert()} END IF;`],
+  ])('a message writer that %s passes', (_, body) => {
+    expect(writes(body)).toEqual([]);
+  });
+
+  it.each([
+    ['takes no ticket lock', insert()],
+    ['locks the ticket only afterwards', `${insert()} ${locked}`],
+    ['skips a held ticket', `${lockOf('p_ticket', 'FOR NO KEY UPDATE SKIP LOCKED')} ${missed} ${insert()}`],
+    ['locks another ticket', `${lockOf('p_other')} ${missed} ${insert()}`],
+    ['makes one ticket and writes to another', `${make} ${insert('p_ticket')}`],
+    ['locks only inside a branch', `IF p_flag THEN ${locked} END IF; ${insert()}`],
+    ['locks in one branch and writes in the other', `IF p_flag THEN ${locked} ELSE ${insert()} END IF;`],
     [
-      'locks the ticket only afterwards',
-      `BEGIN INSERT INTO support.messages (id) VALUES (1);
-         PERFORM 1 FROM support.tickets t WHERE t.id = gen_random_uuid() FOR NO KEY UPDATE; END`,
+      'has an early path that writes and leaves',
+      `IF p_flag THEN ${insert()} RETURN; END IF; ${locked} ${insert()}`,
+    ],
+    ['locks only inside a loop', `FOR r IN SELECT 1 LOOP ${locked} END LOOP; ${insert()}`],
+    [
+      'locks inside a block that swallows errors',
+      `BEGIN ${locked} EXCEPTION WHEN others THEN NULL; END; ${insert()}`,
+    ],
+    ['writes in an error handler', `${locked} NULL; EXCEPTION WHEN others THEN ${insert()}`],
+    ['goes on when no ticket was locked', `${lockOf('p_ticket')} ${insert()}`],
+    [
+      'only sometimes leaves when no ticket was locked',
+      `${lockOf('p_ticket')} IF NOT FOUND THEN IF p_flag THEN RETURN; END IF; END IF; ${insert()}`,
     ],
     [
-      'skips a held ticket',
-      `BEGIN PERFORM 1 FROM support.tickets t WHERE t.id = gen_random_uuid() FOR NO KEY UPDATE SKIP LOCKED;
-         INSERT INTO support.messages (id) VALUES (1); END`,
+      'locks by the id or something else',
+      `PERFORM 1 FROM support.tickets t WHERE t.id = p_ticket OR p_flag FOR NO KEY UPDATE; ${missed} ${insert()}`,
     ],
+    ['changes the ticket after locking it', `${locked} p_ticket := p_other; ${insert()}`],
+    [
+      'reads a new ticket into the variable after locking',
+      `${locked} SELECT p_other INTO p_ticket; ${insert()}`,
+    ],
+    ['writes rows from a query', `${locked} INSERT INTO support.messages (ticket_id) SELECT p_ticket;`],
+    ['writes two rows', `${locked} INSERT INTO support.messages (ticket_id) VALUES (p_ticket), (p_other);`],
   ])('a message writer that %s fails', (_, body) => {
-    expect(found([...catalog.functions, probe('writer', body)], ['writer'])).toEqual([
-      `support.writer: ${unlocked}`,
+    expect(new Set(writes(body))).toEqual(new Set([`support.writer: ${unlocked}`]));
+  });
+
+  it('a function that rewrites messages fails', () => {
+    expect(writes(`${locked} UPDATE support.messages SET body = 'x' WHERE id = p_id;`)).toEqual([
+      'support.writer: a write of support.messages whose ticket cannot be proven held',
     ]);
+  });
+
+  it('a real writer that locks another ticket than it writes to fails', () => {
+    const functions = catalog.functions.map((f) => {
+      if (`${f.schema}.${f.name}` !== 'support.add_staff_message') return f;
+      const changed = f.def.replace(/t\.id = p_ticket_id(?=\s+FOR NO KEY UPDATE)/, 't.id = p_session_id');
+      expect(changed).not.toBe(f.def);
+      return { ...f, def: changed };
+    });
+    expect(found(functions)).toEqual([`support.add_staff_message: ${unlocked}`]);
   });
 
   it('a second table referencing tickets fails', () => {

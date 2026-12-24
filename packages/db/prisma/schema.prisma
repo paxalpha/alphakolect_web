@@ -59,6 +59,8 @@ model Merchant {
   savingsMovements   SavingsMovement[]
   targetGoals        TargetGoal[]
   liveWallets        LiveWallet[]
+  billingSubscription BillingSubscription?
+  billingLifecycle    BillingLifecycleEntry[]
   paymentReceipts    PaymentReceipt[]
   branches          Branch[]
   roles             Role[]
@@ -1332,6 +1334,121 @@ model Invitation {
   @@index([merchantId, createdAt, id], map: "invitations_merchant_id_created_at_id_idx")
   @@map("invitations")
   @@schema("tenancy")
+}
+
+// ── billing ─────────────────────────────────────────────────────────────────────────────────────
+
+/// P10: the price of a band of agents from a date. A new price is a new row (BR-12.2).
+model BillingPlan {
+  id            String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  minAgents     Int      @map("min_agents")
+  maxAgents     Int      @map("max_agents")
+  priceMinor    BigInt   @map("price_minor")
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([minAgents, effectiveFrom], map: "plans_band_date_key")
+  @@map("plans")
+  @@schema("billing")
+}
+
+/// P10: a business's subscription, one for a business. Reached only through definer functions.
+model BillingSubscription {
+  id               String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId       String   @unique(map: "subscriptions_merchant_key") @map("merchant_id") @db.Uuid
+  status           String
+  trialEndsOn      DateTime @map("trial_ends_on") @db.Date
+  anchorDay        Int      @map("anchor_day")
+  nextInvoiceOn    DateTime @map("next_invoice_on") @db.Date
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "subscriptions_merchant_fkey")
+  invoices     BillingInvoice[]
+  customPrices BillingCustomPrice[]
+  periods      BillingPeriod[]
+
+  @@unique([merchantId, id], map: "subscriptions_merchant_id_id_key")
+  @@index([nextInvoiceOn], map: "subscriptions_due_idx")
+  @@index([createdAt, id], map: "subscriptions_created_idx")
+  @@map("subscriptions")
+  @@schema("billing")
+}
+
+/// P10: the price set for a business with 21 or more agents, each with the time it was set.
+model BillingCustomPrice {
+  id             String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId     String   @map("merchant_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  priceMinor     BigInt   @map("price_minor")
+  setAt          DateTime @default(now()) @map("set_at") @db.Timestamptz(6)
+
+  subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "custom_prices_subscription_fkey")
+
+  @@index([subscriptionId, setAt], map: "custom_prices_subscription_idx")
+  @@unique([merchantId, id], map: "custom_prices_merchant_id_id_key")
+  @@map("custom_prices")
+  @@schema("billing")
+}
+
+/// P10: one row for a subscription and billing date: its invoice, or why there is none.
+model BillingPeriod {
+  id             String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId     String   @map("merchant_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  billingOn      DateTime @map("billing_on") @db.Date
+  outcome        String
+  reason         String?
+  invoiceId      String?  @map("invoice_id") @db.Uuid
+  decidedAsOf    DateTime @map("decided_as_of") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "periods_subscription_fkey")
+  invoice      BillingInvoice?     @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "periods_invoice_fkey")
+
+  @@unique([subscriptionId, billingOn], map: "periods_date_key")
+  @@index([createdAt, id], map: "periods_created_idx")
+  @@unique([merchantId, id], map: "periods_merchant_id_id_key")
+  @@map("periods")
+  @@schema("billing")
+}
+
+/// P10: each deactivation and reactivation of a business, appended by the lifecycle function.
+model BillingLifecycleEntry {
+  id          String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId  String   @map("merchant_id") @db.Uuid
+  deactivated Boolean
+  changedAt   DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "lifecycle_history_merchant_fkey")
+
+  @@index([merchantId, changedAt], map: "lifecycle_history_merchant_idx")
+  @@unique([merchantId, id], map: "lifecycle_history_merchant_id_id_key")
+  @@map("lifecycle_history")
+  @@schema("billing")
+}
+
+/// P10: one invoice for a subscription and billing date. No journal entry belongs to it.
+model BillingInvoice {
+  id             String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId     String   @map("merchant_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  billingOn      DateTime @map("billing_on") @db.Date
+  periodEnd      DateTime @map("period_end") @db.Date
+  agentsCounted  Int      @map("agents_counted")
+  amountMinor    BigInt   @map("amount_minor")
+  status         String   @default("issued")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "invoices_subscription_fkey")
+  periods      BillingPeriod[]
+
+  @@unique([merchantId, id], map: "invoices_merchant_id_id_key")
+  @@unique([subscriptionId, billingOn], map: "invoices_date_key")
+  @@index([createdAt, id], map: "invoices_created_idx")
+  @@index([merchantId, createdAt, id], map: "invoices_merchant_created_idx")
+  @@map("invoices")
+  @@schema("billing")
 }
 
 /// P12: the closed catalog of outbox events. A name and version not listed is refused; nothing is seeded by the platform.

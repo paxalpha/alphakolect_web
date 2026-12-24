@@ -108,10 +108,14 @@ describe('the platform grant editor', () => {
     const response = await call(admin.token, 'get', catalogue).set('X-Request-ID', rid);
     expect(response.status).toBe(200);
     const items = PlatformStaffPermissionCatalogue.parse(response.body).items;
-    // the support permissions are offered too: a super admin gives them to staff
     expect(items.map((item) => item.identifier)).toEqual([
       'platform.audit.read',
+      'platform.billing.custom_price',
+      'platform.billing.manage',
+      'platform.billing.prices',
+      'platform.billing.read',
       'platform.merchants.read',
+      // the support permissions are offered too: a super admin gives them to staff
       'platform.support.manage',
       'platform.support.read',
     ]);

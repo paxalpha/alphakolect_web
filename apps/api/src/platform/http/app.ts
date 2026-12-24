@@ -14,6 +14,8 @@ import { notificationHandlers } from '../../modules/notifications/routes.js';
 import { supportHandlers } from '../../modules/support/routes.js';
 import { savingsHandlers } from '../../modules/savings/routes.js';
 import { PaymentsService } from '../../modules/payments/service.js';
+import { billingHandlers } from '../../modules/billing/routes.js';
+import { BillingService } from '../../modules/billing/service.js';
 import { paymentHandlers, unavailablePaymentHandlers } from '../../modules/payments/routes.js';
 import type { PaymentProvider } from '../../integrations/payments/provider.js';
 import { RateLimiter } from '../../modules/identity/rate-limits.js';
@@ -188,6 +190,7 @@ export function createApp({
     ...notificationHandlers({ db }),
     ...supportHandlers({ db }),
     ...paymentRoutes,
+    ...billingHandlers({ billing: new BillingService({ db, audit }) }),
     ...ledgerHandlers({ books: new LedgerService({ db, audit, idempotency: new IdempotencyStore(db) }) }),
   };
 

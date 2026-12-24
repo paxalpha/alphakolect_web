@@ -45,12 +45,17 @@ const MERCHANT = [
   'merchant.savings.read',
   'merchant.support.create',
   'merchant.support.read',
+  'merchant.subscription.read',
   'merchant.wallet.classify',
   'merchant.wallet.read',
   'merchant.withdrawals.create',
 ];
 const PLATFORM = [
   'platform.audit.read',
+  'platform.billing.custom_price',
+  'platform.billing.manage',
+  'platform.billing.prices',
+  'platform.billing.read',
   'platform.merchants.lifecycle',
   'platform.merchants.read',
   'platform.merchants.transfer_ownership',
@@ -613,4 +618,12 @@ describe('two connections: the re-check followed by a write vs a concurrent revo
         sessionId,
       ])
     ).rows[0].outcome as string;
+  // Compiling this query cost 120 to 160 ms on every request once the catalogue reached 40 permissions.
+  it('resolves permissions without just-in-time compilation', async () => {
+    const { rows } = await owner.query(
+      `SELECT 'jit=off' = ANY(p.proconfig) AS off FROM pg_proc p
+        WHERE p.oid = 'identity.permissions_of(text, text, text, uuid, uuid, uuid)'::regprocedure`,
+    );
+    expect(rows[0]!.off).toBe(true);
+  });
 });

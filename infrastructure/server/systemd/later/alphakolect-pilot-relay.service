@@ -1,0 +1,34 @@
+# NOT INSTALLED yet: the relay (docs/architecture/P12_IMPLEMENTATION_PLAN.md §20.6). It is in `later/` so the install
+# step does not copy it. It needs /etc/alphakolect-pilot/relay.env holding only PLATFORM_DATABASE_URL (the
+# alphakolect_platform role) and, optionally, RELAY_PASS_SECONDS and LOG_LEVEL: it refuses to start with the API's, the
+# payments worker's, the scheduler's, mail or storage settings. The role bootstrap must have run with its password
+# first. The relay starts held: nothing is claimed until the database owner releases it.
+[Unit]
+Description=AlphaKolect pilot relay
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=akpilot
+Group=akpilot
+WorkingDirectory=/opt/alphakolect-pilot/current/apps/api
+EnvironmentFile=/etc/alphakolect-pilot/relay.env
+ExecStart=/opt/alphakolect-pilot/tools/node/bin/node dist/relay-worker.js
+Restart=on-failure
+RestartSec=10
+# 78: the configuration or the database role is wrong; restarting would change nothing.
+RestartPreventExitStatus=78
+MemoryMax=256M
+CPUQuota=25%
+TasksMax=100
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictSUIDSGID=true
+SyslogIdentifier=alphakolect-pilot-relay
+
+[Install]
+WantedBy=multi-user.target

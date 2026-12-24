@@ -89,6 +89,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'billing.record_payment(uuid, uuid, bigint, text, text, text, text, text, text)': APP,
   'billing.submit_payment(uuid, uuid, bigint, text, text, text, text, text, text)': APP,
   'billing.lock_subscriptions(uuid[], uuid[])': OWNER_ONLY,
+  'billing.platform_list_cancellations(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
   'billing.decide_cancellation(uuid, uuid, text, text, text, text)': APP,
   'billing.request_cancellation(uuid, uuid, text, text, text, text)': APP,
   'billing.create_price(uuid, integer, integer, bigint, date, text, text, text)': APP,

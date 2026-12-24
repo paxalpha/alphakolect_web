@@ -1031,6 +1031,11 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'audit.audit_events',
     ],
   },
+  'billing.platform_list_cancellations': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
   'billing.lock_subscriptions': { class: 'helper' },
   'billing.is_restricted': { class: 'reader' },
 

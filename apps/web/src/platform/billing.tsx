@@ -8,6 +8,7 @@ import { formatMoney, parseAmount } from '../money';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useChange } from '../ui/use-change';
+import { teamLastDay } from '../subscription/last-day';
 import { PaymentForm, paymentMethods, paymentStatuses } from '../subscription/payment-form';
 import { Cancellations, CancelInvoiceForm } from './cancellations';
 import { usePlatformPermission } from './platform-session';
@@ -136,6 +137,7 @@ function Invoices() {
                 <th scope="col">Agents</th>
                 <th scope="col">Amount</th>
                 <th scope="col">Status</th>
+                <th scope="col">Last day to pay</th>
               </tr>
             </thead>
             <tbody>
@@ -146,6 +148,7 @@ function Invoices() {
                   <td>{item.agentsCounted}</td>
                   <td>{formatMoney(item.amount)}</td>
                   <td>{invoiceStatuses[item.status]}</td>
+                  <td>{teamLastDay(item)}</td>
                 </tr>
               ))}
             </tbody>

@@ -189,14 +189,17 @@ const FROZEN: Record<string, unknown> = {
   getPlatformSupportTicket: perm('platform.support.read'),
   replyPlatformSupportTicket: perm('platform.support.manage'),
   setPlatformSupportTicketStatus: perm('platform.support.manage'),
+  // failed background work
+  listDeadEvents: perm('platform.jobs.read'),
+  listScheduledTasks: perm('platform.jobs.read'),
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 156 operations, one class each', () => {
+  it('declare exactly the frozen route map: 158 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(156);
+    expect(Object.keys(declared)).toHaveLength(158);
     expect(declared).toEqual(FROZEN);
   });
 

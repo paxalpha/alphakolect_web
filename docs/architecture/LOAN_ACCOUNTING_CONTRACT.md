@@ -64,6 +64,25 @@ Amounts are whole kobo. **Rounding:** interest = `floor(principal × rate_bp / 1
 3. For each loan, `paid` equals the standing repayments and the sum paid on its instalments; instalments add up to the total.
 4. Every entry records its template version and its loan.
 
+## Acceptance matrix: repayments on a defaulted loan
+
+The worked loan, marked defaulted with nothing paid. Amounts in kobo; interest earned so far is `floor(paid × 1,000,000 / 11,000,000)`. The money slice must test every row, in this order.
+
+| # | Command | Paid after | This repayment: interest + principal | Interest earned after | State |
+|---|---|---|---|---|---|
+| A-1 | repay `1,000,000` | 1,000,000 | 90,909 + 909,091 | 90,909 | `defaulted` |
+| A-2 | repay `2,750,000` | 3,750,000 | 250,000 + 2,500,000 | 340,909 | `defaulted` |
+| A-3 | repay `500,000` | 4,250,000 | 45,454 + 454,546 | 386,363 | `defaulted` |
+| A-4 | repay `6,750,001` | 4,250,000 | refused: more than is owed; nothing posts | 386,363 | `defaulted` |
+| A-5 | repay `6,750,000` (all that is owed) | 11,000,000 | 613,637 + 6,136,363 | 1,000,000 | `repaid` |
+| A-6 | reverse that repayment | 4,250,000 | mirrored | 386,363 | `defaulted` |
+| A-7 | reverse the newest again (A-3) | 3,750,000 | mirrored | 340,909 | `defaulted` |
+| A-8 | write off | 3,750,000 | `659,091` unearned interest, then `6,590,909` principal | 340,909 | `written_off` |
+
+After A-8, `1300`: `11,000,000 − 3,750,000 − 659,091 − 6,590,909 = 0`, and `2300`: `1,000,000 − 340,909 − 659,091 = 0`.
+
+Also tested: **A-9**, a part payment on an `active` loan, then marked defaulted, then that payment reversed: still `defaulted`. **A-10**, the same repayment request sent twice on a defaulted loan posts once. **A-11**, two repayments at once that together exceed what is owed: one posts, the other is refused.
+
 ## Loan states, and the one event that moves each
 
 An approved application (built in the first slice) is **only approved**: it posts nothing and no loan exists. The money slice adds a loan, created `awaiting_disbursement` from an approved application, with these states. No command takes a state from the request: each checks the current state under the loan's lock.
@@ -74,14 +93,17 @@ An approved application (built in the first slice) is **only approved**: it post
 | `awaiting_disbursement` | disburse (cash recorded as handed over) | `active` | principal, interest, charge |
 | `awaiting_disbursement` | cancel | `cancelled` | nothing |
 | `active` | a repayment leaving something owed | `active` | repayment, interest earned |
+| `defaulted` | a repayment leaving something owed [D] | `defaulted` | repayment, interest earned |
 | `active`, `defaulted` | a repayment bringing `paid` to the total (early payoff included) | `repaid` | repayment, interest earned |
 | `active` | mark defaulted (by hand) | `defaulted` | nothing |
 | `active`, `defaulted` | write off | `written_off` | the two write-off entries |
-| `active`, `defaulted`, `repaid` | reverse the newest repayment | `active`, or `defaulted` if it was | the mirrors |
+| `active`, `defaulted`, `repaid` | reverse the newest repayment | from `repaid`: `defaulted` if the loan had been marked defaulted, else `active`; otherwise unchanged [D] | the mirrors |
 | `active` with no standing repayment | reverse the disbursement | `reversed` | the mirrors |
 | `written_off` | reverse the write-off (a mistake) | as before the write-off | the mirrors |
 
 `repaid`, `written_off`, `reversed` and `cancelled` take no new repayment. Overdue is read from the dates, never stored, and posts nothing.
+
+**Defaulted stays defaulted [D]; no accountant has confirmed it.** A part payment changes what is owed, not the state. Only full settlement moves a defaulted loan on, to `repaid`. Nothing returns it to `active`, automatically or by hand: a rehabilitation step is not offered. So a default marked by mistake cannot be undone, and reversing a repayment never removes a default.
 
 ## Idempotency of each posting
 

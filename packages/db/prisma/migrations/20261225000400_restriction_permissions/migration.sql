@@ -9,7 +9,7 @@ UPDATE identity.permission_catalog SET kept_when_restricted = true
    'merchant.profile.read', 'merchant.branches.read', 'merchant.roles.read', 'merchant.members.read',
    'merchant.invitations.read', 'merchant.audit.read', 'merchant.ledger.read', 'merchant.customers.read',
    'merchant.savings.read', 'merchant.loans.read', 'merchant.investments.read', 'merchant.wallet.read',
-   'merchant.subscription.read', 'merchant.subscription.pay');
+   'merchant.subscription.read', 'merchant.subscription.pay', 'merchant.support.read', 'merchant.support.create');
 
 -- Whether the business is restricted now. Inner: the resolver, the re-check and the agents' commands ask it.
 CREATE FUNCTION billing.is_restricted(p_merchant_id uuid) RETURNS boolean

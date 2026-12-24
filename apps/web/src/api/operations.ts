@@ -148,6 +148,8 @@ export const PLATFORM_OPERATIONS = [
   ['get', '/v1/platform/billing/cancellations', 'listInvoiceCancellations'],
   ['post', '/v1/platform/billing/cancellations/{cancellationId}/confirm', 'confirmInvoiceCancellation'],
   ['post', '/v1/platform/billing/cancellations/{cancellationId}/decline', 'declineInvoiceCancellation'],
+  ['get', '/v1/platform/billing/notice-problems', 'listBillingNoticeProblems'],
+  ['post', '/v1/platform/billing/invoices/{invoiceId}/notice-resends', 'resendBillingNotice'],
   ['get', '/v1/platform/staff', 'listPlatformStaff'],
   ['get', '/v1/platform/staff/permission-catalogue', 'listPlatformStaffPermissionCatalogue'],
   ['put', '/v1/platform/staff/{platformMembershipId}/permissions/editor', 'editPlatformStaffPermissions'],

@@ -13,7 +13,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 home=${ALPHAKOLECT_HOME:-/opt/alphakolect-pilot}
 etc=${ALPHAKOLECT_ETC:-/etc/alphakolect-pilot}
 node=$home/tools/node/bin/node
-[ -x "$node" ] || node=node
+[ -x "$node" ] || node='node'
 
 fail() { echo "FAILED: $*" >&2; exit 1; }
 current() { if [ -L "$home/current" ]; then basename "$(readlink "$home/current")"; fi; }

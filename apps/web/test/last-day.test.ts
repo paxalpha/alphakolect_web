@@ -9,7 +9,7 @@ describe('the last day to pay an invoice', () => {
 
   it('is the date the server gives, to the business and to the team', () => {
     expect(myLastDay(owed)).toBe('2026-12-31');
-    expect(teamLastDay({ ...owed, ownerNotice: 'delivered' })).toBe('2026-12-31');
+    expect(teamLastDay({ ...owed, ownerNotice: 'shown' })).toBe('2026-12-31');
   });
 
   it('is not set until the notice arrives, and the team sees why', () => {

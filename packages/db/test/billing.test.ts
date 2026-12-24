@@ -832,8 +832,8 @@ async function invoiceFrom(merchantId: string, daysAgo: number, { told = daysAgo
       [merchantId, id],
     );
     await owner.query(
-      `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, delivered_at)
-       VALUES ($1, $2, 'delivered', util.wat_midnight(util.wat_date() - $3::int) + interval '12 hours')`,
+      `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, shown_at)
+       VALUES ($1, $2, 'shown', util.wat_midnight(util.wat_date() - $3::int) + interval '12 hours')`,
       [merchantId, id, told],
     );
   }
@@ -1421,7 +1421,7 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
     await relayQueued();
     await queueNotices();
     expect(await daysLeft(b.late)).toBe(7);
-    expect(await listed(b.admin, b.late)).toMatchObject({ warning: 'delivered' });
+    expect(await listed(b.admin, b.late)).toMatchObject({ warning: 'shown' });
     await restrictOverdue();
     expect(await statusOf(b.merchantId)).toBe('active');
   });
@@ -1509,6 +1509,6 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
     );
     const expected = await one(`SELECT (util.wat_date() + 5)::text AS day`);
     expect(rows).toEqual([{ last_pay_on: expected.day }]);
-    expect((await listed(b.admin, late))?.warning).toBe('delivered');
+    expect((await listed(b.admin, late))?.warning).toBe('shown');
   });
 });

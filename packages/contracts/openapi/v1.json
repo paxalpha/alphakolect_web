@@ -14977,7 +14977,7 @@
                 "type": "string",
                 "enum": [
                   "waiting",
-                  "delivered",
+                  "shown",
                   "nobody"
                 ]
               },

@@ -39,7 +39,7 @@ const invoiceFields = {
   amount: Money,
   status: InvoiceStatus,
   issuedAt: Timestamp,
-  /** While it is to be paid: the last day to pay it. Null until the notice of it has reached an owner. */
+  /** While it is to be paid: the last day to pay it. Null until the notice of it is shown to an owner. */
   lastPayOn: LedgerDate.nullable(),
 };
 
@@ -55,8 +55,8 @@ export const PlatformInvoice = z
     ...invoiceFields,
     merchantId: Id,
     merchantName: z.string(),
-    /** While it is to be paid: what became of its notice. The business is restricted only once one is delivered. */
-    ownerNotice: z.enum(['waiting', 'delivered', 'nobody']).nullable(),
+    /** While it is to be paid: what became of its notice. Shown means in the owner's app, not read. */
+    ownerNotice: z.enum(['waiting', 'shown', 'nobody']).nullable(),
   })
   .meta({ id: 'PlatformInvoice' });
 export const PlatformInvoiceList = z

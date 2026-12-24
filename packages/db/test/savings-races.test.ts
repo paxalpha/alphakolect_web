@@ -346,8 +346,8 @@ async function overdue(merchantId: string) {
   );
   // its owner was told the day it was billed
   await owner.query(
-    `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, delivered_at)
-     SELECT merchant_id, id, 'delivered', util.wat_midnight(billing_on) FROM billing.invoices WHERE merchant_id = $1`,
+    `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, shown_at)
+     SELECT merchant_id, id, 'shown', util.wat_midnight(billing_on) FROM billing.invoices WHERE merchant_id = $1`,
     [merchantId],
   );
 }

@@ -6,9 +6,7 @@ type Owed = { status: 'issued' | 'paid' | 'void'; lastPayOn: string | null };
 export const myLastDay = ({ status, lastPayOn }: Owed): string =>
   status !== 'issued' ? '—' : (lastPayOn ?? 'Not set yet');
 
-export function teamLastDay(
-  invoice: Owed & { ownerNotice: 'waiting' | 'delivered' | 'nobody' | null },
-): string {
+export function teamLastDay(invoice: Owed & { ownerNotice: 'waiting' | 'shown' | 'nobody' | null }): string {
   if (invoice.status !== 'issued') return '—';
   if (invoice.lastPayOn) return invoice.lastPayOn;
   return invoice.ownerNotice === 'nobody'

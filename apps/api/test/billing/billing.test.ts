@@ -209,13 +209,13 @@ describe('a payment made outside the app', () => {
     expect(await teams()).toMatchObject({ lastPayOn: null, ownerNotice: 'waiting' });
     // as the sweep keeps it once the relay has delivered: the database tests stage that path
     await owner.query(
-      `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, delivered_at)
-       VALUES ($1, $2, 'delivered', now())`,
+      `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, shown_at)
+       VALUES ($1, $2, 'shown', now())`,
       [b.merchantId, b.invoiceId],
     );
     const { rows } = await owner.query(`SELECT (util.wat_date() + 7)::text AS day`);
     expect(await mine()).toMatchObject({ lastPayOn: rows[0].day });
-    expect(await teams()).toMatchObject({ lastPayOn: rows[0].day, ownerNotice: 'delivered' });
+    expect(await teams()).toMatchObject({ lastPayOn: rows[0].day, ownerNotice: 'shown' });
   });
 
   it('is cancelled when issued by mistake: asked for by one person, confirmed by another', async () => {

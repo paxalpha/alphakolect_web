@@ -68,8 +68,8 @@ export function billOverdue(ownerEmail: string, daysAgo = 8): void {
       queued AS (
         INSERT INTO billing.queued_notices (merchant_id, kind, subject_id)
         SELECT merchant_id, 'invoice_issued', id FROM billed)
-      INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, delivered_at)
-      SELECT merchant_id, id, 'delivered', util.wat_midnight(billing_on) FROM billed;
+      INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, shown_at)
+      SELECT merchant_id, id, 'shown', util.wat_midnight(billing_on) FROM billed;
       SELECT billing.restrict_overdue(5000);
     `,
   );

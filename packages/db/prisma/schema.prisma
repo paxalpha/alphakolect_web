@@ -1546,7 +1546,7 @@ model BillingNoticeDelivery {
   merchantId  String    @map("merchant_id") @db.Uuid
   invoiceId   String    @map("invoice_id") @db.Uuid
   outcome     String
-  deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(6)
+  shownAt     DateTime? @map("shown_at") @db.Timestamptz(6)
   recordedAt  DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
 
   invoice BillingInvoice @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "notice_deliveries_invoice_fkey")

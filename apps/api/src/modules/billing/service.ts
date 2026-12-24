@@ -135,7 +135,7 @@ type InvoiceListRow = Positioned &
     outcome: string;
     merchant_id: string;
     merchant_name: string;
-    warning: 'waiting' | 'delivered' | 'nobody' | null;
+    warning: 'waiting' | 'shown' | 'nobody' | null;
   };
 type UnbilledRow = Positioned & {
   outcome: string;

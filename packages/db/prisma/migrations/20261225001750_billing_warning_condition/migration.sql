@@ -1,7 +1,8 @@
 -- P10 slice 4 (review 77.1): seven days' notice is a condition of restriction, not a courtesy. A business is restricted
 -- only when an unpaid invoice is seven full days past its billing date and its owner was given notice of it at least
 -- seven full days ago. The sweep tells of every issued invoice, however old, times its reminder from the real last
--- day, and keeps a notice that failed for good. Each function is as it was, with that changed. Forward-only.
+-- day, and keeps a notice that failed for good. billing.last_day_to_pay alone decides the day, for the restriction, the reminder and the screens. Each function is
+-- as it was, with that changed. Forward-only.
 
 CREATE OR REPLACE FUNCTION billing.queue_next_notice()
 RETURNS integer
@@ -67,7 +68,6 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $fn$
 DECLARE
   v_today date := util.wat_date();
-  v_due_before date := v_today - 7;
   v_held uuid[];
   v_sub record;
   v_count integer := 0;
@@ -80,7 +80,7 @@ BEGIN
     SELECT s.id FROM billing.subscriptions s
      WHERE s.status IN ('trial', 'active')
        AND EXISTS (SELECT 1 FROM billing.invoices i
-                    WHERE i.merchant_id = s.merchant_id AND i.status = 'issued' AND i.billing_on < v_due_before
+                    WHERE i.merchant_id = s.merchant_id AND i.status = 'issued'
                       AND billing.last_day_to_pay(i.id) < v_today)
      ORDER BY s.id
      LIMIT p_batch
@@ -90,7 +90,7 @@ BEGIN
     SELECT s.id, s.merchant_id, o.id AS invoice_id, o.billing_on
       FROM billing.subscriptions s
      CROSS JOIN LATERAL (SELECT i.id, i.billing_on FROM billing.invoices i
-                          WHERE i.merchant_id = s.merchant_id AND i.status = 'issued' AND i.billing_on < v_due_before
+                          WHERE i.merchant_id = s.merchant_id AND i.status = 'issued'
                             AND billing.last_day_to_pay(i.id) < v_today
                           ORDER BY i.billing_on, i.id LIMIT 1) o
      WHERE s.id = ANY (v_held)

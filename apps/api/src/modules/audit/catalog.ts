@@ -222,15 +222,12 @@ export const AUDIT_CATALOG = [
   atomicA('savings.opening_balance_recorded', {
     customerId: uuid,
     wallet: { type: 'string', max: 16 },
-    heldIn: { type: 'string', max: 16 },
     amountMinor: { type: 'string', max: 20 },
-    reason: { type: 'string', max: 300 },
   }),
   atomicA('savings.opening_balance_reversed', {
     customerId: uuid,
     wallet: { type: 'string', max: 16 },
     amountMinor: { type: 'string', max: 20 },
-    reason: { type: 'string', max: 300 },
   }),
   atomicA('savings.target_goal_set', {
     goalAmountMinor: { type: 'string', max: 20, nullable: true },

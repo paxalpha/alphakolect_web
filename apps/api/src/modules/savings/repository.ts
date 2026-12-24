@@ -89,15 +89,14 @@ export type RemittanceWrite = {
     | 'package_changed';
 } & { [K in keyof RemittanceFields]: RemittanceFields[K] | null };
 
-const OPENING_FIELDS = `id, customer_id, wallet, amount_minor::text AS amount_minor, held_in, reason, entry_id,
+const OPENING_FIELDS = `id, customer_id, wallet, amount_minor::text AS amount_minor, reason, entry_id,
   created_at, reversed_at, reversal_reason`;
 export type OpeningFields = {
   id: string;
   customer_id: string;
   wallet: 'savings' | 'target_savings';
   amount_minor: string;
-  held_in: 'office_cash' | 'bank';
-  reason: string;
+  reason: string | null;
   entry_id: string;
   created_at: Date;
   reversed_at: Date | null;
@@ -114,6 +113,7 @@ export type OpeningWrite = {
     | 'invalid_status'
     | 'not_found'
     | 'already_recorded'
+    | 'wallet_in_use'
     | 'already_reversed'
     | 'insufficient_balance';
 } & Partial<OpeningFields>;
@@ -428,24 +428,15 @@ export const savingsRepository = {
   async recordOpening(
     tx: TenantTx,
     customerId: string,
-    input: { wallet: string; amountMinor: string; heldIn: string; reason: string },
+    input: { wallet: string; amountMinor: string; reason: string },
     idempotencyKey: string,
     ctx: RequestContext,
   ): Promise<OpeningWrite> {
     const { sessionId } = scopeOf(tx);
     const [row] = await tx.query<OpeningWrite>(
       `SELECT outcome, ${OPENING_FIELDS}
-         FROM savings.record_opening_balance($1, $2, $3, $4::bigint, $5, $6, $7, $8, $9, $10)`,
-      [
-        sessionId,
-        customerId,
-        input.wallet,
-        input.amountMinor,
-        input.heldIn,
-        input.reason,
-        idempotencyKey,
-        ...audit(ctx),
-      ],
+         FROM savings.record_opening_balance($1, $2, $3, $4::bigint, $5, $6, $7, $8, $9)`,
+      [sessionId, customerId, input.wallet, input.amountMinor, input.reason, idempotencyKey, ...audit(ctx)],
     );
     return row!;
   },

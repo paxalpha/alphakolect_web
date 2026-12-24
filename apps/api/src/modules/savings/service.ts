@@ -138,7 +138,6 @@ const toOpening = (r: OpeningFields): OpeningBalance => ({
   customerId: r.customer_id,
   wallet: r.wallet,
   amount: money(r.amount_minor),
-  heldIn: r.held_in,
   reason: r.reason,
   entryId: r.entry_id,
   recordedAt: iso(r.created_at),
@@ -459,14 +458,16 @@ export class SavingsService {
         throw keyReused();
       case 'already_recorded':
         throw new AppError(409, 'OPENING_BALANCE_EXISTS', 'This wallet already has an opening balance');
+      case 'wallet_in_use':
+        throw new AppError(
+          409,
+          'WALLET_HAS_HISTORY',
+          'This wallet already has entries, so an opening balance cannot be added to it',
+        );
       case 'already_reversed':
         throw new AppError(409, 'ALREADY_REVERSED', 'This opening balance has already been reversed');
       case 'insufficient_balance':
-        throw new AppError(
-          422,
-          'INSUFFICIENT_BALANCE',
-          'This money has since left the customer’s wallet, or the cash or bank account',
-        );
+        throw new AppError(422, 'INSUFFICIENT_BALANCE', 'The customer’s wallet no longer holds this amount');
       case 'invalid':
       case 'forbidden':
         throw new AppError(400, 'VALIDATION_ERROR', 'The request is not valid');

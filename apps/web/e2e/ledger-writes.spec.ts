@@ -175,4 +175,16 @@ test('manages accounts and safely retries a journal post and reversal', async ({
   await page.getByRole('button', { name: 'Review journal entry' }).click();
   await page.getByRole('button', { name: 'Confirm posting' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'The month of that date is closed' })).toBeVisible();
+
+  // Reopening takes a second person. This business has nobody else, so the owner confirms, and is told so.
+  await page.goto('/ledger/periods');
+  await page.getByLabel('Why it must be reopened').fill('Synthetic receipt missed');
+  await page.getByRole('button', { name: 'Review request' }).click();
+  await page.getByRole('button', { name: 'Ask to reopen', exact: true }).click();
+  const asked = page.getByRole('article', { name: `Reopening of ${month}` });
+  await expect(asked).toContainText('there was no second person');
+  await asked.getByRole('button', { name: 'Review reopening' }).click();
+  await asked.getByRole('button', { name: 'Confirm reopening' }).click();
+  await expect(close).toContainText(`Next to close: ${month}.`);
+  await expect(asked).toHaveCount(0);
 });

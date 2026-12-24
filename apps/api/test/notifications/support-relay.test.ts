@@ -149,6 +149,58 @@ describe('a ticket’s notice', () => {
     expect(await notices()).toBe(1);
   });
 
+  it('reaches only those who can open the ticket: the branch’s members, and members of all branches', async () => {
+    const merchant = (await one(`SELECT merchant_id AS id FROM tenancy.merchant_memberships LIMIT 1`)).id;
+    const branch = async (name: string) =>
+      (
+        await one(`INSERT INTO tenancy.branches (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+          merchant,
+          name,
+        ])
+      ).id as string;
+    const [north, south] = [await branch('North'), await branch('South')];
+    const role = (
+      await one(`INSERT INTO tenancy.roles (merchant_id, name) VALUES ($1, 'Desk') RETURNING id`, [merchant])
+    ).id;
+    await owner.query(
+      `INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission) VALUES ($1, $2, 'merchant.support.read')`,
+      [merchant, role],
+    );
+    const staff = async (name: string, at: string) =>
+      (
+        await one(
+          `WITH i AS (INSERT INTO identity.identities (email, email_verified_at, password_hash)
+                      VALUES ($1, now(), $2) RETURNING id)
+           INSERT INTO tenancy.merchant_memberships (merchant_id, identity_id, kind, role_id, branch_id)
+           SELECT $3, i.id, 'staff', $4, $5 FROM i RETURNING identity_id`,
+          [`${name}@example.test`, ARGON, merchant, role, at],
+        )
+      ).identity_id as string;
+    const inNorth = await staff('north', north);
+    await staff('south', south);
+    const everyone = (
+      await one(`SELECT identity_id AS id FROM tenancy.merchant_memberships WHERE kind = 'owner'`)
+    ).id;
+
+    const told = async (branchId: string | null) => {
+      await owner.query(`TRUNCATE notifications.notifications`);
+      await owner.query(`TRUNCATE jobs.outbox_events, jobs.dedupe_keys, jobs.subject_sequences`);
+      await owner.query(
+        `SELECT jobs.enqueue_event('support.message.added', 1, $1, 'ticket:x', 1, $2, current_date, $3::jsonb)`,
+        [
+          merchant,
+          `branch-${branchId}`,
+          JSON.stringify({ ticketId: merchant, ...(branchId ? { branchId } : {}) }),
+        ],
+      );
+      await runRelayPass(db, RULES, silent);
+      const rows = await owner.query(`SELECT identity_id FROM notifications.notifications`);
+      return rows.rows.map((r) => r.identity_id).sort();
+    };
+    expect(await told(north)).toEqual([everyone, inNorth].sort());
+    expect(await told(null)).toEqual([everyone]);
+  });
+
   it('is removed by the clean-up at its limits like any other', async () => {
     await open();
     await runRelayPass(db, RULES, silent);

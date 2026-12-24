@@ -1472,6 +1472,7 @@ model BillingInvoice {
   standingChanges BillingStandingChange[]
   cancellations   BillingInvoiceCancellation[]
   deliveries      BillingNoticeDelivery[]
+  resends         BillingNoticeResend[]
 
   @@unique([merchantId, id], map: "invoices_merchant_id_id_key")
   @@unique([subscriptionId, billingOn], map: "invoices_date_key")
@@ -1558,13 +1559,33 @@ model BillingNoticeDelivery {
   invoiceId   String    @map("invoice_id") @db.Uuid
   outcome     String
   shownAt     DateTime? @map("shown_at") @db.Timestamptz(6)
+  attempt     Int       @default(1)
   recordedAt  DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
 
   invoice BillingInvoice @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "notice_deliveries_invoice_fkey")
 
   @@unique([merchantId, id], map: "notice_deliveries_merchant_id_id_key")
-  @@unique([invoiceId], map: "notice_deliveries_invoice_key")
+  @@unique([invoiceId, attempt], map: "notice_deliveries_attempt_key")
   @@map("notice_deliveries")
+  @@schema("billing")
+}
+
+/// P10: a later attempt to give an invoice's notice; the first is the queued notice.
+model BillingNoticeResend {
+  id                    String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId            String   @map("merchant_id") @db.Uuid
+  invoiceId             String   @map("invoice_id") @db.Uuid
+  attempt               Int
+  eventId               String   @map("event_id") @db.Uuid
+  requestedByIdentityId String   @map("requested_by_identity_id") @db.Uuid
+  requestedAt           DateTime @default(now()) @map("requested_at") @db.Timestamptz(6)
+
+  invoice BillingInvoice @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "notice_resends_invoice_fkey")
+
+  @@unique([merchantId, id], map: "notice_resends_merchant_id_id_key")
+  @@unique([invoiceId, attempt], map: "notice_resends_attempt_key")
+  @@index([eventId], map: "notice_resends_event_idx")
+  @@map("notice_resends")
   @@schema("billing")
 }
 

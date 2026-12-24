@@ -236,16 +236,23 @@ BEGIN
     RETURN QUERY SELECT 'reference_used';
     RETURN;
   END;
+  -- Each event named in full: the activity record's guard reads the names from this text.
   IF p_decision = 'confirmed' THEN
     UPDATE billing.invoices SET status = 'paid' WHERE id = v_payment.invoice_id;
+    INSERT INTO audit.audit_events
+      (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+       ip, user_agent, request_id, summary)
+    VALUES (v_payment.merchant_id, v_actor_identity, 'platform', v_actor, 'billing.payment_confirmed',
+            'billing_payment', p_payment_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+            jsonb_build_object('amountMinor', v_payment.amount_minor::text));
+  ELSE
+    INSERT INTO audit.audit_events
+      (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+       ip, user_agent, request_id, summary)
+    VALUES (v_payment.merchant_id, v_actor_identity, 'platform', v_actor, 'billing.payment_rejected',
+            'billing_payment', p_payment_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
+            jsonb_build_object('reason', v_reason));
   END IF;
-  INSERT INTO audit.audit_events
-    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
-     ip, user_agent, request_id, summary)
-  VALUES (v_payment.merchant_id, v_actor_identity, 'platform', v_actor, 'billing.payment_' || p_decision,
-          'billing_payment', p_payment_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
-          CASE WHEN p_decision = 'confirmed' THEN jsonb_build_object('amountMinor', v_payment.amount_minor::text)
-               ELSE jsonb_build_object('reason', v_reason) END);
   RETURN QUERY SELECT 'ok';
 END
 $fn$;

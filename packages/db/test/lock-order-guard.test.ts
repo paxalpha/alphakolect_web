@@ -246,6 +246,7 @@ describe('enforcing mode (R34): no finding at all', () => {
       'loans.installments(merchant_id, loan_id, number)',
       'loans.loans(merchant_id, application_id) partial',
       'loans.loans(merchant_id, reference)',
+      'loans.repayments(merchant_id, loan_id, number)',
       'loans.products(merchant_id, <expr>) partial',
       // P12: a notice once per event, rule and person
       'notifications.notifications(event_id, rule_id, identity_id)',

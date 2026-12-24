@@ -78,6 +78,7 @@ const TABLES = [
   'loans.applications',
   'loans.installments',
   'loans.loans',
+  'loans.repayments',
   'loans.products',
   // P12: in-app notices
   'notifications.notifications',

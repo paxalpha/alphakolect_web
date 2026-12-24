@@ -83,6 +83,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'loans.application_installments': 20,
   'loans.loans': 20,
   'loans.installments': 20,
+  'loans.repayments': 20,
   // P11: investments, after loans
   'investments.products': 21,
   'investments.applications': 21,

@@ -30,8 +30,8 @@ CREATE INDEX outbox_events_undelivered_subject_idx ON jobs.outbox_events (subjec
 
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('support.ticket_closed', 'success', 'atomic', 'A', '{}'),
-  ('platform.support_ticket_held', 'success', 'atomic', 'A', '{reason}'),
-  ('platform.support_ticket_released', 'success', 'atomic', 'A', '{reason}');
+  ('platform.support_ticket_held', 'success', 'atomic', 'A', '{"reason": {"type": "string", "max": 300}}'),
+  ('platform.support_ticket_released', 'success', 'atomic', 'A', '{"reason": {"type": "string", "max": 300}}');
 
 -- ── setting and lifting a hold ──
 -- A closed ticket can be held too: that is what keeps it from the purge. Nothing the business sees changes.

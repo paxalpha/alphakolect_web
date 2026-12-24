@@ -112,6 +112,7 @@ Rules marked **(please confirm)** are our reading of your answers, not your exac
 - **The subscription goes on.** Invoices are still issued while a business is restricted, and are owed.
 - **Everything issued must be settled.** Access returns only when every issued invoice is paid, or cancelled as issued by mistake. An invoice not yet due counts.
 - **What the restriction binds.** Every command whose permission is checked after the restriction takes effect. A command already past its check may finish.
+- **Seven days' notice first.** A business is restricted for an invoice only after its owner has been shown the notice of it in the app, which does not mean they read it. The last day to pay is seven calendar days, West Africa Time, after the later of the billing date and the day the notice was shown. Restriction can begin the following day. If there is nobody to tell, or the notice fails for good, nothing is restricted and the team's Billing screen says it needs attention.
 10.6 **(please confirm)** Only **active** agents are counted when working out the price. --> Yes, Approved, Any agent deactivated for 15 days or more should be counted as inactive by the billing system. Only Active agents can log in on the mobile app.
 
 > **Clarification recorded 26 Sep 2026 (from the owner, via his son):** these are two separate rules.

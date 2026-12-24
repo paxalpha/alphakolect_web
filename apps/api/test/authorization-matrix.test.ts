@@ -220,6 +220,8 @@ const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
   announcementId: () => '01900000-0000-7000-8000-00000000beef',
   faqId: () => '01900000-0000-7000-8000-00000000beef',
   paymentId: (w) => w.billing.paymentId,
+  invoiceId: (w) => w.billing.invoiceId,
+  cancellationId: (w) => w.billing.cancellationId,
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...ledgerBodies,

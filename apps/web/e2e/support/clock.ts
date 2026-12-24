@@ -45,19 +45,27 @@ export function endTrial(ownerEmail: string): void {
 }
 
 /**
- * Leave this owner's business with an invoice billed eight days ago and unpaid, then run the restriction as the
- * scheduler does. The scheduler itself is tested against the database and the jobs process.
+ * Leave this owner's business with an invoice billed some days ago (eight or more is overdue) and unpaid, its notice
+ * delivered that day, then run the restriction as the scheduler does. The scheduler itself is tested against the database and the jobs process.
  */
-export function billOverdue(ownerEmail: string): void {
+export function billOverdue(ownerEmail: string, daysAgo = 8): void {
+  if (!Number.isInteger(daysAgo) || daysAgo < 1) throw new Error('a whole number of days');
   write(
     ownerEmail,
     `
-      INSERT INTO billing.invoices (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
-      SELECT s.merchant_id, s.id, util.wat_date() - 8, util.wat_date() + 19, 0, 500000
-        FROM billing.subscriptions s
-        JOIN tenancy.merchant_memberships mm ON mm.merchant_id = s.merchant_id AND mm.kind = 'owner'
-        JOIN identity.identities i ON i.id = mm.identity_id
-       WHERE i.email = '${ownerEmail}';
+      WITH billed AS (
+        INSERT INTO billing.invoices (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
+        SELECT s.merchant_id, s.id, util.wat_date() - ${daysAgo}, util.wat_date() + 19, 0, 500000
+          FROM billing.subscriptions s
+          JOIN tenancy.merchant_memberships mm ON mm.merchant_id = s.merchant_id AND mm.kind = 'owner'
+          JOIN identity.identities i ON i.id = mm.identity_id
+         WHERE i.email = '${ownerEmail}'
+        RETURNING merchant_id, id, billing_on),
+      queued AS (
+        INSERT INTO billing.queued_notices (merchant_id, kind, subject_id)
+        SELECT merchant_id, 'invoice_issued', id FROM billed)
+      INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, shown_at)
+      SELECT merchant_id, id, 'shown', util.wat_midnight(billing_on) FROM billed;
       SELECT billing.restrict_overdue(5000);
     `,
   );

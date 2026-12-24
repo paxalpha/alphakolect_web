@@ -368,8 +368,27 @@ const INVENTORY: Record<
   },
   'billing.payment_confirmed/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
   'billing.payment_rejected/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
+  'billing.cancellation_requested/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.request_cancellation',
+  },
+  'billing.invoice_cancelled/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.decide_cancellation',
+  },
+  'billing.cancellation_declined/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.decide_cancellation',
+  },
   'billing.restricted/success': { class: 'atomic', pattern: 'A', writer: 'billing.restrict_overdue' },
-  'billing.restored/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
+  'billing.restored/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.record_restoration_locked',
+  },
   ...Object.fromEntries(
     [
       ...[
@@ -491,6 +510,10 @@ const INVENTORY: Record<
         'billing.payment_confirmed',
         'billing.payment_rejected',
         'platform.billing_payments_read',
+        'billing.cancellation_requested',
+        'billing.invoice_cancelled',
+        'billing.cancellation_declined',
+        'platform.billing_cancellations_read',
       ].map((i) => `${i}/denied`),
       // P5.4: the policy middleware's refusal
       'authz.denied/denied',

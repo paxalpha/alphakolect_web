@@ -12,6 +12,7 @@ const A = FIXTURE.A.merchantId;
 const NOT_RUNNING = '55000';
 const PURGE = 'jobs.purge_terminal';
 const TASKS = [
+  'billing.queue_notices',
   'billing.restrict_overdue',
   'jobs.purge_dedupe_keys',
   'jobs.purge_reminder_state',
@@ -95,12 +96,30 @@ describe('the schedule', () => {
           `UPDATE jobs.schedules SET lease_until = now() + interval '1 minute', lease_token = $2 WHERE task = $1`,
           [task, token],
         );
-        const { rows } = await owner.query(`SELECT * FROM jobs.run_scheduled_task($1, $2, 1)`, [task, token]);
+        // the notice sweep has its own entry, as the jobs worker calls it
+        const entry = task === 'billing.queue_notices' ? 'jobs.run_notice_task' : 'jobs.run_scheduled_task';
+        const { rows } = await owner.query(`SELECT * FROM ${entry}($1, $2, 1)`, [task, token]);
         expect(rows[0]?.outcome, task).not.toBe('stale');
       } finally {
         await owner.query('ROLLBACK');
       }
     }
+  });
+
+  it('gives the notice sweep its own entry, which runs nothing else and needs the lease', async () => {
+    const on = (entry: string, task: string, token: string) =>
+      jobs.query(`SELECT * FROM ${entry}($1, $2, 1)`, [task, token]);
+    const sweep = await holdSchedule('billing.queue_notices');
+    await expectSqlState(
+      on('jobs.run_scheduled_task', sweep.task, sweep.lease_token),
+      SQLSTATE.checkViolation,
+    );
+    expect(
+      (await on('jobs.run_notice_task', sweep.task, '00000000-0000-0000-0000-000000000003')).rows[0],
+    ).toMatchObject({ outcome: 'stale', processed: 0 });
+    await resetSchedules();
+    const purge = await holdSchedule(PURGE);
+    await expectSqlState(on('jobs.run_notice_task', PURGE, purge.lease_token), SQLSTATE.checkViolation);
   });
 
   it('gives each due task to one claimer, and a disabled or waiting one to none', async () => {
@@ -114,14 +133,15 @@ describe('the schedule', () => {
         await claimSchedule(),
         await claimSchedule(),
         await claimSchedule(),
+        await claimSchedule(),
       ];
       expect(
         claimed
-          .slice(0, 4)
+          .slice(0, 5)
           .map((c) => c?.task)
           .sort(),
       ).toEqual(TASKS.filter((t) => !off.includes(t)));
-      expect(claimed[4]).toBeUndefined();
+      expect(claimed[5]).toBeUndefined();
     } finally {
       await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [PURGE]);
     }
@@ -301,6 +321,7 @@ describe('who may call what (§20.6)', () => {
   const ENTRY_POINTS = [
     `SELECT * FROM jobs.claim_schedule(1)`,
     `SELECT * FROM jobs.run_scheduled_task(NULL, NULL)`,
+    `SELECT * FROM jobs.run_notice_task(NULL, NULL)`,
     `SELECT jobs.record_schedule_run(NULL, NULL, '{}')`,
   ];
   const FORBIDDEN = [
@@ -316,7 +337,7 @@ describe('who may call what (§20.6)', () => {
     `SELECT * FROM tenancy.merchants`,
   ];
 
-  it('the scheduler’s role reaches its three entry points and nothing else', async () => {
+  it('the scheduler’s role reaches its entry points and nothing else', async () => {
     for (const sql of FORBIDDEN) await expectSqlState(jobs.query(sql), SQLSTATE.insufficientPrivilege);
     const { rows } = await owner.query(
       `SELECT n.nspname || '.' || p.proname AS fn FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -327,6 +348,7 @@ describe('who may call what (§20.6)', () => {
     expect(rows.map((r) => r.fn)).toEqual([
       'jobs.claim_schedule',
       'jobs.record_schedule_run',
+      'jobs.run_notice_task',
       'jobs.run_scheduled_task',
     ]);
   });

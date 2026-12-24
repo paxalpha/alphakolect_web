@@ -62,4 +62,37 @@ export const RULES: Rules = {
       'Open Support to see where it stands.',
     ),
   ),
+  // Only the owner holds merchant.members.manage.
+  // P10: the subscription. Paid by hand, the notice at issue starts the seven days' notice (Q7); the amount is on
+  // the Subscription page, not in these words.
+  'billing.invoice.issued.v1': fixed(
+    'owner',
+    'merchant.members.manage',
+    'A subscription invoice is due',
+    'Open Subscription for the amount, the last day to pay it, and whether it is still owed.',
+  ),
+  'billing.invoice.due_soon.v1': fixed(
+    'owner',
+    'merchant.members.manage',
+    'A subscription payment is due soon',
+    'Open Subscription to see what is owed and the last day to pay it.',
+  ),
+  'billing.invoice.cancelled.v1': fixed(
+    'owner',
+    'merchant.members.manage',
+    'A subscription invoice was cancelled',
+    'It is not to be paid. Open Subscription to see what is owed now.',
+  ),
+  'billing.subscription.restricted.v1': fixed(
+    'owner',
+    'merchant.members.manage',
+    'Your subscription payment is overdue',
+    'You can still read your records. Open Subscription to report a payment.',
+  ),
+  'billing.subscription.restored.v1': fixed(
+    'owner',
+    'merchant.members.manage',
+    'Your business is restored',
+    'Nothing is owed. You can use the business as before.',
+  ),
 };

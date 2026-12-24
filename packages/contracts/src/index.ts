@@ -173,6 +173,10 @@ import {
   recordBillingPayment,
   rejectBillingPayment,
   submitSubscriptionPayment,
+  confirmInvoiceCancellation,
+  declineInvoiceCancellation,
+  listInvoiceCancellations,
+  requestInvoiceCancellation,
 } from './endpoints/billing.js';
 import {
   createPlatformStaff,
@@ -243,6 +247,10 @@ export const endpoints = {
   recordBillingPayment,
   rejectBillingPayment,
   submitSubscriptionPayment,
+  confirmInvoiceCancellation,
+  declineInvoiceCancellation,
+  listInvoiceCancellations,
+  requestInvoiceCancellation,
   listNotifications,
   getUnreadNotificationCount,
   markNotificationRead,

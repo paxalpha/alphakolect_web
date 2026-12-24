@@ -1,4 +1,5 @@
 import type {
+  CancelInvoiceRequest,
   CreatePriceRequest,
   CustomPriceRequest,
   PageQuery,
@@ -101,7 +102,31 @@ export function billingHandlers({ billing: service }: { billing: BillingService 
     res.status(204).end();
   };
 
+  const requestInvoiceCancellation: RequestHandler = async (req, res) => {
+    const { reason } = req.body as CancelInvoiceRequest;
+    const invoiceId = String(req.params.invoiceId);
+    res.status(201).json(await service.requestCancellation(req.auth!, invoiceId, reason, contextOf(req)));
+  };
+
+  const listInvoiceCancellations: RequestHandler = async (req, res) => {
+    res.json(await service.platformCancellations(req.auth!, page(req), contextOf(req)));
+  };
+
+  const decided =
+    (decision: 'confirmed' | 'declined'): RequestHandler =>
+    async (req, res) => {
+      const id = String(req.params.cancellationId);
+      await service.decideCancellation(req.auth!, id, decision, contextOf(req));
+      res.status(204).end();
+    };
+  const confirmInvoiceCancellation = decided('confirmed');
+  const declineInvoiceCancellation = decided('declined');
+
   return {
+    requestInvoiceCancellation,
+    listInvoiceCancellations,
+    confirmInvoiceCancellation,
+    declineInvoiceCancellation,
     submitSubscriptionPayment,
     listMerchantPayments,
     recordBillingPayment,

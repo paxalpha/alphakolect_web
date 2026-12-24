@@ -83,10 +83,11 @@ describe('a pass', () => {
   it('runs every due task once, records each, and then has nothing to do', async () => {
     await makeDue();
     const { lines, logger } = recorder();
-    expect(await runDueTasks(db, logger)).toBe(5);
+    expect(await runDueTasks(db, logger)).toBe(6);
     expect(lines.filter((l) => l.level === 'error')).toEqual([]);
     // the relay starts held, so the two purges and the announcements' telling say so and write nothing
     expect(await recordedRuns()).toEqual([
+      { task: 'billing.queue_notices', outcome: 'done' },
       // shipped switched off (review 73.3): never claimed
       { task: 'billing.restrict_overdue', outcome: null },
       { task: 'jobs.purge_dedupe_keys', outcome: 'relay_held' },
@@ -112,7 +113,7 @@ describe('a pass', () => {
     try {
       await owner.query(`UPDATE jobs.schedules SET last_result = NULL`);
       const { lines, logger } = recorder();
-      expect(await runDueTasks(db, logger)).toBe(4);
+      expect(await runDueTasks(db, logger)).toBe(5);
       expect(lines.filter((l) => l.level === 'error').map((l) => l.obj.task)).toEqual([
         'jobs.purge_terminal',
       ]);
@@ -120,6 +121,44 @@ describe('a pass', () => {
     } finally {
       await owner.query(`ALTER FUNCTION jobs.purge_terminal_away(integer) RENAME TO purge_terminal`);
     }
+  });
+});
+
+describe('a task that does one item a run', () => {
+  /** The three entry points, answering each run with the next of the outcomes. */
+  const answering = (task: string, outcomes: string[]) => {
+    const recorded: unknown[] = [];
+    let claimed = false;
+    let runs = 0;
+    const fake = {
+      query: async (sql: string, params: unknown[]) => {
+        if (sql.includes('claim_schedule')) {
+          if (claimed) return [];
+          claimed = true;
+          return [{ task, lease_token: 'token' }];
+        }
+        if (sql.includes(task === 'billing.queue_notices' ? 'run_notice_task' : 'run_scheduled_task')) {
+          const outcome = outcomes[runs++]!;
+          return [{ outcome, processed: outcome === 'bound_reached' ? 1 : 0 }];
+        }
+        recorded.push(JSON.parse(params[2] as string));
+        return [];
+      },
+    } as unknown as Db;
+    return { fake, recorded, runs: () => runs };
+  };
+
+  it('is run again until it says there is no more, and recorded once with the total', async () => {
+    const t = answering('billing.queue_notices', ['bound_reached', 'bound_reached', 'done']);
+    await runDueTasks(t.fake, recorder().logger);
+    expect(t.runs()).toBe(3);
+    expect(t.recorded).toEqual([{ outcome: 'done', processed: 2 }]);
+  });
+
+  it('any other task is run once', async () => {
+    const t = answering('billing.restrict_overdue', ['bound_reached']);
+    await runDueTasks(t.fake, recorder().logger);
+    expect(t.runs()).toBe(1);
   });
 });
 

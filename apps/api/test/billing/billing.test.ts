@@ -195,6 +195,75 @@ describe('a payment made outside the app', () => {
       ]),
     );
   });
+  it('shows the last day to pay once the notice has reached an owner, and the team whether it has', async () => {
+    const b = await invoiced('Billing Last Day');
+    const invoiceOf = async (token: string, path: string) =>
+      (
+        (await fx.call(token, 'get', `${path}?limit=100`).expect(200)).body.items as {
+          invoiceId: string;
+        }[]
+      ).find((i) => i.invoiceId === b.invoiceId);
+    const mine = () => invoiceOf(b.owner.token, '/v1/merchant/subscription/invoices');
+    const teams = () => invoiceOf(b.admin.token, '/v1/platform/billing/invoices');
+    expect(await mine()).toMatchObject({ lastPayOn: null });
+    expect(await teams()).toMatchObject({ lastPayOn: null, ownerNotice: 'waiting' });
+    // as the sweep keeps it once the relay has delivered: the database tests stage that path
+    await owner.query(
+      `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, shown_at)
+       VALUES ($1, $2, 'shown', now())`,
+      [b.merchantId, b.invoiceId],
+    );
+    const { rows } = await owner.query(`SELECT (util.wat_date() + 7)::text AS day`);
+    expect(await mine()).toMatchObject({ lastPayOn: rows[0].day });
+    expect(await teams()).toMatchObject({ lastPayOn: rows[0].day, ownerNotice: 'shown' });
+  });
+
+  it('is cancelled when issued by mistake: asked for by one person, confirmed by another', async () => {
+    const b = await invoiced('Billing Cancels');
+    const other = await invoiced('Billing Cancels Not');
+    const second = await fx.platformAdmin();
+    const support = await fx.platformAdmin('support');
+    const path = `/v1/platform/billing/invoices/${b.invoiceId}/cancellations`;
+    const ask = (token: string, body: object = { reason: 'Issued twice' }) =>
+      fx.call(token, 'post', path, body);
+
+    expectError(await ask(b.owner.token), 403, 'WRONG_AUDIENCE');
+    expectError(await ask(support.token), 403, 'FORBIDDEN');
+    expectError(await ask(b.admin.token, { reason: ' ' }), 400, 'VALIDATION_ERROR');
+    const asked = await ask(b.admin.token).expect(201);
+    expect((await ask(b.admin.token).expect(201)).body).toEqual(asked.body);
+    expectError(await ask(second.token), 409, 'ALREADY_EXISTS');
+
+    const listed = await fx.call(second.token, 'get', '/v1/platform/billing/cancellations').expect(200);
+    const id = asked.body.cancellationId as string;
+    expect(
+      (listed.body.items as { cancellationId: string }[]).find((c) => c.cancellationId === id),
+    ).toMatchObject({
+      invoiceId: b.invoiceId,
+      merchantId: b.merchantId,
+      reason: 'Issued twice',
+      status: 'requested',
+      invoiceStatus: 'issued',
+      requestedByYou: false,
+      amount: { amountMinor: '500000', currency: 'NGN' },
+    });
+    expectError(await fx.call(support.token, 'get', '/v1/platform/billing/cancellations'), 403, 'FORBIDDEN');
+
+    const decide = (token: string, action: 'confirm' | 'decline') =>
+      fx.call(token, 'post', `/v1/platform/billing/cancellations/${id}/${action}`);
+    expectError(await decide(b.owner.token, 'confirm'), 403, 'WRONG_AUDIENCE');
+    expectError(await decide(support.token, 'confirm'), 403, 'FORBIDDEN');
+    expectError(await decide(b.admin.token, 'confirm'), 403, 'FORBIDDEN');
+    await decide(second.token, 'confirm').expect(204);
+    await decide(second.token, 'confirm').expect(204);
+    expectError(await decide(second.token, 'decline'), 409, 'INVALID_LIFECYCLE_TRANSITION');
+
+    expect(await statusOfInvoice(b.owner.token)).toBe('void');
+    expect(await statusOfInvoice(other.owner.token)).toBe('issued');
+    const sub = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription').expect(200);
+    expect(sub.body.subscription).toMatchObject({ owed: { amountMinor: '0', currency: 'NGN' } });
+    expectError(await ask(b.admin.token), 409, 'INVALID_LIFECYCLE_TRANSITION');
+  });
 });
 
 describe('a business restricted for an overdue invoice (BR-10.4)', () => {

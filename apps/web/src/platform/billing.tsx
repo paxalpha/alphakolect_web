@@ -1,14 +1,16 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { type FormEvent } from 'react';
+import { type FormEvent, Fragment } from 'react';
 import { api } from '../api/client';
 import { ApiError, unwrap } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useChange } from '../ui/use-change';
+import { teamLastDay } from '../subscription/last-day';
 import { PaymentForm, paymentMethods, paymentStatuses } from '../subscription/payment-form';
+import { Cancellations, CancelInvoiceForm } from './cancellations';
 import { usePlatformPermission } from './platform-session';
 
 // AlphaKolect's team (P10): prices, subscriptions, invoices and payments. Money moves outside the system; here a
@@ -33,6 +35,7 @@ export function PlatformBilling() {
           <Subscriptions />
           <Invoices />
           <Payments />
+          <Cancellations />
           <Unbilled />
           <Prices mayPrice={mayPrice} />
         </>
@@ -126,6 +129,10 @@ function Invoices() {
         <Empty>No invoices yet.</Empty>
       ) : (
         <div className="table">
+          <p>
+            A last day to pay is set once the notice is shown in the owner’s app, which does not mean they
+            have read it.
+          </p>
           <table aria-label="Platform invoices">
             <thead>
               <tr>
@@ -134,6 +141,7 @@ function Invoices() {
                 <th scope="col">Agents</th>
                 <th scope="col">Amount</th>
                 <th scope="col">Status</th>
+                <th scope="col">Last day to pay</th>
               </tr>
             </thead>
             <tbody>
@@ -144,6 +152,7 @@ function Invoices() {
                   <td>{item.agentsCounted}</td>
                   <td>{formatMoney(item.amount)}</td>
                   <td>{invoiceStatuses[item.status]}</td>
+                  <td>{teamLastDay(item)}</td>
                 </tr>
               ))}
             </tbody>
@@ -155,16 +164,23 @@ function Invoices() {
         ? items
             .filter((item) => item.status === 'issued')
             .map((item) => (
-              <PaymentForm
-                key={item.invoiceId}
-                label={`Record a payment from ${item.merchantName} for ${item.billingOn}`}
-                invoiceId={item.invoiceId}
-                amount={item.amount}
-                action="Record this payment"
-                saved="Saved. The invoice is paid once somebody else confirms this."
-                send={(params, body) => unwrap(api().POST('/v1/platform/billing/payments', { params, body }))}
-                keys={['platform-payments']}
-              />
+              <Fragment key={item.invoiceId}>
+                <PaymentForm
+                  label={`Record a payment from ${item.merchantName} for ${item.billingOn}`}
+                  invoiceId={item.invoiceId}
+                  amount={item.amount}
+                  action="Record this payment"
+                  saved="Saved. The invoice is paid once somebody else confirms this."
+                  send={(params, body) =>
+                    unwrap(api().POST('/v1/platform/billing/payments', { params, body }))
+                  }
+                  keys={['platform-payments']}
+                />
+                <CancelInvoiceForm
+                  invoiceId={item.invoiceId}
+                  label={`Cancel the invoice of ${item.merchantName} for ${item.billingOn}`}
+                />
+              </Fragment>
             ))
         : null}
     </section>

@@ -24,6 +24,11 @@ describe('the notice rules', () => {
       'support.request.replied.v1': ['platform'],
       'support.message.added.v1': ['merchant'],
       'support.ticket.status_changed.v1': ['merchant'],
+      'billing.invoice.issued.v1': ['merchant'],
+      'billing.invoice.due_soon.v1': ['merchant'],
+      'billing.invoice.cancelled.v1': ['merchant'],
+      'billing.subscription.restricted.v1': ['merchant'],
+      'billing.subscription.restored.v1': ['merchant'],
     });
   });
 });

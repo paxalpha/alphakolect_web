@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { heading, section, signIn } from './support/browser';
+import { call, heading, section, signIn } from './support/browser';
 import { newBusiness } from './support/synthetic';
 
 async function createAccount(page: Page, code: string, name: string, type: string) {
@@ -117,4 +117,62 @@ test('manages accounts and safely retries a journal post and reversal', async ({
   await page.getByRole('combobox', { name: 'Account status' }).selectOption('active');
   await page.getByRole('button', { name: 'Save account' }).click();
   await expect(expense).toContainText('active');
+
+  // Period close, in the same signed-in business: an entry dated last month makes it the month to close.
+  const now = new Date(Date.now() + 3_600_000); // Lagos is UTC+1.
+  const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+    lastMonth,
+  );
+  const accounts = (await call(page, 'GET', '/v1/merchant/ledger/accounts')).body.items as Array<{
+    accountId: string;
+    code: string;
+  }>;
+  const account = (code: string) => accounts.find((a) => a.code === code)!.accountId;
+  const posted = await call(
+    page,
+    'POST',
+    '/v1/merchant/ledger/entries',
+    {
+      effectiveDate: lastMonth.toISOString().slice(0, 10),
+      narrative: 'Synthetic entry of last month',
+      lines: [
+        { accountId: account('6911'), side: 'debit', amountMinor: '100' },
+        { accountId: account('3911'), side: 'credit', amountMinor: '100' },
+      ],
+    },
+    { idempotencyKey: `e2e-period-${lastMonth.getTime()}-${Date.now()}` },
+  );
+  expect(posted.status).toBe(201);
+
+  await page.getByRole('link', { name: 'Months', exact: true }).click();
+  const close = section(page, 'Period close');
+  await expect(close).toContainText(`Next to close: ${month}.`);
+  await page.getByRole('button', { name: 'Review close' }).click();
+  await page.getByRole('button', { name: `Close ${month}` }).click();
+  await expect(page.getByRole('status').filter({ hasText: `${month} is closed.` })).toBeVisible();
+  await expect(close).toContainText('Closed up to');
+  await expect(close).toContainText('It can be closed once it has ended.');
+
+  await page.goto(`/ledger/entries/${posted.body.entryId as string}`);
+  await page.getByRole('button', { name: 'Review reversal' }).click();
+  await page.getByRole('button', { name: 'Confirm reversal' }).click();
+  await page.getByRole('link', { name: 'Reversal entry', exact: true }).click();
+  await expect(section(page, 'Journal entry details')).toContainText(month);
+
+  await page.getByRole('link', { name: 'Chart of accounts', exact: true }).click();
+  await page.getByRole('link', { name: 'Post journal entry', exact: true }).click();
+  await page.getByLabel('Effective date').fill(lastMonth.toISOString().slice(0, 10));
+  await page.getByLabel('Narrative', { exact: true }).fill('Too late for last month');
+  await debit
+    .getByRole('combobox', { name: 'Account', exact: true })
+    .selectOption({ label: '6911 Synthetic office expense' });
+  await credit
+    .getByRole('combobox', { name: 'Account', exact: true })
+    .selectOption({ label: '3911 Synthetic capital' });
+  await debit.getByLabel('Amount (NGN)').fill('1.00');
+  await credit.getByLabel('Amount (NGN)').fill('1.00');
+  await page.getByRole('button', { name: 'Review journal entry' }).click();
+  await page.getByRole('button', { name: 'Confirm posting' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'The month of that date is closed' })).toBeVisible();
 });

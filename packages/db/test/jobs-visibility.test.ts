@@ -46,15 +46,28 @@ afterAll(async () => {
 
 describe('a scheduled task that fails', () => {
   it('is recorded and counted, with its lease and its next run left as they were', async () => {
+    await fail(await hold());
+    // the lease ends and the task is claimed again
+    await owner.query(`UPDATE jobs.schedules SET lease_until = now() - interval '1 second' WHERE task = $1`, [
+      TASK,
+    ]);
     const token = await hold();
     const claimed = await schedule();
-    await fail(token);
     await fail(token, 'run_failed');
     const after = await schedule();
     expect(after).toMatchObject({ last_error_code: 'run_failed', consecutive_failures: 2 });
     expect(after.last_failure_at).toBeInstanceOf(Date);
     for (const column of ['lease_token', 'lease_until', 'next_run_at', 'last_run_at', 'last_result'])
       expect(after[column], column).toEqual(claimed[column]);
+  });
+
+  it('counts once when reported twice for one claim', async () => {
+    const token = await hold();
+    await fail(token);
+    const once = await schedule();
+    await fail(token, 'run_failed');
+    expect(await schedule()).toEqual(once);
+    expect(once).toMatchObject({ consecutive_failures: 1, last_error_code: 'sql_42883' });
   });
 
   it('keeps its last failure after a success, which ends the run of failures', async () => {

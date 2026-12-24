@@ -30,6 +30,20 @@ async function pastTrial(name: string): Promise<Business> {
   return b;
 }
 
+/** A business with one issued invoice of NGN 5,000. */
+async function invoiced(name: string) {
+  const admin = await fx.platformAdmin();
+  const b = await pastTrial(name);
+  await withIssuing(owner, async () => {
+    await fx
+      .call(admin.token, 'post', '/v1/platform/billing/subscriptions', { merchantId: b.merchantId })
+      .expect(201);
+    await fx.call(admin.token, 'post', '/v1/platform/billing/invoices/issue').expect(200);
+  });
+  const invoices = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription/invoices').expect(200);
+  return { ...b, admin, invoiceId: invoices.body.items[0].invoiceId as string };
+}
+
 describe('the journey: enrolled, invoiced, read by the business', () => {
   it('shows the business its own invoice and amount owed, and nothing of another business', async () => {
     const admin = await fx.platformAdmin();
@@ -104,19 +118,6 @@ describe('the wrong role is refused', () => {
 });
 
 describe('a payment made outside the app', () => {
-  /** A business with one issued invoice of NGN 5,000. */
-  async function invoiced(name: string) {
-    const admin = await fx.platformAdmin();
-    const b = await pastTrial(name);
-    await withIssuing(owner, async () => {
-      await fx
-        .call(admin.token, 'post', '/v1/platform/billing/subscriptions', { merchantId: b.merchantId })
-        .expect(201);
-      await fx.call(admin.token, 'post', '/v1/platform/billing/invoices/issue').expect(200);
-    });
-    const invoices = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription/invoices').expect(200);
-    return { ...b, admin, invoiceId: invoices.body.items[0].invoiceId as string };
-  }
   const claim = (invoiceId: string, reference: string) => ({
     invoiceId,
     amountMinor: '500000',

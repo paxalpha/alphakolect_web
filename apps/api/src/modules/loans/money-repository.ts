@@ -218,9 +218,9 @@ export const loanMoneyRepository = {
     tx: TenantTx,
     reversalId: string,
     ctx: RequestContext,
-  ): Promise<{ outcome: 'ok' | 'replayed' | 'forbidden' | 'not_found' | 'decided' }> {
+  ): Promise<{ outcome: ConfirmationResult['outcome'] }> {
     const { sessionId } = scopeOf(tx);
-    const [row] = await tx.query<{ outcome: 'ok' | 'replayed' | 'forbidden' | 'not_found' | 'decided' }>(
+    const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
       `SELECT outcome FROM tenancy.withdraw_confirmation($1, $2, $3, $4, $5)`,
       [sessionId, reversalId, ...audit(ctx)],
     );

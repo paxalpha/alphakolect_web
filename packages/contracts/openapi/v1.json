@@ -13128,7 +13128,7 @@
             }
           },
           "409": {
-            "description": "CONFIRMATION_DECIDED",
+            "description": "CONFIRMATION_DECIDED; CONFIRMATION_NOT_YOURS — only the asker or the owner withdraws",
             "content": {
               "application/json": {
                 "schema": {

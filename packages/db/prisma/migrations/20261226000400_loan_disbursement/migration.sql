@@ -47,6 +47,70 @@ AS $function$
    WHERE p_kind IN ('ledger.period_reopen', 'loans.disbursement_reversal');
 $function$;
 
+-- The one who asked, or the owner, withdraws a waiting request. Outcomes: 'ok', 'replayed' (it was withdrawn),
+-- 'forbidden' (may not ask for this kind), 'not_yours' (another member's request: with a kind several members may ask
+-- for, this is not a lack of permission), 'not_found', 'decided'.
+CREATE OR REPLACE FUNCTION tenancy.withdraw_confirmation(p_session_id uuid, p_request_id uuid, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_ref text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_request tenancy.confirmation_requests%ROWTYPE;
+  v_ask text;
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id
+    INTO v_merchant, v_actor, v_actor_identity, v_actor_role
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT 'forbidden';
+    RETURN;
+  END IF;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  PERFORM 1 FROM tenancy.confirmation_requests r
+    WHERE r.id = p_request_id AND r.merchant_id = v_merchant FOR NO KEY UPDATE;
+  SELECT * INTO v_request FROM tenancy.confirmation_requests r
+   WHERE r.id = p_request_id AND r.merchant_id = v_merchant;
+  IF v_request.id IS NULL THEN
+    RETURN QUERY SELECT 'not_found';
+    RETURN;
+  END IF;
+  SELECT k.ask INTO v_ask FROM tenancy.confirmation_permissions(v_request.kind) k;
+  IF tenancy.assert_authority(p_session_id, v_ask) <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden';
+    RETURN;
+  END IF;
+  IF v_request.requested_by_membership_id <> v_actor AND NOT tenancy.is_owner(v_actor) THEN
+    RETURN QUERY SELECT 'not_yours';
+    RETURN;
+  END IF;
+  IF v_request.status = 'withdrawn' THEN
+    RETURN QUERY SELECT 'replayed';
+    RETURN;
+  END IF;
+  IF v_request.status <> 'waiting' THEN
+    RETURN QUERY SELECT 'decided';
+    RETURN;
+  END IF;
+  UPDATE tenancy.confirmation_requests r SET status = 'withdrawn', decided_at = now(), decided_by_membership_id = v_actor
+   WHERE r.id = p_request_id;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'confirmation.withdrawn', 'confirmation_request',
+          p_request_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_ref,
+          jsonb_build_object('kind', v_request.kind, 'subject', v_request.subject_id));
+  RETURN QUERY SELECT 'ok';
+END
+$function$;
+
 CREATE TABLE loans.loans (
   id                        uuid NOT NULL DEFAULT util.uuid_v7(),
   merchant_id               uuid NOT NULL,

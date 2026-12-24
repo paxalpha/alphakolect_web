@@ -560,6 +560,6 @@ export const withdrawLoanReversal = defineEndpoint({
     200: { description: 'Withdrawn', schema: ConfirmationAccepted },
     ...forbidden('merchant.loans.reverse'),
     ...reversalNotFound,
-    409: error('CONFIRMATION_DECIDED'),
+    409: error('CONFIRMATION_DECIDED; CONFIRMATION_NOT_YOURS — only the asker or the owner withdraws'),
   },
 });

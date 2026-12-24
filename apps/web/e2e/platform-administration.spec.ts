@@ -337,6 +337,24 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   expect(refused.status).toBe(402);
   expect(refused.body.error.code).toBe('SUBSCRIPTION_SUSPENDED');
 
+  // It can still reach AlphaKolect: a ticket is opened, read and replied to.
+  await tenantPage
+    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('link', { name: 'Support', exact: true })
+    .click();
+  await tenantPage.getByLabel('Subject').fill('Restricted and asking');
+  await tenantPage.getByLabel('Message').fill('Synthetic words.');
+  await tenantPage.getByRole('button', { name: 'Send ticket' }).click();
+  await expect(tenantPage.getByRole('status').filter({ hasText: 'Your ticket was sent.' })).toBeVisible();
+  await tenantPage.getByRole('link', { name: 'Restricted and asking' }).click();
+  await tenantPage.getByLabel('Your reply').fill('A second synthetic reply.');
+  await tenantPage.getByRole('button', { name: 'Send reply' }).click();
+  await expect(tenantPage.getByText('A second synthetic reply.')).toBeVisible();
+  await tenantPage
+    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('link', { name: 'Subscription' })
+    .click();
+
   // Reporting the payment restores nothing; confirming it does.
   const reference = `E2E-OVERDUE-${Date.now()}`;
   const overdue = tenantPage.getByRole('form', { name: /^Payment for / });

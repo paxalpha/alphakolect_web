@@ -53,4 +53,11 @@ describe('a scheduled task that fails', () => {
     for (const column of ['lease_token', 'lease_until', 'next_run_at', 'last_run_at', 'last_result'])
       expect(after[column], column).toEqual(claimed[column]);
   });
+
+  it('keeps its last failure after a success, which ends the run of failures', async () => {
+    const token = await hold();
+    await fail(token);
+    await jobs.query(`SELECT jobs.record_schedule_run($1, $2, '{"outcome": "done"}')`, [TASK, token]);
+    expect(await schedule()).toMatchObject({ last_error_code: 'sql_42883', consecutive_failures: 0 });
+  });
 });

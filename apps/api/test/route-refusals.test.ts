@@ -120,10 +120,19 @@ describe('who every secured route turns away', () => {
     );
   });
 
-  it.each(AUDIENCES)('a revoked %s session: 401 everywhere, on the very next request', async (audience) => {
+  // The audience is read from the signed token before the session is looked up, so another audience's route answers
+  // WRONG_AUDIENCE, revoked or not (checked above). What revocation decides is the routes the session could reach.
+  it.each(AUDIENCES)('a revoked %s session: 401 on every route it could reach, at once', async (audience) => {
     const s = (await sessions())[audience];
+    const reachable = SECURED.filter(([, e]) => e.audience === audience || e.audience === 'authenticated');
+    expect(reachable.length).toBeGreaterThan(0);
     await auth.identity.revokeSession(s.sessionId, 'logout');
-    expect(await answers(s.token, NATURAL[audience])).toEqual(all(401, 'UNAUTHENTICATED'));
+    const got: string[] = [];
+    for (const [id, e] of reachable) {
+      const res = await send(e, s.token, NATURAL[audience]);
+      got.push(`${id} ${res.status} ${res.body?.error?.code ?? ''}`);
+    }
+    expect(got).toEqual(reachable.map(([id]) => `${id} 401 UNAUTHENTICATED`));
   });
 
   it.each(['platform', 'merchant'] as const)(

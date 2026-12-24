@@ -1,0 +1,347 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { hold } from './support/outbox.js';
+import { giveSecondFactor } from './support/second-factor.js';
+
+// What becomes of a finished support ticket (P12 plan §4.6): the two scheduled tasks, at their edges, two at once,
+// and beside the person still writing. "Now" is a transaction's start, so an edge is exact inside one transaction.
+
+const hash = () => createHash('sha256').update(randomBytes(32)).digest('hex');
+const ARGON = `$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$x`;
+const email = (tag: string) => `${tag}-${randomBytes(6).toString('hex')}@example.test`;
+
+let owner: pg.Client;
+let second: pg.Client;
+let app: pg.Client;
+let jobs: pg.Client;
+let merchantId: string;
+let member: string;
+let team: string;
+
+const one = async (sql: string, params: unknown[] = []) => (await owner.query(sql, params)).rows[0];
+
+const session = async (identityId: string, audience: 'merchant' | 'platform', membershipId: string) =>
+  (
+    await app.query(`SELECT * FROM identity.create_session($1, $2, $3, 'full', $4, $5, $6, NULL, NULL)`, [
+      identityId,
+      audience,
+      membershipId,
+      hash(),
+      audience === 'platform' ? 3600 : 86400,
+      audience === 'platform' ? 43200 : 1209600,
+    ])
+  ).rows[0].session_id as string;
+
+const clear = () =>
+  owner.query(
+    `TRUNCATE support.messages, support.tickets, jobs.outbox_events, jobs.dedupe_keys, jobs.subject_sequences`,
+  );
+
+beforeAll(async () => {
+  [owner, second, app, jobs] = await Promise.all([
+    connectAs('migrator'),
+    connectAs('migrator'),
+    connectAs('app'),
+    connectAs('core_jobs'),
+  ]);
+  const s = (
+    await app.query(`SELECT * FROM identity.signup_merchant_owner($1, $2, 'Retention Ltd')`, [
+      email('o'),
+      ARGON,
+    ])
+  ).rows[0];
+  const token = hash();
+  await app.query(`SELECT identity.issue_one_time_token($1, 'email_verification', $2, 3600, NULL)`, [
+    s.identity_id,
+    token,
+  ]);
+  await app.query(`SELECT identity.verify_email($1)`, [token]);
+  await giveSecondFactor(s.identity_id);
+  const m = await one(`SELECT id FROM tenancy.merchant_memberships WHERE identity_id = $1`, [s.identity_id]);
+  merchantId = s.merchant_id;
+  member = await session(s.identity_id, 'merchant', m.id);
+  const admin = await one(`SELECT identity.bootstrap_super_admin($1, true) AS id`, [email('admin')]);
+  await giveSecondFactor(admin.id);
+  const pm = await one(`SELECT id FROM identity.platform_memberships WHERE identity_id = $1`, [admin.id]);
+  team = await session(admin.id, 'platform', pm.id);
+});
+beforeEach(clear);
+afterAll(async () => {
+  await clear();
+  await owner.query(`UPDATE jobs.schedules SET next_run_at = now(), lease_until = NULL, lease_token = NULL`);
+  await Promise.all([owner, second, app, jobs].map((c) => c.end()));
+});
+
+const open = async () =>
+  (
+    await app.query(`SELECT * FROM support.open_ticket($1, 'account', 'Subject', 'Words', $2)`, [
+      member,
+      `key-${randomBytes(8).toString('hex')}`,
+    ])
+  ).rows[0].ticket_id as string;
+const reply = async (ticket: string) =>
+  (
+    await app.query(`SELECT * FROM support.add_message($1, $2, 'More', $3)`, [
+      member,
+      ticket,
+      `key-${randomBytes(8).toString('hex')}`,
+    ])
+  ).rows[0].outcome as string;
+const status = async (ticket: string, to: string) =>
+  (await app.query(`SELECT support.set_status($1, $2, $3) AS r`, [team, ticket, to])).rows[0].r as string;
+
+const close = async (client = owner, batch = 1000) =>
+  (await client.query(`SELECT support.close_resolved($1) AS n`, [batch])).rows[0].n as number;
+const purge = async (client = owner, batch = 1000) =>
+  (await client.query(`SELECT support.purge_closed($1) AS n`, [batch])).rows[0].n as number;
+
+/** A ticket resolved this long ago. */
+async function resolved(ago: string) {
+  const id = await open();
+  expect(await status(id, 'resolved')).toBe('ok');
+  await owner.query(`UPDATE support.tickets SET resolved_at = now() - $2::interval WHERE id = $1`, [id, ago]);
+  return id;
+}
+/** A ticket closed this long ago, with every event of it delivered. */
+async function closed(ago: string) {
+  const id = await open();
+  expect(await status(id, 'resolved')).toBe('ok');
+  expect(await status(id, 'closed')).toBe('ok');
+  await owner.query(`UPDATE support.tickets SET closed_at = now() - $2::interval WHERE id = $1`, [id, ago]);
+  await delivered(id);
+  return id;
+}
+const delivered = (ticket: string) =>
+  owner.query(
+    `UPDATE jobs.outbox_events SET state = 'dispatched', terminal_at = now() WHERE subject_ref = $1`,
+    [`ticket:${ticket}`],
+  );
+const ticketRow = (id: string) =>
+  one(`SELECT state, closed_at IS NOT NULL AS stamped FROM support.tickets WHERE id = $1`, [id]);
+const messagesOf = async (id: string) =>
+  (await one(`SELECT count(*)::int AS n FROM support.messages WHERE ticket_id = $1`, [id])).n as number;
+const auditOf = async (id: string) =>
+  (
+    await owner.query(
+      `SELECT action, merchant_id, actor_identity_id, actor_audience, actor_membership_id
+         FROM audit.audit_events WHERE target_id = $1 ORDER BY action`,
+      [id],
+    )
+  ).rows;
+const closesOf = async (id: string) =>
+  (await auditOf(id)).filter((e) => e.action === 'support.ticket_closed');
+const outboxCount = async () => (await one(`SELECT count(*)::int AS n FROM jobs.outbox_events`)).n as number;
+
+/** Run inside one transaction, so every now() is the same instant, and undo it. */
+async function atOneInstant<T>(work: () => Promise<T>): Promise<T> {
+  await owner.query('BEGIN');
+  try {
+    return await work();
+  } finally {
+    await owner.query('ROLLBACK');
+  }
+}
+
+describe('closing a resolved ticket', () => {
+  it('leaves one resolved exactly 14 days ago, and closes it a second later', async () => {
+    const id = await resolved('13 days');
+    await atOneInstant(async () => {
+      await owner.query(`UPDATE support.tickets SET resolved_at = now() - interval '14 days'`);
+      expect(await close()).toBe(0);
+      await owner.query(`UPDATE support.tickets SET resolved_at = now() - interval '14 days 1 second'`);
+      expect(await close()).toBe(1);
+      expect(await ticketRow(id)).toEqual({ state: 'closed', stamped: true });
+    });
+  });
+
+  it('[coverage support.ticket_closed/success] one event with no actor commits with the close, and nothing else is written', async () => {
+    const due = await resolved('15 days');
+    const recent = await resolved('13 days');
+    const waiting = await open();
+    const before = await outboxCount();
+    expect(await close()).toBe(1);
+    expect(await ticketRow(due)).toEqual({ state: 'closed', stamped: true });
+    expect(await ticketRow(recent)).toEqual({ state: 'resolved', stamped: false });
+    expect(await ticketRow(waiting)).toEqual({ state: 'open', stamped: false });
+    expect(await closesOf(due)).toEqual([
+      {
+        action: 'support.ticket_closed',
+        merchant_id: merchantId,
+        actor_identity_id: null,
+        actor_audience: null,
+        actor_membership_id: null,
+      },
+    ]);
+    expect(await outboxCount()).toBe(before);
+    expect(await reply(due)).toBe('closed');
+    expect(await close()).toBe(0);
+  });
+
+  it('[coverage support.ticket_closed/success] with that insert failing, the ticket stays resolved', async () => {
+    const id = await resolved('15 days');
+    const name = `test_fail_${randomBytes(6).toString('hex')}`;
+    await owner.query(
+      `CREATE FUNCTION audit.${name}() RETURNS trigger LANGUAGE plpgsql AS $fn$
+       BEGIN
+         IF NEW.action = 'support.ticket_closed' AND NEW.target_id = '${id}' THEN
+           RAISE EXCEPTION 'injected audit storage failure' USING ERRCODE = 'XX000';
+         END IF;
+         RETURN NEW;
+       END $fn$`,
+    );
+    await owner.query(
+      `CREATE TRIGGER ${name} BEFORE INSERT ON audit.audit_events FOR EACH ROW EXECUTE FUNCTION audit.${name}()`,
+    );
+    try {
+      await expectSqlState(close(), 'XX000');
+      expect(await ticketRow(id)).toEqual({ state: 'resolved', stamped: false });
+      expect(await closesOf(id)).toEqual([]);
+    } finally {
+      await owner.query(`DROP TRIGGER ${name} ON audit.audit_events`);
+      await owner.query(`DROP FUNCTION audit.${name}()`);
+    }
+  });
+
+  it('skips a ticket a last reply is reopening, though it has just fallen due', async () => {
+    const id = await resolved('13 days');
+    await owner.query(
+      `UPDATE support.tickets SET resolved_at = now() - interval '14 days' + interval '2 seconds'`,
+    );
+    await app.query('BEGIN');
+    try {
+      expect(await reply(id)).toBe('ok');
+      await owner.query('SELECT pg_sleep(2.5)');
+      // still resolved to everyone else, and due by now, but held: skipped without waiting
+      expect(await ticketRow(id)).toEqual({ state: 'resolved', stamped: false });
+      expect(await close()).toBe(0);
+      await app.query('COMMIT');
+    } catch (err) {
+      await app.query('ROLLBACK');
+      throw err;
+    }
+    expect(await close()).toBe(0);
+    expect(await ticketRow(id)).toEqual({ state: 'open', stamped: false });
+  });
+
+  it('two runs at once close each ticket once', async () => {
+    const older = await resolved('20 days');
+    const newer = await resolved('15 days');
+    await owner.query('BEGIN');
+    try {
+      expect(await close(owner, 1)).toBe(1);
+      expect(await close(second)).toBe(1);
+      await owner.query('COMMIT');
+    } catch (err) {
+      await owner.query('ROLLBACK');
+      throw err;
+    }
+    expect(await close(second)).toBe(0);
+    expect(await closesOf(older)).toHaveLength(1);
+    expect(await closesOf(newer)).toHaveLength(1);
+  });
+
+  it('a ticket closed by the team records when, and no ticket is closed without it', async () => {
+    const id = await resolved('1 day');
+    expect(await status(id, 'closed')).toBe('ok');
+    expect(await ticketRow(id)).toEqual({ state: 'closed', stamped: true });
+    await expectSqlState(
+      owner.query(`UPDATE support.tickets SET closed_at = NULL WHERE id = $1`, [id]),
+      SQLSTATE.checkViolation,
+    );
+  });
+});
+
+describe('deleting a closed ticket', () => {
+  it('leaves one closed exactly 24 months ago, and deletes it a second later', async () => {
+    const id = await closed('1 month');
+    await atOneInstant(async () => {
+      await owner.query(`UPDATE support.tickets SET closed_at = now() - interval '24 months'`);
+      expect(await purge()).toBe(0);
+      await owner.query(`UPDATE support.tickets SET closed_at = now() - interval '24 months 1 second'`);
+      expect(await purge()).toBe(1);
+      expect(await ticketRow(id)).toBeUndefined();
+    });
+  });
+
+  it('takes the ticket and its messages, and leaves its audit events', async () => {
+    const old = await closed('25 months');
+    const recent = await closed('23 months');
+    const oldResolved = await resolved('30 months');
+    const audit = await auditOf(old);
+    expect(audit.length).toBeGreaterThan(0);
+    expect(await messagesOf(old)).toBe(1);
+
+    expect(await purge()).toBe(1);
+    expect(await ticketRow(old)).toBeUndefined();
+    expect(await messagesOf(old)).toBe(0);
+    expect(await auditOf(old)).toEqual(audit);
+    expect(await ticketRow(recent)).toMatchObject({ state: 'closed' });
+    expect(await ticketRow(oldResolved)).toMatchObject({ state: 'resolved' });
+    expect((await app.query(`SELECT * FROM support.get_ticket($1, $2)`, [member, old])).rows).toEqual([]);
+  });
+
+  it.each(['pending', 'dead'])('keeps a ticket with a %s event until it is delivered', async (state) => {
+    const id = await closed('25 months');
+    await owner.query(
+      `UPDATE jobs.outbox_events
+          SET state = $2, terminal_at = CASE WHEN $2 = 'dead' THEN now() END,
+              error_code = CASE WHEN $2 = 'dead' THEN 'provider_down' END
+        WHERE id = (SELECT id FROM jobs.outbox_events WHERE subject_ref = $1 LIMIT 1)`,
+      [`ticket:${id}`, state],
+    );
+    expect(await purge()).toBe(0);
+    expect(await messagesOf(id)).toBe(1);
+    await delivered(id);
+    expect(await purge()).toBe(1);
+  });
+
+  it('two runs at once delete each ticket once', async () => {
+    const older = await closed('30 months');
+    const newer = await closed('25 months');
+    await owner.query('BEGIN');
+    try {
+      expect(await purge(owner, 1)).toBe(1);
+      expect(await purge(second)).toBe(1);
+      await owner.query('COMMIT');
+    } catch (err) {
+      await owner.query('ROLLBACK');
+      throw err;
+    }
+    expect(await purge(second)).toBe(0);
+    expect(await ticketRow(older)).toBeUndefined();
+    expect(await ticketRow(newer)).toBeUndefined();
+  });
+});
+
+describe('as scheduled tasks', () => {
+  const run = async (task: string, batch: number) => {
+    await owner.query(`UPDATE jobs.schedules SET lease_until = NULL, lease_token = NULL,
+                              next_run_at = CASE WHEN task = '${task}' THEN now() ELSE now() + interval '1 day' END`);
+    const claim = (await jobs.query(`SELECT * FROM jobs.claim_schedule(60)`)).rows[0];
+    expect(claim.task).toBe(task);
+    return (
+      await jobs.query(`SELECT outcome, processed FROM jobs.run_scheduled_task($1, $2, $3)`, [
+        task,
+        claim.lease_token,
+        batch,
+      ])
+    ).rows[0] as { outcome: string; processed: number };
+  };
+
+  it('both run while the relay is held, a batch at a time', async () => {
+    await resolved('15 days');
+    await resolved('16 days');
+    await closed('25 months');
+    await hold(owner);
+    expect(await run('support.close_resolved', 1)).toEqual({ outcome: 'bound_reached', processed: 1 });
+    expect(await run('support.close_resolved', 100)).toEqual({ outcome: 'done', processed: 1 });
+    expect(await run('support.purge_closed', 100)).toEqual({ outcome: 'done', processed: 1 });
+  });
+
+  it.each([0, 1001])('neither takes a batch of %i', async (batch) => {
+    await expectSqlState(close(owner, batch), SQLSTATE.checkViolation);
+    await expectSqlState(purge(owner, batch), SQLSTATE.checkViolation);
+  });
+});

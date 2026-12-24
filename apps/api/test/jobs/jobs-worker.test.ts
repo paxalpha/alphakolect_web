@@ -87,8 +87,8 @@ describe('a pass', () => {
     expect(lines.filter((l) => l.level === 'error')).toEqual([]);
     // the relay starts held, so the two purges say so and remove nothing
     expect(await recordedRuns()).toEqual([
-      { task: 'billing.restrict_overdue', outcome: 'done' },
       { task: 'billing.queue_notices', outcome: 'done' },
+      { task: 'billing.restrict_overdue', outcome: 'done' },
       { task: 'jobs.purge_dedupe_keys', outcome: 'relay_held' },
       { task: 'jobs.purge_reminder_state', outcome: expect.stringMatching(/^(nothing|purge_due)$/) },
       { task: 'jobs.purge_terminal', outcome: 'relay_held' },

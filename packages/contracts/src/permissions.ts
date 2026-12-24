@@ -57,3 +57,14 @@ export const PERMISSIONS = [
 
 /** A catalog permission identifier. */
 export type Permission = (typeof PERMISSIONS)[number];
+
+/**
+ * What a business restricted for an overdue invoice keeps (BR-10.4): every merchant read, and reporting a payment. The
+ * database withholds the rest (identity.permission_catalog.kept_when_restricted); this list only lets the API say why,
+ * and an API test compares the two.
+ */
+export const KEPT_WHEN_RESTRICTED: ReadonlySet<Permission> = new Set(
+  PERMISSIONS.filter(
+    (p) => p.startsWith('merchant.') && (p.endsWith('.read') || p === 'merchant.subscription.pay'),
+  ),
+);

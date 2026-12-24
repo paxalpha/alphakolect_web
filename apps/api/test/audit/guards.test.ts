@@ -239,6 +239,60 @@ const INVENTORY: Record<
   },
   'savings.money_moved/success': { class: 'atomic', pattern: 'A', writer: 'savings.move_savings' },
   'savings.target_goal_set/success': { class: 'atomic', pattern: 'A', writer: 'savings.set_target_goal' },
+  // P11: the loan commands (pattern A, each its own definer function); one decision function writes both outcomes
+  'loans.product_created/success': { class: 'atomic', pattern: 'A', writer: 'loans.create_product' },
+  'loans.product_updated/success': { class: 'atomic', pattern: 'A', writer: 'loans.update_product' },
+  'loans.application_submitted/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'loans.submit_application',
+  },
+  'loans.application_approved/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'loans.decide_application',
+  },
+  'loans.application_rejected/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'loans.decide_application',
+  },
+  'loans.application_cancelled/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'loans.cancel_application',
+  },
+  // P11: the investment commands (pattern A, each its own definer function); one decision function writes both outcomes
+  'investments.product_created/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'investments.create_product',
+  },
+  'investments.product_updated/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'investments.update_product',
+  },
+  'investments.application_submitted/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'investments.submit_application',
+  },
+  'investments.application_approved/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'investments.decide_application',
+  },
+  'investments.application_rejected/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'investments.decide_application',
+  },
+  'investments.application_cancelled/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'investments.cancel_application',
+  },
   // P9: payments (pattern A); the worker's events have no actor. Sensitive reads: the platform team's lists
   'payments.wallet_provisioned/success': {
     class: 'atomic',
@@ -374,6 +428,24 @@ const INVENTORY: Record<
         'money_moved',
         'target_goal_set',
       ].map((i) => `savings.${i}/denied`),
+      // P11: a loan command refused by the database
+      ...[
+        'product_created',
+        'product_updated',
+        'application_submitted',
+        'application_approved',
+        'application_rejected',
+        'application_cancelled',
+      ].map((i) => `loans.${i}/denied`),
+      // P11: a investment command refused by the database
+      ...[
+        'product_created',
+        'product_updated',
+        'application_submitted',
+        'application_approved',
+        'application_rejected',
+        'application_cancelled',
+      ].map((i) => `investments.${i}/denied`),
       // P9: a payments command or platform read refused by the database
       ...[
         'payments.receipt_classified',

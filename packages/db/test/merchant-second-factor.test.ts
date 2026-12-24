@@ -254,6 +254,16 @@ const DOES_NOT_FORCE = [
   'merchant.profile.read',
   'merchant.roles.read',
   'merchant.savings.read',
+  // P11: no loan step moves money yet; handing a loan over will be a forcing permission of its own
+  // P11: no investment step moves money yet; funding one will be a forcing permission
+  'merchant.investments.apply',
+  'merchant.investments.approve',
+  'merchant.investments.manage',
+  'merchant.investments.read',
+  'merchant.loans.apply',
+  'merchant.loans.approve',
+  'merchant.loans.manage',
+  'merchant.loans.read',
   // reporting a payment changes nothing until a different person confirms it (P10)
   'merchant.subscription.pay',
   'merchant.subscription.read',

@@ -8,6 +8,8 @@ import { requiredQuery } from '../support/required-query.js';
 import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } from '../support/ledger.js';
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from '../support/customers.js';
 import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from '../support/savings.js';
+import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from '../support/loans.js';
+import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from '../support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from '../support/payments.js';
 import { BILLING_SNAPSHOT_SQL, billingBodies, billingResources } from '../support/billing.js';
 
@@ -48,6 +50,8 @@ async function setUp(name: string) {
     ledger: await ledgerResources(owner, b.merchantId),
     customerId: await customerOf(owner, b.merchantId, b.branchId),
     savings: await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId, agent),
+    loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
+    investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
     billing: await billingResources(owner, b.merchantId),
   };
@@ -63,6 +67,10 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   entryId: (t) => t.ledger.entryId,
   customerId: (t) => t.customerId,
   packageId: (t) => t.savings.packageId,
+  productId: (t) => t.loans.productId,
+  applicationId: (t) => t.loans.applicationId,
+  investmentProductId: (t) => t.investments.productId,
+  investmentApplicationId: (t) => t.investments.applicationId,
   collectionId: (t) => t.savings.collectionId,
   receiptId: (t) => t.payments.receiptId,
   transactionId: (t) => t.payments.transactionId,
@@ -75,6 +83,8 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
   postJournalEntry: (t) => ledgerBodies.postJournalEntry(t.ledger),
   ...customerBodies,
   ...savingsBodies,
+  ...loanBodies,
+  ...investmentBodies,
   ...paymentBodies,
   ...billingBodies,
   updateMerchantProfile: () => ({ name: `Matrix ${randomBytes(3).toString('hex')}` }),
@@ -146,6 +156,8 @@ const snapshot = async (merchantId: string) =>
          ${LEDGER_SNAPSHOT_SQL},
          ${CUSTOMERS_SNAPSHOT_SQL},
          ${SAVINGS_SNAPSHOT_SQL},
+         ${LOANS_SNAPSHOT_SQL},
+         ${INVESTMENTS_SNAPSHOT_SQL},
          ${PAYMENTS_SNAPSHOT_SQL},
          ${BILLING_SNAPSHOT_SQL}
        )::text AS s`,

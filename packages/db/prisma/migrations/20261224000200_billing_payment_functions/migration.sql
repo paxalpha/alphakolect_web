@@ -262,7 +262,7 @@ AS $fn$
          p.submitted_at
     FROM identity.session_authority(p_session_id) s
     JOIN billing.payments p ON p.merchant_id = s.merchant_id
-    JOIN billing.invoices i ON i.id = p.invoice_id
+    JOIN billing.invoices i ON i.id = p.invoice_id AND i.merchant_id = s.merchant_id
    WHERE s.audience = 'merchant' AND 'merchant.subscription.read' = ANY (s.permissions)
      AND (p_after_id IS NULL OR (p.submitted_at, p.id) < (p_after_created_at, p_after_id))
    ORDER BY p.submitted_at DESC, p.id DESC

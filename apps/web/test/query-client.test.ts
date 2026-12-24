@@ -109,6 +109,15 @@ describe('what a reload leaves to the library', () => {
     },
   );
 
+  it('keeps the first load when asked not to cancel a request', async () => {
+    const { client, asked, observer } = shown();
+    const reloaded = client.invalidateQueries({ queryKey: KEY }, { cancelRefetch: false });
+    expect(asked).toHaveLength(1);
+    asked[0]!.answer('first');
+    await reloaded;
+    expect(observer.getCurrentResult().data).toBe('first');
+  });
+
   it('asks once when a first load that waits for the network is reloaded', async () => {
     onlineManager.setOnline(false);
     const { client, asked, observer } = shown();

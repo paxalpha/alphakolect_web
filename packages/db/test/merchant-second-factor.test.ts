@@ -267,6 +267,9 @@ const DOES_NOT_FORCE = [
   // reporting a payment changes nothing until a different person confirms it (P10)
   'merchant.subscription.pay',
   'merchant.subscription.read',
+  // P12: asking AlphaKolect for help moves no money and changes no one's access
+  'merchant.support.create',
+  'merchant.support.read',
   'merchant.wallet.read',
 ];
 

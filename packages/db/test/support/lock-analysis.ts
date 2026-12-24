@@ -87,6 +87,9 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'payments.receipts': 18,
   'payments.payment_orders': 18,
   'payments.reconciliation_findings': 18,
+  // P12: support tickets, before the events their changes write
+  'support.tickets': 25,
+  'support.messages': 25,
   // P10: billing after payments; prices, then subscriptions, then invoices
   'billing.plans': 19,
   'billing.subscriptions': 19,

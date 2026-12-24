@@ -549,14 +549,32 @@ describe('as scheduled tasks', () => {
     ).rows[0] as { outcome: string; processed: number };
   };
 
-  it('both run while the relay is held, a batch at a time', async () => {
+  const switchPurge = (on: boolean) =>
+    owner.query(`UPDATE jobs.task_catalog SET enabled = $1 WHERE task = 'support.purge_closed'`, [on]);
+
+  it('ships with the deletion switched off: only the close is offered, and nothing is deleted', async () => {
+    const old = await closed('25 months');
+    await owner.query(`UPDATE jobs.schedules SET lease_until = NULL, lease_token = NULL, next_run_at =
+      CASE WHEN task IN ('support.close_resolved', 'support.purge_closed') THEN now()
+           ELSE now() + interval '1 day' END`);
+    const claim = async () => (await jobs.query(`SELECT * FROM jobs.claim_schedule(60)`)).rows[0]?.task;
+    expect([await claim(), await claim()]).toEqual(['support.close_resolved', undefined]);
+    expect(await ticketRow(old)).toMatchObject({ state: 'closed' });
+  });
+
+  it('both run while the relay is held, a batch at a time, the deletion once switched on', async () => {
     await resolved('15 days');
     await resolved('16 days');
     await closed('25 months');
     await hold(owner);
-    expect(await run('support.close_resolved', 1)).toEqual({ outcome: 'bound_reached', processed: 1 });
-    expect(await run('support.close_resolved', 100)).toEqual({ outcome: 'done', processed: 1 });
-    expect(await run('support.purge_closed', 100)).toEqual({ outcome: 'done', processed: 1 });
+    await switchPurge(true);
+    try {
+      expect(await run('support.close_resolved', 1)).toEqual({ outcome: 'bound_reached', processed: 1 });
+      expect(await run('support.close_resolved', 100)).toEqual({ outcome: 'done', processed: 1 });
+      expect(await run('support.purge_closed', 100)).toEqual({ outcome: 'done', processed: 1 });
+    } finally {
+      await switchPurge(false);
+    }
   });
 
   it.each([0, 1001])('neither takes a batch of %i', async (batch) => {

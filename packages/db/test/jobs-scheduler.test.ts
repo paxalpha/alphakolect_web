@@ -11,6 +11,8 @@ import { claim, clearOutbox, enqueue, hold, resetOutbox } from './support/outbox
 const A = FIXTURE.A.merchantId;
 const NOT_RUNNING = '55000';
 const PURGE = 'jobs.purge_terminal';
+/** Shipped switched off: the scheduler offers it only once someone turns it on. */
+const SHIPPED_OFF = 'support.purge_closed';
 const TASKS = [
   'jobs.purge_dedupe_keys',
   'jobs.purge_reminder_state',
@@ -85,17 +87,23 @@ describe('the schedule', () => {
     expect(rows).toEqual(TASKS.map((task) => ({ task, scheduled: true })));
   });
 
+  it('ships with every task on but the deletion of closed tickets', async () => {
+    const { rows } = await owner.query(`SELECT task FROM jobs.task_catalog WHERE NOT enabled`);
+    expect(rows).toEqual([{ task: SHIPPED_OFF }]);
+  });
+
   it('gives each due task to one claimer, and a disabled or waiting one to none', async () => {
     await owner.query(`UPDATE jobs.task_catalog SET enabled = false WHERE task = $1`, [PURGE]);
     try {
+      const offered = TASKS.filter((t) => t !== PURGE && t !== SHIPPED_OFF);
       const claimed = [];
-      for (let i = 0; i < TASKS.length; i++) claimed.push(await claimSchedule());
+      for (let i = 0; i <= offered.length; i++) claimed.push(await claimSchedule());
       expect(
         claimed
           .slice(0, -1)
           .map((c) => c?.task)
           .sort(),
-      ).toEqual(TASKS.filter((t) => t !== PURGE));
+      ).toEqual(offered);
       expect(claimed.at(-1)).toBeUndefined();
     } finally {
       await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [PURGE]);

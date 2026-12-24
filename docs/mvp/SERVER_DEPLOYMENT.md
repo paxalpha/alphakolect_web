@@ -202,6 +202,8 @@ From a browser at `https://PILOT_HOST/`: the sign-in page loads; signing in as t
 
 ## 7. Upgrade and rollback of the application
 
+**Releases built once, staging, and `releases.sh`** (install, activate, rollback) are in `docs/operations/RELEASES_AND_STAGING.md`; use them instead of building on the server. The rules below still hold.
+
 ### 7.1 One release: the API and the web app together
 
 **The merchant second-factor migration and API (PR 23) and the web screens (PR 22) deploy as one release, never the API alone: owners and administrators would be locked out.** The same holds for every release here: one commit, one folder, both built, both restarted. Before any restart, run on the built release folder:

@@ -59,7 +59,7 @@ jobs:
           docker compose -f infrastructure/compose.yaml exec -T postgres psql -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect \
             -c "LOAD 'auto_explain'" \
             -c "ALTER SYSTEM SET session_preload_libraries = 'auto_explain'" \
-            -c "ALTER SYSTEM SET auto_explain.log_min_duration = '500ms'" \
+            -c "ALTER SYSTEM SET auto_explain.log_min_duration = '100ms'" \
             -c "ALTER SYSTEM SET auto_explain.log_analyze = on" \
             -c "ALTER SYSTEM SET auto_explain.log_nested_statements = on" \
             -c "SELECT pg_reload_conf()"
@@ -128,7 +128,7 @@ jobs:
         run: |
           docker compose -f infrastructure/compose.yaml logs --no-log-prefix postgres > pg.log
           grep -c 'duration:' pg.log || true
-          grep -A45 'duration:' pg.log | head -n 260 || true
+          grep -B2 -A60 'permission_catalog\|FROM identity.validate_session\|JIT:' pg.log | head -n 300 || true
 
       - name: Report and logs of a failure
         if: failure()

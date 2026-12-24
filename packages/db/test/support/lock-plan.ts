@@ -879,6 +879,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'customers.customer_result': { class: 'reader' },
   // P8: the savings reads and the commands' answers
   'savings.package_result': { class: 'reader' },
+  'savings.opening_balance_result': { class: 'reader' },
   'savings.collection_result': { class: 'reader' },
   // ── P11: investments, first slice — as the loans, the investment rows are category 21 ──
   'investments.create_product': {

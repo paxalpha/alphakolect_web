@@ -14978,7 +14978,8 @@
                 "enum": [
                   "waiting",
                   "shown",
-                  "nobody"
+                  "nobody",
+                  "failed"
                 ]
               },
               {

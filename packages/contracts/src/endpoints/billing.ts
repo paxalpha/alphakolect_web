@@ -56,7 +56,7 @@ export const PlatformInvoice = z
     merchantId: Id,
     merchantName: z.string(),
     /** While it is to be paid: what became of its notice. Shown means in the owner's app, not read. */
-    ownerNotice: z.enum(['waiting', 'shown', 'nobody']).nullable(),
+    ownerNotice: z.enum(['waiting', 'shown', 'nobody', 'failed']).nullable(),
   })
   .meta({ id: 'PlatformInvoice' });
 export const PlatformInvoiceList = z

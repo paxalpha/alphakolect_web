@@ -1,5 +1,5 @@
 -- P10 slice 4 (review 77.1): what became of an invoice's notice, kept apart from what was queued. One row for an invoice
--- once the relay has processed its notice: shown to an owner in the app (not that they read it), and when, or to nobody. Kept here because the outbox deletes its rows
+-- once the relay has processed its notice: shown to an owner in the app (not that they read it), and when, shown to nobody, or failed for good. Kept here because the outbox deletes its rows
 -- after 30 days. Never changed or deleted. Forward-only.
 
 -- The event a queued notice became, to find what the relay did with it.
@@ -16,7 +16,7 @@ CREATE TABLE billing.notice_deliveries (
   CONSTRAINT notice_deliveries_pkey PRIMARY KEY (id),
   CONSTRAINT notice_deliveries_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT notice_deliveries_invoice_key UNIQUE (invoice_id),
-  CONSTRAINT notice_deliveries_outcome_valid CHECK (outcome IN ('shown', 'nobody')),
+  CONSTRAINT notice_deliveries_outcome_valid CHECK (outcome IN ('shown', 'nobody', 'failed')),
   CONSTRAINT notice_deliveries_when CHECK ((outcome = 'shown') = (shown_at IS NOT NULL)),
   CONSTRAINT notice_deliveries_invoice_fkey FOREIGN KEY (merchant_id, invoice_id)
     REFERENCES billing.invoices (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT
@@ -44,7 +44,7 @@ AS $fn$
 $fn$;
 REVOKE ALL ON FUNCTION billing.last_day_to_pay(uuid) FROM PUBLIC;
 
--- What the team is shown about an invoice's notice: 'shown' to an owner, 'nobody' could be given it, or still 'waiting'.
+-- What the team is shown about an invoice's notice: 'shown' to an owner, 'nobody' could be given it, 'failed', or 'waiting'.
 CREATE FUNCTION billing.notice_state(p_invoice_id uuid) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
 AS $fn$
@@ -78,3 +78,28 @@ BEGIN
 END
 $fn$;
 REVOKE ALL ON FUNCTION billing.record_notice_shown_locked(uuid) FROM PUBLIC;
+
+-- A notice the relay gave up on: kept by the sweep, before the outbox deletes the event.
+CREATE FUNCTION billing.record_failure_locked() RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_merchant uuid;
+  v_invoice uuid;
+BEGIN
+  SELECT q.merchant_id, q.subject_id INTO v_merchant, v_invoice
+    FROM billing.queued_notices q
+    JOIN jobs.outbox_events o ON o.id = q.event_id AND o.state = 'dead'
+   WHERE q.kind = 'invoice_issued'
+     AND NOT EXISTS (SELECT 1 FROM billing.notice_deliveries kept WHERE kept.invoice_id = q.subject_id)
+   ORDER BY q.queued_at, q.id
+   LIMIT 1;
+  IF v_invoice IS NULL THEN
+    RETURN 0;
+  END IF;
+  INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome)
+  VALUES (v_merchant, v_invoice, 'failed');
+  RETURN 1;
+END
+$fn$;
+REVOKE ALL ON FUNCTION billing.record_failure_locked() FROM PUBLIC;

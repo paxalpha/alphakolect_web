@@ -1034,10 +1034,11 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // one new subject a call: the event (27), then the record that it was queued; with nothing to queue, one delivery
   'billing.queue_next_notice': {
     class: 'operation',
-    planned: ['27:NKU', '+27', '+19'],
+    planned: ['27:NKU', '+27', '+19', '+19'],
     writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events', 'billing.queued_notices'],
   },
   'billing.record_notice_shown_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
+  'billing.record_failure_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
   'billing.last_day_to_pay': { class: 'reader' },
   'billing.notice_state': { class: 'reader' },
   'billing.platform_list_cancellations': {
@@ -1146,9 +1147,10 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'jobs.run_scheduled_task': {
     class: 'operation',
-    planned: ['26:NKU', '26:S', '26:S', '26:S', '27:NKU', '+27', '+19'],
+    planned: ['26:NKU', '26:S', '26:S', '26:S', '27:NKU', '+27', '+19', '+19'],
     writes: [
       'billing.queued_notices',
+      'billing.notice_deliveries',
       'jobs.subject_sequences',
       'jobs.outbox_events',
       'jobs.dedupe_keys',

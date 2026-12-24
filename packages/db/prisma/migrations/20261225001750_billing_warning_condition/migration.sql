@@ -1,7 +1,7 @@
 -- P10 slice 4 (review 77.1): seven days' notice is a condition of restriction, not a courtesy. A business is restricted
 -- only when an unpaid invoice is seven full days past its billing date and its owner was given notice of it at least
--- seven full days ago. The sweep tells of every issued invoice, however old, and times its reminder from the real last
--- day. Each function is as it was, with that changed. Forward-only.
+-- seven full days ago. The sweep tells of every issued invoice, however old, times its reminder from the real last
+-- day, and keeps a notice that failed for good. Each function is as it was, with that changed. Forward-only.
 
 CREATE OR REPLACE FUNCTION billing.queue_next_notice()
 RETURNS integer
@@ -56,7 +56,8 @@ BEGIN
     VALUES (v_merchant, v_kind, v_subject, v_event_id);
     RETURN 1;
   END IF;
-  RETURN 0;
+  -- nothing left to queue: keep any notice the relay has given up on
+  RETURN billing.record_failure_locked();
 END
 $fn$;
 

@@ -1,6 +1,6 @@
 -- P10 slice 4 (review 77.1): the relay's dispatch keeps that an invoice notice was shown, in the same transaction that
--- writes the notification. The function is the one of 20261223020300 with that call added. A later replacement of it,
--- here or merged from another branch, keeps the call. Forward-only.
+-- writes the notification. The function is the support tickets' one (20261224020100, with allBranchesOnly) with that
+-- call added. A later replacement of it, here or merged from another branch, keeps the call. Forward-only.
 
 CREATE OR REPLACE FUNCTION jobs.record_event_dispatched(p_event_id uuid, p_lease_token uuid, p_notices jsonb)
  RETURNS integer
@@ -20,6 +20,7 @@ DECLARE
   v_scope text;
   v_notice jsonb;
   v_branch uuid;
+  v_all_branches_only boolean;
   v_written integer := 0;
   v_count integer;
 BEGIN
@@ -46,8 +47,10 @@ BEGIN
         "type": {"type": "string", "required": true, "max": 100},
         "title": {"type": "string", "required": true, "max": 120},
         "body": {"type": "string", "required": true, "max": 500},
-        "branchId": {"type": "uuid"}}'::jsonb, v_notice);
+        "branchId": {"type": "uuid"},
+        "allBranchesOnly": {"type": "boolean"}}'::jsonb, v_notice);
     v_branch := (v_notice ->> 'branchId')::uuid;
+    v_all_branches_only := coalesce((v_notice ->> 'allBranchesOnly')::boolean, false);
     IF v_branch IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tenancy.branches br
                                              WHERE br.merchant_id = v_merchant AND br.id = v_branch) THEN
       RAISE EXCEPTION 'JOBS_DISPATCH_REJECTED: not a branch of the event''s business' USING ERRCODE = 'check_violation';
@@ -62,6 +65,7 @@ BEGIN
       FROM (
         SELECT mm.identity_id FROM tenancy.merchant_memberships mm
          WHERE v_merchant IS NOT NULL AND mm.merchant_id = v_merchant AND mm.status = 'active'
+           AND (NOT v_all_branches_only OR mm.branch_id IS NULL)
            AND (v_branch IS NULL OR mm.branch_id IS NULL
                 OR (mm.branch_id = v_branch AND EXISTS (
                       SELECT 1 FROM tenancy.branches br

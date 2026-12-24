@@ -18,10 +18,12 @@ export class AppQueryClient extends QueryClient {
   ): Promise<void> {
     return notifyManager.batch(() => {
       if (filters?.refetchType !== 'none') {
-        for (const query of this.getQueryCache().findAll(filters)) {
+        // Only what the library will ask for again below, chosen the way it chooses.
+        const type = filters?.refetchType ?? filters?.type ?? 'active';
+        for (const query of this.getQueryCache().findAll({ ...filters, type })) {
           const firstLoad = query.state.data === undefined && query.state.fetchStatus !== 'idle';
-          // Silent: whoever waits for the first answer gets the new one. One nobody shows is asked for again when shown.
-          if (firstLoad && query.isActive()) void query.cancel({ revert: true, silent: true });
+          // Silent: whoever waits for the first answer gets the new one.
+          if (firstLoad && !query.isDisabled()) void query.cancel({ revert: true, silent: true });
         }
       }
       return super.invalidateQueries(filters, options);

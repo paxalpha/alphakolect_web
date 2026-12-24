@@ -846,6 +846,213 @@ describe('reads (B1, R19, BR-5.6)', () => {
   });
 });
 
+describe('opening balances: what a customer had saved before (owner only; ledger controls stage 2)', () => {
+  type Opening = {
+    outcome: string;
+    id: string | null;
+    entry_id: string | null;
+    amount_minor: string | null;
+    reversed_at: Date | null;
+  };
+  const open = (
+    s: string,
+    customerId: string,
+    p: { wallet?: string; amount?: number; heldIn?: string; reason?: string | null; k?: string } = {},
+  ) =>
+    call(
+      `SELECT * FROM savings.record_opening_balance($1, $2, $3, $4, $5, $6, $7, '203.0.113.9', 'savings-test', 'rq-9')`,
+      [
+        s,
+        customerId,
+        p.wallet ?? 'savings',
+        p.amount ?? 250_000,
+        p.heldIn ?? 'office_cash',
+        p.reason === undefined ? 'Balance in the old passbook' : p.reason,
+        p.k ?? key(),
+      ],
+    ) as Promise<Opening>;
+  const reverse = (s: string, id: string, reason: string | null = 'Wrong amount') =>
+    call(`SELECT * FROM savings.reverse_opening_balance($1, $2, $3)`, [s, id, reason]) as Promise<Opening>;
+  const list = async (s: string, customerId: string) =>
+    (await app.query(`SELECT * FROM savings.list_opening_balances($1, $2)`, [s, customerId])).rows;
+  const written = async (merchantId: string) =>
+    one(
+      `SELECT (SELECT count(*)::int FROM savings.opening_balances WHERE merchant_id = $1) AS openings,
+              (SELECT count(*)::int FROM ledger.journal_entries WHERE merchant_id = $1) AS entries`,
+      [merchantId],
+    );
+
+  async function held() {
+    const b = await business();
+    const c = await customer(b, null);
+    return { b, c };
+  }
+
+  it('posts office cash or bank against the customer’s wallet, with a reason, and records who', async () => {
+    const { b, c } = await held();
+    const savings = await open(b.session, c);
+    expect(savings).toMatchObject({ outcome: 'ok', wallet: 'savings', amount_minor: '250000' });
+    const target = await open(b.session, c, { wallet: 'target_savings', amount: 40_000, heldIn: 'bank' });
+    expect(target.outcome).toBe('ok');
+    expect(await balance(c, '2100')).toBe(250_000);
+    expect(await balance(c, '2110')).toBe(40_000);
+    expect(await systemBalance(b, '1200')).toBe(250_000);
+    expect(await systemBalance(b, '1000')).toBe(40_000);
+    expect(
+      await one(`SELECT entry_type, source_type, source_id FROM ledger.journal_entries WHERE id = $1`, [
+        savings.entry_id,
+      ]),
+    ).toEqual({
+      entry_type: 'savings.opening_balance',
+      source_type: 'savings_opening_balance',
+      source_id: savings.id,
+    });
+    const events = await owner.query(
+      `SELECT target_id, summary FROM audit.audit_events
+        WHERE merchant_id = $1 AND action = 'savings.opening_balance_recorded' ORDER BY occurred_at, id`,
+      [b.merchantId],
+    );
+    expect(events.rows[0]).toEqual({
+      target_id: savings.id,
+      summary: {
+        customerId: c,
+        wallet: 'savings',
+        heldIn: 'office_cash',
+        amountMinor: '250000',
+        reason: 'Balance in the old passbook',
+      },
+    });
+    expect(await list(b.session, c)).toHaveLength(2);
+    expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
+  });
+
+  it('is safe to retry, and a wallet takes one standing opening', async () => {
+    const { b, c } = await held();
+    const k = key();
+    const first = await open(b.session, c, { k });
+    expect(first.outcome).toBe('ok');
+    expect(await open(b.session, c, { k })).toMatchObject({ outcome: 'replayed', id: first.id });
+    expect((await open(b.session, c, { k, amount: 250_001 })).outcome).toBe('key_reused');
+    expect((await open(b.session, c, { k, wallet: 'target_savings' })).outcome).toBe('key_reused');
+    expect((await open(b.session, c)).outcome).toBe('already_recorded');
+    expect(await balance(c, '2100')).toBe(250_000);
+    expect((await written(b.merchantId)).openings).toBe(1);
+  });
+
+  it('refuses what is not an amount, a wallet, a place or a reason, and writes nothing', async () => {
+    const { b, c } = await held();
+    for (const p of [
+      { amount: 0 },
+      { amount: 10_000_000_000_001 },
+      { wallet: 'loans' },
+      { heldIn: 'pocket' },
+      { reason: null },
+      { reason: '   ' },
+      { reason: 'x'.repeat(301) },
+      { k: '' },
+    ])
+      expect((await open(b.session, c, p)).outcome).toBe('invalid');
+    expect(await written(b.merchantId)).toEqual({ openings: 0, entries: 0 });
+  });
+
+  it('another business’s owner finds neither the customer nor the opening', async () => {
+    const { b, c } = await held();
+    const mine = await open(b.session, c);
+    const other = await business();
+    expect((await open(other.session, c)).outcome).toBe('not_found');
+    expect((await reverse(other.session, mine.id!)).outcome).toBe('not_found');
+    expect(await list(other.session, c)).toEqual([]);
+    expect(await written(other.merchantId)).toEqual({ openings: 0, entries: 0 });
+    expect(await written(b.merchantId)).toEqual({ openings: 1, entries: 1 });
+  });
+
+  it('staff and agents are refused, and no role can be given the permission', async () => {
+    const { b, c } = await held();
+    const mine = await open(b.session, c);
+    const staff = await member(b, 'staff', {
+      permissions: ['merchant.savings.read', 'merchant.withdrawals.create', 'merchant.remittances.approve'],
+    });
+    const agent = await member(b, 'agent');
+    for (const s of [staff.session, agent.session]) {
+      expect((await open(s, c, { wallet: 'target_savings' })).outcome).toBe('forbidden');
+      expect((await reverse(s, mine.id!)).outcome).toBe('forbidden');
+      expect(await list(s, c)).toEqual([]);
+    }
+    const role = (
+      await one(`INSERT INTO tenancy.roles (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+        b.merchantId,
+        unique('Role'),
+      ])
+    ).id as string;
+    const granted = await call(`SELECT outcome FROM tenancy.set_role_permissions($1, $2, $3)`, [
+      b.session,
+      role,
+      ['merchant.savings.opening'],
+    ]);
+    expect(granted.outcome).not.toBe('ok');
+    expect(await written(b.merchantId)).toEqual({ openings: 1, entries: 1 });
+  });
+
+  it('only for an active customer', async () => {
+    const { b, c } = await held();
+    const off = await call(
+      `SELECT * FROM customers.set_customer_status($1, $2, 'deactivated', NULL, NULL, $3)`,
+      [b.session, c, 'rq-9'],
+    );
+    expect(off.outcome).toBe('ok');
+    expect((await open(b.session, c)).outcome).toBe('invalid_status');
+    expect((await written(b.merchantId)).openings).toBe(0);
+  });
+
+  it('is reversed once, with a reason, after which the wallet may be opened again', async () => {
+    const { b, c } = await held();
+    const first = await open(b.session, c);
+    expect((await reverse(b.session, first.id!, ' ')).outcome).toBe('invalid');
+    const done = await reverse(b.session, first.id!);
+    expect(done).toMatchObject({ outcome: 'ok', reversal_reason: 'Wrong amount' });
+    expect(done.reversed_at).not.toBeNull();
+    expect(await balance(c, '2100')).toBe(0);
+    expect(await systemBalance(b, '1200')).toBe(0);
+    expect((await reverse(b.session, first.id!)).outcome).toBe('replayed');
+    expect((await reverse(b.session, first.id!, 'Another reason')).outcome).toBe('already_reversed');
+    expect((await open(b.session, c, { amount: 90_000 })).outcome).toBe('ok');
+    expect(await balance(c, '2100')).toBe(90_000);
+    expect(
+      (
+        await one(
+          `SELECT count(*)::int AS n FROM audit.audit_events
+            WHERE merchant_id = $1 AND action = 'savings.opening_balance_reversed' AND summary ->> 'reason' = 'Wrong amount'`,
+          [b.merchantId],
+        )
+      ).n,
+    ).toBe(1);
+    expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
+  });
+
+  it('is not reversed once the money has left the wallet, nor through the journal', async () => {
+    const { b, c } = await held();
+    const first = await open(b.session, c);
+    expect((await move(b.session, c, 'savings_withdrawal', 1)).outcome).toBe('ok');
+    expect((await reverse(b.session, first.id!)).outcome).toBe('insufficient_balance');
+    expect(await balance(c, '2100')).toBe(249_999);
+    expect((await list(b.session, c))[0]).toMatchObject({ reversed_at: null });
+    const k = key();
+    const fp = hash();
+    await call(`SELECT * FROM util.claim_idempotency($1, 'ledger.entry_reversal', $2, $3)`, [
+      b.session,
+      k,
+      fp,
+    ]);
+    const byHand = await call(`SELECT * FROM ledger.reverse_entry($1, $2, $3, $4)`, [
+      b.session,
+      first.entry_id,
+      k,
+      fp,
+    ]);
+    expect(byHand.outcome).toBe('not_reversible');
+  });
+});
+
 describe('the books and the activity record', () => {
   it('every projection equals its lines, and no event carries a customer’s details (TA-14)', async () => {
     const { b, agent, customerId } = await saver();

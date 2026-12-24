@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
@@ -16,6 +16,9 @@ import { usePlatformPermission } from './platform-session';
 
 const statuses = { trial: 'Free trial', active: 'Active', suspended: 'Suspended', cancelled: 'Cancelled' };
 const invoiceStatuses = { issued: 'To be paid', paid: 'Paid', void: 'Cancelled' };
+// A confirmed reference pays one invoice only, and two businesses can honestly write the same one for cash.
+const referenceUsed =
+  'That reference already paid another invoice, so this payment cannot be confirmed. Reject it with a reason, and have it reported again with a distinct reference.';
 
 export function PlatformBilling() {
   const mayRead = usePlatformPermission('platform.billing.read');
@@ -176,9 +179,18 @@ function Payments() {
 
   const confirm = (paymentId: string) =>
     change.run(async () => {
-      await unwrap(
-        api().POST('/v1/platform/billing/payments/{paymentId}/confirm', { params: { path: { paymentId } } }),
-      );
+      try {
+        await unwrap(
+          api().POST('/v1/platform/billing/payments/{paymentId}/confirm', {
+            params: { path: { paymentId } },
+          }),
+        );
+      } catch (error) {
+        // The only thing that can already exist at confirmation is the reference.
+        if (!(error instanceof ApiError && error.code === 'ALREADY_EXISTS')) throw error;
+        change.setIssue(referenceUsed);
+        return '';
+      }
       return 'The payment was confirmed.';
     });
 

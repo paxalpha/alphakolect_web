@@ -50,7 +50,7 @@ test('an announcement reaches the business it is for, and only that one', async 
   await team.getByLabel(/Only these businesses/).fill(membership.merchant.merchantId);
   await team.getByRole('button', { name: 'Publish announcement' }).click();
   await expect(team.getByRole('list', { name: 'Published announcements' })).toContainText(title);
-  await team.getByLabel('Question').fill(question);
+  await team.getByRole('textbox', { name: 'Question', exact: true }).fill(question);
   await team.getByLabel('Answer').fill('Synthetic answer.');
   await team.getByRole('button', { name: 'Add question' }).click();
   await expect(team.getByRole('list', { name: 'Questions' })).toContainText(question);

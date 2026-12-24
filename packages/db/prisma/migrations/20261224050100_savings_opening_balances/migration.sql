@@ -341,6 +341,32 @@ AS $function$
    ORDER BY o.created_at, o.id;
 $function$;
 
+-- Reconciliation (operator; read only): the businesses whose standing openings differ from what the command posted to
+-- 3200 (its own entries and their reversals; the owner's journal entries there are not openings).
+CREATE FUNCTION savings.verify_opening_balances()
+ RETURNS TABLE(merchant_id uuid, standing_minor numeric, posted_minor numeric)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  WITH standing AS (
+    SELECT o.merchant_id, sum(o.amount_minor) AS minor
+      FROM savings.opening_balances o WHERE o.reversed_at IS NULL GROUP BY 1),
+  posted AS (
+    SELECT j.merchant_id, sum(CASE j.side WHEN 'debit' THEN j.amount_minor ELSE -j.amount_minor END) AS minor
+      FROM ledger.journal_entries e
+      LEFT JOIN ledger.journal_entries r ON r.id = e.reverses_entry_id
+      JOIN ledger.journal_lines j ON j.entry_id = e.id
+      JOIN ledger.accounts a ON a.id = j.account_id AND a.code = '3200' AND a.subject_type IS NULL
+     WHERE coalesce(r.source_type, e.source_type) = 'savings_opening_balance'
+     GROUP BY 1)
+  SELECT coalesce(s.merchant_id, p.merchant_id), coalesce(s.minor, 0), coalesce(p.minor, 0)
+    FROM standing s FULL JOIN posted p ON p.merchant_id = s.merchant_id
+   WHERE coalesce(s.minor, 0) <> coalesce(p.minor, 0)
+   ORDER BY 1;
+$function$;
+REVOKE ALL ON FUNCTION savings.verify_opening_balances() FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION savings.opening_balance_result(text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION savings.record_opening_balance(uuid, uuid, text, bigint, text, text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION savings.reverse_opening_balance(uuid, uuid, text, text, text, text) FROM PUBLIC;

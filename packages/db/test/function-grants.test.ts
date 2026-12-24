@@ -183,6 +183,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'savings.opening_balance_result(text, uuid)': OWNER_ONLY,
   'savings.record_opening_balance(uuid, uuid, text, bigint, text, text, text, text, text)': APP,
   'savings.reverse_opening_balance(uuid, uuid, text, text, text, text)': APP,
+  'savings.verify_opening_balances()': OWNER_ONLY,
   'savings.package_result(text, uuid)': OWNER_ONLY,
   'savings.record_collection(uuid, uuid, bigint, text, text, text, text)': APP,
   'savings.self_collections(uuid, integer, timestamp with time zone, uuid)': APP,

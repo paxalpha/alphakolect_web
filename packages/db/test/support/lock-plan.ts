@@ -881,6 +881,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // P8: the savings reads and the commands' answers
   'savings.package_result': { class: 'reader' },
   'savings.opening_balance_result': { class: 'reader' },
+  'savings.verify_opening_balances': { class: 'reader' },
   'savings.collection_result': { class: 'reader' },
   // ── P11: investments, first slice — as the loans, the investment rows are category 21 ──
   'investments.create_product': {
@@ -1255,6 +1256,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'a product command’s answer: the product the command holds and wrote, returned by that definer command',
   'savings.opening_balance_result':
     'an opening balance command’s answer: the row the command holds and wrote, returned by that definer command',
+  'savings.verify_opening_balances':
+    'the operator’s check of every business’s standing openings against what was posted to 3200: all businesses by design',
   'savings.package_result':
     'a package command’s answer: the package the command holds and wrote, returned by that definer command',
   'savings.collection_result':

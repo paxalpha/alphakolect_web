@@ -1123,6 +1123,54 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
   });
 
+  it('reconciles the standing openings with what was posted to Opening balances, reversals included', async () => {
+    const { b, c } = await held();
+    const differences = async () =>
+      (
+        await owner.query(
+          `SELECT standing_minor::text AS standing, posted_minor::text AS posted
+             FROM savings.verify_opening_balances() WHERE merchant_id = $1`,
+          [b.merchantId],
+        )
+      ).rows;
+    const first = await open(b.session, c);
+    await open(b.session, c, { wallet: 'target_savings', amount: 40_000 });
+    // The owner’s own entry against 3200 is not an opening, so it is no difference.
+    await enterAsHeld(b, { '1200': 100_000 });
+    expect((await reverse(b.session, first.id!)).outcome).toBe('ok');
+    expect(await differences()).toEqual([]);
+    await owner.query('BEGIN');
+    try {
+      await owner.query(
+        `UPDATE savings.opening_balances SET amount_minor = 1 WHERE customer_id = $1 AND reversed_at IS NULL`,
+        [c],
+      );
+      expect(await differences()).toEqual([{ standing: '1', posted: '40000' }]);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+  });
+
+  it('leaves nothing behind when the posting fails', async () => {
+    const { b, c } = await held();
+    await owner.query(
+      `UPDATE ledger.accounts SET status = 'archived', archived_at = now() WHERE merchant_id = $1 AND code = '3200'`,
+      [b.merchantId],
+    );
+    await expect(open(b.session, c)).rejects.toThrow(/was not posted/);
+    expect(await written(b.merchantId)).toEqual({ openings: 0, entries: 0 });
+    expect(await balance(c, '2100')).toBe(0);
+    expect(
+      (
+        await one(
+          `SELECT count(*)::int AS n FROM audit.audit_events
+            WHERE merchant_id = $1 AND action = 'savings.opening_balance_recorded'`,
+          [b.merchantId],
+        )
+      ).n,
+    ).toBe(0);
+  });
+
   // The clock is set by replacing util.wat_date inside a transaction that is rolled back: the commands run in it,
   // so both see the instant and no other connection does.
   it.each([

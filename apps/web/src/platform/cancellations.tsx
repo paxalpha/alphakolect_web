@@ -66,10 +66,12 @@ export function Cancellations() {
   const decide = (cancellationId: string, action: 'confirm' | 'decline') =>
     change.run(async () => {
       try {
+        const which = { params: { path: { cancellationId } } };
+        // Each path written out: the route guard reads them from this text.
         await unwrap(
-          api().POST(`/v1/platform/billing/cancellations/{cancellationId}/${action}`, {
-            params: { path: { cancellationId } },
-          }),
+          action === 'confirm'
+            ? api().POST('/v1/platform/billing/cancellations/{cancellationId}/confirm', which)
+            : api().POST('/v1/platform/billing/cancellations/{cancellationId}/decline', which),
         );
       } catch (error) {
         if (!isBlocked(error)) throw error;

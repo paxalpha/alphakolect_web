@@ -236,9 +236,11 @@ If the health check hangs or fails while `systemctl status alphakolect-pilot-api
 
 ## 8. Support tickets: closing and deleting
 
-Two daily tasks. `support.close_resolved` closes a ticket resolved more than 14 days ago. `support.purge_closed` **deletes** a ticket, with its messages, more than 24 months after it closed; the activity record stays. A ticket with an event not yet delivered, or with a message someone holds, waits for a later run.
+Two daily tasks. `support.close_resolved` closes a ticket resolved more than 14 days ago. `support.purge_closed` **deletes** a ticket, with its messages, more than 24 months after it closed; the activity record stays. A ticket with an event not yet delivered, or with a message someone holds, waits for a later run, and a ticket on hold waits until the hold is lifted.
 
-**Look first.** The platform team reads how many tickets and messages would be deleted now: `GET /v1/platform/support/retention`. Counts only.
+**Look first.** The platform team reads how many tickets and messages would be deleted now, and apart from them how many are on hold or waiting on a delivery: `GET /v1/platform/support/retention`. Counts only.
+
+**Hold a ticket** under dispute or investigation before either task reaches it: `POST /v1/platform/support/tickets/{ticketId}/hold` with `{"held": true, "reason": "..."}`, and `false` to lift it. It needs `platform.support.manage`, is recorded with its reason in the platform's activity record, and is not shown to the business. The reason must not quote what a person wrote.
 
 **Stop the deletions**, as the database owner. The scheduler skips a disabled task; nothing else changes. Set `true` to start them again.
 
@@ -250,7 +252,7 @@ UPDATE jobs.task_catalog SET enabled = false WHERE task = 'support.purge_closed'
 
 | Gate | State |
 |---|---|
-| **A hold on a ticket under dispute or investigation**, under a written policy | **Not built: today nothing is preserved.** |
+| **A written policy for holds**: who holds a ticket under dispute or investigation, when, and when it is lifted | The hold is built; **the policy is not written** |
 | A backup restored in rehearsal, showing how a wrongly deleted ticket comes back | Not done |
 | Numbers and an alert for what each purge deleted, and for a run that failed | Not built |
 | The time `outbox_events_undelivered_subject_idx` takes to build on an outbox of production size (writes wait for it) | Not measured |

@@ -1,0 +1,39 @@
+# A second person for the sensitive commands
+
+**Not approved and not built.** The loan, investment and period close contracts refer to this rule; it is built with them. Marked **[D]**: chosen under the owner's delegation; **no accountant has confirmed it**.
+
+## Which commands [D]
+
+| Command | Who may ask or confirm | Besides the one who asked, may not confirm |
+|---|---|---|
+| Write off a loan | members who may write off, for the loan's branch | |
+| Reverse an investment's maturity | members holding `merchant.investments.approve` for its branch | the person who funded it; the person who made the standing maturity |
+| Reverse an investment's funding | the same | |
+| Reopen a month | the owner asks; a member the owner has allowed to confirm reopenings confirms (a new permission the owner can give) | |
+
+## How [D]
+
+1. One person **asks**, with a reason. The request records who, when, the reason and the amounts. It posts nothing and changes no state. One request at most waits for each loan, investment or month; the one who asked, or the owner, can withdraw it.
+2. **Someone else confirms.** The command then checks every condition of its contract again, under the lock, and posts. If the amounts are no longer those of the request, it is refused and must be asked again.
+
+The request and the confirmation each take their own `Idempotency-Key`. A restricted business is refused both.
+
+## A business with nobody else [D]
+
+If no two different people can be found, one to ask and one to confirm, as the table allows, **the owner does it alone**, with the second factor, even where the table would exclude the owner. **The activity record says there was no second person.** The database decides this when the command runs; no request can claim it.
+
+## What is audited
+
+The request and the confirmation each write an event in their own transaction, and the confirmation's names both people. The owner acting alone writes one that says there was no second person.
+
+## To be tested when built
+
+| # | Case | Expected |
+|---|---|---|
+| S-1 | the one who asked confirms | refused |
+| S-2 | two people | posts once; the record names both |
+| S-3 | nobody else may: the owner, with the second factor | posts; the record says there was no second person |
+| S-4 | the same without the second factor | refused |
+| S-5 | someone else may, and the owner tries to do it alone | refused |
+| S-6 | the amounts change between asking and confirming (a repayment before a write-off is confirmed) | refused; nothing posts |
+| S-7 | two confirmations at once | exactly one posts |

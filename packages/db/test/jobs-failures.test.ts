@@ -1,7 +1,8 @@
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { connectAs } from './support/db.js';
-import { clearOutbox, resetOutbox } from './support/outbox.js';
+import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { FIXTURE } from './support/fixtures.js';
+import { clearOutbox, enqueue, resetOutbox } from './support/outbox.js';
 import { claimSchedule, holdSchedule, recordRun, resetSchedules, runTask } from './support/schedules.js';
 
 // How the scheduler and the outbox behave when something goes wrong, for the cases no other jobs suite covers
@@ -41,5 +42,22 @@ describe('after downtime', () => {
       [PURGE],
     );
     expect(rows[0]).toEqual({ a_day_away: true });
+  });
+});
+
+describe('a task disabled while a scheduler holds it', () => {
+  it('is refused when run, and does nothing', async () => {
+    await enqueue(owner, { merchantId: FIXTURE.A.merchantId });
+    await owner.query(
+      `UPDATE jobs.outbox_events SET state = 'dispatched', terminal_at = now() - interval '31 days'`,
+    );
+    const s = await holdSchedule(owner, jobs, PURGE);
+    await owner.query(`UPDATE jobs.task_catalog SET enabled = false WHERE task = $1`, [PURGE]);
+    try {
+      await expectSqlState(runTask(jobs, s), SQLSTATE.checkViolation);
+      expect((await owner.query(`SELECT count(*)::int AS n FROM jobs.outbox_events`)).rows[0].n).toBe(1);
+    } finally {
+      await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [PURGE]);
+    }
   });
 });

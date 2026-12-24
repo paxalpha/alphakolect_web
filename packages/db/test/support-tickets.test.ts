@@ -122,6 +122,9 @@ const open = async (s: string, subject = 'Cannot sign in', body = 'My secret-wor
     .rows[0] as {
     outcome: string;
     ticket_id: string;
+    ticket_state: string;
+    ticket_created_at: Date;
+    ticket_updated_at: Date;
   };
 const reply = async (s: string, ticket: string, body = 'More', k = key()) =>
   (await app.query(`SELECT * FROM support.add_message($1, $2, $3, $4)`, [s, ticket, body, k])).rows[0]
@@ -226,6 +229,26 @@ describe('a repeated request (the same key)', () => {
     expect(await written()).toEqual({ tickets: 1, messages: 3, events: 3 });
   });
 
+  it('answers a repeated open with the ticket as it is stored, after it was resolved and after it closed', async () => {
+    const first = await open(a.session, 'Once', 'Words', 'later-open');
+    for (const state of ['resolved', 'closed']) {
+      expect(await status(first.ticket_id, state)).toBe('ok');
+      const stored = await one(`SELECT state, created_at, updated_at FROM support.tickets WHERE id = $1`, [
+        first.ticket_id,
+      ]);
+      for (let i = 0; i < 2; i++) {
+        expect(await open(a.session, 'Once', 'Words', 'later-open')).toEqual({
+          outcome: 'ok',
+          ticket_id: first.ticket_id,
+          ticket_state: state,
+          ticket_created_at: first.ticket_created_at,
+          ticket_updated_at: stored.updated_at,
+        });
+      }
+      expect(stored.created_at).toEqual(first.ticket_created_at);
+    }
+  });
+
   it('answers a repeated reply even after the ticket has since closed', async () => {
     const { ticket_id } = await open(a.session);
     expect(await reply(a.session, ticket_id, 'Last', 'late-retry')).toBe('ok');
@@ -272,7 +295,12 @@ describe('a repeated request (the same key)', () => {
     const first = await open(a.session, 'Once', 'Words', 'shared-by-two');
     expect(await staffReply(first.ticket_id, 'Words', 'shared-by-two')).toBe('ok');
     const before = await written();
-    expect(await open(a.session, 'Once', 'Words', 'shared-by-two')).toEqual(first);
+    // the answer is the ticket as it is stored, which the reply has since touched
+    const stored = await one(`SELECT updated_at FROM support.tickets WHERE id = $1`, [first.ticket_id]);
+    expect(await open(a.session, 'Once', 'Words', 'shared-by-two')).toEqual({
+      ...first,
+      ticket_updated_at: stored.updated_at,
+    });
     expect(await written()).toEqual(before);
   });
 
@@ -381,6 +409,69 @@ describe('a member limited to a branch', () => {
     expect(await ticket(member.session, northern)).toBeUndefined();
     expect(await reply(member.session, northern)).toBe('not_found');
     expect((await open(member.session, 'Archived')).outcome).toBe('branch_closed');
+  });
+
+  const counted = async () =>
+    one(
+      `SELECT (SELECT count(*)::int FROM support.tickets) AS tickets,
+              (SELECT count(*)::int FROM jobs.outbox_events) AS events`,
+      [],
+    );
+  const moveTo = (membershipId: string, branchId: string) =>
+    owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+      membershipId,
+      branchId,
+    ]);
+  const archive = (branchId: string) =>
+    owner.query(`UPDATE tenancy.branches SET status = 'archived', archived_at = now() WHERE id = $1`, [
+      branchId,
+    ]);
+
+  /** The same request again, and a changed one with the same key: neither says anything of the hidden ticket. */
+  const repeatedToNothing = async (s: string, k: string) => {
+    const before = await counted();
+    for (const body of ['Words', 'Other words']) {
+      expect(await open(s, 'Once', body, k), body).toEqual({
+        outcome: 'not_found',
+        ticket_id: null,
+        ticket_state: null,
+        ticket_created_at: null,
+        ticket_updated_at: null,
+      });
+    }
+    expect(await counted()).toEqual(before);
+  };
+
+  it.each([
+    ['moved to another branch', async (m: string, _from: string, to: string) => void (await moveTo(m, to))],
+    ['left in a branch since archived', async (_m: string, from: string) => void (await archive(from))],
+  ])('tells a member %s nothing of the ticket a repeated open made', async (_case, change) => {
+    const [north, south] = [await branchOf(a.merchantId), await branchOf(a.merchantId)];
+    const member = await branchMember(a.merchantId, north);
+    expect((await open(member.session, 'Once', 'Words', 'hidden-open')).outcome).toBe('ok');
+    await change(member.membershipId, north, south);
+    await repeatedToNothing(member.session, 'hidden-open');
+  });
+
+  it('tells a member narrowed from all branches to one nothing of what they opened before', async () => {
+    const north = await branchOf(a.merchantId);
+    const member = await branchMember(a.merchantId, north);
+    await owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = NULL WHERE id = $1`, [
+      member.membershipId,
+    ]);
+    expect((await open(member.session, 'Once', 'Words', 'wide-open')).outcome).toBe('ok');
+    await moveTo(member.membershipId, north);
+    await repeatedToNothing(member.session, 'wide-open');
+  });
+
+  it('answers a permitted repeat with the same ticket, and makes no second one', async () => {
+    const [north, south] = [await branchOf(a.merchantId), await branchOf(a.merchantId)];
+    const member = await branchMember(a.merchantId, north);
+    const first = await open(member.session, 'Once', 'Words', 'kept-open');
+    await moveTo(member.membershipId, south);
+    await moveTo(member.membershipId, north);
+    expect(await open(member.session, 'Once', 'Words', 'kept-open')).toEqual(first);
+    expect(await counted()).toEqual({ tickets: 1, events: 1 });
   });
 
   it('puts the ticket’s branch, and nothing else new, into the business’s events', async () => {

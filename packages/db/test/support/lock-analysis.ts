@@ -101,6 +101,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'billing.lifecycle_history': 19,
   'billing.custom_prices': 19,
   'billing.periods': 19,
+  'billing.payments': 19,
   // P12 Batch 1 (§12.1.2): relay state precedes outbox waits.
   'jobs.relay_state': 26,
   'jobs.schedules': 26,

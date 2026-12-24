@@ -39,6 +39,7 @@ import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from './support
 import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from './support/loans.js';
 import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from './support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from './support/payments.js';
+import { billingBodies, billingResources } from './support/billing.js';
 
 // The policy middleware (P5.4; TARGET_ARCHITECTURE ADR-16 §3.5; P5 plan §4 invariants 3–8, §7.6, §8.2a rule 6, §9.4):
 // the decision, unit-tested with synthetic branch resources; the middleware's behaviour, including failing closed;
@@ -325,6 +326,7 @@ async function setUp() {
     investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
     ticketId: ticket.body.id as string,
+    billing: await billingResources(owner, b.merchantId),
   };
 }
 
@@ -351,6 +353,7 @@ const PARAMS: Record<string, (w: World) => string> = {
   // platform only: a well-formed id of nothing, so an allowed caller is answered 404 after both layers
   announcementId: () => '01900000-0000-7000-8000-00000000beef',
   faqId: () => '01900000-0000-7000-8000-00000000beef',
+  paymentId: (w) => w.billing.paymentId,
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...ledgerBodies,
@@ -369,6 +372,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   replyPlatformSupportTicket: () => ({ message: 'Looking' }),
   setPlatformSupportTicketStatus: () => ({ status: 'in_progress' }),
   setPlatformSupportTicketHold: () => ({ held: true, reason: 'Matrix' }),
+  ...billingBodies,
   createBillingPrice: () => ({
     minAgents: 1,
     maxAgents: 3,
@@ -492,7 +496,7 @@ describe('denial responses: the owner’s wording (R1–R4), each recorded as au
       const world = e.audience === 'platform' ? elsewhere : W;
       const res = await send(id, e, caller.token, world, markerRequestId('policy-allowed'));
       expect(res.status, `${id}: ${JSON.stringify(res.body)}`).not.toBe(403);
-      expect(res.status, id).toBeLessThan(500);
+      expect(res.status, `${id}: ${JSON.stringify(res.body)}`).toBeLessThan(500);
     }
   });
 

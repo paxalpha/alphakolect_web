@@ -315,6 +315,13 @@ export const AUDIT_CATALOG = [
   sensitiveRead('platform.billing_subscriptions_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.billing_invoices_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.billing_unbilled_read', { limit: { type: 'integer' }, continued: flag }),
+  atomicA('billing.payment_submitted', {
+    amountMinor: { type: 'string', max: 20 },
+    method: { type: 'string', max: 16 },
+  }),
+  atomicA('billing.payment_confirmed', { amountMinor: { type: 'string', max: 20 } }),
+  atomicA('billing.payment_rejected', { reason: { type: 'string', max: 200 } }),
+  sensitiveRead('platform.billing_payments_read', { limit: { type: 'integer' }, continued: flag }),
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.support_queue_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.support_ticket_read', {}),
@@ -424,6 +431,10 @@ export const AUDIT_CATALOG = [
   bestEffort('platform.billing_subscriptions_read', 'denied', { reason }),
   bestEffort('platform.billing_invoices_read', 'denied', { reason }),
   bestEffort('platform.billing_unbilled_read', 'denied', { reason }),
+  bestEffort('billing.payment_submitted', 'denied', { reason }),
+  bestEffort('billing.payment_confirmed', 'denied', { reason }),
+  bestEffort('billing.payment_rejected', 'denied', { reason }),
+  bestEffort('platform.billing_payments_read', 'denied', { reason }),
   ...(
     [
       'savings.package_created',

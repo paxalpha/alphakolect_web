@@ -236,6 +236,63 @@ describe('a member limited to a branch', () => {
   });
 });
 
+describe('a repeated open', () => {
+  const key = () => `repeat-${randomBytes(8).toString('hex')}`;
+  const grant = (merchantId: string, roleId: string) =>
+    owner.query(
+      `INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission)
+       VALUES ($1, $2, 'merchant.support.create') ON CONFLICT DO NOTHING`,
+      [merchantId, roleId],
+    );
+
+  it('gives one who may open but not read the stored receipt: its state and times, and no messages', async () => {
+    const a = await business('Receipt Ltd');
+    await grant(a.merchantId, a.roleId);
+    const who = await member(a, 'staff');
+    const admin = await platformAdmin();
+    const k = key();
+    const open = () => call(who.token, 'post', MERCHANT, question).set('Idempotency-Key', k);
+    const first = await open();
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expectError(await call(who.token, 'get', `${MERCHANT}/${first.body.id}`), 403, 'FORBIDDEN');
+
+    for (const state of ['resolved', 'closed']) {
+      const moved = await call(admin.token, 'post', `${PLATFORM}/${first.body.id}/status`, { status: state });
+      expect(moved.status, JSON.stringify(moved.body)).toBe(204);
+      const [again, once] = [await open(), await open()];
+      expect(again.status).toBe(201);
+      expect(again.body).toEqual({ ...first.body, state, updatedAt: expect.any(String) });
+      expect(once.body).toEqual(again.body);
+    }
+  });
+
+  it('is not found, the same request or a changed one, once the ticket is out of the caller’s branch', async () => {
+    const a = await business('Moved Ltd');
+    await grant(a.merchantId, a.roleId);
+    const branch = async (name: string) =>
+      (
+        await owner.query(`INSERT INTO tenancy.branches (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+          a.merchantId,
+          name,
+        ])
+      ).rows[0].id as string;
+    const who = await member(a, 'staff');
+    const moveTo = (branchId: string) =>
+      owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+        who.membershipId,
+        branchId,
+      ]);
+    await moveTo(await branch('Here'));
+    const k = key();
+    const open = (message: string) =>
+      call(who.token, 'post', MERCHANT, { ...question, message }).set('Idempotency-Key', k);
+    expect((await open('Words')).status).toBe(201);
+    await moveTo(await branch('There'));
+    expectError(await open('Words'), 404, 'NOT_FOUND');
+    expectError(await open('Other words'), 404, 'NOT_FOUND');
+  });
+});
+
 describe('a member whose branch is closed', () => {
   it('is told plainly why no ticket can be opened, and nothing is written', async () => {
     const a = await business('Closed Ltd');

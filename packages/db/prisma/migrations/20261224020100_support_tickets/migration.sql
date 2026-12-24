@@ -118,7 +118,7 @@ GRANT USAGE ON SCHEMA support TO alphakolect_app;
 -- locked first, so two requests cannot both pass. Outcomes: 'ok', 'forbidden', 'too_many_open', 'daily_limit',
 -- 'key_reused', and 'branch_closed' for a member limited to an archived branch: they could not read what they opened.
 CREATE FUNCTION support.open_ticket(p_session_id uuid, p_category text, p_subject text, p_body text, p_idempotency_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
- RETURNS TABLE(outcome text, ticket_id uuid)
+ RETURNS TABLE(outcome text, ticket_id uuid, ticket_state text, ticket_created_at timestamptz, ticket_updated_at timestamptz)
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
@@ -132,52 +132,65 @@ DECLARE
   v_branch_status text;
   v_ticket uuid;
   v_same boolean;
+  v_visible boolean;
+  v_state text;
+  v_created timestamptz;
+  v_updated timestamptz;
   v_today date := (now() AT TIME ZONE 'Africa/Lagos')::date;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id INTO v_merchant, v_actor, v_actor_identity, v_actor_role
     FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
   IF v_merchant IS NULL THEN
-    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::text, NULL::timestamptz, NULL::timestamptz;
     RETURN;
   END IF;
   PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR NO KEY UPDATE;
   PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
   PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
   IF tenancy.assert_authority(p_session_id, 'merchant.support.create') <> 'ok' THEN
-    RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::text, NULL::timestamptz, NULL::timestamptz;
     RETURN;
   END IF;
   SELECT s.branch_id, s.branch_status INTO v_branch, v_branch_status FROM identity.session_authority(p_session_id) s;
   -- the same request again, before any cap: what it made the first time
-  SELECT t.id, t.category = p_category AND t.subject = btrim(p_subject)
+  SELECT t.id, t.state, t.created_at, t.updated_at,
+         (v_branch IS NULL OR (t.branch_id = v_branch AND v_branch_status = 'active')) IS TRUE,
+         t.category = p_category AND t.subject = btrim(p_subject)
          -- the opener's own first message: someone else may since have used the same key on this ticket
          AND (SELECT g.body FROM support.messages g WHERE g.merchant_id = t.merchant_id AND g.ticket_id = t.id
                  AND g.author_id = t.opened_by AND g.idem_key = t.idem_key) = p_body
-    INTO v_ticket, v_same
+    INTO v_ticket, v_state, v_created, v_updated, v_visible, v_same
     FROM support.tickets t
    WHERE t.merchant_id = v_merchant AND t.opened_by = v_actor_identity AND t.idem_key = p_idempotency_key;
   IF FOUND THEN
-    RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_ticket END;
+    -- a ticket the member can no longer open is not answered about at all, whatever the request says now
+    IF NOT v_visible THEN
+      RETURN QUERY SELECT 'not_found', NULL::uuid, NULL::text, NULL::timestamptz, NULL::timestamptz;
+    ELSIF v_same THEN
+      RETURN QUERY SELECT 'ok', v_ticket, v_state, v_created, v_updated;
+    ELSE
+      RETURN QUERY SELECT 'key_reused', NULL::uuid, NULL::text, NULL::timestamptz, NULL::timestamptz;
+    END IF;
     RETURN;
   END IF;
   IF v_branch IS NOT NULL AND v_branch_status IS DISTINCT FROM 'active' THEN
-    RETURN QUERY SELECT 'branch_closed', NULL::uuid;
+    RETURN QUERY SELECT 'branch_closed', NULL::uuid, NULL::text, NULL::timestamptz, NULL::timestamptz;
     RETURN;
   END IF;
   IF (SELECT count(*) FROM support.tickets t
        WHERE t.merchant_id = v_merchant AND t.state NOT IN ('resolved', 'closed')) >= 5 THEN
-    RETURN QUERY SELECT 'too_many_open', NULL::uuid;
+    RETURN QUERY SELECT 'too_many_open', NULL::uuid, NULL::text, NULL::timestamptz, NULL::timestamptz;
     RETURN;
   END IF;
   IF (SELECT count(*) FROM support.tickets t
        WHERE t.merchant_id = v_merchant AND (t.created_at AT TIME ZONE 'Africa/Lagos')::date = v_today) >= 20 THEN
-    RETURN QUERY SELECT 'daily_limit', NULL::uuid;
+    RETURN QUERY SELECT 'daily_limit', NULL::uuid, NULL::text, NULL::timestamptz, NULL::timestamptz;
     RETURN;
   END IF;
 
   INSERT INTO support.tickets (merchant_id, opened_by, branch_id, category, subject, idem_key, platform_sequence)
   VALUES (v_merchant, v_actor_identity, v_branch, p_category, btrim(p_subject), p_idempotency_key, 1)
-  RETURNING id INTO v_ticket;
+  RETURNING id, state, created_at, updated_at INTO v_ticket, v_state, v_created, v_updated;
   INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body, idem_key)
   VALUES (v_merchant, v_ticket, v_actor_identity, false, p_body, p_idempotency_key);
   INSERT INTO audit.audit_events
@@ -187,7 +200,7 @@ BEGIN
           'success', p_ip, left(p_user_agent, 512), p_request_id, jsonb_build_object('category', p_category));
   PERFORM jobs.enqueue_event('support.ticket.opened', 1, NULL, 'ticket:' || v_ticket, 1, 'ticket:' || v_ticket, v_today,
                              jsonb_build_object('ticketId', v_ticket));
-  RETURN QUERY SELECT 'ok', v_ticket;
+  RETURN QUERY SELECT 'ok', v_ticket, v_state, v_created, v_updated;
 END
 $function$;
 

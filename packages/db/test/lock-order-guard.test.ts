@@ -198,6 +198,11 @@ describe('enforcing mode (R34): no finding at all', () => {
       'audit.purge_runs(run_id)',
       // P10: one price for a band and date, one subscription for a business, one invoice for a billing date
       'billing.invoices(subscription_id, billing_on)',
+      // one waiting and one confirmed payment for an invoice, one use of a reference, one payment for a key
+      'billing.payments(invoice_id) partial',
+      'billing.payments(invoice_id) partial',
+      'billing.payments(reference) partial',
+      'billing.payments(submitted_by_identity_id, idem_key)',
       'billing.periods(subscription_id, billing_on)',
       'billing.plans(min_agents, effective_from)',
       'billing.subscriptions(merchant_id)',

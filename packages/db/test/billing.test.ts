@@ -1189,3 +1189,66 @@ describe('cancelling an invoice issued by mistake takes two people', () => {
     expect(await recordedEvents(b.merchantId, 'billing.restored')).toBe(1);
   });
 });
+
+/** Run the sweep until it has nothing left to tell. */
+const sendNotices = async () => {
+  while (((await one(`SELECT billing.send_next_notice() AS n`)).n as number) > 0);
+};
+const queuedFor = async (merchantId: string) =>
+  (
+    await owner.query(
+      `SELECT event_name FROM jobs.outbox_events WHERE merchant_id = $1 ORDER BY event_name`,
+      [merchantId],
+    )
+  ).rows.map((r) => r.event_name as string);
+
+describe('the owner is told once of each thing about the subscription', () => {
+  it('an invoice issued, once', async () => {
+    const b = await invoiced();
+    await sendNotices();
+    await sendNotices();
+    expect(await queuedFor(b.merchantId)).toEqual(['billing.invoice.issued']);
+  });
+
+  it('a reminder in the last days before it falls due, once', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 5);
+    await sendNotices();
+    await sendNotices();
+    expect(await queuedFor(b.merchantId)).toEqual([
+      'billing.invoice.due_soon',
+      'billing.invoice.issued',
+      'billing.invoice.issued',
+    ]);
+  });
+
+  it('the restriction and the restoration, and nothing of an invoice already past its last day', async () => {
+    const b = await invoiced();
+    expect(await decide(b.admin, (await submit(b.session, b.invoiceId)).id!, 'confirmed')).toBe('ok');
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    await sendNotices();
+    expect(await queuedFor(b.merchantId)).toEqual(['billing.subscription.restricted']);
+    expect(await decide(b.admin, (await submit(b.session, late)).id!, 'confirmed')).toBe('ok');
+    await sendNotices();
+    await sendNotices();
+    expect(await queuedFor(b.merchantId)).toEqual([
+      'billing.subscription.restored',
+      'billing.subscription.restricted',
+    ]);
+  });
+
+  it('queues while the relay is held, one notice a call, and posts nothing', async () => {
+    const b = await invoiced();
+    const before = await journals(b.merchantId);
+    expect((await one(`SELECT state FROM jobs.relay_state`)).state).toBe('held');
+    await sendNotices();
+    expect((await one(`SELECT billing.send_next_notice() AS n`)).n).toBe(0);
+    expect(await queuedFor(b.merchantId)).toEqual(['billing.invoice.issued']);
+    expect(await journals(b.merchantId)).toBe(before);
+    await expectSqlState(
+      owner.query(`DELETE FROM billing.notices WHERE merchant_id = $1`, [b.merchantId]),
+      SQLSTATE.restrictViolation,
+    );
+  });
+});

@@ -185,6 +185,8 @@ const FROZEN: Record<string, unknown> = {
   openSupportTicket: perm('merchant.support.create'),
   getSupportTicket: perm('merchant.support.read'),
   replySupportTicket: perm('merchant.support.create'),
+  getSupportPurgePreview: perm('platform.support.read'),
+  setPlatformSupportTicketHold: perm('platform.support.manage'),
   listPlatformSupportTickets: perm('platform.support.read'),
   getPlatformSupportTicket: perm('platform.support.read'),
   replyPlatformSupportTicket: perm('platform.support.manage'),
@@ -201,11 +203,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 164 operations, one class each', () => {
+  it('declare exactly the frozen route map: 166 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(164);
+    expect(Object.keys(declared)).toHaveLength(166);
     expect(declared).toEqual(FROZEN);
   });
 

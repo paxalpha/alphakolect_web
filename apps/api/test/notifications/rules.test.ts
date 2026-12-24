@@ -15,6 +15,14 @@ describe('the notice rules', () => {
     }
   });
 
+  it('narrow no platform notice by branch', () => {
+    for (const event of ['support.ticket.opened.v1', 'support.request.replied.v1']) {
+      for (const rule of RULES[event]!) {
+        expect([rule.branchId, rule.allBranchesOnly], event).toEqual([undefined, undefined]);
+      }
+    }
+  });
+
   it('send a business’s events to the business and the platform’s to the team', () => {
     const scopes = Object.fromEntries(
       Object.entries(RULES).map(([event, rules]) => [event, rules.map((r) => r.permission.split('.')[0])]),

@@ -645,6 +645,149 @@ describe('the purge’s lock rules (§8.6 item 12): category 11 and the purge ta
   });
 });
 
+// The one allowed delete of a referenced row (P12 retention): each thing it rests on, broken, fails the guard.
+describe('the ticket purge’s exception to L1 (REFERENCED_DELETE)', () => {
+  const probe = (name: string, body: string): FnRow => ({
+    schema: 'support',
+    name,
+    args: '',
+    lang: 'plpgsql',
+    definer: true,
+    executors: [],
+    def: `CREATE FUNCTION support.${name}() RETURNS void LANGUAGE plpgsql AS $function$${body}$function$`,
+  });
+  const writesBoth: FnClass = {
+    class: 'operation',
+    planned: [],
+    writes: ['support.tickets', 'support.messages'],
+  };
+  const found = (functions: FnRow[], probes: string[] = [], changed: Partial<Catalog> = {}) =>
+    analyse(
+      { ...catalog, ...changed, functions },
+      { ...CLASSES, ...Object.fromEntries(probes.map((p) => [`support.${p}`, writesBoth])) },
+      SCHEMAS,
+    )
+      .findings.filter((f) => f.kind === 'L1' || f.kind === 'schema')
+      .map((f) => `${f.fn}: ${f.detail.replace(/^\d+ /, '')}`);
+  const purgeWith = (from: string, to: string) =>
+    catalog.functions.map((f) => {
+      if (`${f.schema}.${f.name}` !== 'support.purge_closed') return f;
+      expect(f.def).toContain(from);
+      return { ...f, def: f.def.replace(from, to) };
+    });
+  const unlocked = 'insert into support.messages without its ticket locked or just made';
+  const referenced = (table: string) => `DELETE of ${table}, which a foreign key references`;
+
+  it('the functions as they are meet it', () => {
+    expect(found(catalog.functions)).toEqual([]);
+  });
+
+  it('a second function deleting tickets fails, its rows locked or not', () => {
+    const deleter = probe(
+      'second_deleter',
+      `BEGIN PERFORM 1 FROM support.tickets t WHERE t.id = gen_random_uuid() FOR NO KEY UPDATE;
+         DELETE FROM support.tickets t WHERE t.id = gen_random_uuid(); END`,
+    );
+    expect(found([...catalog.functions, deleter], ['second_deleter'])).toEqual([
+      `support.second_deleter: ${referenced('support.tickets')}`,
+    ]);
+  });
+
+  it('the purge deleting any other referenced row fails', () => {
+    const functions = purgeWith(
+      'RETURN v_count;',
+      'DELETE FROM tenancy.merchants WHERE false; RETURN v_count;',
+    );
+    expect(found(functions)).toEqual([`support.purge_closed: ${referenced('tenancy.merchants')}`]);
+  });
+
+  it('a purge that does not lock the tickets first fails', () => {
+    const functions = purgeWith('FOR NO KEY UPDATE SKIP LOCKED) due;', ') due;');
+    expect(found(functions)).toEqual([
+      'support.purge_closed: DELETE of support.tickets without holding its rows first',
+    ]);
+  });
+
+  const writes = (body: string) =>
+    found([...catalog.functions, probe('writer', `BEGIN ${body} END`)], ['writer']);
+  const lockOf = (ticket: string, mode = 'FOR NO KEY UPDATE') =>
+    `PERFORM 1 FROM support.tickets t WHERE t.id = ${ticket} ${mode};`;
+  const missed = 'IF NOT FOUND THEN RETURN; END IF;';
+  const locked = `${lockOf('p_ticket')} ${missed}`;
+  const insert = (ticket = 'p_ticket') => `INSERT INTO support.messages (ticket_id) VALUES (${ticket});`;
+  const make = `INSERT INTO support.tickets (id) VALUES (p_new) RETURNING id INTO v_ticket;`;
+
+  it.each([
+    ['locks the ticket and leaves without it', `${locked} ${insert()}`],
+    ['makes the ticket', `${make} ${insert('v_ticket')}`],
+    ['locks before a branch and writes inside it', `${locked} IF p_flag THEN ${insert()} END IF;`],
+    ['locks and writes inside one branch', `IF p_flag THEN ${locked} ${insert()} END IF;`],
+  ])('a message writer that %s passes', (_, body) => {
+    expect(writes(body)).toEqual([]);
+  });
+
+  it.each([
+    ['takes no ticket lock', insert()],
+    ['locks the ticket only afterwards', `${insert()} ${locked}`],
+    ['skips a held ticket', `${lockOf('p_ticket', 'FOR NO KEY UPDATE SKIP LOCKED')} ${missed} ${insert()}`],
+    ['locks another ticket', `${lockOf('p_other')} ${missed} ${insert()}`],
+    ['makes one ticket and writes to another', `${make} ${insert('p_ticket')}`],
+    ['locks only inside a branch', `IF p_flag THEN ${locked} END IF; ${insert()}`],
+    ['locks in one branch and writes in the other', `IF p_flag THEN ${locked} ELSE ${insert()} END IF;`],
+    [
+      'has an early path that writes and leaves',
+      `IF p_flag THEN ${insert()} RETURN; END IF; ${locked} ${insert()}`,
+    ],
+    ['locks only inside a loop', `FOR r IN SELECT 1 LOOP ${locked} END LOOP; ${insert()}`],
+    [
+      'locks inside a block that swallows errors',
+      `BEGIN ${locked} EXCEPTION WHEN others THEN NULL; END; ${insert()}`,
+    ],
+    ['writes in an error handler', `${locked} NULL; EXCEPTION WHEN others THEN ${insert()}`],
+    ['goes on when no ticket was locked', `${lockOf('p_ticket')} ${insert()}`],
+    [
+      'only sometimes leaves when no ticket was locked',
+      `${lockOf('p_ticket')} IF NOT FOUND THEN IF p_flag THEN RETURN; END IF; END IF; ${insert()}`,
+    ],
+    [
+      'locks by the id or something else',
+      `PERFORM 1 FROM support.tickets t WHERE t.id = p_ticket OR p_flag FOR NO KEY UPDATE; ${missed} ${insert()}`,
+    ],
+    ['changes the ticket after locking it', `${locked} p_ticket := p_other; ${insert()}`],
+    [
+      'reads a new ticket into the variable after locking',
+      `${locked} SELECT p_other INTO p_ticket; ${insert()}`,
+    ],
+    ['writes rows from a query', `${locked} INSERT INTO support.messages (ticket_id) SELECT p_ticket;`],
+    ['writes two rows', `${locked} INSERT INTO support.messages (ticket_id) VALUES (p_ticket), (p_other);`],
+  ])('a message writer that %s fails', (_, body) => {
+    expect(new Set(writes(body))).toEqual(new Set([`support.writer: ${unlocked}`]));
+  });
+
+  it('a function that rewrites messages fails', () => {
+    expect(writes(`${locked} UPDATE support.messages SET body = 'x' WHERE id = p_id;`)).toEqual([
+      'support.writer: a write of support.messages whose ticket cannot be proven held',
+    ]);
+  });
+
+  it('a real writer that locks another ticket than it writes to fails', () => {
+    const functions = catalog.functions.map((f) => {
+      if (`${f.schema}.${f.name}` !== 'support.add_staff_message') return f;
+      const changed = f.def.replace(/t\.id = p_ticket_id(?=\s+FOR NO KEY UPDATE)/, 't.id = p_session_id');
+      expect(changed).not.toBe(f.def);
+      return { ...f, def: changed };
+    });
+    expect(found(functions)).toEqual([`support.add_staff_message: ${unlocked}`]);
+  });
+
+  it('a second table referencing tickets fails', () => {
+    const references = [...catalog.references, { table: 'support.tickets', by: 'support.notes' }];
+    expect(found(catalog.functions, [], { references })).toEqual([
+      'support.purge_closed: support.notes references support.tickets: the allowed delete covers support.messages only',
+    ]);
+  });
+});
+
 describe('the baseline control (R34)', () => {
   it('the fixture is the P4 closure: every function as migrated at 5d8904b', () => {
     expect(fixture.commit).toBe('5d8904b');

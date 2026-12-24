@@ -183,6 +183,8 @@ export type Catalog = {
   freshColumns: Set<string>;
   /** Tables some foreign key references. */
   referenced: Set<string>;
+  /** Each foreign key's referenced table and the table that holds it. */
+  references: { table: string; by: string }[];
   /** Function names of pg_catalog (built-ins), for the unrecognised-call check. */
   builtins: Set<string>;
 };
@@ -251,14 +253,14 @@ export async function loadCatalog(client: pg.Client, schemas: string[]): Promise
          WHERE pg_get_expr(d.adbin, d.adrelid) = 'util.uuid_v7()'`)
     ).rows.map((r) => r.col),
   );
-  const referenced = new Set(
-    (
-      await client.query<{ t: string }>(`
-        SELECT DISTINCT n.nspname || '.' || c.relname AS t
-          FROM pg_constraint k JOIN pg_class c ON c.oid = k.confrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE k.contype = 'f'`)
-    ).rows.map((r) => r.t),
-  );
+  const references = (
+    await client.query<{ table: string; by: string }>(`
+      SELECT DISTINCT n.nspname || '.' || c.relname AS table, hn.nspname || '.' || h.relname AS by
+        FROM pg_constraint k JOIN pg_class c ON c.oid = k.confrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_class h ON h.oid = k.conrelid JOIN pg_namespace hn ON hn.oid = h.relnamespace
+       WHERE k.contype = 'f'`)
+  ).rows;
+  const referenced = new Set(references.map((r) => r.table));
   const builtins = new Set(
     (
       await client.query<{ name: string }>(`
@@ -266,7 +268,7 @@ export async function loadCatalog(client: pg.Client, schemas: string[]): Promise
          WHERE n.nspname = 'pg_catalog'`)
     ).rows.map((r) => r.name),
   );
-  return { functions, triggers, uniqueIndexes, freshColumns, referenced, builtins };
+  return { functions, triggers, uniqueIndexes, freshColumns, referenced, references, builtins };
 }
 
 /** A unique index is contested unless one of its columns holds fresh values (L3): a uuid_v7() id or a *_hash. */
@@ -288,7 +290,8 @@ type Own =
   | { t: 'insert'; table: string; line: number }
   | { t: 'call'; target: string; line: number; args: string[]; actor: boolean };
 
-type Parsed = { key: string; events: Own[]; problems: string[] };
+/** `bodies`: each overload's normalised text, for the checks that need more than the order of events. */
+type Parsed = { key: string; events: Own[]; problems: string[]; bodies: string[] };
 
 /** SQL and PL/pgSQL words that may precede "(" without being a function call. */
 const KEYWORDS = new Set(
@@ -640,7 +643,7 @@ function parse(f: FnRow, ctx: ParseContext): Parsed {
     const copies = inside.map((e) => ({ ...e, pos: loop.end }));
     events = at < 0 ? [...events, ...copies] : [...events.slice(0, at), ...copies, ...events.slice(at)];
   }
-  return { key, events: events.map(({ pos: _pos, ...e }) => e as Own), problems };
+  return { key, events: events.map(({ pos: _pos, ...e }) => e as Own), problems, bodies: [text] };
 }
 
 // ── analysis ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -675,6 +678,187 @@ export type Analysis = {
  * Analyses every function of `catalog.functions` (and any function they call) against its class. `classes` must
  * classify every one of them.
  */
+/**
+ * The one delete of a referenced row that is allowed (P12 retention): support.purge_closed deleting support.tickets.
+ * Every other delete of a referenced row is an L1 finding, another one by this function included. That a foreign-key
+ * check never waits (L2) rests here on referencedDeleteFindings instead.
+ */
+export const REFERENCED_DELETE = {
+  fn: 'support.purge_closed',
+  table: 'support.tickets',
+  referencedBy: 'support.messages',
+} as const;
+
+/**
+ * For any position in a body, the blocks and branches around it, outermost first: `BEGIN` and its exception handlers,
+ * each arm of an `IF` or a `CASE`, and each loop. A statement is on every path to a later one when its own list is
+ * the start of the later one's. Null when the blocks do not balance, and then nothing is proven.
+ */
+function controlPaths(text: string): ((pos: number) => string[]) | null {
+  const marks: { pos: number; path: string[] }[] = [];
+  const stack: { kind: string; id: number; arm: number; handlers?: boolean }[] = [];
+  let id = 0;
+  const starts = (at: number) => /(^|;|>>|\bbegin|\bthen|\belse|\bloop)\s*$/.test(text.slice(0, at));
+  const words =
+    /\b(end\s+if|end\s+loop|end\s+case|end|begin|if|elsif|elseif|else|case|loop|when|exception)\b/g;
+  for (const m of text.matchAll(words)) {
+    const word = m[1]!.replace(/\s+/g, ' ');
+    const top = stack.at(-1);
+    if (word.startsWith('end')) {
+      if (!top) return null;
+      stack.pop();
+    } else if (word === 'begin' || word === 'case' || word === 'loop') {
+      stack.push({ kind: word, id: id++, arm: 0 });
+    } else if (word === 'if') {
+      if (starts(m.index!)) stack.push({ kind: 'if', id: id++, arm: 0 });
+    } else if (word === 'elsif' || word === 'elseif' || word === 'else') {
+      if (top) top.arm++;
+    } else if (word === 'when') {
+      if (top && (top.kind === 'case' || (top.handlers && starts(m.index!)))) top.arm++;
+    } else if (top?.kind === 'begin' && starts(m.index!)) {
+      top.handlers = true;
+      top.arm++;
+    }
+    marks.push({ pos: m.index! + m[0].length, path: stack.map((f) => `${f.id}:${f.arm}`) });
+  }
+  if (stack.length > 0) return null;
+  return (pos) => marks.filter((mark) => mark.pos <= pos).at(-1)?.path ?? [];
+}
+
+/** A place a ticket's row is certainly held from: the variable that names it, where the statement ends, its blocks. */
+type Held = { variable: string; end: number; path: string[] };
+
+const NAME = '[a-z_][a-z0-9_]*';
+
+/** Every place a body makes a ticket, or locks one by its id and leaves unless it got it. */
+function heldTickets(text: string, table: string, pathAt: (pos: number) => string[]): Held[] {
+  const held: Held[] = [];
+  const d = depths(text);
+  const escaped = table.replace('.', '\\.');
+  for (const m of text.matchAll(new RegExp(`\\binsert\\s+into\\s+${escaped}\\b`, 'g'))) {
+    const end = clauseEnd(text, d, m.index!, d[m.index!]!);
+    const made = text
+      .slice(m.index!, end)
+      .match(/\breturning\s+([\s\S]+?)\s+into\s+(?:strict\s+)?([\s\S]+)$/);
+    if (!made) continue;
+    const at = made[1]!.split(',').findIndex((c) => c.trim() === 'id');
+    const variable = made[2]!.split(',')[at]?.trim();
+    if (at >= 0 && variable) held.push({ variable, end, path: pathAt(m.index!) });
+  }
+  const locking = new RegExp(
+    `\\bfrom\\s+${escaped}\\s+(?:as\\s+)?(${NAME})\\s+where\\s+([^;]*?)\\s+(for\\s+(?:no\\s+key\\s+update|update))\\s*;`,
+    'g',
+  );
+  for (const m of text.matchAll(locking)) {
+    const [whole, alias, where] = [m[0], m[1]!, m[2]!];
+    const lockAt = m.index! + whole.lastIndexOf(m[3]!);
+    // plain conjunctions only: anything else could be a lock on other rows
+    if (d[lockAt] !== 0 || /[()]|\b(or|not|case)\b/.test(where)) continue;
+    const end = m.index! + whole.length;
+    // the statement after the lock leaves when there is no row, so whatever follows holds it
+    const missed = text.slice(end).match(/^\s*if\s+not\s+found\s+then\b([\s\S]*?)\bend\s+if\s*;/);
+    if (!missed || /\b(if|else|elsif|elseif|begin|case|loop)\b/.test(missed[1]!)) continue;
+    const last = missed[1]!
+      .split(';')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .at(-1);
+    if (!last || !/^(return(?!\s+(query|next)\b)|raise\s+exception)\b/.test(last)) continue;
+    for (const conjunct of where.split(/\band\b/)) {
+      const c = conjunct.trim();
+      const variable =
+        c.match(new RegExp(`^${alias}\\.id\\s*=\\s*(${NAME})$`))?.[1] ??
+        c.match(new RegExp(`^(${NAME})\\s*=\\s*${alias}\\.id$`))?.[1];
+      if (variable) held.push({ variable, end, path: pathAt(lockAt) });
+    }
+  }
+  return held;
+}
+
+/** Is the variable given another value anywhere in this text? */
+const reassigned = (text: string, variable: string) =>
+  new RegExp(
+    [
+      `\\b${variable}\\s*:=`,
+      `(;|\\bbegin|\\bthen|\\belse|\\bloop)\\s*${variable}\\s*=`,
+      `\\binto\\s+(strict\\s+)?(${NAME}\\s*,\\s*)*${variable}\\b(?!\\.)`,
+      `\\b(for|foreach|get\\s+diagnostics)\\s+${variable}\\b`,
+    ].join('|'),
+  ).test(text);
+
+/** The writes of `child` rows whose ticket the body does not prove held, by line, with why. */
+function unprovenWrites(text: string, table: string, child: string): { line: number; insert: boolean }[] {
+  const unproven: { line: number; insert: boolean }[] = [];
+  const escaped = child.replace('.', '\\.');
+  const d = depths(text);
+  for (const m of text.matchAll(new RegExp(`\\b(update|merge\\s+into)\\s+${escaped}\\b`, 'g')))
+    unproven.push({ line: lineAt(text, m.index!), insert: false });
+  const inserts = [...text.matchAll(new RegExp(`\\binsert\\s+into\\s+${escaped}\\s*`, 'g'))];
+  if (inserts.length === 0) return unproven;
+  const pathAt = controlPaths(text);
+  const held = pathAt ? heldTickets(text, table, pathAt) : [];
+  for (const m of inserts) {
+    const proven = () => {
+      if (!pathAt) return false;
+      const statement = text.slice(m.index!, clauseEnd(text, d, m.index!, d[m.index!]!));
+      if (/\bon\s+conflict\b[\s\S]*\bdo\s+update\b/.test(statement)) return false;
+      // one row of VALUES, whose ticket_id is a plain variable
+      const open = m.index! + m[0].length;
+      if (text[open] !== '(') return false;
+      const columns = balancedArgs(text, open);
+      const values = text.slice(columns.end + 1).match(/^\s*values\s*\(/);
+      if (!values) return false;
+      const row = balancedArgs(text, columns.end + values[0].length);
+      if (/^\s*,/.test(text.slice(row.end + 1))) return false;
+      const ticket = row.args[columns.args.indexOf('ticket_id')];
+      const path = pathAt(m.index!);
+      return held.some(
+        (h) =>
+          h.variable === ticket &&
+          h.end <= m.index! &&
+          h.path.every((block, i) => path[i] === block) &&
+          !reassigned(text.slice(h.end), h.variable),
+      );
+    };
+    if (!proven()) unproven.push({ line: lineAt(text, m.index!), insert: true });
+  }
+  return unproven;
+}
+
+/**
+ * What makes REFERENCED_DELETE safe. The delete takes the ticket's row FOR UPDATE, which a new message's foreign-key
+ * check would wait for, so: messages alone reference tickets; the function holds the tickets before it deletes them;
+ * and every insert of a message is proven, on every path to it, to have locked that same ticket or just made it.
+ * What cannot be proven fails.
+ */
+function referencedDeleteFindings(parsed: ReadonlyMap<string, Parsed>, catalog: Catalog): Finding[] {
+  const { fn, table, referencedBy } = REFERENCED_DELETE;
+  const findings: Finding[] = [];
+  const add = (kind: FindingKind, at: string, detail: string) => findings.push({ kind, fn: at, detail });
+  const purge = parsed.get(fn);
+  if (!purge) return findings;
+  for (const r of catalog.references)
+    if (r.table === table && r.by !== referencedBy)
+      add('schema', fn, `${r.by} references ${table}: the allowed delete covers ${referencedBy} only`);
+  const holds = purge.events.findIndex(
+    (e) => e.t === 'lock' && e.table === table && e.mode === 'no key update',
+  );
+  const deletes = purge.events.findIndex((e) => e.t === 'delete' && e.table === table);
+  if (deletes >= 0 && (holds < 0 || holds > deletes))
+    add('L1', fn, `${purge.events[deletes]!.line} DELETE of ${table} without holding its rows first`);
+  for (const [key, p] of parsed)
+    for (const body of p.bodies)
+      for (const w of unprovenWrites(body, table, referencedBy))
+        add(
+          'L1',
+          key,
+          w.insert
+            ? `${w.line} insert into ${referencedBy} without its ticket locked or just made`
+            : `${w.line} a write of ${referencedBy} whose ticket cannot be proven held`,
+        );
+  return findings;
+}
+
 export function analyse(
   catalog: Catalog,
   classes: Readonly<Record<string, FnClass>>,
@@ -706,11 +890,12 @@ export function analyse(
   };
   const parsed = new Map<string, Parsed>();
   for (const [key, overloads] of byKey) {
-    const merged: Parsed = { key, events: [], problems: [] };
+    const merged: Parsed = { key, events: [], problems: [], bodies: [] };
     for (const f of overloads) {
       const p = parse(f, ctx);
       merged.events.push(...p.events);
       merged.problems.push(...p.problems);
+      merged.bodies.push(...p.bodies);
     }
     parsed.set(key, merged);
   }
@@ -877,7 +1062,8 @@ export function analyse(
       if (e.t === 'lock' && e.mode === 'update') add('L1', key, `${e.line} FOR UPDATE on ${e.table}`);
       if (e.t === 'update' && e.keyColumns.length)
         add('L1', key, `${e.line} key update of ${e.table} (${e.keyColumns.join(', ')})`);
-      if (e.t === 'delete' && catalog.referenced.has(e.table))
+      const allowed = key === REFERENCED_DELETE.fn && e.t === 'delete' && e.table === REFERENCED_DELETE.table;
+      if (e.t === 'delete' && catalog.referenced.has(e.table) && !allowed)
         add('L1', key, `${e.line} DELETE of ${e.table}, which a foreign key references`);
     }
     const own = steps(key, []);
@@ -1006,6 +1192,7 @@ export function analyse(
       p.events.filter((e) => e.t !== 'lock' && e.t !== 'call').map((e) => (e as { table: string }).table),
     ),
   );
+  findings.push(...referencedDeleteFindings(parsed, catalog));
   return { findings: dedupe(findings), footprints, writtenTables, reachableWrites };
 }
 

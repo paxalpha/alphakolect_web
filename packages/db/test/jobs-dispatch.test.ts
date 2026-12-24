@@ -218,6 +218,53 @@ describe('a notice about one branch (the branch rule of ADR-15)', () => {
     expect((await recipients()).map((r) => r.identity_id)).not.toContain(local.identityId);
   });
 
+  /** Who each rule told, by rule. */
+  const toldByRule = async () => {
+    const { rows } = await owner.query<{ rule_id: string; identity_id: string }>(
+      `SELECT rule_id, identity_id FROM notifications.notifications ORDER BY rule_id, identity_id`,
+    );
+    const by: Record<string, string[]> = {};
+    for (const r of rows) (by[r.rule_id] ??= []).push(r.identity_id);
+    return by;
+  };
+
+  // #64 added allBranchesOnly to the function every producer's notices pass through: without it, or with it false, a
+  // notice that names no branch reaches who it did before
+  it('a notice with no branch reaches members limited to one, open or archived, unless it asks otherwise', async () => {
+    const shop = await business();
+    const [here, closed] = [await branch(shop.merchantId), await branch(shop.merchantId)];
+    const local = await staff(shop.merchantId, 'merchant.savings.read');
+    const stranded = await staff(shop.merchantId, 'merchant.savings.read');
+    await limitTo(local, here);
+    await limitTo(stranded, closed);
+    await owner.query(`UPDATE tenancy.branches SET status = 'archived', archived_at = now() WHERE id = $1`, [
+      closed,
+    ]);
+    const c = await claimOne(shop.merchantId);
+    await dispatch(c, [
+      notice('merchant.savings.read', 'plain'),
+      { ...notice('merchant.savings.read', 'off'), allBranchesOnly: false },
+      { ...notice('merchant.savings.read', 'on'), allBranchesOnly: true },
+    ]);
+    const everyone = ids(shop.owner, shop.reader, local, stranded);
+    expect(await toldByRule()).toEqual({
+      plain: everyone,
+      off: everyone,
+      on: ids(shop.owner, shop.reader),
+    });
+  });
+
+  it('a platform event tells the same staff whether or not a notice asks for all branches', async () => {
+    const c = await claimOne(null);
+    await dispatch(c, [
+      notice('platform.audit.read', 'plain'),
+      { ...notice('platform.audit.read', 'on'), allBranchesOnly: true },
+    ]);
+    const told = await toldByRule();
+    expect(told.plain).toContain(admin.identityId);
+    expect(told.on).toEqual(told.plain);
+  });
+
   it('refuses another business’s branch, and a branch on a platform event', async () => {
     const theirs = await branch(b.merchantId);
     const c = await claimOne(a.merchantId);

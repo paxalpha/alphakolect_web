@@ -240,6 +240,7 @@ const INVENTORY: Record<
   'savings.money_moved/success': { class: 'atomic', pattern: 'A', writer: 'savings.move_savings' },
   'support.ticket_opened/success': { class: 'atomic', pattern: 'A', writer: 'support.open_ticket' },
   'support.message_added/success': { class: 'atomic', pattern: 'A', writer: 'support.add_message' },
+  'support.ticket_closed/success': { class: 'atomic', pattern: 'A', writer: 'support.close_resolved' },
   'platform.announcement_published/success': {
     class: 'atomic',
     pattern: 'A',
@@ -256,6 +257,8 @@ const INVENTORY: Record<
     pattern: 'A',
     writer: 'support.add_staff_message',
   },
+  'platform.support_ticket_held/success': { class: 'atomic', pattern: 'A', writer: 'support.set_hold' },
+  'platform.support_ticket_released/success': { class: 'atomic', pattern: 'A', writer: 'support.set_hold' },
   'platform.support_ticket_status_changed/success': {
     class: 'atomic',
     pattern: 'A',

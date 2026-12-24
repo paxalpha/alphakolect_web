@@ -990,7 +990,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'support.fan_out_announcements': {
     class: 'operation',
-    planned: ['+28'],
+    planned: ['26:S', '+28'],
     writes: ['notifications.notifications', 'support.announcements'],
   },
   'support.list_announcements': { class: 'reader' },
@@ -1090,7 +1090,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'jobs.run_scheduled_task': {
     class: 'operation',
-    planned: ['26:NKU', '26:S', '26:S', '26:S', '+28'],
+    planned: ['26:NKU', '26:S', '26:S', '26:S', '26:S', '26:S', '+28'],
     writes: [
       'jobs.outbox_events',
       'jobs.dedupe_keys',

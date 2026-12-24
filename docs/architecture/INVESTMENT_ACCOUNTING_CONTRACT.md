@@ -72,13 +72,13 @@ An approved application is **only approved**: it posts nothing and no investment
 | `active` | accrue, daily | `active` | the difference, if any |
 | `active` | mature, on or after M; accrues to `n` first if a run was missed | `matured` | the move from 2310 to 2120 |
 | `matured` | withdraw, whole | `withdrawn` | withdrawal |
-| `active` | reverse the funding | `reversed` | the mirrors of every standing accrual, newest first, then of the funding |
-| `matured` | reverse the maturity [D] | `correction_pending` | the mirror of the maturity move |
+| `active` | reverse the funding, with a second person | `reversed` | the mirrors of every standing accrual, newest first, then of the funding |
+| `matured` | reverse the maturity, with a second person [D] | `correction_pending` | the mirror of the maturity move |
 | `correction_pending` | mature again (a person) [D] | `matured` | the move from 2310 to 2120 |
-| `correction_pending` | reverse the funding [D] | `reversed` | the mirrors of every standing accrual, newest first, then of the funding |
+| `correction_pending` | reverse the funding, with a second person [D] | `reversed` | the mirrors of every standing accrual, newest first, then of the funding |
 | `withdrawn` | reverse the withdrawal | `matured` | the mirror |
 
-**Reversal rules [D].** Every reversal needs a reason. Its entries are dated the day it is made; earlier months are not restated. **A maturity can be reversed only while nothing has been withdrawn, and by someone other than the person who funded the investment and the person who made the standing maturity** (a scheduled run has no person). Its accruals stand, since the days did pass. An investment funded by mistake is then put right by reversing its funding, which removes the accruals too. `reversed` is final.
+**Reversal rules [D].** Every reversal needs a reason. Its entries are dated the day it is made; earlier months are not restated. **A maturity can be reversed only while nothing has been withdrawn.** Reversing a maturity or a funding needs a second person (`SECOND_PERSON_RULE.md`); whoever confirms the reversal of a maturity is neither the person who funded the investment nor the person who made the standing maturity (a scheduled run has no person), except where the owner acts alone because nobody else may. Its accruals stand, since the days did pass. An investment funded by mistake is then put right by reversing its funding, which removes the accruals too. `reversed` is final.
 
 ## Correction pending: after a maturity is reversed [D]
 
@@ -87,7 +87,7 @@ No accountant has confirmed this. A reversed maturity does **not** return the in
 - **The system never touches it.** The list of due maturities holds only `active` investments, and the system's maturity function itself refuses any other state, so a run that listed it before the reversal changes nothing. No accrual is due: all `n` days are already recognised.
 - **What the books hold while it waits:** `2120` the principal, `2310` the whole interest `I`. Nothing can be withdrawn.
 - **It leaves only by a person's command**, one of two: **mature again** (the same amounts, a new entry), or **reverse the funding** (for an investment that should not exist). Both are dated the day they are made.
-- **Who:** a member holding `merchant.investments.approve` for the investment's branch, the one who reversed the maturity included. Both commands require a reason.
+- **Who:** members holding `merchant.investments.approve` for the investment's branch, the ones who reversed the maturity included. Both commands require a reason, and reversing the funding needs a second person.
 - **Retry:** the same `Idempotency-Key` returns the first answer. Maturing again takes the next maturity key, `investment:{id}:mature:{k}`; each mirror has its `reversal:{entryId}` key.
 - **Two at once** (two people, or the two different commands): each locks the investment and then checks its state, so one succeeds and the other is refused because the investment is no longer `correction_pending`; it writes nothing.
 - **Waiting ones are visible.** Entering the state records the time, the person and the reason on the investment; leaving it clears the time and keeps the history in the audit record. The daily check lists every waiting investment, oldest first, with the date it has waited since. Waiting is not itself a difference.
@@ -100,7 +100,7 @@ No accountant has confirmed this. A reversed maturity does **not** return the in
 | C-4 | reverse the funding instead | `reversed`; `2310` and `2120` return to nothing for it, savings are whole |
 | C-5 | mature again and reverse the funding at once | exactly one succeeds |
 | C-6 | the same request twice | posts once |
-| C-7 | the funder or the person who matured it reverses the maturity | refused |
+| C-7 | the funder or the person who matured it confirms the reversal of the maturity, where someone else may | refused |
 
 ## A restricted business [D]
 

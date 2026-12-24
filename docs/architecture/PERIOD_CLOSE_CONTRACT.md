@@ -35,11 +35,11 @@ This replaces, for a closed month only, the investment contract's rule that a ca
 
 ## Reopen
 
-Only the **latest** closed month, only by the owner, with a reason. An earlier month is reached by reopening the later ones first, one at a time. Close and reopen each write an audit event in their own transaction (who, when, which month, the reason for a reopen). A reopened month must pass the close conditions again.
+Only the **latest** closed month, only when the owner asks, with a reason, and with a second person (`SECOND_PERSON_RULE.md`). An earlier month is reached by reopening the later ones first, one at a time. Close and reopen each write an audit event in their own transaction (who, when, which month, the reason for a reopen). A reopened month must pass the close conditions again.
 
 ## To be tested when built
 
-Posting into a closed month by each path (template, reversal, manual, opening balance, scheduled run) is refused; close with an accrual behind is refused; close and post at once; reopen of a month that is not the latest is refused; a non-owner is refused; a late accrual lands in the first open month with the month it belongs to; with two months open, a reversal of an entry of a closed month is dated the day it is made, not in the first open month, and names the reversed entry's month.
+Posting into a closed month by each path (template, reversal, manual, opening balance, scheduled run) is refused; close with an accrual behind is refused; close and post at once; reopen of a month that is not the latest is refused; a non-owner who closes, or asks to reopen, is refused; the second-person cases of `SECOND_PERSON_RULE.md`; a late accrual lands in the first open month with the month it belongs to; with two months open, a reversal of an entry of a closed month is dated the day it is made, not in the first open month, and names the reversed entry's month.
 
 ## Not part of this
 

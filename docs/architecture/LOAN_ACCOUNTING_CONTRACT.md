@@ -97,7 +97,7 @@ An approved application (built in the first slice) is **only approved**: it post
 | `active`, `defaulted` | a repayment bringing `paid` to the total (early payoff included) | `repaid` | repayment, interest earned |
 | `active` | mark defaulted (by hand) | `defaulted` | nothing |
 | `defaulted` | correct a default marked by mistake [D] | `active` | nothing |
-| `active`, `defaulted` | write off | `written_off` | the two write-off entries |
+| `active`, `defaulted` | write off, with a second person (`SECOND_PERSON_RULE.md`) | `written_off` | the two write-off entries |
 | `active`, `defaulted`, `repaid` | reverse the newest repayment | from `repaid`: `defaulted` if a default mark stands, else `active`; otherwise unchanged [D] | the mirrors |
 | `active` with no standing repayment | reverse the disbursement | `reversed` | the mirrors |
 | `written_off` | reverse the write-off (a mistake) | as before the write-off | the mirrors |

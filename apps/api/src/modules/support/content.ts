@@ -118,8 +118,17 @@ export function supportContentHandlers({ db }: { db: Db }) {
   const setFaq = async (req: Request, id: string | null) => {
     const input = req.body as FaqRequest;
     const [row] = await db.query<{ outcome: string; faq_id: string }>(
-      'SELECT outcome, faq_id FROM support.set_faq($1, $2, $3, $4, $5, $6, $7, $8, $9)',
-      [session(req), id, input.question, input.answer, input.position, input.published, ...context(req)],
+      'SELECT outcome, faq_id FROM support.set_faq($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+      [
+        session(req),
+        id,
+        input.question,
+        input.answer,
+        input.position,
+        input.published,
+        id === null ? req.get('idempotency-key')! : null,
+        ...context(req),
+      ],
     );
     refused(row!.outcome);
     return row!.faq_id;

@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { call, section, setUpFactor, signIn, type Factor } from './support/browser';
-import { billOverdue, endTrial, holdRelay, releaseRelay, sweepNotices } from './support/clock';
+import { billOverdue, endTrial } from './support/clock';
+import { releaseRelay, sql, startRelay, startScheduler } from './support/database';
 import { API, mailedToken, newBusiness, person } from './support/synthetic';
 
 async function setPassword(request: APIRequestContext, identity: { email: string; password: string }) {
@@ -300,14 +301,19 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   // There is no last day to pay until the owner has been told, so no restriction can follow.
   await expect(mine).toContainText('Not set yet');
   await expect(invoiceRow).toContainText('Not set: not yet shown to the owner');
-  // The scheduler queues the notice and the relay delivers it; the sweep then keeps that it was delivered.
+  // The scheduler queues the notice and the relay delivers it; the sweep then keeps that it was shown.
   releaseRelay();
-  await expect(async () => {
-    sweepNotices();
-    await tenantPage.reload();
-    await expect(mine).not.toContainText('Not set yet', { timeout: 3_000 });
-  }).toPass({ timeout: 60_000 });
-  holdRelay();
+  const workers = [startRelay(), startScheduler()];
+  try {
+    await expect(async () => {
+      sql(`UPDATE jobs.schedules SET next_run_at = now() WHERE task = 'billing.queue_notices';`);
+      await tenantPage.reload();
+      await expect(mine).not.toContainText('Not set yet', { timeout: 3_000 });
+    }).toPass({ timeout: 60_000 });
+  } finally {
+    workers.forEach((stop) => stop());
+    sql(`SELECT jobs.relay_hold('browser journey finished');`);
+  }
   await page.reload();
   await expect(invoiceRow).not.toContainText('Not set');
   await tenantPage.goto('/notifications');

@@ -9,10 +9,6 @@ const COMPOSE = fileURLToPath(new URL('../../../../infrastructure/compose.yaml',
 
 function write(ownerEmail: string, sql: string): void {
   if (!/^[a-z0-9.-]+@example\.test$/.test(ownerEmail)) throw new Error('only a synthetic address');
-  run(sql);
-}
-
-function run(sql: string): void {
   execFileSync(
     'docker',
     [
@@ -74,14 +70,3 @@ export function billOverdue(ownerEmail: string, daysAgo = 8): void {
     `,
   );
 }
-
-// The scheduler and the relay run beside the API in this workflow. The relay starts held, as after any install.
-
-/** Release the relay, as an operator does once it may deliver. */
-export const releaseRelay = (): void =>
-  run(`SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state));`);
-/** Hold it again, so later journeys in this shard are as they were. */
-export const holdRelay = (): void => run(`SELECT jobs.relay_hold('browser journey finished');`);
-/** The notice sweep runs every five minutes: make it due now. */
-export const sweepNotices = (): void =>
-  run(`UPDATE jobs.schedules SET next_run_at = now() WHERE task = 'billing.queue_notices';`);

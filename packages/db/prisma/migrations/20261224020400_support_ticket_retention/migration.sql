@@ -18,6 +18,9 @@ ALTER TABLE support.tickets ADD CONSTRAINT tickets_closed_at_valid CHECK ((state
 -- what each task looks for, and nothing else
 CREATE INDEX tickets_resolved_due_idx ON support.tickets (resolved_at, id) WHERE state = 'resolved';
 CREATE INDEX tickets_closed_due_idx ON support.tickets (closed_at, id) WHERE state = 'closed';
+-- The purge looks for a ticket's undelivered events. Only those are indexed: a delivered one, the bulk of the outbox
+-- until its own clean-up, is not. Building it holds off writes to the outbox for the time it takes.
+CREATE INDEX outbox_events_undelivered_subject_idx ON jobs.outbox_events (subject_ref) WHERE state <> 'dispatched';
 
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('support.ticket_closed', 'success', 'atomic', 'A', '{}');

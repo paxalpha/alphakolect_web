@@ -1029,6 +1029,59 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
   });
 
+  it('money already spent is taken out by hand against retained earnings, and then holds the reversal', async () => {
+    const { b, c } = await held();
+    const first = await open(b.session, c);
+    const own = async (code: string) =>
+      (
+        await one(
+          `SELECT id FROM ledger.accounts WHERE merchant_id = $1 AND code = $2 AND subject_id IS NULL`,
+          [b.merchantId, code],
+        )
+      ).id as string;
+    const claimed = async (operation: string) => {
+      const k = key();
+      const fp = hash();
+      await call(`SELECT * FROM util.claim_idempotency($1, $2, $3, $4)`, [b.session, operation, k, fp]);
+      return [k, fp] as const;
+    };
+    const correction = await call(
+      `SELECT * FROM ledger.post_manual_entry($1, $2, $3, CURRENT_DATE, 'Spent before AlphaKolect', $4, NULL, NULL, NULL)`,
+      [
+        b.session,
+        ...(await claimed('ledger.manual_entry')),
+        JSON.stringify([
+          { accountId: await own('3100'), side: 'debit', amountMinor: '100000' },
+          { accountId: await own('1200'), side: 'credit', amountMinor: '100000' },
+        ]),
+      ],
+    );
+    expect(correction.outcome).toBe('ok');
+    expect(await systemBalance(b, '1200')).toBe(150_000);
+    expect(await systemBalance(b, '3100')).toBe(-100_000);
+    expect(await balance(c, '2100')).toBe(250_000);
+    expect(
+      (
+        await one(
+          `SELECT count(*)::int AS n FROM audit.audit_events
+            WHERE merchant_id = $1 AND action = 'ledger.capital_debited' AND target_id = $2`,
+          [b.merchantId, correction.entry_id],
+        )
+      ).n,
+    ).toBe(1);
+    expect((await reverse(b.session, first.id!)).outcome).toBe('insufficient_balance');
+    const undone = await call(`SELECT * FROM ledger.reverse_entry($1, $2, $3, $4)`, [
+      b.session,
+      correction.entry_id,
+      ...(await claimed('ledger.entry_reversal')),
+    ]);
+    expect(undone.outcome).toBe('ok');
+    expect((await reverse(b.session, first.id!)).outcome).toBe('ok');
+    for (const code of ['1200', '3100']) expect(await systemBalance(b, code)).toBe(0);
+    expect(await balance(c, '2100')).toBe(0);
+    expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
+  });
+
   it('is not reversed once the money has left the wallet, nor through the journal', async () => {
     const { b, c } = await held();
     const first = await open(b.session, c);

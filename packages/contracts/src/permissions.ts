@@ -46,6 +46,8 @@ export const PERMISSIONS = [
   'platform.staff.manage',
   'platform.payments.read',
   'platform.payments.resolve',
+  'platform.jobs.read',
+  'platform.jobs.requeue',
   'platform.support.manage',
   'platform.support.read',
   'platform.wallet.create',

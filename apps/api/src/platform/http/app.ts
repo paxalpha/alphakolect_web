@@ -15,6 +15,7 @@ import { SavingsService } from '../../modules/savings/service.js';
 import { notificationHandlers } from '../../modules/notifications/routes.js';
 import { supportContentHandlers } from '../../modules/support/content.js';
 import { supportHandlers } from '../../modules/support/routes.js';
+import { jobsHandlers } from '../../modules/jobs/routes.js';
 import { loanHandlers } from '../../modules/loans/routes.js';
 import { investmentHandlers } from '../../modules/investments/routes.js';
 import { savingsHandlers } from '../../modules/savings/routes.js';
@@ -198,6 +199,7 @@ export function createApp({
     ...investmentHandlers({ investments }),
     ...notificationHandlers({ db }),
     ...supportHandlers({ db }),
+    ...jobsHandlers({ db, audit }),
     ...supportContentHandlers({ db }),
     ...paymentRoutes,
     ...billingHandlers({ billing: new BillingService({ db, audit }) }),

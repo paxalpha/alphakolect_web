@@ -390,6 +390,11 @@ const INVENTORY: Record<
     pattern: 'A',
     writer: 'billing.record_restoration_locked',
   },
+  'platform.dead_event_requeued/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'jobs.requeue_dead_event',
+  },
   ...Object.fromEntries(
     [
       ...[
@@ -517,6 +522,7 @@ const INVENTORY: Record<
         'platform.billing_cancellations_read',
         'billing.notice_resent',
         'platform.billing_notices_read',
+        'platform.dead_event_requeued',
       ].map((i) => `${i}/denied`),
       // P5.4: the policy middleware's refusal
       'authz.denied/denied',

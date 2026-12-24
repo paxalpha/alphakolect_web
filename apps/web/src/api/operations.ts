@@ -165,6 +165,9 @@ export const PLATFORM_OPERATIONS = [
   ['get', '/v1/platform/support/tickets/{ticketId}', 'getPlatformSupportTicket'],
   ['post', '/v1/platform/support/tickets/{ticketId}/messages', 'replyPlatformSupportTicket'],
   ['post', '/v1/platform/support/tickets/{ticketId}/status', 'setPlatformSupportTicketStatus'],
+  ['get', '/v1/platform/jobs/dead-events', 'listDeadEvents'],
+  ['get', '/v1/platform/jobs/scheduled-tasks', 'listScheduledTasks'],
+  ['post', '/v1/platform/jobs/dead-events/{eventId}/requeue', 'requeueDeadEvent'],
 ] as const;
 
 /** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */

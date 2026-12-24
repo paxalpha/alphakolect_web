@@ -79,6 +79,7 @@ model Merchant {
   investmentApplications InvestmentApplication[]
   openingBalances        SavingsOpeningBalance[]
   confirmationRequests   ConfirmationRequest[]
+  productAccess          ProductAccess[]
 
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
   @@map("merchants")
@@ -1979,5 +1980,21 @@ model ConfirmationRequest {
 
   @@unique([merchantId, id], map: "confirmation_requests_merchant_id_id_key")
   @@map("confirmation_requests")
+  @@schema("tenancy")
+}
+
+/// Whether a product (loans, investments) is switched on for a business. Set by an operator alone.
+model ProductAccess {
+  id         String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId String   @map("merchant_id") @db.Uuid
+  product    String
+  enabled    Boolean
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "product_access_merchant_fkey")
+
+  @@unique([merchantId, id], map: "product_access_merchant_id_id_key")
+  @@unique([merchantId, product], map: "product_access_one_per_product")
+  @@map("product_access")
   @@schema("tenancy")
 }

@@ -287,7 +287,7 @@ describe('who may call what (§20.6)', () => {
     `SELECT * FROM tenancy.merchants`,
   ];
 
-  it('the scheduler’s role reaches its three entry points and nothing else', async () => {
+  it('the scheduler’s role reaches its four entry points and nothing else', async () => {
     for (const sql of FORBIDDEN) await expectSqlState(jobs.query(sql), SQLSTATE.insufficientPrivilege);
     const { rows } = await owner.query(
       `SELECT n.nspname || '.' || p.proname AS fn FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -297,6 +297,7 @@ describe('who may call what (§20.6)', () => {
     );
     expect(rows.map((r) => r.fn)).toEqual([
       'jobs.claim_schedule',
+      'jobs.record_schedule_failure',
       'jobs.record_schedule_run',
       'jobs.run_scheduled_task',
     ]);

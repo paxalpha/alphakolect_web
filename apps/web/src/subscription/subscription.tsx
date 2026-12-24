@@ -108,7 +108,10 @@ function Invoices() {
                 label={`Payment for ${invoice.billingOn}`}
                 invoiceId={invoice.invoiceId}
                 amount={invoice.amount}
-                by="business"
+                action="Report this payment"
+                send={(params, body) =>
+                  unwrap(api().POST('/v1/merchant/subscription/payments', { params, body }))
+                }
                 keys={['subscription-payments']}
               />
             ))

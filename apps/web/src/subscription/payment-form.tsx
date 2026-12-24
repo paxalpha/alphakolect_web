@@ -1,8 +1,6 @@
 'use client';
 
 import { useRef, type FormEvent } from 'react';
-import { api } from '../api/client';
-import { unwrap } from '../api/errors';
 import { formatMoney } from '../money';
 import { useChange } from '../ui/use-change';
 
@@ -13,7 +11,12 @@ export const paymentStatuses = {
   rejected: 'Rejected',
 };
 
-type Claim = { invoiceId: string; amountMinor: string; method: 'bank_transfer' | 'cash'; reference: string };
+export type Claim = {
+  invoiceId: string;
+  amountMinor: string;
+  method: 'bank_transfer' | 'cash';
+  reference: string;
+};
 
 /**
  * Reports (the business) or records (AlphaKolect's team) the payment of one invoice, in full. Sending the same entry
@@ -23,13 +26,16 @@ export function PaymentForm({
   label,
   invoiceId,
   amount,
-  by,
+  action,
+  send,
   keys,
 }: {
   label: string;
   invoiceId: string;
   amount: { amountMinor: string; currency: 'NGN' };
-  by: 'business' | 'team';
+  /** The button's words. */
+  action: string;
+  send: (params: { header: { 'idempotency-key': string } }, body: Claim) => Promise<unknown>;
   keys: readonly string[];
 }) {
   const change = useChange(keys);
@@ -49,11 +55,7 @@ export function PaymentForm({
     if (sent.current?.entry !== entry) sent.current = { entry, key: crypto.randomUUID() };
     const params = { header: { 'idempotency-key': sent.current.key } };
     void change.run(async () => {
-      await unwrap(
-        by === 'business'
-          ? api().POST('/v1/merchant/subscription/payments', { params, body })
-          : api().POST('/v1/platform/billing/payments', { params, body }),
-      );
+      await send(params, body);
       form.reset();
       return 'Saved. The invoice is paid once somebody else confirms this.';
     });
@@ -76,7 +78,7 @@ export function PaymentForm({
         <input name="reference" required maxLength={64} autoComplete="off" />
       </label>
       <button type="submit" disabled={change.disabled}>
-        {by === 'business' ? 'Report this payment' : 'Record this payment'}
+        {action}
       </button>
       {change.outcome}
     </form>

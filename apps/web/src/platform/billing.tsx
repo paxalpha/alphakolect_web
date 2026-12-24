@@ -157,7 +157,8 @@ function Invoices() {
                 label={`Record a payment from ${item.merchantName} for ${item.billingOn}`}
                 invoiceId={item.invoiceId}
                 amount={item.amount}
-                by="team"
+                action="Record this payment"
+                send={(params, body) => unwrap(api().POST('/v1/platform/billing/payments', { params, body }))}
                 keys={['platform-payments']}
               />
             ))

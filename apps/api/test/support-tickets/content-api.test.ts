@@ -48,6 +48,24 @@ describe('announcements', () => {
   });
 });
 
+describe('an end before the start', () => {
+  it('is a validation error when publishing and when changing', async () => {
+    const admin = await platformAdmin();
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+    const publish = (body: object) =>
+      call(admin.token, 'post', `${PLATFORM}/announcements`, body).set('Idempotency-Key', key());
+    const words = { title: 'Window', body: 'Words' };
+    expectError(await publish({ ...words, publishAt: day(2), expiresAt: day(1) }), 400, 'VALIDATION_ERROR');
+    expectError(await publish({ ...words, expiresAt: day(-1) }), 400, 'VALIDATION_ERROR');
+    const made = await publish({ ...words, publishAt: day(2) });
+    expect(made.status).toBe(201);
+    const change = (expiresAt: string) =>
+      call(admin.token, 'put', `${PLATFORM}/announcements/${made.body.id}`, { ...words, expiresAt });
+    expectError(await change(day(1)), 400, 'VALIDATION_ERROR');
+    expect((await change(day(3))).status).toBe(204);
+  });
+});
+
 describe('FAQs', () => {
   it('a business sees a FAQ once it is published', async () => {
     const a = await business('News A');

@@ -310,6 +310,13 @@ export const AUDIT_CATALOG = [
   atomicA('billing.payment_rejected', { reason: { type: 'string', max: 200 } }),
   atomicA('billing.restricted', { billingOn: { type: 'string', max: 10 } }),
   atomicA('billing.restored', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.cancellation_requested', {
+    billingOn: { type: 'string', max: 10 },
+    reason: { type: 'string', max: 200 },
+  }),
+  atomicA('billing.invoice_cancelled', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.cancellation_declined', { billingOn: { type: 'string', max: 10 } }),
+  sensitiveRead('platform.billing_cancellations_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.billing_payments_read', { limit: { type: 'integer' }, continued: flag }),
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.merchant_list_read', { limit: { type: 'integer' }, continued: flag }),
@@ -422,6 +429,10 @@ export const AUDIT_CATALOG = [
   bestEffort('billing.payment_confirmed', 'denied', { reason }),
   bestEffort('billing.payment_rejected', 'denied', { reason }),
   bestEffort('platform.billing_payments_read', 'denied', { reason }),
+  bestEffort('billing.cancellation_requested', 'denied', { reason }),
+  bestEffort('billing.invoice_cancelled', 'denied', { reason }),
+  bestEffort('billing.cancellation_declined', 'denied', { reason }),
+  bestEffort('platform.billing_cancellations_read', 'denied', { reason }),
   ...(
     [
       'savings.package_created',

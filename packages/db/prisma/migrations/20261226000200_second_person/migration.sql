@@ -100,10 +100,9 @@ CREATE FUNCTION tenancy.confirmation_permissions(p_kind text)
  IMMUTABLE
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
-  SELECT v.ask, v.confirm
-    FROM (VALUES ('ledger.period_reopen', 'merchant.periods.close', 'merchant.periods.reopen.confirm'))
-         AS v (kind, ask, confirm)
-   WHERE v.kind = p_kind;
+  SELECT CASE p_kind WHEN 'ledger.period_reopen' THEN 'merchant.periods.close' END,
+         CASE p_kind WHEN 'ledger.period_reopen' THEN 'merchant.periods.reopen.confirm' END
+   WHERE p_kind IN ('ledger.period_reopen');
 $function$;
 
 CREATE FUNCTION tenancy.is_owner(p_membership_id uuid)

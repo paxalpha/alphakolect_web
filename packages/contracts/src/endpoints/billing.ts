@@ -168,6 +168,32 @@ export const PlatformPaymentList = z
   .meta({ id: 'PlatformPaymentList', description: 'Newest first' });
 export type PlatformPaymentList = z.infer<typeof PlatformPaymentList>;
 
+export const InvoiceCancellationStatus = z.enum(['requested', 'confirmed', 'declined']);
+export const InvoiceCancellation = z
+  .object({
+    cancellationId: Id,
+    invoiceId: Id,
+    merchantId: Id,
+    merchantName: z.string(),
+    billingOn: LedgerDate,
+    amount: Money,
+    reason: z.string(),
+    status: InvoiceCancellationStatus,
+    /** The caller asked, so somebody else confirms; the caller may still withdraw it. */
+    requestedByYou: z.boolean(),
+    requestedAt: Timestamp,
+  })
+  .meta({ id: 'InvoiceCancellation' });
+export const InvoiceCancellationList = z
+  .object({ items: z.array(InvoiceCancellation), nextCursor: z.string().nullable() })
+  .meta({ id: 'InvoiceCancellationList', description: 'Newest first' });
+export type InvoiceCancellationList = z.infer<typeof InvoiceCancellationList>;
+export const CancelInvoiceRequest = z
+  .object({ reason: z.string().trim().min(1).max(200) })
+  .meta({ id: 'CancelInvoiceRequest' });
+export type CancelInvoiceRequest = z.infer<typeof CancelInvoiceRequest>;
+export const RequestedCancellation = z.object({ cancellationId: Id }).meta({ id: 'RequestedCancellation' });
+
 export const PaymentClaimRequest = z
   .object({
     invoiceId: Id,
@@ -473,4 +499,71 @@ export const rejectBillingPayment = defineEndpoint({
     400: error('VALIDATION_ERROR'),
     ...decisionRefused,
   },
+});
+
+export const requestInvoiceCancellation = defineEndpoint({
+  id: 'requestInvoiceCancellation',
+  method: 'post',
+  path: '/v1/platform/billing/invoices/{invoiceId}/cancellations',
+  authorization: platform('platform.billing.record'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Ask for an invoice issued by mistake to be cancelled; somebody else confirms it',
+  request: { params: z.object({ invoiceId: Id }), body: CancelInvoiceRequest },
+  responses: {
+    201: { description: 'Asked (or, for a retry, the open request)', schema: RequestedCancellation },
+    400: error('VALIDATION_ERROR — a reason is required'),
+    ...forbidden('platform.billing.record'),
+    404: error('NOT_FOUND — no such invoice'),
+    409: error(
+      'ALREADY_EXISTS — a cancellation is already waiting; INVALID_LIFECYCLE_TRANSITION — the invoice is paid or ' +
+        'cancelled, or a payment for it is waiting',
+    ),
+  },
+});
+
+export const listInvoiceCancellations = defineEndpoint({
+  id: 'listInvoiceCancellations',
+  method: 'get',
+  path: '/v1/platform/billing/cancellations',
+  authorization: platform('platform.billing.read'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Every cancellation request, newest first (each page is recorded in the activity record)',
+  request: { query: PageQuery },
+  responses: {
+    200: { description: 'One page', schema: InvoiceCancellationList },
+    ...pageRefused('platform.billing.read'),
+  },
+});
+
+const cancellationParams = z.object({ cancellationId: Id });
+const cancellationRefused = {
+  ...forbidden('platform.billing.verify, or the caller asked for this cancellation'),
+  404: error('NOT_FOUND'),
+  409: error('INVALID_LIFECYCLE_TRANSITION — already decided, the invoice is paid, or a payment is waiting'),
+};
+
+export const confirmInvoiceCancellation = defineEndpoint({
+  id: 'confirmInvoiceCancellation',
+  method: 'post',
+  path: '/v1/platform/billing/cancellations/{cancellationId}/confirm',
+  authorization: platform('platform.billing.verify'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Confirm a cancellation somebody else asked for: the invoice is void',
+  request: { params: cancellationParams },
+  responses: { 204: { description: 'Confirmed' }, ...cancellationRefused },
+});
+
+export const declineInvoiceCancellation = defineEndpoint({
+  id: 'declineInvoiceCancellation',
+  method: 'post',
+  path: '/v1/platform/billing/cancellations/{cancellationId}/decline',
+  authorization: platform('platform.billing.verify'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Decline a cancellation: the invoice stays owed',
+  request: { params: cancellationParams },
+  responses: { 204: { description: 'Declined' }, ...cancellationRefused },
 });

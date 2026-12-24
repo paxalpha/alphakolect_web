@@ -988,8 +988,20 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.decide_payment': {
     class: 'operation',
     // the payment and its invoice are updated under the subscription every payment command queues on
-    planned: ['A1:S', '2:S', '19:NKU', '19:W', '19:W'],
-    writes: ['billing.payments', 'billing.invoices', 'audit.audit_events'],
+    planned: ['A1:S', '2:S', '19:NKU', '19:W', '19:W', '19:W', '+19'],
+    writes: [
+      'billing.payments',
+      'billing.invoices',
+      'billing.subscriptions',
+      'billing.standing_changes',
+      'audit.audit_events',
+    ],
+  },
+  // it passes over a held subscription rather than wait for it
+  'billing.restrict_overdue': {
+    class: 'operation',
+    planned: ['19:W', '+19'],
+    writes: ['billing.subscriptions', 'billing.standing_changes', 'audit.audit_events'],
   },
   'billing.platform_list_payments': {
     class: 'operation',
@@ -1097,7 +1109,14 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'jobs.run_scheduled_task': {
     class: 'operation',
     planned: ['26:NKU', '26:S', '26:S', '26:S'],
-    writes: ['jobs.outbox_events', 'jobs.dedupe_keys', 'notifications.notifications'],
+    writes: [
+      'jobs.outbox_events',
+      'jobs.dedupe_keys',
+      'notifications.notifications',
+      'billing.subscriptions',
+      'billing.standing_changes',
+      'audit.audit_events',
+    ],
   },
   'jobs.record_schedule_run': {
     class: 'operation',

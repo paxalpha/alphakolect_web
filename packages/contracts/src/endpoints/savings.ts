@@ -608,3 +608,109 @@ export const listCustomerSelfCollections = defineEndpoint({
     400: error('VALIDATION_ERROR; INVALID_CURSOR'),
   },
 });
+
+// ── opening balances: what a customer had already saved before the business used AlphaKolect (owner only) ──
+
+export const OpeningWallet = z.enum(['savings', 'target_savings']).meta({ id: 'OpeningWallet' });
+export const OpeningHeldIn = z
+  .enum(['office_cash', 'bank'])
+  .meta({ id: 'OpeningHeldIn', description: 'Where the business holds this money' });
+const OpeningReason = z.string().trim().min(1).max(300);
+
+export const OpeningBalance = z
+  .object({
+    openingBalanceId: Id,
+    customerId: Id,
+    wallet: OpeningWallet,
+    amount: Money,
+    heldIn: OpeningHeldIn,
+    reason: z.string(),
+    entryId: Id,
+    recordedAt: Timestamp,
+    reversedAt: Timestamp.nullable(),
+    reversalReason: z.string().nullable(),
+  })
+  .meta({ id: 'OpeningBalance' });
+export type OpeningBalance = z.infer<typeof OpeningBalance>;
+
+export const OpeningBalanceList = z
+  .object({ items: z.array(OpeningBalance) })
+  .meta({ id: 'OpeningBalanceList', description: 'Oldest first, the reversed ones included' });
+export type OpeningBalanceList = z.infer<typeof OpeningBalanceList>;
+
+export const CreateOpeningBalanceRequest = z
+  .strictObject({
+    wallet: OpeningWallet,
+    amountMinor: PositiveAmountMinor,
+    heldIn: OpeningHeldIn,
+    reason: OpeningReason,
+  })
+  .meta({ id: 'CreateOpeningBalanceRequest' });
+export type CreateOpeningBalanceRequest = z.infer<typeof CreateOpeningBalanceRequest>;
+
+export const ReverseOpeningBalanceRequest = z
+  .strictObject({ reason: OpeningReason })
+  .meta({ id: 'ReverseOpeningBalanceRequest' });
+export type ReverseOpeningBalanceRequest = z.infer<typeof ReverseOpeningBalanceRequest>;
+
+const opening = {
+  class: 'permission',
+  permission: 'merchant.savings.opening',
+  branchScope: 'merchant_wide',
+} as const;
+
+export const listOpeningBalances = defineEndpoint({
+  id: 'listOpeningBalances',
+  method: 'get',
+  path: '/v1/merchant/customers/{customerId}/opening-balances',
+  authorization: opening,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'A customer’s opening balances',
+  request: { params: customerParams },
+  responses: {
+    200: { description: 'The opening balances', schema: OpeningBalanceList },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.savings.opening'),
+    404: error('NOT_FOUND — no such customer in this business'),
+  },
+});
+
+export const createOpeningBalance = defineEndpoint({
+  id: 'createOpeningBalance',
+  method: 'post',
+  path: '/v1/merchant/customers/{customerId}/opening-balances',
+  authorization: opening,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Record what a customer had already saved; one standing opening per wallet',
+  request: { params: customerParams, headers: IdempotencyKeyHeader, body: CreateOpeningBalanceRequest },
+  responses: {
+    201: { description: 'Recorded (or, for a retry, the first answer)', schema: OpeningBalance },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.savings.opening'),
+    404: error('NOT_FOUND — no such customer in this business'),
+    409: error(
+      'OPENING_BALANCE_EXISTS — the wallet already has one; IDEMPOTENCY_KEY_REUSED — the key was used with another request; INVALID_LIFECYCLE_TRANSITION — the customer is not active',
+    ),
+  },
+});
+
+export const reverseOpeningBalance = defineEndpoint({
+  id: 'reverseOpeningBalance',
+  method: 'post',
+  path: '/v1/merchant/opening-balances/{openingBalanceId}/reversal',
+  authorization: opening,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Reverse an opening balance recorded by mistake, with a reason',
+  request: { params: z.object({ openingBalanceId: Id }), body: ReverseOpeningBalanceRequest },
+  responses: {
+    200: { description: 'The reversed opening balance', schema: OpeningBalance },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.savings.opening'),
+    404: error('NOT_FOUND — no such opening balance in this business'),
+    409: error('ALREADY_REVERSED; INVALID_LIFECYCLE_TRANSITION — the customer is not active'),
+    422: error('INSUFFICIENT_BALANCE — the money has since left the wallet, or the cash or bank account'),
+  },
+});

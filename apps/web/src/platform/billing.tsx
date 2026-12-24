@@ -161,6 +161,7 @@ function Invoices() {
                 invoiceId={item.invoiceId}
                 amount={item.amount}
                 action="Record this payment"
+                saved="Saved. The invoice is paid once somebody else confirms this."
                 send={(params, body) => unwrap(api().POST('/v1/platform/billing/payments', { params, body }))}
                 keys={['platform-payments']}
               />

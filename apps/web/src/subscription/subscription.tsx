@@ -14,6 +14,8 @@ import { PaymentForm, paymentMethods, paymentStatuses } from './payment-form';
 
 const statuses = { trial: 'Free trial', active: 'Active', suspended: 'Suspended', cancelled: 'Cancelled' };
 const invoiceStatuses = { issued: 'To be paid', paid: 'Paid', void: 'Cancelled' };
+// The business is told who has still to act: reporting a payment pays nothing.
+const myPaymentStatuses = { ...paymentStatuses, pending: 'Waiting for AlphaKolect’s team to confirm' };
 
 export function Subscription() {
   const mayRead = useCan('merchant.subscription.read');
@@ -109,6 +111,7 @@ function Invoices() {
                 invoiceId={invoice.invoiceId}
                 amount={invoice.amount}
                 action="Report this payment"
+                saved="Reported. The invoice is not paid until AlphaKolect’s team confirms this payment."
                 send={(params, body) =>
                   unwrap(api().POST('/v1/merchant/subscription/payments', { params, body }))
                 }
@@ -153,7 +156,7 @@ function Payments() {
                   <td>{paymentMethods[payment.method]}</td>
                   <td>{payment.reference}</td>
                   <td>
-                    {paymentStatuses[payment.status]}
+                    {myPaymentStatuses[payment.status]}
                     {payment.rejectionReason ? `: ${payment.rejectionReason}` : ''}
                   </td>
                 </tr>

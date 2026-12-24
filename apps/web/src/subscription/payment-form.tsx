@@ -27,6 +27,7 @@ export function PaymentForm({
   invoiceId,
   amount,
   action,
+  saved,
   send,
   keys,
 }: {
@@ -35,6 +36,8 @@ export function PaymentForm({
   amount: { amountMinor: string; currency: 'NGN' };
   /** The button's words. */
   action: string;
+  /** What to say once it is saved: who has still to confirm it. */
+  saved: string;
   send: (params: { header: { 'idempotency-key': string } }, body: Claim) => Promise<unknown>;
   keys: readonly string[];
 }) {
@@ -57,7 +60,7 @@ export function PaymentForm({
     void change.run(async () => {
       await send(params, body);
       form.reset();
-      return 'Saved. The invoice is paid once somebody else confirms this.';
+      return saved;
     });
   }
 

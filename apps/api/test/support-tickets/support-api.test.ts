@@ -209,3 +209,44 @@ describe('a member limited to a branch', () => {
     }
   });
 });
+
+describe('a member whose branch is closed', () => {
+  it('is told plainly why no ticket can be opened, and nothing is written', async () => {
+    const a = await business('Closed Ltd');
+    await owner.query(
+      `INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission)
+       VALUES ($1, $2, 'merchant.support.create') ON CONFLICT DO NOTHING`,
+      [a.merchantId, a.roleId],
+    );
+    const {
+      rows: [branch],
+    } = await owner.query(
+      `INSERT INTO tenancy.branches (merchant_id, name, status, archived_at)
+       VALUES ($1, 'Closed', 'archived', now()) RETURNING id`,
+      [a.merchantId],
+    );
+    const who = await member(a, 'staff');
+    await owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+      who.membershipId,
+      branch.id,
+    ]);
+    const res = await call(who.token, 'post', '/v1/merchant/support/tickets', {
+      category: 'other',
+      subject: 'Closed',
+      message: 'Words',
+    }).set('Idempotency-Key', `closed-${randomBytes(8).toString('hex')}`);
+    expectError(res, 409, 'SUPPORT_BRANCH_CLOSED');
+    expect(res.body.error.message).toBe(
+      'Your branch is closed, so you cannot open a ticket. Ask the business owner to move you to an open branch.',
+    );
+    const {
+      rows: [written],
+    } = await owner.query(
+      `SELECT (SELECT count(*)::int FROM support.tickets WHERE merchant_id = $1) AS tickets,
+              (SELECT count(*)::int FROM audit.audit_events
+                WHERE merchant_id = $1 AND action = 'support.ticket_opened') AS events`,
+      [a.merchantId],
+    );
+    expect(written).toEqual({ tickets: 0, events: 0 });
+  });
+});

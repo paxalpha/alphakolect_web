@@ -84,4 +84,19 @@ describe('an event that is dead', () => {
       },
     ]);
   });
+
+  it('when they cannot be reported: what was claimed is still dispatched', async () => {
+    const id = await spent(5);
+    const { errors, logger } = recorder();
+    await owner.query(`ALTER FUNCTION jobs.report_dead_events(integer) RENAME TO report_dead_events_away`);
+    try {
+      expect(await runRelayPass(db, {}, logger)).toBe(1);
+    } finally {
+      await owner.query(`ALTER FUNCTION jobs.report_dead_events_away(integer) RENAME TO report_dead_events`);
+    }
+    expect(errors.map((line) => [line.msg, line.obj['eventId']])).toEqual([
+      ['Dead events could not be reported', undefined],
+      ['An event could not be dispatched', id],
+    ]);
+  });
 });

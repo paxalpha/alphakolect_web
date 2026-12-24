@@ -99,7 +99,7 @@ test('a person with two businesses chooses one before any session exists', async
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('button', { name: business })).toBeVisible();
   await page.getByRole('button', { name: second.business }).click();
-  await expect(page.getByRole('banner')).toContainText(second.business);
+  await expect(page.getByText(second.business, { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 
   const token = await mailedToken(request, first.email, 'accept-invitation');

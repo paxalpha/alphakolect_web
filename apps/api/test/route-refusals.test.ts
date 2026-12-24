@@ -121,4 +121,27 @@ describe('who every secured route turns away', () => {
     await auth.identity.revokeSession(s.sessionId, 'logout');
     expect(await answers(s.token, NATURAL[audience])).toEqual(all(401, 'UNAUTHENTICATED'));
   });
+
+  it.each(['platform', 'merchant'] as const)(
+    'a %s session without the CSRF proof changes nothing on any of its routes: 403',
+    async (audience) => {
+      const changes = SECURED.filter(
+        ([, e]) =>
+          e.method !== 'get' &&
+          e.security!.includes('cookieSession') &&
+          (e.audience === audience || e.audience === 'authenticated'),
+      );
+      expect(changes.length).toBeGreaterThan(0);
+      const got: string[] = [];
+      for (const [id, e] of changes) {
+        const res = await request(app)
+          [e.method](e.path.replace(/\{[A-Za-z]+\}/g, NOTHING))
+          .set('Cookie', `${AUTH_COOKIES.access}=${live[audience].token}; ${AUTH_COOKIES.csrf}=${CSRF}`)
+          .set('Origin', TEST_WEB_ORIGIN)
+          .send({});
+        got.push(`${id} ${res.status} ${res.body?.error?.code ?? ''}`);
+      }
+      expect(got).toEqual(changes.map(([id]) => `${id} 403 CSRF_FAILED`));
+    },
+  );
 });

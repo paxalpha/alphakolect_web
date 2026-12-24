@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { hold, release } from './support/outbox.js';
 import { giveSecondFactor } from './support/second-factor.js';
 
 // Announcements and FAQs (P12 plan §4.6), called as the API and the scheduler call them.
@@ -58,9 +59,13 @@ const clear = () =>
   owner.query(
     `TRUNCATE notifications.notifications, support.announcement_targets, support.announcements, support.faqs`,
   );
-beforeEach(clear);
+beforeEach(async () => {
+  await clear();
+  await release(owner);
+});
 afterAll(async () => {
   await clear();
+  await hold(owner);
   await Promise.all([owner.end(), app.end()]);
 });
 
@@ -185,6 +190,54 @@ describe('telling the owners, a batch at a time', () => {
     await fanOut();
     await fanOut();
     expect((await told()).map((t) => t.merchant_id)).toEqual([a.merchantId]);
+  });
+});
+
+describe('while the relay is held', () => {
+  const place = () => one(`SELECT fan_out_after, fanned_out_at FROM support.announcements`);
+  const notRunning = '55000';
+
+  it('writes no notice and keeps its place; after the release each owner is told once', async () => {
+    await publish({ targets: [a.merchantId, b.merchantId] });
+    await hold(owner);
+    await expectSqlState(fanOut(), notRunning);
+    expect(await told()).toEqual([]);
+    expect(await place()).toEqual({ fan_out_after: null, fanned_out_at: null });
+    await release(owner);
+    await fanOut();
+    await fanOut();
+    expect((await told()).map((t) => t.identity_id).sort()).toEqual([a.identityId, b.identityId].sort());
+  });
+
+  it('a hold between two batches stops the second, which goes on from there after the release', async () => {
+    await publish({ targets: [a.merchantId, b.merchantId] });
+    expect(await fanOut(1)).toBe(1);
+    const reached = await place();
+    await hold(owner);
+    await expectSqlState(fanOut(1), notRunning);
+    expect(await told()).toHaveLength(1);
+    expect(await place()).toEqual(reached);
+    await release(owner);
+    expect(await fanOut(1)).toBe(1);
+    expect((await told()).map((t) => t.identity_id).sort()).toEqual([a.identityId, b.identityId].sort());
+  });
+
+  it('a hold issued during a batch waits for it to finish, and the next batch writes nothing', async () => {
+    await publish({ targets: [a.merchantId, b.merchantId] });
+    const operator = await connectAs('migrator');
+    try {
+      await operator.query(`SET lock_timeout = '500ms'`);
+      await owner.query('BEGIN');
+      expect(await fanOut(1)).toBe(1);
+      await expectSqlState(operator.query(`SELECT jobs.relay_hold('during a batch')`), '55P03');
+      await owner.query('COMMIT');
+      await operator.query(`SELECT jobs.relay_hold('after the batch')`);
+      await expectSqlState(fanOut(1), notRunning);
+      expect(await told()).toHaveLength(1);
+    } finally {
+      await owner.query('ROLLBACK');
+      await operator.end();
+    }
   });
 });
 

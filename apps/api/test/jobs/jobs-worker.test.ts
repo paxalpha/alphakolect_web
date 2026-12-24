@@ -122,6 +122,44 @@ describe('a pass', () => {
   });
 });
 
+describe('a task that does one item a run', () => {
+  /** The three entry points, answering each run with the next of the outcomes. */
+  const answering = (task: string, outcomes: string[]) => {
+    const recorded: unknown[] = [];
+    let claimed = false;
+    let runs = 0;
+    const fake = {
+      query: async (sql: string, params: unknown[]) => {
+        if (sql.includes('claim_schedule')) {
+          if (claimed) return [];
+          claimed = true;
+          return [{ task, lease_token: 'token' }];
+        }
+        if (sql.includes('run_scheduled_task')) {
+          const outcome = outcomes[runs++]!;
+          return [{ outcome, processed: outcome === 'bound_reached' ? 1 : 0 }];
+        }
+        recorded.push(JSON.parse(params[2] as string));
+        return [];
+      },
+    } as unknown as Db;
+    return { fake, recorded, runs: () => runs };
+  };
+
+  it('is run again until it says there is no more, and recorded once with the total', async () => {
+    const t = answering('billing.send_notices', ['bound_reached', 'bound_reached', 'done']);
+    await runDueTasks(t.fake, recorder().logger);
+    expect(t.runs()).toBe(3);
+    expect(t.recorded).toEqual([{ outcome: 'done', processed: 2 }]);
+  });
+
+  it('any other task is run once', async () => {
+    const t = answering('billing.restrict_overdue', ['bound_reached']);
+    await runDueTasks(t.fake, recorder().logger);
+    expect(t.runs()).toBe(1);
+  });
+});
+
 function environment(url: string) {
   return {
     PATH: process.env.PATH ?? '',

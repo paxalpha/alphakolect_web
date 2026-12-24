@@ -57,6 +57,8 @@ const TABLES = [
   'identity.sessions',
   'identity.totp_credentials',
   // P12: the outbox
+  'investments.applications',
+  'investments.products',
   'jobs.dedupe_keys',
   'jobs.event_types',
   'jobs.outbox_events',
@@ -71,6 +73,9 @@ const TABLES = [
   'ledger.journal_lines',
   'ledger.ledgers',
   'ledger.posting_templates',
+  'loans.application_installments',
+  'loans.applications',
+  'loans.products',
   // P12: in-app notices
   'notifications.notifications',
   'payments.live_wallets',

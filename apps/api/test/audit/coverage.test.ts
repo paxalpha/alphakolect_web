@@ -12,6 +12,8 @@ import { AUDIT_CATALOG } from '../../src/modules/audit/catalog.js';
 import { auditRows, FORMER_TRANSITIONAL_PAIRS, failAuditInsert, markerRequestId } from '../support/audit.js';
 import { ledgerBodies, ledgerResources } from '../support/ledger.js';
 import { customerOf, uniquePhone } from '../support/customers.js';
+import { loanResources } from '../support/loans.js';
+import { investmentResources } from '../support/investments.js';
 import { savingsResources } from '../support/savings.js';
 import { paymentResources } from '../support/payments.js';
 import { withIssuing } from '../support/billing.js';
@@ -1564,6 +1566,229 @@ const CASES: Case[] = [
       };
     },
   },
+  // ── loans (P11): pattern A, each command's definer function ──────────────────────────────────
+  {
+    pair: 'loans.product_created/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const name = `Cover ${randomBytes(3).toString('hex')}`;
+      const res = await asOwner(b, 'post', '/v1/merchant/loan-products', rid, {
+        name,
+        interestRateBp: 1000,
+        frequency: 'weekly',
+        installments: 4,
+        chargeMinor: '0',
+        minPrincipalMinor: '1000',
+        maxPrincipalMinor: '1000000',
+      });
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'loan_product', target_id: res.body.productId ?? null },
+        changed: async () =>
+          (await count(`SELECT count(*) AS n FROM loans.products WHERE merchant_id = $1 AND name = $2`, [
+            b.merchantId,
+            name,
+          ])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'loans.product_updated/success',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const l = await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+      const res = await asOwner(b, 'patch', `/v1/merchant/loan-products/${l.productId}`, rid, {
+        name: 'Renamed loan',
+      });
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'loan_product', target_id: l.productId },
+        changed: async () =>
+          (await one(`SELECT name FROM loans.products WHERE id = $1`, [l.productId])).name === 'Renamed loan',
+      };
+    },
+  },
+  {
+    pair: 'loans.application_submitted/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const l = await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+      const customerId = await customerOf(owner, b.merchantId, b.branchId);
+      const res = await asOwner(b, 'post', `/v1/merchant/customers/${customerId}/loan-applications`, rid, {
+        productId: l.productId,
+        principalMinor: '100000',
+      }).set('Idempotency-Key', `cover-${randomBytes(8).toString('hex')}`);
+      return {
+        res,
+        expected: {
+          ...ownerActor(b),
+          target_type: 'loan_application',
+          target_id: res.body.applicationId ?? null,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*) AS n FROM loans.applications WHERE customer_id = $1`, [
+            customerId,
+          ])) === 1,
+      };
+    },
+  },
+  ...(
+    [
+      [
+        'loans.application_approved/success',
+        'decision',
+        { decision: 'approved', reason: 'Known trader' },
+        'approved',
+      ],
+      [
+        'loans.application_rejected/success',
+        'decision',
+        { decision: 'rejected', reason: 'Too high' },
+        'rejected',
+      ],
+      ['loans.application_cancelled/success', 'cancellation', { reason: 'Entered twice' }, 'cancelled'],
+    ] as const
+  ).map(([pair, action, body, status]) => ({
+    pair,
+    status: 200,
+    run: async (rid: string) => {
+      const b = await fx.business();
+      const l = await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+      const res = await asOwner(
+        b,
+        'post',
+        `/v1/merchant/loan-applications/${l.applicationId}/${action}`,
+        rid,
+        body,
+      );
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'loan_application', target_id: l.applicationId },
+        changed: async () =>
+          (await one(`SELECT status FROM loans.applications WHERE id = $1`, [l.applicationId])).status ===
+          status,
+      };
+    },
+  })),
+  // ── investments (P11): pattern A, each command's definer function ──────────────────────────────────
+  {
+    pair: 'investments.product_created/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const name = `Cover ${randomBytes(3).toString('hex')}`;
+      const res = await asOwner(b, 'post', '/v1/merchant/investment-products', rid, {
+        name,
+        rateBp: 1000,
+        termDays: 90,
+        minPrincipalMinor: '1000',
+        maxPrincipalMinor: '1000000',
+      });
+      return {
+        res,
+        expected: {
+          ...ownerActor(b),
+          target_type: 'investment_product',
+          target_id: res.body.productId ?? null,
+        },
+        changed: async () =>
+          (await count(
+            `SELECT count(*) AS n FROM investments.products WHERE merchant_id = $1 AND name = $2`,
+            [b.merchantId, name],
+          )) === 1,
+      };
+    },
+  },
+  {
+    pair: 'investments.product_updated/success',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const l = await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+      const res = await asOwner(b, 'patch', `/v1/merchant/investment-products/${l.productId}`, rid, {
+        name: 'Renamed plan',
+      });
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'investment_product', target_id: l.productId },
+        changed: async () =>
+          (await one(`SELECT name FROM investments.products WHERE id = $1`, [l.productId])).name ===
+          'Renamed plan',
+      };
+    },
+  },
+  {
+    pair: 'investments.application_submitted/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const l = await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+      const customerId = await customerOf(owner, b.merchantId, b.branchId);
+      const res = await asOwner(
+        b,
+        'post',
+        `/v1/merchant/customers/${customerId}/investment-applications`,
+        rid,
+        {
+          productId: l.productId,
+          principalMinor: '100000',
+        },
+      ).set('Idempotency-Key', `cover-${randomBytes(8).toString('hex')}`);
+      return {
+        res,
+        expected: {
+          ...ownerActor(b),
+          target_type: 'investment_application',
+          target_id: res.body.applicationId ?? null,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*) AS n FROM investments.applications WHERE customer_id = $1`, [
+            customerId,
+          ])) === 1,
+      };
+    },
+  },
+  ...(
+    [
+      [
+        'investments.application_approved/success',
+        'decision',
+        { decision: 'approved', reason: 'Known trader' },
+        'approved',
+      ],
+      [
+        'investments.application_rejected/success',
+        'decision',
+        { decision: 'rejected', reason: 'Too high' },
+        'rejected',
+      ],
+      ['investments.application_cancelled/success', 'cancellation', { reason: 'Entered twice' }, 'cancelled'],
+    ] as const
+  ).map(([pair, action, body, status]) => ({
+    pair,
+    status: 200,
+    run: async (rid: string) => {
+      const b = await fx.business();
+      const l = await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+      const res = await asOwner(
+        b,
+        'post',
+        `/v1/merchant/investment-applications/${l.applicationId}/${action}`,
+        rid,
+        body,
+      );
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'investment_application', target_id: l.applicationId },
+        changed: async () =>
+          (await one(`SELECT status FROM investments.applications WHERE id = $1`, [l.applicationId]))
+            .status === status,
+      };
+    },
+  })),
   // ── savings (P8): pattern A, each command's definer function ─────────────────────────────────
   {
     pair: 'savings.package_created/success',

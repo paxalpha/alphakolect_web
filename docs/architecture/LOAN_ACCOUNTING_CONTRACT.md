@@ -106,14 +106,15 @@ An approved application (built in the first slice) is **only approved**: it post
 
 **Defaulted stays defaulted [D]; no accountant has confirmed it.** A part payment changes what is owed, not the state. Only full settlement moves a defaulted loan on, to `repaid`. Neither a payment nor the reversal of one removes a default, and no rehabilitation after payment is offered.
 
-**A default marked by mistake [D]** is corrected by one command, which returns the loan to `active` and posts nothing. It needs a reason, and **someone other than the person who marked the default**. It is only for a mistake: repayments since the mark are no ground for it, and they stand unchanged. The database cannot judge whether the mark was a mistake; the second person and the recorded reason are the control. The audit event holds who marked, who corrected and the reason.
+**A default marked by mistake [D]** is corrected by one command, which returns the loan to `active` and posts nothing. It needs a reason, and **someone other than the person who marked the default**; where nobody else may, the owner alone, with the second factor, recorded as such (`SECOND_PERSON_RULE.md`). It is only for a mistake: repayments since the mark are no ground for it, and they stand unchanged. The database cannot judge whether the mark was a mistake; the second person and the recorded reason are the control. The audit event holds who marked, who corrected and the reason.
 
 | # | Command on a defaulted loan | Expected |
 |---|---|---|
 | A-12 | another member corrects the default, with a reason | `active`; nothing posts; no balance changes |
-| A-13 | the person who marked it tries | refused |
+| A-13 | the person who marked it tries, where someone else may | refused |
 | A-14 | without a reason, or on a loan that is not `defaulted` | refused |
 | A-15 | after A-12, the newest repayment is reversed | still `active`; it may be marked defaulted again |
+| A-16 | the owner marked it and nobody else may correct it: the owner, with the second factor | `active`; the record says there was no second person |
 
 ## A restricted business [D]
 

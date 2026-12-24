@@ -18,9 +18,13 @@
 
 The request and the confirmation each take their own `Idempotency-Key`. A restricted business is refused both.
 
+## Correcting a default marked by mistake [D]
+
+This is one command, not a request: the person who marked the default counts as the first person, and whoever corrects it is someone else who may mark a default for the loan's branch. The reason is required.
+
 ## A business with nobody else [D]
 
-If no two different people can be found, one to ask and one to confirm, as the table allows, **the owner does it alone**, with the second factor, even where the table would exclude the owner. **The activity record says there was no second person.** The database decides this when the command runs; no request can claim it.
+If no two different people can be found, one to ask and one to confirm, as the table allows, **the owner does it alone**, with the second factor, even where the table would exclude the owner, or the owner marked the default being corrected. **The activity record says there was no second person.** The database decides this when the command runs; no request can claim it.
 
 ## What is audited
 
@@ -37,3 +41,4 @@ The request and the confirmation each write an event in their own transaction, a
 | S-5 | someone else may, and the owner tries to do it alone | refused |
 | S-6 | the amounts change between asking and confirming (a repayment before a write-off is confirmed) | refused; nothing posts |
 | S-7 | two confirmations at once | exactly one posts |
+| S-8 | the owner marked a default and nobody else may correct it: the owner, with the second factor | the loan is `active`; the record says there was no second person |

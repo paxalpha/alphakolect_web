@@ -1,0 +1,45 @@
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { connectAs } from './support/db.js';
+import { clearOutbox, resetOutbox } from './support/outbox.js';
+import { claimSchedule, holdSchedule, recordRun, resetSchedules, runTask } from './support/schedules.js';
+
+// How the scheduler and the outbox behave when something goes wrong, for the cases no other jobs suite covers
+// (jobs-scheduler, jobs-outbox, jobs-dispatch, jobs-races).
+
+const PURGE = 'jobs.purge_terminal';
+
+let owner: pg.Client;
+let jobs: pg.Client;
+
+beforeAll(async () => {
+  [owner, jobs] = await Promise.all([connectAs('migrator'), connectAs('core_jobs')]);
+});
+beforeEach(async () => {
+  await resetOutbox(owner);
+  await resetSchedules(owner);
+});
+afterAll(async () => {
+  await resetSchedules(owner);
+  await clearOutbox(owner);
+  await Promise.all([owner, jobs].map((c) => c.end()));
+});
+
+describe('after downtime', () => {
+  it('a task that missed ten periods runs once, and next waits a full interval from now', async () => {
+    await owner.query(`UPDATE jobs.schedules SET next_run_at = now() - interval '10 days' WHERE task = $1`, [
+      PURGE,
+    ]);
+    const s = await holdSchedule(owner, jobs, PURGE);
+    expect(s.task).toBe(PURGE);
+    expect(await runTask(jobs, s)).toMatchObject({ outcome: 'done' });
+    await recordRun(jobs, s, { outcome: 'done', processed: 0 });
+    expect(await claimSchedule(jobs)).toBeUndefined();
+    const { rows } = await owner.query(
+      `SELECT next_run_at BETWEEN now() + interval '23 hours' AND now() + interval '24 hours' AS a_day_away
+         FROM jobs.schedules WHERE task = $1`,
+      [PURGE],
+    );
+    expect(rows[0]).toEqual({ a_day_away: true });
+  });
+});

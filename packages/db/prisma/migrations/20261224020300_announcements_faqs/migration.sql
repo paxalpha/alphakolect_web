@@ -24,6 +24,8 @@ CREATE TABLE support.announcements (
   expires_at     timestamptz(6),
   created_by     uuid NOT NULL,
   idem_key       text NOT NULL,
+  -- what was asked, as sent: a retry is compared with this, not with the words as later edited
+  request_digest text NOT NULL,
   created_at     timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   -- the fan-out's place: the last business told, and when the last one was
   fan_out_after  uuid,
@@ -36,6 +38,7 @@ CREATE TABLE support.announcements (
                                              AND title !~ '[\x00-\x1f\x7f]'),
   CONSTRAINT announcements_body_valid CHECK (length(btrim(body)) >= 1 AND length(btrim(body)) <= 5000
                                             AND body !~ '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'),
+  CONSTRAINT announcements_digest_valid CHECK (request_digest ~ '^[0-9a-f]{64}$'),
   CONSTRAINT announcements_expiry_valid CHECK (expires_at IS NULL OR expires_at > publish_at)
 );
 CREATE INDEX announcements_publish_idx ON support.announcements (publish_at, id);
@@ -87,6 +90,7 @@ DECLARE
   v_actor uuid;
   v_actor_identity uuid;
   v_id uuid;
+  v_digest text;
   v_same boolean;
   v_targets uuid[];
 BEGIN
@@ -102,7 +106,7 @@ BEGIN
     RETURN;
   END IF;
   IF p_merchant_ids IS NOT NULL THEN
-    v_targets := ARRAY(SELECT DISTINCT x FROM unnest(p_merchant_ids) x);
+    v_targets := ARRAY(SELECT DISTINCT x FROM unnest(p_merchant_ids) x ORDER BY x);
     IF cardinality(v_targets) < 1 OR cardinality(v_targets) > 100
        OR (SELECT count(*) FROM tenancy.merchants m WHERE m.id = ANY (v_targets)) <> cardinality(v_targets) THEN
       RETURN QUERY SELECT 'invalid_targets', NULL::uuid;
@@ -110,13 +114,19 @@ BEGIN
     END IF;
   END IF;
 
-  INSERT INTO support.announcements (title, body, all_businesses, publish_at, expires_at, created_by, idem_key)
+  -- the whole request: words, audience (NULL for all), the start as sent (NULL when absent) and the end; instants as
+  -- epochs, so that no session setting changes the digest
+  v_digest := encode(sha256(convert_to(jsonb_build_array(btrim(p_title), p_body, to_jsonb(v_targets),
+    extract(epoch FROM p_publish_at), extract(epoch FROM p_expires_at))::text, 'UTF8')), 'hex');
+
+  INSERT INTO support.announcements
+    (title, body, all_businesses, publish_at, expires_at, created_by, idem_key, request_digest)
   VALUES (btrim(p_title), p_body, p_merchant_ids IS NULL, coalesce(p_publish_at, now()), p_expires_at,
-          v_actor_identity, p_idempotency_key)
+          v_actor_identity, p_idempotency_key, v_digest)
   ON CONFLICT (created_by, idem_key) DO NOTHING
   RETURNING id INTO v_id;
   IF v_id IS NULL THEN
-    SELECT a.id, a.title = btrim(p_title) AND a.body = p_body INTO v_id, v_same
+    SELECT a.id, a.request_digest = v_digest INTO v_id, v_same
       FROM support.announcements a WHERE a.created_by = v_actor_identity AND a.idem_key = p_idempotency_key;
     RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_id END;
     RETURN;

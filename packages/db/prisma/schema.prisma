@@ -1551,6 +1551,7 @@ model SupportAnnouncement {
   expiresAt     DateTime? @map("expires_at") @db.Timestamptz(6)
   createdBy     String    @map("created_by") @db.Uuid
   idemKey       String    @map("idem_key")
+  requestDigest String    @map("request_digest")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// the fan-out's place: the last business told
   fanOutAfter   String?   @map("fan_out_after") @db.Uuid

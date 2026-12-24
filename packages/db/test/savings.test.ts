@@ -1233,7 +1233,7 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     const words = async () =>
       one(
         `SELECT (SELECT count(*)::int FROM audit.audit_events
-                  WHERE merchant_id = $1 AND summary::text LIKE '%passbook%') AS audited,
+                  WHERE merchant_id = $1 AND summary::text ILIKE '%passbook%') AS audited,
                 (SELECT json_agg(json_build_array(o.reason, o.reversal_reason)) FROM savings.opening_balances o
                   WHERE o.customer_id = $2) AS kept`,
         [b.merchantId, c],

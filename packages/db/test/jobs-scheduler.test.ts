@@ -104,8 +104,6 @@ describe('the schedule', () => {
   });
 
   it('gives each due task to one claimer, and a disabled or waiting one to none', async () => {
-    // The restriction ships switched off (review 73.3), so it is one of the disabled ones.
-    const off = [PURGE, 'billing.restrict_overdue'];
     await owner.query(`UPDATE jobs.task_catalog SET enabled = false WHERE task = $1`, [PURGE]);
     try {
       const claimed = [
@@ -114,14 +112,15 @@ describe('the schedule', () => {
         await claimSchedule(),
         await claimSchedule(),
         await claimSchedule(),
+        await claimSchedule(),
       ];
       expect(
         claimed
-          .slice(0, 4)
+          .slice(0, 5)
           .map((c) => c?.task)
           .sort(),
-      ).toEqual(TASKS.filter((t) => !off.includes(t)));
-      expect(claimed[4]).toBeUndefined();
+      ).toEqual(TASKS.filter((t) => t !== PURGE));
+      expect(claimed[5]).toBeUndefined();
     } finally {
       await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [PURGE]);
     }

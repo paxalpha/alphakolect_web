@@ -1034,7 +1034,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // one new subject a call: the event (27), then the record that it was queued; with nothing to queue, one delivery
   'billing.queue_next_notice': {
     class: 'operation',
-    planned: ['27:NKU', '+27', '+19', '+19'],
+    planned: ['27:NKU', '+27', '+19'],
     writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events', 'billing.queued_notices'],
   },
   'billing.record_notice_shown_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
@@ -1147,7 +1147,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'jobs.run_scheduled_task': {
     class: 'operation',
-    planned: ['26:NKU', '26:S', '26:S', '26:S', '27:NKU', '+27', '+19', '+19'],
+    planned: ['26:NKU', '26:S', '26:S', '26:S', '27:NKU', '+27', '+19'],
     writes: [
       'billing.queued_notices',
       'billing.notice_deliveries',
@@ -1327,6 +1327,10 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'a customer’s savings summary, called by the savings reads once they have resolved the customer from the session',
   'billing.is_restricted':
     'whether one business is restricted, asked for the business already resolved from a session',
+  'billing.last_day_to_pay':
+    'the last day to pay one invoice, asked for an invoice the caller has already chosen: the billing reads and sweeps',
+  'billing.notice_state':
+    'what became of one invoice’s notice, asked by the team’s invoice list for a row it is returning',
   'billing.active_agents':
     'the billable agents of one business at a billing date (BR-10.6a), called only by billing.issue_invoices for the business it holds',
   'ledger.assert_entry_balanced':
@@ -1449,4 +1453,8 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   // P10: the agents a business is billed for, and the owner whose confirmed email starts its trial (subject checks)
   "billing.active_agents: mm.kind = 'agent'",
   "billing.start_subscription: mm.kind = 'owner'",
+  // P10: whom the subscription notice is for, and whether it was shown to them (subject checks, not authority)
+  "billing.notice_state: mm.kind = 'owner'",
+  "billing.queue_next_notice: mm.kind = 'owner'",
+  "billing.record_notice_shown_locked: mm.kind = 'owner'",
 ];

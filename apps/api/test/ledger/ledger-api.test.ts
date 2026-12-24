@@ -618,7 +618,9 @@ describe('period close (PERIOD_CLOSE_CONTRACT.md)', () => {
       nextMonth: month(1),
       nextMonthHasEnded: true,
     });
-    expectError(await close(bk.b.owner.token, month(0)), 409, 'PERIOD_OUT_OF_ORDER');
+    // The current month has not ended; a month before the first that holds anything is not the next to close.
+    expectError(await close(bk.b.owner.token, month(0)), 409, 'PERIOD_NOT_ENDED');
+    expectError(await close(bk.b.owner.token, month(2)), 409, 'PERIOD_OUT_OF_ORDER');
 
     const closed = await close(bk.b.owner.token, month(1));
     expect(closed.status).toBe(200);

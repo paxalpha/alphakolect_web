@@ -742,6 +742,8 @@ test('loans and investments are applied for by one person and approved by anothe
   expect((await call(page, 'GET', openingsPath)).status).toBe(403);
   await owner.goto(`/customers/${borrower.customerId}`);
   const openings = section(owner, 'Opening balances');
+  // What the wallet holds is shown before anything is entered.
+  await expect(openings.getByText('Savings now', { exact: true })).toBeVisible();
   const openOnce = async () => {
     await openings.getByLabel('Opening amount (NGN)').fill('2,500');
     await openings.getByLabel(/^Reason \(/).fill('Balance in the old passbook');

@@ -115,4 +115,10 @@ describe('who every secured route turns away', () => {
       ),
     );
   });
+
+  it.each(AUDIENCES)('a revoked %s session: 401 everywhere, on the very next request', async (audience) => {
+    const s = (await sessions())[audience];
+    await auth.identity.revokeSession(s.sessionId, 'logout');
+    expect(await answers(s.token, NATURAL[audience])).toEqual(all(401, 'UNAUTHENTICATED'));
+  });
 });

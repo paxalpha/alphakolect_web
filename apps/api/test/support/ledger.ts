@@ -53,6 +53,8 @@ export const ledgerBodies = {
     ],
   }),
   reverseJournalEntry: () => ({}),
+  // A month long before any fixture's books: refused as out of order once both layers have let the caller through.
+  closeLedgerPeriod: () => ({ month: '2020-01' }),
   updateLedgerAccount: () => ({ name: `Account ${randomBytes(3).toString('hex')}` }),
 };
 
@@ -87,4 +89,5 @@ export function requiredHeaders(id: string): Record<string, string> {
 /** The business's ledger rows, for the snapshots that prove a refused call changed nothing. */
 export const LEDGER_SNAPSHOT_SQL = `
   'accounts', (SELECT json_agg(a ORDER BY a.id) FROM ledger.accounts a WHERE a.merchant_id = $1),
-  'entries', (SELECT count(*) FROM ledger.journal_entries e WHERE e.merchant_id = $1)`;
+  'entries', (SELECT count(*) FROM ledger.journal_entries e WHERE e.merchant_id = $1),
+  'closedThrough', (SELECT l.closed_through FROM ledger.ledgers l WHERE l.merchant_id = $1)`;

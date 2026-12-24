@@ -215,6 +215,11 @@ const ownerActor = (b: Awaited<ReturnType<typeof fx.business>>) => ({
   actor_audience: 'merchant',
   actor_membership_id: b.owner.membershipId,
 });
+/** The month `ago` months before this one in Lagos, YYYY-MM. */
+const lagosMonth = (ago: number) => {
+  const now = new Date(Date.now() + 3_600_000);
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - ago, 1)).toISOString().slice(0, 7);
+};
 const asOwner = (
   b: Awaited<ReturnType<typeof fx.business>>,
   method: 'post' | 'patch' | 'put',
@@ -1239,6 +1244,30 @@ const CASES: Case[] = [
         changed: async () =>
           (await one(`SELECT name FROM ledger.accounts WHERE id = $1`, [accountId])).name ===
           'Renamed coverage account',
+      };
+    },
+  },
+  {
+    pair: 'ledger.period_closed/success',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const l = await ledgerResources(owner, b.merchantId);
+      const month = lagosMonth(1);
+      // An entry dated last month makes it the month to close.
+      await asOwner(b, 'post', '/v1/merchant/ledger/entries', markerRequestId('cov-setup'), {
+        ...ledgerBodies.postJournalEntry(l),
+        effectiveDate: `${month}-01`,
+      }).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      const res = await asOwner(b, 'post', '/v1/merchant/ledger/period-closes', rid, { month });
+      const ledgerId = (await one(`SELECT id FROM ledger.ledgers WHERE merchant_id = $1`, [b.merchantId]))
+        .id as string;
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'ledger', target_id: ledgerId },
+        changed: async () =>
+          (await one(`SELECT closed_through FROM ledger.ledgers WHERE id = $1`, [ledgerId]))
+            .closed_through !== null,
       };
     },
   },

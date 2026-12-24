@@ -777,3 +777,151 @@ describe('a different person decides', () => {
     );
   });
 });
+
+// Slice 3: an unpaid invoice restricts the business the day after it falls due, seven days after its billing date;
+// only confirmed payments of everything owed restore it. The scheduler restricts; it never restores.
+
+const RESTRICT = 'billing.restrict_overdue';
+/** Run the scheduler's task, as the scheduler does. Returns how many businesses it restricted. */
+async function restrictOverdue() {
+  const jobs = await connectAs('core_jobs');
+  try {
+    await owner.query(`UPDATE jobs.schedules SET next_run_at = now() + interval '1 day' WHERE task <> $1`, [
+      RESTRICT,
+    ]);
+    await owner.query(
+      `UPDATE jobs.schedules SET next_run_at = now(), lease_until = NULL, lease_token = NULL WHERE task = $1`,
+      [RESTRICT],
+    );
+    const {
+      rows: [claimed],
+    } = await jobs.query(`SELECT * FROM jobs.claim_schedule(60)`);
+    expect(claimed.task).toBe(RESTRICT);
+    const {
+      rows: [run],
+    } = await jobs.query(`SELECT * FROM jobs.run_scheduled_task($1, $2, 5000)`, [
+      RESTRICT,
+      claimed.lease_token,
+    ]);
+    return run.processed as number;
+  } finally {
+    await jobs.end();
+  }
+}
+/** Another issued invoice, billed `daysAgo` days ago. */
+async function invoiceFrom(merchantId: string, daysAgo: number) {
+  return (
+    await one(
+      `INSERT INTO billing.invoices
+         (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
+       SELECT s.merchant_id, s.id, util.wat_date() - $2::int, util.wat_date() - $2::int + 27, 0, 500000
+         FROM billing.subscriptions s WHERE s.merchant_id = $1
+       RETURNING id`,
+      [merchantId, daysAgo],
+    )
+  ).id as string;
+}
+const statusOf = async (merchantId: string) => (await subscriptionOf(merchantId))!.status as string;
+const changesOf = async (merchantId: string) =>
+  (
+    await owner.query(
+      `SELECT restricted, made_by, invoice_id, identity_id FROM billing.standing_changes
+        WHERE merchant_id = $1 ORDER BY changed_at, id`,
+      [merchantId],
+    )
+  ).rows;
+const recordedEvents = async (merchantId: string, action: string) =>
+  (
+    await one(`SELECT count(*)::int AS n FROM audit.audit_events WHERE merchant_id = $1 AND action = $2`, [
+      merchantId,
+      action,
+    ])
+  ).n as number;
+
+describe('an overdue invoice restricts the business (BR-10.4)', () => {
+  it('not on the day it falls due, and from the day after', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 7);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    expect(await changesOf(b.merchantId)).toEqual([
+      { restricted: true, made_by: 'schedule', invoice_id: late, identity_id: null },
+    ]);
+    expect(await recordedEvents(b.merchantId, 'billing.restricted')).toBe(1);
+  });
+
+  it('once: running it again changes and records nothing', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 30);
+    await restrictOverdue();
+    await restrictOverdue();
+    expect(await changesOf(b.merchantId)).toHaveLength(1);
+    expect(await recordedEvents(b.merchantId, 'billing.restricted')).toBe(1);
+  });
+
+  it('a claim waiting to be confirmed does not put it off, and reporting one restores nothing', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 8);
+    expect((await submit(b.session, late)).outcome).toBe('ok');
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    expect((await submit(b.session, b.invoiceId)).outcome).toBe('ok');
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+  });
+
+  it('a cancelled subscription is left alone', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 8);
+    await owner.query(`UPDATE billing.subscriptions SET status = 'cancelled' WHERE merchant_id = $1`, [
+      b.merchantId,
+    ]);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('cancelled');
+    expect(await changesOf(b.merchantId)).toEqual([]);
+  });
+
+  it('the app cannot run it itself, and the history is only added to', async () => {
+    await expectSqlState(app.query(`SELECT billing.restrict_overdue(1)`), SQLSTATE.insufficientPrivilege);
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    for (const change of [
+      `UPDATE billing.standing_changes SET restricted = false WHERE merchant_id = $1`,
+      `DELETE FROM billing.standing_changes WHERE merchant_id = $1`,
+    ])
+      await expectSqlState(owner.query(change, [b.merchantId]), SQLSTATE.restrictViolation);
+  });
+});
+
+describe('only confirmed payment of everything owed restores it (BR-10.5, Q5)', () => {
+  it('not while any invoice is unpaid, and at once when the last is confirmed', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    const confirmer = await platformMember('super_admin');
+    const first = await submit(b.session, late);
+    expect(await decide(confirmer, first.id!, 'confirmed')).toBe('ok');
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    const second = await submit(b.session, b.invoiceId);
+    expect(await decide(confirmer, second.id!, 'confirmed')).toBe('ok');
+    expect(await statusOf(b.merchantId)).toBe('active');
+    const changes = await changesOf(b.merchantId);
+    expect(changes).toHaveLength(2);
+    expect(changes[1]).toMatchObject({ restricted: false, made_by: 'team', invoice_id: b.invoiceId });
+    expect(changes[1]!.identity_id).not.toBeNull();
+    expect(await recordedEvents(b.merchantId, 'billing.restored')).toBe(1);
+  });
+
+  it('a rejection restores nothing', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    const { id } = await submit(b.session, late);
+    expect(await decide(b.admin, id!, 'rejected', 'Not received')).toBe('ok');
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    expect(await changesOf(b.merchantId)).toHaveLength(1);
+  });
+});

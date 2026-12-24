@@ -1727,6 +1727,59 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
     expect(await daysLeft(b.late)).toBe(7);
   });
 
+  /** Put the dead notice of this invoice back, as the background work screen asks for it. */
+  const putBack = async (session: string, invoiceId: string) =>
+    (await one(
+      `SELECT r.outcome, q.event_id FROM billing.queued_notices q
+          CROSS JOIN LATERAL jobs.requeue_dead_event($1, q.event_id, 'the rule is fixed') r
+          WHERE q.kind = 'invoice_issued' AND q.subject_id = $2`,
+      [session, invoiceId],
+    )) as { outcome: string; event_id: string };
+  const stateOfEvent = async (eventId: string) =>
+    (await one(`SELECT state FROM jobs.outbox_events WHERE id = $1`, [eventId])).state as string;
+  /** Sent again from billing, it reaches the owner and the seven days start. */
+  async function sendsAgain(b: { admin: string; late: string }) {
+    expect(await resend(b.admin, b.late)).toBe('ok');
+    await relayQueued();
+    expect(await daysLeft(b.late)).toBe(7);
+  }
+
+  it('a dead invoice notice is not put back once its failure is recorded', async () => {
+    const b = await failed();
+    const refused = await putBack(b.admin, b.late);
+    expect(refused.outcome).toBe('send_again');
+    expect(await stateOfEvent(refused.event_id)).toBe('dead');
+    await sendsAgain(b);
+  });
+
+  it('nor before the sweep has recorded it', async () => {
+    const b = await untold(30);
+    await queueNotices();
+    await giveUp(b.late);
+    const refused = await putBack(b.admin, b.late);
+    expect(refused.outcome).toBe('send_again');
+    expect(await stateOfEvent(refused.event_id)).toBe('dead');
+    expect(await attemptsOf(b.late)).toEqual([]);
+    await queueNotices();
+    expect(await problemOf(b.admin, b.late)).toMatchObject({ problem: 'failed' });
+    await sendsAgain(b);
+  });
+
+  it('another billing notice that died is put back as any event is', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 30, { told: 5 });
+    await queueNotices();
+    const { id } = await one(
+      `UPDATE jobs.outbox_events SET state = 'dead', error_code = 'attempts_exhausted', terminal_at = now()
+        WHERE merchant_id = $1 AND event_name = 'billing.invoice.due_soon' RETURNING id`,
+      [b.merchantId],
+    );
+    expect(
+      (await one(`SELECT outcome FROM jobs.requeue_dead_event($1, $2, 'the rule is fixed')`, [b.admin, id]))
+        .outcome,
+    ).toBe('ok');
+  });
+
   it('[coverage platform.billing_notices_read/success] only the team reads the list or sends again', async () => {
     const b = await failed();
     const support = await platformMember('support');

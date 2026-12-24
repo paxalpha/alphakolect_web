@@ -63,10 +63,15 @@ backup that has not been restored does not count.
    stay disabled; no provider callback or webhook is pointed at the new system.
 2. Register the business, its branches and its people. Each person sets their own password; none is copied.
 3. Check the chart of accounts; add the business's own accounts.
-4. If the owner declares opening balances: add an "Opening balances" account, and post one manual entry per balance,
-   dated the cutover date, narrative `Opening balance: <what>, from <which document>`. Each must have a paper source
-   (a bank statement, a counted cash sheet). **Rehearse the exact list on staging first**: that every declared figure
-   can be entered this way is _not proved here_.
+4. If the owner declares opening balances: post each against an "Opening balances" account, dated the cutover date,
+   each with a paper source (a bank statement, a passbook, a counted cash sheet). **Rehearse the exact list on staging
+   first**: that every declared figure can be entered is _not proved here_.
+   - **Customer savings:** use the opening savings balance command if the release has it
+     (`OPENING_BALANCES.md` in `docs/architecture`; under review and not on `main` when this was written). That release
+     already has the "Opening balances" account (code 3200) and refuses manual entries on customer savings. It covers
+     savings only, and only a wallet with no history.
+   - **Cash, bank and the business's other balances:** one manual entry each, narrative
+     `Opening balance: <what>, from <which document>`. If the release has no "Opening balances" account, add one.
 5. The "Opening balances" account must be explained to the last unit: what remains on it is the business's own funds.
 
 ## 4. The cutover day

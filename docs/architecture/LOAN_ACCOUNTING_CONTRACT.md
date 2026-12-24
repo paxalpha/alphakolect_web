@@ -105,6 +105,10 @@ An approved application (built in the first slice) is **only approved**: it post
 
 **Defaulted stays defaulted [D]; no accountant has confirmed it.** A part payment changes what is owed, not the state. Only full settlement moves a defaulted loan on, to `repaid`. Nothing returns it to `active`, automatically or by hand: a rehabilitation step is not offered. So a default marked by mistake cannot be undone, and reversing a repayment never removes a default.
 
+## A restricted business [D]
+
+No accountant has confirmed this. A restriction stops what people start: opening a loan's money (disbursement), a repayment recorded by staff, a write-off and every reversal are refused and nothing is written. Loans have no posting the system makes by itself (interest is recognised only as it is repaid), so nothing accrues or waits. What is owed and overdue stays readable, and the daily check still runs.
+
 ## Idempotency of each posting
 
 Two keys guard every command. The request's `Idempotency-Key`, unique per member, returns the first answer to a retry and refuses the same key with another body. Each entry's ledger key is derived from the thing it records, so a second attempt under a different request key still cannot post twice; the state check under the lock refuses it first.

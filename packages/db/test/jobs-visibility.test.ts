@@ -186,4 +186,24 @@ describe('what the platform team reads', () => {
     expect((await events(admin, 1, first[0].failed_at, first[0].id)).map((r) => r.id)).toEqual([older]);
     expect(await reads('platform.dead_events_read')).toBe(before + 2);
   });
+
+  it('each scheduled task, with its last failure and whether it is overdue', async () => {
+    const token = await hold();
+    await fail(token);
+    await owner.query(`UPDATE jobs.schedules SET next_run_at = now() - interval '1 hour' WHERE task = $1`, [
+      TASK,
+    ]);
+    const before = await reads('platform.scheduled_tasks_read');
+    const rows = await tasks(admin);
+    expect(rows.find((r) => r.task === TASK)).toMatchObject({
+      outcome: 'ok',
+      enabled: true,
+      last_success_at: null,
+      last_error_code: 'sql_42883',
+      consecutive_failures: 1,
+      overdue: true,
+    });
+    expect(rows.filter((r) => r.task !== TASK).every((r) => r.overdue === false)).toBe(true);
+    expect(await reads('platform.scheduled_tasks_read')).toBe(before + 1);
+  });
 });

@@ -1031,6 +1031,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'audit.audit_events',
     ],
   },
+  // one new subject a call: the event (27), then the record that it was queued
+  'billing.send_next_notice': {
+    class: 'operation',
+    planned: ['27:NKU', '+27', '+19'],
+    writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events', 'billing.notices'],
+  },
   'billing.platform_list_cancellations': {
     class: 'operation',
     planned: ['A1:S'],

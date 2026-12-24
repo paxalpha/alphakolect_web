@@ -614,4 +614,12 @@ describe('two connections: the re-check followed by a write vs a concurrent revo
         sessionId,
       ])
     ).rows[0].outcome as string;
+  // Compiling this query cost 120 to 160 ms on every request once the catalogue reached 40 permissions.
+  it('resolves permissions without just-in-time compilation', async () => {
+    const { rows } = await owner.query(
+      `SELECT 'jit=off' = ANY(p.proconfig) AS off FROM pg_proc p
+        WHERE p.oid = 'identity.permissions_of(text, text, text, uuid, uuid, uuid)'::regprocedure`,
+    );
+    expect(rows[0]!.off).toBe(true);
+  });
 });

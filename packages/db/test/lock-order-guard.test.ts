@@ -640,6 +640,95 @@ describe('the purge’s lock rules (§8.6 item 12): category 11 and the purge ta
   });
 });
 
+// The one allowed delete of a referenced row (P12 retention): each thing it rests on, broken, fails the guard.
+describe('the ticket purge’s exception to L1 (REFERENCED_DELETE)', () => {
+  const probe = (name: string, body: string): FnRow => ({
+    schema: 'support',
+    name,
+    args: '',
+    lang: 'plpgsql',
+    definer: true,
+    executors: [],
+    def: `CREATE FUNCTION support.${name}() RETURNS void LANGUAGE plpgsql AS $function$${body}$function$`,
+  });
+  const writesBoth: FnClass = {
+    class: 'operation',
+    planned: [],
+    writes: ['support.tickets', 'support.messages'],
+  };
+  const found = (functions: FnRow[], probes: string[] = [], changed: Partial<Catalog> = {}) =>
+    analyse(
+      { ...catalog, ...changed, functions },
+      { ...CLASSES, ...Object.fromEntries(probes.map((p) => [`support.${p}`, writesBoth])) },
+      SCHEMAS,
+    )
+      .findings.filter((f) => f.kind === 'L1' || f.kind === 'schema')
+      .map((f) => `${f.fn}: ${f.detail.replace(/^\d+ /, '')}`);
+  const purgeWith = (from: string, to: string) =>
+    catalog.functions.map((f) => {
+      if (`${f.schema}.${f.name}` !== 'support.purge_closed') return f;
+      expect(f.def).toContain(from);
+      return { ...f, def: f.def.replace(from, to) };
+    });
+  const unlocked = 'insert into support.messages without its ticket locked or just made';
+  const referenced = (table: string) => `DELETE of ${table}, which a foreign key references`;
+
+  it('the functions as they are meet it', () => {
+    expect(found(catalog.functions)).toEqual([]);
+  });
+
+  it('a second function deleting tickets fails, its rows locked or not', () => {
+    const deleter = probe(
+      'second_deleter',
+      `BEGIN PERFORM 1 FROM support.tickets t WHERE t.id = gen_random_uuid() FOR NO KEY UPDATE;
+         DELETE FROM support.tickets t WHERE t.id = gen_random_uuid(); END`,
+    );
+    expect(found([...catalog.functions, deleter], ['second_deleter'])).toEqual([
+      `support.second_deleter: ${referenced('support.tickets')}`,
+    ]);
+  });
+
+  it('the purge deleting any other referenced row fails', () => {
+    const functions = purgeWith(
+      'RETURN v_count;',
+      'DELETE FROM tenancy.merchants WHERE false; RETURN v_count;',
+    );
+    expect(found(functions)).toEqual([`support.purge_closed: ${referenced('tenancy.merchants')}`]);
+  });
+
+  it('a purge that does not lock the tickets first fails', () => {
+    const functions = purgeWith('FOR NO KEY UPDATE SKIP LOCKED) due;', ') due;');
+    expect(found(functions)).toEqual([
+      'support.purge_closed: DELETE of support.tickets without holding its rows first',
+    ]);
+  });
+
+  it.each([
+    ['takes no ticket lock', `BEGIN INSERT INTO support.messages (id) VALUES (1); END`],
+    [
+      'locks the ticket only afterwards',
+      `BEGIN INSERT INTO support.messages (id) VALUES (1);
+         PERFORM 1 FROM support.tickets t WHERE t.id = gen_random_uuid() FOR NO KEY UPDATE; END`,
+    ],
+    [
+      'skips a held ticket',
+      `BEGIN PERFORM 1 FROM support.tickets t WHERE t.id = gen_random_uuid() FOR NO KEY UPDATE SKIP LOCKED;
+         INSERT INTO support.messages (id) VALUES (1); END`,
+    ],
+  ])('a message writer that %s fails', (_, body) => {
+    expect(found([...catalog.functions, probe('writer', body)], ['writer'])).toEqual([
+      `support.writer: ${unlocked}`,
+    ]);
+  });
+
+  it('a second table referencing tickets fails', () => {
+    const references = [...catalog.references, { table: 'support.tickets', by: 'support.notes' }];
+    expect(found(catalog.functions, [], { references })).toEqual([
+      'support.purge_closed: support.notes references support.tickets: the allowed delete covers support.messages only',
+    ]);
+  });
+});
+
 describe('the baseline control (R34)', () => {
   it('the fixture is the P4 closure: every function as migrated at 5d8904b', () => {
     expect(fixture.commit).toBe('5d8904b');

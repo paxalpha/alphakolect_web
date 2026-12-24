@@ -1337,6 +1337,7 @@ export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.billing_invoices_read/success': 'billing.platform_list_invoices',
   'platform.billing_unbilled_read/success': 'billing.platform_list_unbilled',
   'platform.billing_payments_read/success': 'billing.platform_list_payments',
+  'platform.billing_cancellations_read/success': 'billing.platform_list_cancellations',
 };
 
 /**

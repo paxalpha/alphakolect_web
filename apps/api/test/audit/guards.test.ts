@@ -345,6 +345,21 @@ const INVENTORY: Record<
   },
   'billing.payment_confirmed/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
   'billing.payment_rejected/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
+  'billing.cancellation_requested/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.request_cancellation',
+  },
+  'billing.invoice_cancelled/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.decide_cancellation',
+  },
+  'billing.cancellation_declined/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.decide_cancellation',
+  },
   'billing.restricted/success': { class: 'atomic', pattern: 'A', writer: 'billing.restrict_overdue' },
   'billing.restored/success': {
     class: 'atomic',

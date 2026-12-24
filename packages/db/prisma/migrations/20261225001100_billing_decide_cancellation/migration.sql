@@ -72,15 +72,8 @@ BEGIN
        WHERE merchant_id = v_invoice.merchant_id AND status = 'suspended'
       RETURNING id INTO v_restored;
       IF v_restored IS NOT NULL THEN
-        INSERT INTO billing.standing_changes
-          (merchant_id, subscription_id, restricted, invoice_id, made_by, identity_id)
-        VALUES (v_invoice.merchant_id, v_restored, false, v_invoice.id, 'team', v_actor_identity);
-        INSERT INTO audit.audit_events
-          (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
-           ip, user_agent, request_id, summary)
-        VALUES (v_invoice.merchant_id, v_actor_identity, 'platform', v_actor, 'billing.restored',
-                'billing_invoice', v_invoice.id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
-                jsonb_build_object('billingOn', v_invoice.billing_on::text));
+        PERFORM billing.record_restoration_locked(v_invoice.merchant_id, v_restored, v_invoice.id,
+          v_actor_identity, v_actor, p_ip, p_user_agent, p_request_id);
       END IF;
     END IF;
     INSERT INTO audit.audit_events

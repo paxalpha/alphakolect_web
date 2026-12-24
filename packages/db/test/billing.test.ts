@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { clearOutbox, hold, release, resetOutbox } from './support/outbox.js';
 import { giveSecondFactor } from './support/second-factor.js';
 
 // Billing by hand (P10 slice 1): prices, a business's subscription and its invoices. Called as the API
@@ -815,9 +816,12 @@ async function restrictOverdue() {
     await jobs.end();
   }
 }
-/** Another issued invoice, billed `daysAgo` days ago. */
-async function invoiceFrom(merchantId: string, daysAgo: number) {
-  return (
+/**
+ * Another issued invoice, billed `daysAgo` days ago. Its notice reached the owner `told` days ago — the same day,
+ * unless said otherwise. With `told: null` no notice has been queued yet.
+ */
+async function invoiceFrom(merchantId: string, daysAgo: number, { told = daysAgo as number | null } = {}) {
+  const id = (
     await one(
       `INSERT INTO billing.invoices
          (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
@@ -827,6 +831,18 @@ async function invoiceFrom(merchantId: string, daysAgo: number) {
       [merchantId, daysAgo],
     )
   ).id as string;
+  if (told !== null) {
+    await owner.query(
+      `INSERT INTO billing.queued_notices (merchant_id, kind, subject_id) VALUES ($1, 'invoice_issued', $2)`,
+      [merchantId, id],
+    );
+    await owner.query(
+      `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, delivered_at)
+       VALUES ($1, $2, 'delivered', util.wat_midnight(util.wat_date() - $3::int) + interval '12 hours')`,
+      [merchantId, id, told],
+    );
+  }
+  return id;
 }
 const statusOf = async (merchantId: string) => (await subscriptionOf(merchantId))!.status as string;
 const changesOf = async (merchantId: string) =>
@@ -1285,11 +1301,7 @@ describe('the owner is told once of each thing about the subscription', () => {
     await invoiceFrom(b.merchantId, 5);
     await queueNotices();
     await queueNotices();
-    expect(await queuedFor(b.merchantId)).toEqual([
-      'billing.invoice.due_soon',
-      'billing.invoice.issued',
-      'billing.invoice.issued',
-    ]);
+    expect(await queuedFor(b.merchantId)).toEqual(['billing.invoice.due_soon', 'billing.invoice.issued']);
   });
 
   it('the restriction and the restoration, and nothing of an invoice already past its last day', async () => {
@@ -1316,7 +1328,7 @@ describe('the owner is told once of each thing about the subscription', () => {
       expect(await decideCancel(second, id!, decision)).toBe('ok');
     };
     // cancelled before the sweep reached it: nothing to take back
-    await decideOn(await invoiceFrom(b.merchantId, 1), 'confirmed');
+    await decideOn(await invoiceFrom(b.merchantId, 1, { told: null }), 'confirmed');
     await queueNotices();
     await decideOn(b.invoiceId, 'declined');
     await queueNotices();
@@ -1339,5 +1351,167 @@ describe('the owner is told once of each thing about the subscription', () => {
       owner.query(`DELETE FROM billing.queued_notices WHERE merchant_id = $1`, [b.merchantId]),
       SQLSTATE.restrictViolation,
     );
+  });
+});
+
+/** The relay's pass over what is queued, as its role makes it: each event reaches whom the rule names. */
+async function relayQueued() {
+  const platform = await connectAs('platform');
+  try {
+    for (;;) {
+      const { rows } = await platform.query(`SELECT * FROM jobs.claim_events(50, 60)`);
+      if (rows.length === 0) return;
+      for (const e of rows)
+        await platform.query(`SELECT jobs.record_event_dispatched($1, $2, $3::jsonb)`, [
+          e.event_id,
+          e.lease_token,
+          JSON.stringify([
+            {
+              ruleId: 'billing.test',
+              permission: 'merchant.members.manage',
+              type: e.event_name,
+              title: 'A notice',
+              body: 'A notice',
+            },
+          ]),
+        ]);
+    }
+  } finally {
+    await platform.end();
+  }
+}
+
+describe('seven days’ notice before a restriction (review 77.1)', () => {
+  beforeAll(() => resetOutbox(owner));
+  afterAll(() => clearOutbox(owner));
+
+  /** Days from today to the invoice's last day to pay; null while no notice of it has reached an owner. */
+  const daysLeft = async (invoiceId: string) =>
+    (await one(`SELECT billing.last_day_to_pay($1) - util.wat_date() AS days`, [invoiceId])).days as
+      number | null;
+  const listed = async (admin: string, invoiceId: string) =>
+    (await owner.query(`SELECT * FROM billing.platform_list_invoices($1, 100)`, [admin])).rows.find(
+      (r) => r.id === invoiceId,
+    );
+  /** As if the relay had delivered this business's notices at `at` (SQL), before the sweep records it. */
+  const deliveredAt = (merchantId: string, at: string) =>
+    owner.query(`UPDATE notifications.notifications SET created_at = ${at} WHERE merchant_id = $1`, [
+      merchantId,
+    ]);
+  const setOwner = (merchantId: string, status: 'active' | 'deactivated') =>
+    owner.query(
+      `UPDATE tenancy.merchant_memberships
+          SET status = $2, deactivated_at = CASE WHEN $2 = 'deactivated' THEN now() END
+        WHERE merchant_id = $1 AND kind = 'owner'`,
+      [merchantId, status],
+    );
+  /** A business whose only unpaid invoice was billed `daysAgo` days ago and has not been told of. */
+  async function untold(daysAgo: number) {
+    const b = await invoiced();
+    expect(await decide(b.admin, (await submit(b.session, b.invoiceId)).id!, 'confirmed')).toBe('ok');
+    return { ...b, late: await invoiceFrom(b.merchantId, daysAgo, { told: null }) };
+  }
+
+  it('not while the relay is held; and seven days run from when the notice arrives', async () => {
+    const b = await untold(30);
+    await hold(owner);
+    await queueNotices();
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect(await daysLeft(b.late)).toBeNull();
+    expect(await listed(b.admin, b.late)).toMatchObject({ warning: 'waiting', last_pay_on: null });
+    await release(owner);
+    await relayQueued();
+    await queueNotices();
+    expect(await daysLeft(b.late)).toBe(7);
+    expect(await listed(b.admin, b.late)).toMatchObject({ warning: 'delivered' });
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+  });
+
+  it('to the day, in West Africa time', async () => {
+    const early = await untold(30);
+    const late = await untold(30);
+    await queueNotices();
+    await relayQueued();
+    // the first moment of the eighth day before today, and the last of the ninth
+    await deliveredAt(early.merchantId, `util.wat_midnight(util.wat_date() - 7)`);
+    await deliveredAt(late.merchantId, `util.wat_midnight(util.wat_date() - 7) - interval '1 second'`);
+    await queueNotices();
+    expect([await daysLeft(early.late), await daysLeft(late.late)]).toEqual([0, -1]);
+    await restrictOverdue();
+    expect(await statusOf(early.merchantId)).toBe('active');
+    expect(await statusOf(late.merchantId)).toBe('suspended');
+  });
+
+  it('after the scheduler was down for days, the sweep still tells of an old invoice before anything', async () => {
+    const b = await untold(12);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+    await queueNotices();
+    expect(await queuedFor(b.merchantId)).toContain('billing.invoice.issued');
+  });
+
+  it('an invoice issued long after its billing date gets its seven days', async () => {
+    const b = await untold(45);
+    await queueNotices();
+    await relayQueued();
+    await queueNotices();
+    expect(await daysLeft(b.late)).toBe(7);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+  });
+
+  it('the billing date still counts when it is later than the notice', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 3, { told: 20 });
+    expect(await daysLeft(late)).toBe(4);
+  });
+
+  it('a business whose owner has no active membership is not restricted, and the team sees why', async () => {
+    const b = await untold(30);
+    await setOwner(b.merchantId, 'deactivated');
+    await queueNotices();
+    expect(await queuedFor(b.merchantId)).not.toContain('billing.invoice.issued');
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect(await listed(b.admin, b.late)).toMatchObject({ warning: 'nobody', last_pay_on: null });
+    // told once someone can be
+    await setOwner(b.merchantId, 'active');
+    await queueNotices();
+    expect(await queuedFor(b.merchantId)).toContain('billing.invoice.issued');
+  });
+
+  it('a notice that reached nobody restricts nothing, and the team sees it', async () => {
+    const b = await untold(30);
+    await queueNotices();
+    await setOwner(b.merchantId, 'deactivated');
+    await relayQueued();
+    await queueNotices();
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect(await listed(b.admin, b.late)).toMatchObject({ warning: 'nobody', last_pay_on: null });
+  });
+
+  it('the reminder is timed from the real last day, not the billing date', async () => {
+    const notYet = await invoiced();
+    const due = await invoiced();
+    await invoiceFrom(notYet.merchantId, 30, { told: 4 });
+    await invoiceFrom(due.merchantId, 30, { told: 5 });
+    await queueNotices();
+    expect(await queuedFor(notYet.merchantId)).not.toContain('billing.invoice.due_soon');
+    expect(await queuedFor(due.merchantId)).toContain('billing.invoice.due_soon');
+  });
+
+  it('shows the business the same last day the team sees', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 30, { told: 2 });
+    const { rows } = await owner.query(
+      `SELECT last_pay_on::text FROM billing.merchant_invoices($1, 100) WHERE id = $2`,
+      [b.session, late],
+    );
+    const expected = await one(`SELECT (util.wat_date() + 5)::text AS day`);
+    expect(rows).toEqual([{ last_pay_on: expected.day }]);
+    expect((await listed(b.admin, late))?.warning).toBe('delivered');
   });
 });

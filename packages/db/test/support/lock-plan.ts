@@ -49,7 +49,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'tenancy.set_merchant_status': {
     class: 'operation',
     planned: ['A1:S', '2:NKU', '6:S'],
-    writes: ['tenancy.merchants', 'audit.audit_events'],
+    writes: ['tenancy.merchants', 'billing.lifecycle_history', 'audit.audit_events'],
   },
   'tenancy.transfer_ownership': {
     class: 'operation',
@@ -903,8 +903,55 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'savings.collection_branch': { class: 'reader' },
   'util.current_merchant_id': { class: 'reader' },
   'util.uuid_v7': { class: 'reader' },
+  'util.wat_date': { class: 'reader' },
+  'util.wat_midnight': { class: 'reader' },
+
+  // ── billing (P10): the actor (1), the businesses (2), then billing (19); nothing posts to the ledger ──
+  'billing.create_price': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU', '+19'],
+    writes: ['billing.plans', 'audit.audit_events'],
+  },
+  'billing.start_subscription': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '+19'],
+    writes: ['billing.subscriptions', 'audit.audit_events'],
+  },
+  'billing.set_custom_price': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU'],
+    writes: ['billing.custom_prices', 'audit.audit_events'],
+  },
+  'billing.issue_invoices': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '19:NKU', '+19'],
+    writes: ['billing.invoices', 'billing.periods', 'billing.subscriptions', 'audit.audit_events'],
+  },
+  'billing.platform_list_subscriptions': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'billing.platform_list_invoices': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'billing.platform_list_unbilled': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'billing.platform_list_plans': { class: 'reader' },
+  'billing.merchant_subscription': { class: 'reader' },
+  'billing.merchant_invoices': { class: 'reader' },
+  'billing.next_billing_date': { class: 'reader' },
+  'billing.active_agents': { class: 'reader' },
+  'billing.lock_subscriptions': { class: 'helper' },
 
   // ── trigger functions (L4) ──
+  'billing.protect_history': { class: 'trigger' },
+  'billing.protect_invoice': { class: 'trigger' },
   'audit.protect_event_catalog': { class: 'trigger' },
   'audit.validate_event': { class: 'trigger' },
   'identity.check_grantable_permission': { class: 'trigger' },
@@ -1049,6 +1096,8 @@ export const BASELINE: readonly string[] = [
  */
 export const MERCHANT_SCOPED_READS: readonly string[] = [
   'audit.read_merchant_events',
+  'billing.merchant_invoices',
+  'billing.merchant_subscription',
   'customers.agent_customers',
   'customers.branch_of',
   'customers.list_assignments',
@@ -1086,6 +1135,12 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
 
 /** Readers with a session that read a tenant table without a session-derived business filter, each with its reason. */
 export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
+  'billing.platform_list_subscriptions':
+    'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
+  'billing.platform_list_invoices':
+    'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
+  'billing.platform_list_unbilled':
+    'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'notifications.list_notifications':
     'a person’s own notices: joined to the session’s identity, audience and business (none for platform staff, so IS NOT DISTINCT FROM); notification-reads.test.ts shows another business’s session sees none',
   'notifications.unread_count': 'the count of the same rows as list_notifications, joined the same way',
@@ -1140,6 +1195,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'a collection command’s answer: the collection the command holds and wrote, returned by that definer command',
   'savings.summary_of':
     'a customer’s savings summary, called by the savings reads once they have resolved the customer from the session',
+  'billing.active_agents':
+    'the billable agents of one business at a billing date (BR-10.6a), called only by billing.issue_invoices for the business it holds',
   'ledger.assert_entry_balanced':
     'the commit-time balance check of one entry (P1), called by its constraint trigger with the entry being written',
 };
@@ -1159,6 +1216,9 @@ export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.wallets_read/success': 'payments.platform_list_wallets',
   'platform.unmatched_read/success': 'payments.platform_list_unmatched',
   'platform.findings_read/success': 'payments.platform_list_findings',
+  'platform.billing_subscriptions_read/success': 'billing.platform_list_subscriptions',
+  'platform.billing_invoices_read/success': 'billing.platform_list_invoices',
+  'platform.billing_unbilled_read/success': 'billing.platform_list_unbilled',
 };
 
 /**
@@ -1252,4 +1312,7 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "customers.create_customer: mm.kind = 'agent'",
   // P8: a remittance is an agent's (a subject check, not authority)
   "savings.approve_remittance: mm.kind = 'agent'",
+  // P10: the agents a business is billed for, and the owner whose confirmed email starts its trial (subject checks)
+  "billing.active_agents: mm.kind = 'agent'",
+  "billing.start_subscription: mm.kind = 'owner'",
 ];

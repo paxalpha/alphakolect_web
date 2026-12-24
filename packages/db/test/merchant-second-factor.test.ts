@@ -259,6 +259,7 @@ const DOES_NOT_FORCE = [
   'merchant.loans.approve',
   'merchant.loans.manage',
   'merchant.loans.read',
+  'merchant.subscription.read',
   'merchant.wallet.read',
 ];
 

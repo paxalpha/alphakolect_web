@@ -216,6 +216,9 @@ const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
   transactionId: (w) => w.payments.transactionId,
   findingId: (w) => w.payments.findingId,
   ticketId: (w) => w.ticketId,
+  // platform only: a well-formed id of nothing, so an allowed caller is answered 404 after both layers
+  announcementId: () => '01900000-0000-7000-8000-00000000beef',
+  faqId: () => '01900000-0000-7000-8000-00000000beef',
   paymentId: (w) => w.billing.paymentId,
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
@@ -226,6 +229,10 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...loanBodies,
   ...investmentBodies,
   ...paymentBodies,
+  publishAnnouncement: () => ({ title: 'Matrix', body: 'Words' }),
+  updateAnnouncement: () => ({ title: 'Matrix', body: 'Words', expiresAt: null }),
+  createFaq: () => ({ question: 'Matrix?', answer: 'Yes.', position: 1, published: false }),
+  updateFaq: () => ({ question: 'Matrix?', answer: 'Yes.', position: 1, published: false }),
   openSupportTicket: () => ({ category: 'other', subject: 'Matrix', message: 'A question' }),
   replySupportTicket: () => ({ message: 'More' }),
   replyPlatformSupportTicket: () => ({ message: 'Looking' }),

@@ -53,3 +53,22 @@ export function startRelay() {
     child.kill('SIGTERM');
   };
 }
+
+/** The scheduler as it runs on a server: the built process, with its own database role and nothing else. */
+export function startScheduler() {
+  const password = process.env.DB_CORE_JOBS_PASSWORD;
+  if (!password) throw new Error('DB_CORE_JOBS_PASSWORD is not set');
+  const child = spawn(process.execPath, ['dist/jobs-worker.js'], {
+    cwd: apiDir,
+    env: {
+      NODE_ENV: 'production',
+      PATH: process.env.PATH ?? '',
+      CORE_JOBS_DATABASE_URL: `postgresql://alphakolect_core_jobs:${encodeURIComponent(password)}@127.0.0.1:5436/alphakolect`,
+      JOBS_PASS_SECONDS: '1',
+    },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  return () => {
+    child.kill('SIGTERM');
+  };
+}

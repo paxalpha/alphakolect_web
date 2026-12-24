@@ -39,6 +39,35 @@ pnpm --filter @alphakolect/db migrate:deploy
 
 The bootstrap also sets the other roles' passwords to the ones in the file. These commands are rehearsed, as written here, by `infrastructure/server/rehearse-role-upgrade.sh` in CI.
 
+### An upgrade stops: an account code is already in use
+
+A release that adds system accounts to the chart does not renumber an account a business made with one of those codes. Its migration stops, naming the codes, with nothing of that step applied: `already use code 2310 or 5400`.
+
+The product has no command that changes an account's code, so this is done by hand on the database. That is the one exception to "never edit the database by hand": it needs the project lead's decision and a backup taken first.
+
+1. Find the accounts, as the migrator role:
+
+   ```sql
+   SELECT l.merchant_id, a.id, a.code, a.name FROM ledger.accounts a JOIN ledger.ledgers l ON l.id = a.ledger_id
+    WHERE l.owner_kind = 'merchant' AND a.code IN ('2310', '5400') AND NOT a.is_system;
+   ```
+
+2. Agree a free code with each business and keep a note of it: this change writes no audit event.
+3. Change only those accounts' codes. Their entries and balances stay with them:
+
+   ```sql
+   UPDATE ledger.accounts SET code = '<agreed code>' WHERE id = '<account id>' AND NOT is_system;
+   ```
+
+4. Mark the stopped migration rolled back and deploy again:
+
+   ```bash
+   pnpm --filter @alphakolect/db exec prisma migrate resolve --rolled-back 20261224040100_ledger_loan_investment_chart
+   pnpm --filter @alphakolect/db migrate:deploy
+   ```
+
+`test/upgrade.test.ts` rehearses this: the stop, that nothing was renumbered, and the upgrade after the codes change.
+
 ## Tenant context
 
 The application sets the tenant per transaction, from the session's membership (never from input):

@@ -306,7 +306,10 @@ test('billing: a subscription is started and invoiced, and only its business and
   await report.getByLabel('Bank reference or receipt number').fill(`E2E-${Date.now()}`);
   await report.getByRole('button', { name: 'Report this payment' }).click();
   const reported = tenantPage.getByRole('table', { name: 'Your payments' });
-  await expect(reported).toContainText('Waiting for confirmation');
+  await expect(report).toContainText(
+    'The invoice is not paid until AlphaKolect’s team confirms this payment.',
+  );
+  await expect(reported).toContainText('Waiting for AlphaKolect’s team to confirm');
   await expect(mine).toContainText('To be paid');
   await page.reload();
   const claim = page

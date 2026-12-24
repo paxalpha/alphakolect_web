@@ -51,6 +51,8 @@ const TABLES = [
   'identity.sessions',
   'identity.totp_credentials',
   // P12: the outbox
+  'investments.applications',
+  'investments.products',
   'jobs.dedupe_keys',
   'jobs.event_types',
   'jobs.outbox_events',
@@ -58,8 +60,6 @@ const TABLES = [
   'jobs.schedules',
   'jobs.subject_sequences',
   'jobs.task_catalog',
-  'investments.applications',
-  'investments.products',
   'ledger.accounts',
   'ledger.balance_projection',
   'ledger.chart_template',

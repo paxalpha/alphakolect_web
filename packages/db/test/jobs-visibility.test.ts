@@ -1,8 +1,10 @@
+import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
 import { claim, clearOutbox, enqueue, resetOutbox, retry } from './support/outbox.js';
 import { FIXTURE } from './support/fixtures.js';
+import { giveSecondFactor } from './support/second-factor.js';
 
 // Background work that failed must be visible to a person: a scheduled task's failures, the events that died, and the
 // two audited reads the platform team has of them.
@@ -94,5 +96,94 @@ describe('an event that keeps killing its worker', () => {
     } finally {
       await platform.end();
     }
+  });
+});
+
+describe('what the platform team reads', () => {
+  const ARGON = `$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$x`;
+  const email = (tag: string) => `${tag}-${randomBytes(6).toString('hex')}@example.test`;
+  let app: pg.Client;
+  let admin: string;
+  let without: string;
+
+  const one = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
+  const session = async (identityId: string, membershipId: string) =>
+    (
+      await app.query(
+        `SELECT * FROM identity.create_session($1, 'platform', $2, 'full', $3, 3600, 43200, NULL, NULL)`,
+        [identityId, membershipId, createHash('sha256').update(randomBytes(32)).digest('hex')],
+      )
+    ).rows[0].session_id as string;
+  const events = async (sessionId: string, limit: number, at: unknown = null, id: unknown = null) =>
+    (await app.query(`SELECT * FROM jobs.list_dead_events($1, $2, $3, $4)`, [sessionId, at, id, limit])).rows;
+  const tasks = async (sessionId: string) =>
+    (await app.query(`SELECT * FROM jobs.list_scheduled_tasks($1)`, [sessionId])).rows;
+  const reads = async (action: string) =>
+    (await one(`SELECT count(*)::int AS n FROM audit.audit_events WHERE action = $1`, [action])).n as number;
+  const dead = async (key: string, daysAgo: number) => {
+    const { event_id } = await enqueue(owner, { merchantId: FIXTURE.A.merchantId, subject: key, key });
+    await owner.query(
+      `UPDATE jobs.outbox_events SET state = 'dead', attempts = 6, error_code = 'render_failed',
+              terminal_at = now() - make_interval(days => $2) WHERE id = $1`,
+      [event_id, daysAgo],
+    );
+    return event_id;
+  };
+
+  beforeAll(async () => {
+    app = await connectAs('app');
+    const identity = (await one(`SELECT identity.bootstrap_super_admin($1, true) AS id`, [email('admin')]))
+      .id;
+    await giveSecondFactor(identity);
+    const membership = (
+      await one(`SELECT id FROM identity.platform_memberships WHERE identity_id = $1`, [identity])
+    ).id;
+    admin = await session(identity, membership);
+    const support = (
+      await one(
+        `INSERT INTO identity.identities (email, email_verified_at, password_hash) VALUES ($1, now(), $2) RETURNING id`,
+        [email('support'), ARGON],
+      )
+    ).id;
+    const supportMembership = (
+      await one(
+        `INSERT INTO identity.platform_memberships (identity_id, role) VALUES ($1, 'support') RETURNING id`,
+        [support],
+      )
+    ).id;
+    await giveSecondFactor(support);
+    without = await session(support, supportMembership);
+  });
+  afterAll(() => app.end());
+
+  it('dead events, newest first and paged, with no payload, subject or key', async () => {
+    const older = await dead('older', 2);
+    const newer = await dead('newer', 1);
+    await enqueue(owner, { merchantId: FIXTURE.A.merchantId, subject: 'waiting', key: 'waiting' });
+    const before = await reads('platform.dead_events_read');
+    const first = await events(admin, 1);
+    // one row more than the page says that another follows
+    expect(first.map((r) => r.id)).toEqual([newer, older]);
+    expect(Object.keys(first[0]).sort()).toEqual([
+      'attempts',
+      'created_at',
+      'error_code',
+      'event_name',
+      'failed_at',
+      'id',
+      'merchant_id',
+      'merchant_name',
+      'outcome',
+      'schema_version',
+    ]);
+    expect(first[0]).toMatchObject({
+      outcome: 'ok',
+      event_name: 'harness.tenant_thing',
+      merchant_id: FIXTURE.A.merchantId,
+      error_code: 'render_failed',
+      attempts: 6,
+    });
+    expect((await events(admin, 1, first[0].failed_at, first[0].id)).map((r) => r.id)).toEqual([older]);
+    expect(await reads('platform.dead_events_read')).toBe(before + 2);
   });
 });

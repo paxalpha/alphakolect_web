@@ -71,10 +71,34 @@ An approved application is **only approved**: it posts nothing and no investment
 | `active` | mature, on or after M; accrues to `n` first if a run was missed | `matured` | the move from 2310 to 2120 |
 | `matured` | withdraw, whole | `withdrawn` | withdrawal |
 | `active` | reverse the funding | `reversed` | the mirrors of every standing accrual, newest first, then of the funding |
-| `matured` | reverse the maturity [D] | `active` | the mirror of the maturity move |
+| `matured` | reverse the maturity [D] | `correction_pending` | the mirror of the maturity move |
+| `correction_pending` | mature again (a person) [D] | `matured` | the move from 2310 to 2120 |
+| `correction_pending` | reverse the funding [D] | `reversed` | the mirrors of every standing accrual, newest first, then of the funding |
 | `withdrawn` | reverse the withdrawal | `matured` | the mirror |
 
 **Reversal rules [D].** Every reversal needs a reason. Its entries are dated the day it is made; earlier months are not restated. **A maturity can be reversed only while nothing has been withdrawn, and by someone other than the person who funded the investment and the person who matured it** (a scheduled run has no person). Its accruals stand, since the days did pass. An investment funded by mistake is then put right by reversing its funding, which removes the accruals too. `reversed` is final.
+
+## Correction pending: after a maturity is reversed [D]
+
+No accountant has confirmed this. A reversed maturity does **not** return the investment to `active`: it is already past `M`, so a scheduled run would mature it again at once and undo the correction. It goes to `correction_pending`.
+
+- **The system never touches it.** The list of due maturities holds only `active` investments, and the system's maturity function itself refuses any other state, so a run that listed it before the reversal changes nothing. No accrual is due: all `n` days are already recognised.
+- **What the books hold while it waits:** `2120` the principal, `2310` the whole interest `I`. Nothing can be withdrawn.
+- **It leaves only by a person's command**, one of two: **mature again** (the same amounts, a new entry), or **reverse the funding** (for an investment that should not exist).
+- **Who:** a member holding `merchant.investments.approve` for the investment's branch, the one who reversed the maturity included. Both commands require a reason.
+- **Retry:** the same `Idempotency-Key` returns the first answer. Maturing again takes the next maturity key, `investment:{id}:mature:{k}`; each mirror has its `reversal:{entryId}` key.
+- **Two at once** (two people, or the two different commands): each locks the investment and then checks its state, so one succeeds and the other is refused because the investment is no longer `correction_pending`; it writes nothing.
+- **Waiting ones are visible.** Entering the state records the time, the person and the reason on the investment; leaving it clears the time and keeps the history in the audit record. The daily check lists every waiting investment, oldest first, with the date it has waited since. Waiting is not itself a difference.
+
+| # | Case | Expected |
+|---|---|---|
+| C-1 | reverse a maturity, then the scheduled run | stays `correction_pending`; nothing posts |
+| C-2 | withdraw while it waits | refused |
+| C-3 | mature again | `matured`; `2310` falls and `2120` rises by the same amount as the first time |
+| C-4 | reverse the funding instead | `reversed`; `2310` and `2120` return to nothing for it, savings are whole |
+| C-5 | mature again and reverse the funding at once | exactly one succeeds |
+| C-6 | the same request twice | posts once |
+| C-7 | the funder or the person who matured it reverses the maturity | refused |
 
 **A restricted business.** Maturity is deferred whole while a restriction blocks posting (P11-24). Accrual is deferred with it [D]; the first run after the restriction lifts catches up by the rule above.
 
@@ -98,9 +122,9 @@ A read-only daily check records a finding for every difference and changes nothi
 
 | Check | Investment records | Ledger |
 |---|---|---|
-| I-1, per customer | principal of `active`, plus principal and interest of `matured` | the customer's `2120` balance |
-| I-2, per business | recognised on `active` | the `2310` balance |
-| I-3, per business | recognised on `active`, `matured` and `withdrawn` | net of the `5300` entries investments posted |
+| I-1, per customer | principal of `active` and `correction_pending`, plus principal and interest of `matured` | the customer's `2120` balance |
+| I-2, per business | recognised on `active` and `correction_pending` | the `2310` balance |
+| I-3, per business | recognised on `active`, `correction_pending`, `matured` and `withdrawn` | net of the `5300` entries investments posted |
 | I-4, per investment | recognised is `floor(I × d / n)` for the last day it reached, and that day is yesterday (an older day is a missed run, unless the business is restricted) | the investment's standing accrual entries |
 | I-5, per entry | every entry investments posted has its investment, and each state has exactly the entries it implies | entries by source and key |
 

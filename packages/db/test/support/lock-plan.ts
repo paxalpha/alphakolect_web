@@ -920,7 +920,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['A1:S', '2:S', '19:NKU', '+19'],
     writes: ['billing.payments', 'audit.audit_events'],
   },
-  'billing.add_payment': { class: 'locked', writes: ['billing.payments', 'audit.audit_events'] },
+  'billing.add_payment_locked': { class: 'locked', writes: ['billing.payments', 'audit.audit_events'] },
   'billing.decide_payment': {
     class: 'operation',
     planned: ['A1:S', '2:S', '19:NKU', '+19'],

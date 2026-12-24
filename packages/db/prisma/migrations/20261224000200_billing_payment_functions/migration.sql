@@ -23,7 +23,7 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
   ('platform.billing_payments_read', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}');
 
 -- The checks and the insert, for a caller that holds the business, the actor and the subscription.
-CREATE FUNCTION billing.add_payment(p_merchant_id uuid, p_invoice_id uuid, p_amount_minor bigint, p_method text,
+CREATE FUNCTION billing.add_payment_locked(p_merchant_id uuid, p_invoice_id uuid, p_amount_minor bigint, p_method text,
   p_reference text, p_idem_key text, p_identity_id uuid, p_audience text, p_membership_id uuid,
   p_ip text, p_user_agent text, p_request_id text)
 RETURNS TABLE (outcome text, id uuid)
@@ -86,7 +86,7 @@ BEGIN
   RETURN QUERY SELECT 'ok', v_id;
 END
 $fn$;
-REVOKE ALL ON FUNCTION billing.add_payment(uuid, uuid, bigint, text, text, text, uuid, text, uuid, text, text, text)
+REVOKE ALL ON FUNCTION billing.add_payment_locked(uuid, uuid, bigint, text, text, text, uuid, text, uuid, text, text, text)
   FROM PUBLIC;
 
 CREATE FUNCTION billing.submit_payment(p_session_id uuid, p_invoice_id uuid, p_amount_minor bigint, p_method text,
@@ -123,7 +123,7 @@ BEGIN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
     RETURN;
   END IF;
-  RETURN QUERY SELECT * FROM billing.add_payment(v_merchant, p_invoice_id, p_amount_minor, p_method, p_reference,
+  RETURN QUERY SELECT * FROM billing.add_payment_locked(v_merchant, p_invoice_id, p_amount_minor, p_method, p_reference,
     p_idem_key, v_actor_identity, 'merchant', v_actor, p_ip, p_user_agent, p_request_id);
 END
 $fn$;
@@ -162,7 +162,7 @@ BEGIN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
     RETURN;
   END IF;
-  RETURN QUERY SELECT * FROM billing.add_payment(v_merchant, p_invoice_id, p_amount_minor, p_method, p_reference,
+  RETURN QUERY SELECT * FROM billing.add_payment_locked(v_merchant, p_invoice_id, p_amount_minor, p_method, p_reference,
     p_idem_key, v_actor_identity, 'platform', v_actor, p_ip, p_user_agent, p_request_id);
 END
 $fn$;

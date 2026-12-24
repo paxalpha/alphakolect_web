@@ -168,6 +168,14 @@ async function setUp() {
     'platform staff, revoked': { kind: 'cookie', token: (await platformStaff(platformGrants, true)).token },
   };
   const support = await fx.platformAdmin('support');
+  const ticket = await fx
+    .call(b.owner.token, 'post', '/v1/merchant/support/tickets', {
+      category: 'other',
+      subject: 'Matrix ticket',
+      message: 'A question',
+    })
+    .set('Idempotency-Key', `matrix-${randomBytes(8).toString('hex')}`);
+  expect(ticket.status).toBe(201);
   return {
     ...b,
     actors,
@@ -180,6 +188,7 @@ async function setUp() {
     loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
+    ticketId: ticket.body.id as string,
     billing: await billingResources(owner, b.merchantId),
   };
 }
@@ -206,6 +215,10 @@ const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
   receiptId: (w) => w.payments.receiptId,
   transactionId: (w) => w.payments.transactionId,
   findingId: (w) => w.payments.findingId,
+  ticketId: (w) => w.ticketId,
+  // platform only: a well-formed id of nothing, so an allowed caller is answered 404 after both layers
+  announcementId: () => '01900000-0000-7000-8000-00000000beef',
+  faqId: () => '01900000-0000-7000-8000-00000000beef',
   paymentId: (w) => w.billing.paymentId,
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
@@ -216,6 +229,14 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...loanBodies,
   ...investmentBodies,
   ...paymentBodies,
+  publishAnnouncement: () => ({ title: 'Matrix', body: 'Words' }),
+  updateAnnouncement: () => ({ title: 'Matrix', body: 'Words', expiresAt: null }),
+  createFaq: () => ({ question: 'Matrix?', answer: 'Yes.', position: 1, published: false }),
+  updateFaq: () => ({ question: 'Matrix?', answer: 'Yes.', position: 1, published: false }),
+  openSupportTicket: () => ({ category: 'other', subject: 'Matrix', message: 'A question' }),
+  replySupportTicket: () => ({ message: 'More' }),
+  replyPlatformSupportTicket: () => ({ message: 'Looking' }),
+  setPlatformSupportTicketStatus: () => ({ status: 'in_progress' }),
   ...billingBodies,
   createBillingPrice: () => ({
     minAgents: 1,
@@ -282,6 +303,8 @@ const snapshot = async (merchantId: string, platformMembershipId: string) =>
          ${LEDGER_SNAPSHOT_SQL},
          ${CUSTOMERS_SNAPSHOT_SQL},
          ${SAVINGS_SNAPSHOT_SQL},
+         'tickets', (SELECT json_agg(t ORDER BY t.id) FROM support.tickets t WHERE t.merchant_id = $1),
+         'ticketMessages', (SELECT json_agg(g ORDER BY g.id) FROM support.messages g WHERE g.merchant_id = $1),
          ${LOANS_SNAPSHOT_SQL},
          ${INVESTMENTS_SNAPSHOT_SQL},
          ${PAYMENTS_SNAPSHOT_SQL},

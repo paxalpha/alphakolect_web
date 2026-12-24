@@ -92,6 +92,12 @@ const TABLES = [
   'savings.packages',
   'savings.remittances',
   'savings.target_goals',
+  // P12: support
+  'support.announcement_targets',
+  'support.announcements',
+  'support.faqs',
+  'support.messages',
+  'support.tickets',
   'tenancy.branches',
   'tenancy.invitations',
   'tenancy.merchant_memberships',

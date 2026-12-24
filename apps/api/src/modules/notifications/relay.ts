@@ -48,6 +48,7 @@ export async function runRelayPass(db: Db, rules: Rules, logger: RelayLogger): P
         body: rule.body(event.payload),
         // left out of the JSON when the event is about no branch
         branchId: rule.branchId?.(event.payload),
+        allBranchesOnly: rule.allBranchesOnly?.(event.payload),
       }));
       code = 'dispatch_failed';
       const [row] = await db.query<{ n: number }>(

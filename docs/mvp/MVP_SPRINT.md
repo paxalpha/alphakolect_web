@@ -89,4 +89,6 @@ A pilot with **real business records on one machine** carries duties that a synt
 | G8 | A person independent of the author has reviewed the code that runs | no self-approval |
 | G9 | A way to stop: how to take the application down, correct a wrong entry and export the records | recovery |
 
+**A further gate before the ledger is any business's real books** (the pilot's paper record stays the master): period close is built, reviewed and accepted (`docs/architecture/PERIOD_CLOSE_CONTRACT.md`).
+
 If a gate is not met by 11 December, the delivery is the same working application on **synthetic data**, and the pilot starts when the gate is met. Saying so is better than entering real records early.

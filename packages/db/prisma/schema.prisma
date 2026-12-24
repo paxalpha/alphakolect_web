@@ -532,6 +532,8 @@ model Permission {
   grantable   Boolean
   /// What the permission allows, in the owner-approved wording (P5.6, O13); required for merchant permissions (CHECK)
   description String?
+  /// Whether a business restricted for an overdue invoice still holds it (BR-10.4)
+  keptWhenRestricted Boolean @default(false) @map("kept_when_restricted")
   /// active | retired
   status      String   @default("active")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

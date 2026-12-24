@@ -335,10 +335,11 @@ describe('opening balances, staged: twice at once (ledger controls stage 2)', ()
     (s: string, customer: string, k = key()) =>
     (c: pg.Client) =>
       c
-        .query(
-          `SELECT * FROM savings.record_opening_balance($1, $2, 'savings', 7000, 'office_cash', 'Passbook', $3)`,
-          [s, customer, k],
-        )
+        .query(`SELECT * FROM savings.record_opening_balance($1, $2, 'savings', 7000, 'Passbook', $3)`, [
+          s,
+          customer,
+          k,
+        ])
         .then((r) => r.rows[0] as { outcome: string; id: string });
   const posted = async (customer: string) =>
     (

@@ -857,16 +857,15 @@ describe('opening balances: what a customer had saved before (owner only; ledger
   const open = (
     s: string,
     customerId: string,
-    p: { wallet?: string; amount?: number; heldIn?: string; reason?: string | null; k?: string } = {},
+    p: { wallet?: string; amount?: number; reason?: string | null; k?: string } = {},
   ) =>
     call(
-      `SELECT * FROM savings.record_opening_balance($1, $2, $3, $4, $5, $6, $7, '203.0.113.9', 'savings-test', 'rq-9')`,
+      `SELECT * FROM savings.record_opening_balance($1, $2, $3, $4, $5, $6, '203.0.113.9', 'savings-test', 'rq-9')`,
       [
         s,
         customerId,
         p.wallet ?? 'savings',
         p.amount ?? 250_000,
-        p.heldIn ?? 'office_cash',
         p.reason === undefined ? 'Balance in the old passbook' : p.reason,
         p.k ?? key(),
       ],
@@ -888,16 +887,17 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     return { b, c };
   }
 
-  it('posts office cash or bank against the customer’s wallet, with a reason, and records who', async () => {
+  it('posts against Opening balances, claiming no cash or bank, with a reason, and records who', async () => {
     const { b, c } = await held();
     const savings = await open(b.session, c);
     expect(savings).toMatchObject({ outcome: 'ok', wallet: 'savings', amount_minor: '250000' });
-    const target = await open(b.session, c, { wallet: 'target_savings', amount: 40_000, heldIn: 'bank' });
+    const target = await open(b.session, c, { wallet: 'target_savings', amount: 40_000 });
     expect(target.outcome).toBe('ok');
     expect(await balance(c, '2100')).toBe(250_000);
     expect(await balance(c, '2110')).toBe(40_000);
-    expect(await systemBalance(b, '1200')).toBe(250_000);
-    expect(await systemBalance(b, '1000')).toBe(40_000);
+    expect(await systemBalance(b, '3200')).toBe(-290_000);
+    expect(await systemBalance(b, '1200')).toBe(0);
+    expect(await systemBalance(b, '1000')).toBe(0);
     expect(
       await one(`SELECT entry_type, source_type, source_id FROM ledger.journal_entries WHERE id = $1`, [
         savings.entry_id,
@@ -917,7 +917,6 @@ describe('opening balances: what a customer had saved before (owner only; ledger
       summary: {
         customerId: c,
         wallet: 'savings',
-        heldIn: 'office_cash',
         amountMinor: '250000',
         reason: 'Balance in the old passbook',
       },
@@ -939,13 +938,12 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     expect((await written(b.merchantId)).openings).toBe(1);
   });
 
-  it('refuses what is not an amount, a wallet, a place or a reason, and writes nothing', async () => {
+  it('refuses what is not an amount, a wallet or a reason, and writes nothing', async () => {
     const { b, c } = await held();
     for (const p of [
       { amount: 0 },
       { amount: 10_000_000_000_001 },
       { wallet: 'loans' },
-      { heldIn: 'pocket' },
       { reason: null },
       { reason: '   ' },
       { reason: 'x'.repeat(301) },
@@ -1012,7 +1010,7 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     expect(done).toMatchObject({ outcome: 'ok', reversal_reason: 'Wrong amount' });
     expect(done.reversed_at).not.toBeNull();
     expect(await balance(c, '2100')).toBe(0);
-    expect(await systemBalance(b, '1200')).toBe(0);
+    expect(await systemBalance(b, '3200')).toBe(0);
     expect((await reverse(b.session, first.id!)).outcome).toBe('replayed');
     expect((await reverse(b.session, first.id!, 'Another reason')).outcome).toBe('already_reversed');
     expect((await open(b.session, c, { amount: 90_000 })).outcome).toBe('ok');
@@ -1029,7 +1027,7 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
   });
 
-  it('money already spent is taken out by hand against retained earnings, and then holds the reversal', async () => {
+  it('the cash and bank held are entered by hand, and what stays in Opening balances is money no longer held', async () => {
     const { b, c } = await held();
     const first = await open(b.session, c);
     const own = async (code: string) =>
@@ -1039,46 +1037,32 @@ describe('opening balances: what a customer had saved before (owner only; ledger
           [b.merchantId, code],
         )
       ).id as string;
-    const claimed = async (operation: string) => {
-      const k = key();
-      const fp = hash();
-      await call(`SELECT * FROM util.claim_idempotency($1, $2, $3, $4)`, [b.session, operation, k, fp]);
-      return [k, fp] as const;
-    };
-    const correction = await call(
-      `SELECT * FROM ledger.post_manual_entry($1, $2, $3, CURRENT_DATE, 'Spent before AlphaKolect', $4, NULL, NULL, NULL)`,
+    const k = key();
+    const fp = hash();
+    await call(`SELECT * FROM util.claim_idempotency($1, 'ledger.manual_entry', $2, $3)`, [b.session, k, fp]);
+    const actuallyHeld = await call(
+      `SELECT * FROM ledger.post_manual_entry($1, $2, $3, CURRENT_DATE, 'Held when AlphaKolect started', $4, NULL, NULL, NULL)`,
       [
         b.session,
-        ...(await claimed('ledger.manual_entry')),
+        k,
+        fp,
         JSON.stringify([
-          { accountId: await own('3100'), side: 'debit', amountMinor: '100000' },
-          { accountId: await own('1200'), side: 'credit', amountMinor: '100000' },
+          { accountId: await own('1200'), side: 'debit', amountMinor: '100000' },
+          { accountId: await own('1000'), side: 'debit', amountMinor: '50000' },
+          { accountId: await own('3200'), side: 'credit', amountMinor: '150000' },
         ]),
       ],
     );
-    expect(correction.outcome).toBe('ok');
-    expect(await systemBalance(b, '1200')).toBe(150_000);
-    expect(await systemBalance(b, '3100')).toBe(-100_000);
+    expect(actuallyHeld.outcome).toBe('ok');
+    expect(await systemBalance(b, '1200')).toBe(100_000);
+    expect(await systemBalance(b, '1000')).toBe(50_000);
+    // Owed 250,000, held 150,000: the difference stays in sight.
+    expect(await systemBalance(b, '3200')).toBe(-100_000);
     expect(await balance(c, '2100')).toBe(250_000);
-    expect(
-      (
-        await one(
-          `SELECT count(*)::int AS n FROM audit.audit_events
-            WHERE merchant_id = $1 AND action = 'ledger.capital_debited' AND target_id = $2`,
-          [b.merchantId, correction.entry_id],
-        )
-      ).n,
-    ).toBe(1);
-    expect((await reverse(b.session, first.id!)).outcome).toBe('insufficient_balance');
-    const undone = await call(`SELECT * FROM ledger.reverse_entry($1, $2, $3, $4)`, [
-      b.session,
-      correction.entry_id,
-      ...(await claimed('ledger.entry_reversal')),
-    ]);
-    expect(undone.outcome).toBe('ok');
+    // The opening is reversed without regard to the cash, which was never part of it.
     expect((await reverse(b.session, first.id!)).outcome).toBe('ok');
-    for (const code of ['1200', '3100']) expect(await systemBalance(b, code)).toBe(0);
-    expect(await balance(c, '2100')).toBe(0);
+    expect(await systemBalance(b, '1200')).toBe(100_000);
+    expect(await systemBalance(b, '3200')).toBe(150_000);
     expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
   });
 

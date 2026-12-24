@@ -1046,7 +1046,6 @@ model SavingsOpeningBalance {
   customerId             String    @map("customer_id") @db.Uuid
   wallet                 String
   amountMinor            BigInt    @map("amount_minor")
-  heldIn                 String    @map("held_in")
   reason                 String
   entryId                String    @map("entry_id") @db.Uuid
   recordedByMembershipId String    @map("recorded_by_membership_id") @db.Uuid

@@ -17,7 +17,8 @@ export class AppQueryClient extends QueryClient {
     options?: InvalidateOptions,
   ): Promise<void> {
     return notifyManager.batch(() => {
-      if (filters?.refetchType !== 'none') {
+      // A caller may ask to keep a request under way (cancelRefetch: false); that includes a first load.
+      if (filters?.refetchType !== 'none' && options?.cancelRefetch !== false) {
         // Only what the library will ask for again below, chosen the way it chooses.
         const type = filters?.refetchType ?? filters?.type ?? 'active';
         for (const query of this.getQueryCache().findAll({ ...filters, type })) {

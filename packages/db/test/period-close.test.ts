@@ -317,3 +317,267 @@ describe('a closed month takes nothing more', () => {
     expect(rows).toEqual([{ f: 'ledger.post_entry_locked', checks: true }]);
   });
 });
+
+// Reopening takes a second person (SECOND_PERSON_RULE.md; its cases are named S-n there). The same database functions
+// will carry the loan and investment reversals. Two confirmations at once are in ledger-races.test.ts.
+describe('reopening a month takes a second person', () => {
+  const CONFIRM = 'merchant.periods.reopen.confirm';
+
+  /** A staff member of `b` with a role of their own holding `permissions`, signed in. */
+  async function staff(b: Business, permissions: string[]) {
+    const roleId = (
+      await one(`INSERT INTO tenancy.roles (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+        b.merchantId,
+        `Role ${randomBytes(4).toString('hex')}`,
+      ])
+    ).id as string;
+    const grant = (held: string[]) =>
+      call(`SELECT outcome FROM tenancy.set_role_permissions($1, $2, $3)`, [b.session, roleId, held]);
+    expect((await grant(permissions)).outcome).toBe('ok');
+    const identityId = (
+      await one(
+        `INSERT INTO identity.identities (email, email_verified_at, password_hash) VALUES ($1, now(), $2) RETURNING id`,
+        [email(), ARGON],
+      )
+    ).id as string;
+    const membershipId = (
+      await one(
+        `INSERT INTO tenancy.merchant_memberships (merchant_id, identity_id, kind, role_id) VALUES ($1, $2, 'staff', $3) RETURNING id`,
+        [b.merchantId, identityId, roleId],
+      )
+    ).id as string;
+    return { identityId, membershipId, roleId, grant, session: await session(identityId, membershipId) };
+  }
+
+  /** A business whose month two months ago is closed. */
+  async function closedBusiness() {
+    const b = await business();
+    expect((await manual(b, await day(2))).outcome).toBe('ok');
+    expect((await close(b.session, await day(2))).outcome).toBe('ok');
+    return b;
+  }
+  async function ask(s: string, month: string, reason = 'A receipt was missed') {
+    const k = key();
+    const fingerprint = hash();
+    await app.query(`SELECT * FROM util.claim_idempotency($1, 'ledger.period_reopen_request', $2, $3)`, [
+      s,
+      k,
+      fingerprint,
+    ]);
+    return call(`SELECT * FROM ledger.request_period_reopen($1, $2, $3, $4::date, $5)`, [
+      s,
+      k,
+      fingerprint,
+      month,
+      reason,
+    ]) as Promise<{ outcome: string; confirmation_id: string }>;
+  }
+  async function confirm(s: string, confirmationId: string) {
+    const k = key();
+    const fingerprint = hash();
+    await app.query(`SELECT * FROM util.claim_idempotency($1, 'ledger.period_reopen_confirm', $2, $3)`, [
+      s,
+      k,
+      fingerprint,
+    ]);
+    return (
+      await call(`SELECT outcome FROM ledger.confirm_period_reopen($1, $2, $3, $4)`, [
+        s,
+        confirmationId,
+        k,
+        fingerprint,
+      ])
+    ).outcome as string;
+  }
+  const withdraw = async (s: string, id: string) =>
+    (await call(`SELECT outcome FROM tenancy.withdraw_confirmation($1, $2)`, [s, id])).outcome as string;
+  const waiting = async (s: string) =>
+    (
+      await app.query(
+        `SELECT id, subject_id, mine, may_confirm, would_be_alone FROM tenancy.list_confirmations($1)`,
+        [s],
+      )
+    ).rows;
+  const closedThrough = async (b: Business) =>
+    (await one(`SELECT closed_through::text AS d FROM ledger.ledgers WHERE id = $1`, [b.ledgerId])).d as
+      string | null;
+  const status = async (id: string) =>
+    (await one(`SELECT status FROM tenancy.confirmation_requests WHERE id = $1`, [id])).status as string;
+  const record = async (b: Business, ...actions: string[]) =>
+    (
+      await owner.query(
+        `SELECT action, summary FROM audit.audit_events
+          WHERE merchant_id = $1 AND action = ANY ($2) AND outcome = 'success' ORDER BY action, id`,
+        [b.merchantId, actions],
+      )
+    ).rows;
+
+  it('S-1, S-2: the one who asked cannot confirm while someone else may; two people reopen it, both named', async () => {
+    const b = await closedBusiness();
+    const second = await staff(b, ['merchant.ledger.read', CONFIRM]);
+    const before = await written(b);
+    const month = (await day(2)).slice(0, 7);
+    const asked = await ask(b.session, await day(2));
+    expect(asked.outcome).toBe('ok');
+    // Asking changes nothing.
+    expect(await closedThrough(b)).toBe(await day(1, -1));
+    expect((await ask(b.session, await day(2))).outcome).toBe('already_waiting');
+    expect(await waiting(b.session)).toEqual([
+      { id: asked.confirmation_id, subject_id: month, mine: true, may_confirm: false, would_be_alone: false },
+    ]);
+    expect(await waiting(second.session)).toEqual([
+      { id: asked.confirmation_id, subject_id: month, mine: false, may_confirm: true, would_be_alone: false },
+    ]);
+
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('second_person_needed');
+    expect(await closedThrough(b)).toBe(await day(1, -1));
+    expect(await confirm(second.session, asked.confirmation_id)).toBe('ok');
+    expect(await closedThrough(b)).toBe(await day(2, -1));
+    expect(await written(b)).toEqual(before);
+    expect(await confirm(second.session, asked.confirmation_id)).toBe('decided');
+
+    const membership = (
+      await one(`SELECT requested_by_membership_id AS id FROM tenancy.confirmation_requests WHERE id = $1`, [
+        asked.confirmation_id,
+      ])
+    ).id as string;
+    expect(
+      await record(b, 'confirmation.requested', 'confirmation.confirmed', 'ledger.period_reopened'),
+    ).toEqual([
+      {
+        action: 'confirmation.confirmed',
+        summary: {
+          kind: 'ledger.period_reopen',
+          subject: month,
+          askedByMembershipId: membership,
+          secondPerson: true,
+        },
+      },
+      { action: 'confirmation.requested', summary: { kind: 'ledger.period_reopen', subject: month } },
+      { action: 'ledger.period_reopened', summary: { month, secondPerson: true } },
+    ]);
+    // The month takes entries again, and closes again under the same conditions.
+    expect((await manual(b, await day(2, 3))).outcome).toBe('ok');
+    expect((await close(b.session, await day(2))).outcome).toBe('ok');
+  });
+
+  it('S-3: with nobody else the owner confirms alone, and the record says there was no second person', async () => {
+    const b = await closedBusiness();
+    const asked = await ask(b.session, await day(2));
+    expect(await waiting(b.session)).toMatchObject([{ mine: true, may_confirm: true, would_be_alone: true }]);
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('ok');
+    expect(await closedThrough(b)).toBe(await day(2, -1));
+    expect((await record(b, 'ledger.period_reopened')).map((r) => r.summary.secondPerson)).toEqual([false]);
+  });
+
+  it('S-4: not without the second factor', async () => {
+    const b = await closedBusiness();
+    const asked = await ask(b.session, await day(2));
+    await owner.query(
+      `UPDATE identity.totp_credentials SET confirmed_at = NULL
+        WHERE identity_id = (SELECT identity_id FROM tenancy.merchant_memberships
+                              WHERE merchant_id = $1 AND kind = 'owner')`,
+      [b.merchantId],
+    );
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('forbidden');
+    expect(await closedThrough(b)).toBe(await day(1, -1));
+  });
+
+  it('a permission changed between asking and confirming is what counts when it is confirmed', async () => {
+    const b = await closedBusiness();
+    // Alone when asked; someone else may by the time it is confirmed.
+    const alone = await ask(b.session, await day(2));
+    const second = await staff(b, ['merchant.ledger.read', CONFIRM]);
+    expect(await confirm(b.session, alone.confirmation_id)).toBe('second_person_needed');
+    // And the other way: the permission is taken from the one about to confirm.
+    expect((await second.grant(['merchant.ledger.read'])).outcome).toBe('ok');
+    expect(await confirm(second.session, alone.confirmation_id)).toBe('forbidden');
+    expect(await status(alone.confirmation_id)).toBe('waiting');
+    expect(await closedThrough(b)).toBe(await day(1, -1));
+  });
+
+  it('an owner who takes the permission away to act alone leaves that in the record', async () => {
+    const b = await closedBusiness();
+    const second = await staff(b, ['merchant.ledger.read', CONFIRM]);
+    const asked = await ask(b.session, await day(2));
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('second_person_needed');
+    expect((await second.grant(['merchant.ledger.read'])).outcome).toBe('ok');
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('ok');
+
+    const events = await record(b, 'merchant.role_permissions_set', 'confirmation.confirmed');
+    // By action, then in the order written: the confirmation, the grant, the removal.
+    expect(events.map((e) => e.action)).toEqual([
+      'confirmation.confirmed',
+      'merchant.role_permissions_set',
+      'merchant.role_permissions_set',
+    ]);
+    expect(events[0]!.summary.secondPerson).toBe(false);
+    expect(events[2]!.summary.before).toContain(CONFIRM);
+    expect(events[2]!.summary.after).not.toContain(CONFIRM);
+  });
+
+  it('a request expires after 72 hours, and can then be made again', async () => {
+    const b = await closedBusiness();
+    const second = await staff(b, [CONFIRM]);
+    const first = await ask(b.session, await day(2));
+    expect(
+      (
+        await one(
+          `SELECT (expires_at - requested_at) = interval '72 hours' AS ok
+             FROM tenancy.confirmation_requests WHERE id = $1`,
+          [first.confirmation_id],
+        )
+      ).ok,
+    ).toBe(true);
+    const age = () =>
+      owner.query(`UPDATE tenancy.confirmation_requests SET expires_at = now() WHERE id = $1`, [
+        first.confirmation_id,
+      ]);
+    await age();
+    expect(await waiting(second.session)).toEqual([]);
+    expect(await confirm(second.session, first.confirmation_id)).toBe('expired');
+    expect(await status(first.confirmation_id)).toBe('expired');
+    expect(await closedThrough(b)).toBe(await day(1, -1));
+
+    const again = await ask(b.session, await day(2));
+    expect(again.outcome).toBe('ok');
+    // One that nobody tried to confirm makes way too.
+    await owner.query(`UPDATE tenancy.confirmation_requests SET expires_at = now() WHERE id = $1`, [
+      again.confirmation_id,
+    ]);
+    expect((await ask(b.session, await day(2))).outcome).toBe('ok');
+    expect(await status(again.confirmation_id)).toBe('expired');
+  });
+
+  it('is refused when the month is no longer the latest closed one', async () => {
+    const b = await closedBusiness();
+    const second = await staff(b, [CONFIRM]);
+    expect((await ask(b.session, await day(1))).outcome).toBe('not_latest');
+    const asked = await ask(b.session, await day(2));
+    expect((await close(b.session, await day(1))).outcome).toBe('ok');
+    expect(await confirm(second.session, asked.confirmation_id)).toBe('changed');
+    expect(await status(asked.confirmation_id)).toBe('stale');
+    expect(await closedThrough(b)).toBe(await day(0, -1));
+  });
+
+  it('is asked for by the owner alone, and withdrawn by the owner; nobody else sees it', async () => {
+    const b = await closedBusiness();
+    const second = await staff(b, [CONFIRM]);
+    const reader = await staff(b, ['merchant.ledger.read']);
+    expect((await ask(second.session, await day(2))).outcome).toBe('forbidden');
+    const asked = await ask(b.session, await day(2));
+    expect(await waiting(reader.session)).toEqual([]);
+    expect(await confirm(reader.session, asked.confirmation_id)).toBe('forbidden');
+    expect(await withdraw(second.session, asked.confirmation_id)).toBe('forbidden');
+
+    const other = await closedBusiness();
+    expect(await waiting(other.session)).toEqual([]);
+    expect(await confirm(other.session, asked.confirmation_id)).toBe('not_found');
+    expect(await withdraw(other.session, asked.confirmation_id)).toBe('not_found');
+
+    expect(await withdraw(b.session, asked.confirmation_id)).toBe('ok');
+    expect(await withdraw(b.session, asked.confirmation_id)).toBe('replayed');
+    expect(await confirm(second.session, asked.confirmation_id)).toBe('decided');
+    expect((await record(b, 'confirmation.withdrawn')).length).toBe(1);
+  });
+});

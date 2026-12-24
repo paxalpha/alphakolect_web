@@ -129,6 +129,10 @@ function Invoices() {
         <Empty>No invoices yet.</Empty>
       ) : (
         <div className="table">
+          <p>
+            A last day to pay is set once the notice is shown in the owner’s app, which does not mean they
+            have read it.
+          </p>
           <table aria-label="Platform invoices">
             <thead>
               <tr>

@@ -833,6 +833,56 @@ const CASES: Case[] = [
       };
     },
   })),
+  ...(['announcement_published', 'announcement_updated', 'faq_set'] as const).map((what): Case => ({
+    pair: `platform.${what}/success`,
+    status: what === 'announcement_updated' ? 204 : 201,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      const title = `Coverage ${randomBytes(6).toString('hex')}`;
+      const publish = () =>
+        fx
+          .call(admin.token, 'post', '/v1/platform/support/announcements', { title, body: 'Words' })
+          .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      const made = what === 'announcement_updated' ? (await publish()).body.id : undefined;
+      const res = await marked(
+        what === 'announcement_published'
+          ? publish()
+          : what === 'announcement_updated'
+            ? fx.call(admin.token, 'put', `/v1/platform/support/announcements/${made}`, {
+                title: `${title} changed`,
+                body: 'Words',
+                expiresAt: null,
+              })
+            : fx
+                .call(admin.token, 'post', '/v1/platform/support/faqs', {
+                  question: title,
+                  answer: 'Yes.',
+                  position: 1,
+                  published: true,
+                })
+                .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`),
+        rid,
+      );
+      return {
+        res,
+        expected: {
+          merchant_id: null,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: what === 'faq_set' ? 'faq' : 'announcement',
+          target_id: made ?? res.body.id,
+        },
+        changed: async () =>
+          (await count(
+            what === 'faq_set'
+              ? `SELECT count(*)::int AS n FROM support.faqs WHERE question = $1`
+              : `SELECT count(*)::int AS n FROM support.announcements WHERE title = $1`,
+            [what === 'announcement_updated' ? `${title} changed` : title],
+          )) === 1,
+      };
+    },
+  })),
   ...(['branch', 'role'] as const).flatMap((item): Case[] => {
     const table = item === 'branch' ? 'branches' : 'roles';
     const idOf = (b: Awaited<ReturnType<typeof fx.business>>) => (item === 'branch' ? b.branchId : b.roleId);

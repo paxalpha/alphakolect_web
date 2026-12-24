@@ -90,6 +90,10 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   // P12: support tickets, before the events their changes write
   'support.tickets': 25,
   'support.messages': 25,
+  // P12: announcements and FAQs: after the schedule row the fan-out task holds, before the notices it writes
+  'support.announcements': 26,
+  'support.announcement_targets': 26,
+  'support.faqs': 26,
   // P10: billing after payments; prices, then subscriptions, then invoices
   'billing.plans': 19,
   'billing.subscriptions': 19,

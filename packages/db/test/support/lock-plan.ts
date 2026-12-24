@@ -1062,6 +1062,30 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['jobs.dedupe_keys'],
   },
   'jobs.assert_payload': { class: 'reader' },
+  // P12: announcements and FAQs
+  'support.publish_announcement': {
+    class: 'operation',
+    planned: ['A1:S', '+26'],
+    writes: ['support.announcements', 'support.announcement_targets', 'audit.audit_events'],
+  },
+  'support.update_announcement': {
+    class: 'operation',
+    planned: ['A1:S', '26:NKU'],
+    writes: ['support.announcements', 'audit.audit_events'],
+  },
+  'support.set_faq': {
+    class: 'operation',
+    planned: ['A1:S', '26:NKU', '+26'],
+    writes: ['support.faqs', 'audit.audit_events'],
+  },
+  'support.fan_out_announcements': {
+    class: 'operation',
+    planned: ['26:S', '+28'],
+    writes: ['notifications.notifications', 'support.announcements'],
+  },
+  'support.list_announcements': { class: 'reader' },
+  'support.list_staff_announcements': { class: 'reader' },
+  'support.list_faqs': { class: 'reader' },
   // P12: support tickets (manifest S-01 to S-08): the actor's rows, the ticket (25), then the event (27)
   'support.open_ticket': {
     class: 'operation',
@@ -1156,8 +1180,13 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'jobs.run_scheduled_task': {
     class: 'operation',
-    planned: ['26:NKU', '26:S', '26:S', '26:S'],
-    writes: ['jobs.outbox_events', 'jobs.dedupe_keys', 'notifications.notifications'],
+    planned: ['26:NKU', '26:S', '26:S', '26:S', '26:S', '26:S', '+28'],
+    writes: [
+      'jobs.outbox_events',
+      'jobs.dedupe_keys',
+      'notifications.notifications',
+      'support.announcements',
+    ],
   },
   'jobs.record_schedule_run': {
     class: 'operation',
@@ -1212,6 +1241,7 @@ export const BASELINE: readonly string[] = [
  * check by not being listed, nor by naming its session parameter otherwise (the P5.8 hold-point review).
  */
 export const MERCHANT_SCOPED_READS: readonly string[] = [
+  'support.list_announcements',
   'support.get_ticket',
   'support.list_tickets',
   'audit.read_merchant_events',

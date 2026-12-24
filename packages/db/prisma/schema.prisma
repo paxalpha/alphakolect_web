@@ -69,6 +69,7 @@ model Merchant {
   dedupeKeys             DedupeKey[]
   notifications          Notification[]
   supportTickets         SupportTicket[]
+  announcementTargets    SupportAnnouncementTarget[]
 
   /// P5.7: the platform list of businesses, newest first (chosen from recorded query plans)
   loanProducts           LoanProduct[]
@@ -503,6 +504,8 @@ model Identity {
   notifications        Notification[]
   supportTicketsOpened SupportTicket[]
   supportMessages      SupportMessage[]
+  supportAnnouncements SupportAnnouncement[]
+  supportFaqs          SupportFaq[]
 
   @@map("identities")
   @@schema("identity")
@@ -1702,6 +1705,64 @@ model SupportMessage {
   @@index([merchantId, authorId, idemKey], map: "messages_request_idx")
   @@index([merchantId, ticketId, createdAt, id], map: "messages_ticket_idx")
   @@map("messages")
+  @@schema("support")
+}
+
+/// P12: an announcement to businesses; plain text, no personal data.
+model SupportAnnouncement {
+  id            String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  title         String
+  body          String
+  allBusinesses Boolean   @map("all_businesses")
+  publishAt     DateTime  @map("publish_at") @db.Timestamptz(6)
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdBy     String    @map("created_by") @db.Uuid
+  idemKey       String    @map("idem_key")
+  requestDigest String    @map("request_digest")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// the fan-out's place: the last business told
+  fanOutAfter   String?   @map("fan_out_after") @db.Uuid
+  fannedOutAt   DateTime? @map("fanned_out_at") @db.Timestamptz(6)
+
+  author  Identity                    @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "announcements_author_fkey")
+  targets SupportAnnouncementTarget[]
+
+  @@unique([createdBy, idemKey], map: "announcements_request_key")
+  @@index([publishAt, id], map: "announcements_publish_idx")
+  @@map("announcements")
+  @@schema("support")
+}
+
+/// P12: the businesses of an announcement that is not for all.
+model SupportAnnouncementTarget {
+  announcementId String @map("announcement_id") @db.Uuid
+  merchantId     String @map("merchant_id") @db.Uuid
+
+  announcement SupportAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "announcement_targets_announcement_fkey")
+  merchant     Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "announcement_targets_merchant_fkey")
+
+  @@id([announcementId, merchantId], map: "announcement_targets_pkey")
+  @@index([merchantId, announcementId], map: "announcement_targets_merchant_idx")
+  @@map("announcement_targets")
+  @@schema("support")
+}
+
+/// P12: a frequently asked question and its answer.
+model SupportFaq {
+  id            String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  question      String
+  answer        String
+  position      Int
+  published     Boolean
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  createdBy     String   @map("created_by") @db.Uuid
+  idemKey       String   @map("idem_key")
+  requestDigest String   @map("request_digest")
+
+  author Identity @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "faqs_author_fkey")
+
+  @@unique([createdBy, idemKey], map: "faqs_request_key")
+  @@map("faqs")
   @@schema("support")
 }
 

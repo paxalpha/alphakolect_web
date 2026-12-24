@@ -372,6 +372,30 @@ describe('a ticket being purged, and someone else', () => {
     expect(await purge()).toBe(1);
   });
 
+  it('a ticket with a message another transaction holds is left whole, without waiting, and goes next time', async () => {
+    const [kept, gone] = [await closed('26 months'), await closed('25 months')];
+    expect(await messagesOf(kept)).toBe(1);
+    await owner.query(
+      `INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body, idem_key)
+       SELECT merchant_id, id, opened_by, false, 'A second one', $2 FROM support.tickets WHERE id = $1`,
+      [kept, `held-${randomBytes(8).toString('hex')}`],
+    );
+    await second.query('BEGIN');
+    try {
+      // one of its two messages: the other is free, and stays with it
+      await second.query(`SELECT 1 FROM support.messages WHERE ticket_id = $1 LIMIT 1 FOR UPDATE`, [kept]);
+      await owner.query(`SET lock_timeout = '2s'`);
+      expect(await purge()).toBe(1);
+    } finally {
+      await owner.query(`RESET lock_timeout`);
+      await second.query('ROLLBACK');
+    }
+    expect([await ticketRow(kept), await messagesOf(kept)]).toEqual([{ state: 'closed', stamped: true }, 2]);
+    expect([await ticketRow(gone), await messagesOf(gone)]).toEqual([undefined, 0]);
+    expect(await purge()).toBe(1);
+    expect([await ticketRow(kept), await messagesOf(kept)]).toEqual([undefined, 0]);
+  });
+
   it('looks for undelivered events by their index, not through the whole outbox', async () => {
     const fn = await one(
       `SELECT prosrc FROM pg_proc WHERE oid = 'support.purge_closed(integer)'::regprocedure`,

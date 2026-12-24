@@ -7,10 +7,12 @@ import {
   CustomerLoginResponse,
   CustomerSelf,
   CustomerTokens,
+  AUTH_COOKIES,
+  CSRF_HEADER,
 } from '@alphakolect/contracts';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { createTestApp } from '../support/app.js';
+import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
 import { uniquePhone } from '../support/customers.js';
 import { expectError, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
 
@@ -18,7 +20,7 @@ import { expectError, tenancyFixtures, uniqueEmail } from '../support/tenancy.js
 // 2026-10-25): the business's customers, branch-scoped for a restricted staff member (P5 §7.6); the agent's own
 // customers; the app link, the customer's sign-in and their own record; deactivation and removing personal details.
 
-const { app, auth, email } = await createTestApp({ customerApp: true });
+const { app, auth, email } = await createTestApp();
 const { owner, business, member, call, auditFor } = tenancyFixtures(app, auth);
 const PASSWORD = 'a customer passphrase long enough';
 
@@ -321,11 +323,13 @@ describe('the app link and the customer’s sign-in (Q7)', () => {
     const b = await business();
     const address = uniqueEmail('early');
     const c = await newCustomer(b.owner.token, b.branchId, { email: address });
-    // The same tokens, on an app wired as the server wires it.
-    const asRun = await createTestApp({ auth });
+    // The same session, on an app wired as the server wires it.
+    const asRun = await createTestApp({ auth, customerApp: false });
     const res = await request(asRun.app)
       .post(`/v1/merchant/customers/${c.customerId}/app-invitation`)
-      .set('Authorization', `Bearer ${b.owner.token}`);
+      .set('Cookie', `${AUTH_COOKIES.access}=${b.owner.token}; ${AUTH_COOKIES.csrf}=synthetic-csrf`)
+      .set('Origin', TEST_WEB_ORIGIN)
+      .set(CSRF_HEADER, 'synthetic-csrf');
     expectError(res, 503, 'CUSTOMER_APP_UNAVAILABLE');
     expect(asRun.email.to(address)).toEqual([]);
   });

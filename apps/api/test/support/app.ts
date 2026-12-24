@@ -52,6 +52,8 @@ export async function createTestApp({
     email,
     webAppUrl: TEST_WEB_APP_URL,
     paymentProvider: new FakeProvider(),
+    // Every endpoint reachable, so the matrices cover it; the server leaves this off.
+    customerApp: true,
     mfaEncryption: { current: TEST_MFA_KEY },
     ...(serverRequestIds ? {} : { requestId: honourRequestId }),
     ...options,

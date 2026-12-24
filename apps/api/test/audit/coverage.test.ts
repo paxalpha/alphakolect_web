@@ -27,7 +27,7 @@ import { TEST_PASSWORD, tenancyFixtures, uniqueEmail } from '../support/tenancy.
 // (guards.test.ts) requires such a pair of tests for every atomic pair. Agent sign-in, selection and refresh write the
 // same identifiers as the web flows and run once per audience.
 
-const { app, auth, email } = await createTestApp({ customerApp: true });
+const { app, auth, email } = await createTestApp();
 const fx = tenancyFixtures(app, auth);
 const { owner } = fx;
 

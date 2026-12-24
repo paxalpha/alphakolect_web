@@ -203,6 +203,18 @@ const INVENTORY: Record<
   'ledger.manual_entry_posted/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_manual_entry' },
   'ledger.entry_reversed/success': { class: 'atomic', pattern: 'A', writer: 'ledger.reverse_entry' },
   'ledger.period_closed/success': { class: 'atomic', pattern: 'A', writer: 'ledger.close_period' },
+  'ledger.period_reopened/success': { class: 'atomic', pattern: 'A', writer: 'ledger.confirm_period_reopen' },
+  'confirmation.requested/success': { class: 'atomic', pattern: 'A', writer: 'tenancy.open_confirmation' },
+  'confirmation.confirmed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'tenancy.complete_confirmation',
+  },
+  'confirmation.withdrawn/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'tenancy.withdraw_confirmation',
+  },
   // (P8 review, R2: the posting core's writes moved to ledger.post_entry_locked, which ledger.post_entry calls)
   'ledger.capital_debited/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_entry_locked' },
   'ledger.income_debited/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_entry_locked' },
@@ -442,6 +454,9 @@ const INVENTORY: Record<
       'ledger.manual_entry_posted/denied',
       'ledger.entry_reversed/denied',
       'ledger.period_closed/denied',
+      'confirmation.requested/denied',
+      'confirmation.confirmed/denied',
+      'confirmation.withdrawn/denied',
       // P7: a customer command refused by the database, and a failed acceptance of the app link
       ...[
         'created',

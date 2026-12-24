@@ -80,6 +80,7 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   investmentProductId: (t) => t.investments.productId,
   investmentApplicationId: (t) => t.investments.applicationId,
   collectionId: (t) => t.savings.collectionId,
+  confirmationId: (t) => t.ledger.confirmationId,
   receiptId: (t) => t.payments.receiptId,
   transactionId: (t) => t.payments.transactionId,
   findingId: (t) => t.payments.findingId,

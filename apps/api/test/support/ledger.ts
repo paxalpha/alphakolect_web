@@ -6,7 +6,12 @@ import type pg from 'pg';
 // posting core, which no application role may execute), sample bodies for the ledger's commands, and the
 // Idempotency-Key each posting command requires (TA-6).
 
-export type LedgerResources = { accountId: string; capitalId: string; entryId: string };
+export type LedgerResources = {
+  accountId: string;
+  capitalId: string;
+  entryId: string;
+  confirmationId: string;
+};
 
 export async function ledgerResources(owner: pg.Client, merchantId: string): Promise<LedgerResources> {
   const account = async (code: string) =>
@@ -34,7 +39,24 @@ export async function ledgerResources(owner: pg.Client, merchantId: string): Pro
     ],
   );
   if (rows[0]?.outcome !== 'ok') throw new Error(`ledger fixture: ${String(rows[0]?.outcome)}`);
-  return { accountId, capitalId, entryId: rows[0].entry_id as string };
+  // A request to reopen a month, already set aside: confirming or withdrawing it finds it decided, so an allowed
+  // caller passes both layers and nothing moves.
+  const request = await owner.query(
+    `INSERT INTO tenancy.confirmation_requests
+       (merchant_id, kind, subject_type, subject_id, reason, facts, requested_by_membership_id, expires_at, status,
+        decided_at)
+     SELECT mm.merchant_id, 'ledger.period_reopen', 'ledger_month', '2019-12', 'Fixture',
+            '{"closedThrough": "2019-12-31"}'::jsonb, mm.id, now() + interval '1 day', 'stale', now()
+       FROM tenancy.merchant_memberships mm WHERE mm.merchant_id = $1 AND mm.kind = 'owner'
+     RETURNING id`,
+    [merchantId],
+  );
+  return {
+    accountId,
+    capitalId,
+    entryId: rows[0].entry_id as string,
+    confirmationId: request.rows[0].id as string,
+  };
 }
 
 /** Valid request bodies of the ledger's commands, addressed to the caller's own accounts. */
@@ -55,6 +77,7 @@ export const ledgerBodies = {
   reverseJournalEntry: () => ({}),
   // A month long before any fixture's books: refused as out of order once both layers have let the caller through.
   closeLedgerPeriod: () => ({ month: '2020-01' }),
+  requestPeriodReopen: () => ({ month: '2020-01', reason: 'Matrix' }),
   updateLedgerAccount: () => ({ name: `Account ${randomBytes(3).toString('hex')}` }),
 };
 
@@ -62,6 +85,8 @@ export const ledgerBodies = {
 const KEYED = new Set([
   'postJournalEntry',
   'reverseJournalEntry',
+  'requestPeriodReopen',
+  'confirmPeriodReopen',
   'createWithdrawal',
   'createTargetTransfer',
   'createOpeningBalance',
@@ -90,4 +115,5 @@ export function requiredHeaders(id: string): Record<string, string> {
 export const LEDGER_SNAPSHOT_SQL = `
   'accounts', (SELECT json_agg(a ORDER BY a.id) FROM ledger.accounts a WHERE a.merchant_id = $1),
   'entries', (SELECT count(*) FROM ledger.journal_entries e WHERE e.merchant_id = $1),
-  'closedThrough', (SELECT l.closed_through FROM ledger.ledgers l WHERE l.merchant_id = $1)`;
+  'closedThrough', (SELECT l.closed_through FROM ledger.ledgers l WHERE l.merchant_id = $1),
+  'confirmations', (SELECT json_agg(c.status ORDER BY c.id) FROM tenancy.confirmation_requests c WHERE c.merchant_id = $1)`;

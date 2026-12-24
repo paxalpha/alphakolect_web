@@ -89,6 +89,8 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   'merchant.packages.manage': ASK_THE_OWNER,
   'merchant.remittances.approve': ASK_THE_OWNER,
   'merchant.withdrawals.create': ASK_THE_OWNER,
+  // Stage 2 of the ledger controls: opening balances are the owner's alone
+  'merchant.savings.opening': OWNER_ONLY,
   // P11: loans, all four grantable
   'merchant.loans.read': ASK_THE_OWNER,
   'merchant.loans.manage': ASK_THE_OWNER,
@@ -105,6 +107,7 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   'platform.payments.read': ASK_A_SUPER_ADMIN,
   'platform.payments.resolve': ASK_A_SUPER_ADMIN,
   'platform.support.read': ASK_A_SUPER_ADMIN,
+  'platform.jobs.read': ASK_A_SUPER_ADMIN,
   'platform.support.manage': ASK_A_SUPER_ADMIN,
   'merchant.support.read': ASK_THE_OWNER,
   'merchant.support.create': ASK_THE_OWNER,

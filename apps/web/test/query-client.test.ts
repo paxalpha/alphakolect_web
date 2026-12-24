@@ -1,4 +1,4 @@
-import { QueryObserver } from '@tanstack/react-query';
+import { onlineManager, QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppQueryClient } from '../src/api/query-client';
 
@@ -22,6 +22,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
   for (const client of clients.splice(0)) client.clear();
+  onlineManager.setOnline(true);
 });
 
 describe('a reload after a change', () => {
@@ -92,5 +93,69 @@ describe('a reload after a change', () => {
     asked[0]!.answer('first');
     await settled();
     expect(observer.getCurrentResult().data).toBe('first');
+  });
+});
+
+describe('what a reload leaves to the library', () => {
+  it.each([{ refetchType: 'inactive' as const }, { type: 'inactive' as const }])(
+    'lets a shown first load finish when only lists not shown are reloaded (%o)',
+    async (only) => {
+      const { client, asked, observer } = shown();
+      await client.invalidateQueries({ queryKey: KEY, ...only });
+      expect(asked).toHaveLength(1);
+      asked[0]!.answer('first');
+      await settled();
+      expect(observer.getCurrentResult().data).toBe('first');
+    },
+  );
+
+  it('keeps the first load when asked not to cancel a request', async () => {
+    const { client, asked, observer } = shown();
+    const reloaded = client.invalidateQueries({ queryKey: KEY }, { cancelRefetch: false });
+    expect(asked).toHaveLength(1);
+    asked[0]!.answer('first');
+    await reloaded;
+    expect(observer.getCurrentResult().data).toBe('first');
+  });
+
+  it('takes the answer of the last of two reloads, for both', async () => {
+    const { client, asked, observer } = shown();
+    const first = client.invalidateQueries({ queryKey: KEY });
+    const second = client.invalidateQueries({ queryKey: KEY });
+    expect(asked).toHaveLength(3);
+    asked[1]!.answer('after the first change');
+    await settled();
+    expect(observer.getCurrentResult().isPending).toBe(true);
+    asked[2]!.answer('after the second change');
+    await Promise.all([first, second]);
+    expect(observer.getCurrentResult().data).toBe('after the second change');
+  });
+
+  it('asks once when a first load that waits for the network is reloaded', async () => {
+    onlineManager.setOnline(false);
+    const { client, asked, observer } = shown();
+    // As the app's provider does: a mounted client is what resumes requests when the network returns.
+    client.mount();
+    expect(asked).toHaveLength(0);
+    await client.invalidateQueries({ queryKey: KEY });
+    onlineManager.setOnline(true);
+    await settled();
+    expect(asked).toHaveLength(1);
+    asked[0]!.answer('after the change');
+    await settled();
+    expect(observer.getCurrentResult().data).toBe('after the change');
+    client.unmount();
+  });
+
+  it('keeps the later answer when the screen closes during the reload', async () => {
+    const { client, asked, stop } = shown();
+    const reloaded = client.invalidateQueries({ queryKey: KEY });
+    stop();
+    asked[1]!.answer('after the change');
+    await reloaded;
+    asked[0]!.answer('before the change');
+    await settled();
+    expect(asked).toHaveLength(2);
+    expect(client.getQueryData(KEY)).toBe('after the change');
   });
 });

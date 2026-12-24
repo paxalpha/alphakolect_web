@@ -62,6 +62,7 @@ const KEYED = new Set([
   'reverseJournalEntry',
   'createWithdrawal',
   'createTargetTransfer',
+  'createOpeningBalance',
   'submitLoanApplication',
   'submitInvestmentApplication',
   'recordCollection',

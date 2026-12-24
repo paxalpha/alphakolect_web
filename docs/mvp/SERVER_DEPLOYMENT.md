@@ -148,6 +148,8 @@ curl -fsSI http://127.0.0.1:13000/ | head -n 1
 
 The first administrator is created with the API's own script (`pnpm --filter @alphakolect/api admin:bootstrap`, read the head of `apps/api/scripts/bootstrap-super-admin.ts` for what it asks); do it the same way, from the shell that holds `api.env`.
 
+**The scheduler and the relay** are installed after this, on their own database roles: `docs/operations/BACKGROUND_SERVICES.md`.
+
 ### 3.1 No payments worker, no webhook
 
 Payments are disabled (`PAYMENT_PROVIDER=disabled`), so **the payments worker is not installed**. Its unit is kept for later in `infrastructure/server/systemd/later/`, outside the files the install step copies; with payments disabled the worker ends with status 78, and the unit tells systemd not to restart it on 78. **No webhook is registered at Paystack** while payments are disabled, and no Paystack key is put on the server.
@@ -231,7 +233,7 @@ It must print the commit and "API and web built" (and, from PR 23 on, "second-fa
 scp -p <you>@<server>:/var/backups/alphakolect-pilot/*.enc* /path/on/your/own/storage/
 ```
 
-Check each copy against its `.sha256`. The decryption key (`backup.key`) is kept in the lead's password manager, never beside the copies. Restore and its rehearsal are in `OPERATIONS_RUNBOOK.md` section 1; on this server run the scripts with `ALPHAKOLECT_COMPOSE_FILE=/opt/alphakolect-pilot/current/infrastructure/server/compose.yaml` `ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env` and `ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key`. **Rehearse a restore before the first real record.** Nothing alerts anyone when the timer fails: look at `systemctl list-timers alphakolect-pilot-backup.timer` and the newest file every working day.
+This daily copy does not meet the 5-minute target: continuous recovery does (`docs/operations/CONTINUOUS_RECOVERY.md`), and once it is set up the database is started only with `infrastructure/server/recovery.sh up`, never with `compose.yaml` alone. Check each copy against its `.sha256`. The decryption key (`backup.key`) is kept in the lead's password manager, never beside the copies. Restore and its rehearsal are in `OPERATIONS_RUNBOOK.md` section 1; on this server run the scripts with `ALPHAKOLECT_COMPOSE_FILE=/opt/alphakolect-pilot/current/infrastructure/server/compose.yaml` `ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env` and `ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key`. **Rehearse a restore before the first real record.** Nothing alerts anyone when the timer fails: look at `systemctl list-timers alphakolect-pilot-backup.timer` and the newest file every working day.
 
 ## 9. Taking the pilot away: only our pieces
 

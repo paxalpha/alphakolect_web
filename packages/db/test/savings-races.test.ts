@@ -329,3 +329,80 @@ describe('the savings races, staged (P8 §5; TA-13)', () => {
     }
   });
 });
+
+describe('opening balances, staged: twice at once (ledger controls stage 2)', () => {
+  const open =
+    (s: string, customer: string, k = key()) =>
+    (c: pg.Client) =>
+      c
+        .query(`SELECT * FROM savings.record_opening_balance($1, $2, 'savings', 7000, 'Passbook', $3)`, [
+          s,
+          customer,
+          k,
+        ])
+        .then((r) => r.rows[0] as { outcome: string; id: string });
+  const posted = async (customer: string) =>
+    (
+      await owner.query(
+        `SELECT count(*)::int AS n FROM ledger.journal_lines j JOIN ledger.accounts a ON a.id = j.account_id
+          WHERE a.subject_id = $1`,
+        [customer],
+      )
+    ).rows[0].n as number;
+
+  it(`two openings of one wallet — one is recorded, the other refused (${RUNS} runs)`, async () => {
+    const b = await business();
+    const agent = await b.agent();
+    for (let i = 0; i < RUNS; i++) {
+      const customer = await b.customer(agent.membershipId);
+      const second = await race(
+        a1,
+        a2,
+        pid.a2,
+        open(b.ownerSession, customer),
+        open(b.ownerSession, customer),
+      );
+      expect(second.outcome).toBe('already_recorded');
+      expect(await savingsOf(customer)).toBe(7_000);
+      expect(await posted(customer)).toBe(1);
+    }
+  });
+
+  it(`one request sent twice — the second gets the first answer (${RUNS} runs)`, async () => {
+    const b = await business();
+    const agent = await b.agent();
+    for (let i = 0; i < RUNS; i++) {
+      const customer = await b.customer(agent.membershipId);
+      const k = key();
+      let first = '';
+      const second = await race(
+        a1,
+        a2,
+        pid.a2,
+        async (c) => {
+          first = (await open(b.ownerSession, customer, k)(c)).id;
+        },
+        open(b.ownerSession, customer, k),
+      );
+      expect(second).toMatchObject({ outcome: 'replayed', id: first });
+      expect(await savingsOf(customer)).toBe(7_000);
+    }
+  });
+
+  it(`two reversals of one opening — reversed once (${RUNS} runs)`, async () => {
+    const b = await business();
+    const agent = await b.agent();
+    const reverse = (id: string, reason: string) => (c: pg.Client) =>
+      c
+        .query(`SELECT * FROM savings.reverse_opening_balance($1, $2, $3)`, [b.ownerSession, id, reason])
+        .then((r) => r.rows[0] as { outcome: string });
+    for (let i = 0; i < RUNS; i++) {
+      const customer = await b.customer(agent.membershipId);
+      const { id } = await open(b.ownerSession, customer)(a1);
+      const second = await race(a1, a2, pid.a2, reverse(id, 'First'), reverse(id, 'Second'));
+      expect(second.outcome).toBe('already_reversed');
+      expect(await savingsOf(customer)).toBe(0);
+      expect(await posted(customer)).toBe(2);
+    }
+  });
+});

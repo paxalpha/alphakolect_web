@@ -26,21 +26,20 @@ If an accrual is behind, the close is refused and names what is behind; it posts
 
 ## Late accruals and corrections
 
-They post in the **first open month**, and each entry **names the month it belongs to**:
+Nothing is dated into a closed month, so its figures do not change. Several months may be open at once.
 
-- an accrual that should have fallen in a closed month is dated the first day of the first open month [D];
-- a reversal of an entry dated in a closed month is dated the day it is made, and names the reversed entry's month;
-- the closed month's figures do not change.
+- **Every reversal and correction is dated the day it is made** [D] and **names the month it belongs to**: the month of the entry it reverses or corrects, closed or not.
+- **Only a late accrual goes to the first open month** [D]: one that should have fallen in a closed month is dated the first day of the first open month, and names the month it should have fallen in.
 
 This replaces, for a closed month only, the investment contract's rule that a catch-up run dates an entry at each month end passed.
 
 ## Reopen
 
-Only the **latest** closed month, only by the owner, with a reason. An earlier month is reached by reopening the later ones first, one at a time. Close and reopen each write an audit event in their own transaction (who, when, which month, the reason for a reopen). A reopened month must pass the close conditions again.
+Only the **latest** closed month, only when the owner asks, with a reason, and with a second person (`SECOND_PERSON_RULE.md`). An earlier month is reached by reopening the later ones first, one at a time. Close and reopen each write an audit event in their own transaction (who, when, which month, the reason for a reopen). A reopened month must pass the close conditions again.
 
 ## To be tested when built
 
-Posting into a closed month by each path (template, reversal, manual, opening balance, scheduled run) is refused; close with an accrual behind is refused; close and post at once; reopen of a month that is not the latest is refused; a non-owner is refused; a late accrual lands in the first open month with the month it belongs to.
+Posting into a closed month by each path (template, reversal, manual, opening balance, scheduled run) is refused; close with an accrual behind is refused; close and post at once; reopen of a month that is not the latest is refused; a non-owner who closes, or asks to reopen, is refused; the second-person cases of `SECOND_PERSON_RULE.md`; a late accrual lands in the first open month with the month it belongs to; with two months open, a reversal of an entry of a closed month is dated the day it is made, not in the first open month, and names the reversed entry's month.
 
 ## Not part of this
 

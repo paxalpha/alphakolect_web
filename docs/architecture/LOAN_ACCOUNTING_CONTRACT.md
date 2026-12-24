@@ -55,7 +55,7 @@ Amounts are whole kobo. **Rounding:** interest = `floor(principal × rate_bp / 1
 
 **An uneven repayment** of `1,000,000` first: `floor(1,000,000 × 1,000,000 / 11,000,000) = 90,909` is interest and `909,091` principal; the kobo left over is recognised by later repayments, the last completing exactly `1,000,000`.
 
-**Overpayment** (above what is owed) is refused. **Reversal of a repayment** is newest-first only, so the recognised interest returns to its earlier value with no kobo left over. A disbursement with a standing repayment is not reversible.
+**Overpayment** (above what is owed) is refused. Every reversal needs a second person (`SECOND_PERSON_RULE.md`). **Reversal of a repayment** is newest-first only, so the recognised interest returns to its earlier value with no kobo left over. A disbursement with a standing repayment is not reversible.
 
 ## Invariants the money slice must test
 
@@ -66,7 +66,7 @@ Amounts are whole kobo. **Rounding:** interest = `floor(principal × rate_bp / 1
 
 ## Acceptance matrix: repayments on a defaulted loan
 
-The worked loan, marked defaulted with nothing paid. Amounts in kobo; interest earned so far is `floor(paid × 1,000,000 / 11,000,000)`. The money slice must test every row, in this order.
+The worked loan, marked defaulted with nothing paid. Each reversal below is asked by one person and confirmed by another. Amounts in kobo; interest earned so far is `floor(paid × 1,000,000 / 11,000,000)`. The money slice must test every row, in this order.
 
 | # | Command | Paid after | This repayment: interest + principal | Interest earned after | State |
 |---|---|---|---|---|---|
@@ -96,14 +96,25 @@ An approved application (built in the first slice) is **only approved**: it post
 | `defaulted` | a repayment leaving something owed [D] | `defaulted` | repayment, interest earned |
 | `active`, `defaulted` | a repayment bringing `paid` to the total (early payoff included) | `repaid` | repayment, interest earned |
 | `active` | mark defaulted (by hand) | `defaulted` | nothing |
-| `active`, `defaulted` | write off | `written_off` | the two write-off entries |
-| `active`, `defaulted`, `repaid` | reverse the newest repayment | from `repaid`: `defaulted` if the loan had been marked defaulted, else `active`; otherwise unchanged [D] | the mirrors |
-| `active` with no standing repayment | reverse the disbursement | `reversed` | the mirrors |
-| `written_off` | reverse the write-off (a mistake) | as before the write-off | the mirrors |
+| `defaulted` | correct a default marked by mistake [D] | `active` | nothing |
+| `active`, `defaulted` | write off, with a second person (`SECOND_PERSON_RULE.md`) | `written_off` | the two write-off entries |
+| `active`, `defaulted`, `repaid` | reverse the newest repayment, with a second person | from `repaid`: `defaulted` if a default mark stands, else `active`; otherwise unchanged [D] | the mirrors |
+| `active` with no standing repayment | reverse the disbursement, with a second person | `reversed` | the mirrors |
+| `written_off` | reverse the write-off (a mistake), with a second person | as before the write-off | the mirrors |
 
 `repaid`, `written_off`, `reversed` and `cancelled` take no new repayment. Overdue is read from the dates, never stored, and posts nothing.
 
-**Defaulted stays defaulted [D]; no accountant has confirmed it.** A part payment changes what is owed, not the state. Only full settlement moves a defaulted loan on, to `repaid`. Nothing returns it to `active`, automatically or by hand: a rehabilitation step is not offered. So a default marked by mistake cannot be undone, and reversing a repayment never removes a default.
+**Defaulted stays defaulted [D]; no accountant has confirmed it.** A part payment changes what is owed, not the state. Only full settlement moves a defaulted loan on, to `repaid`. Neither a payment nor the reversal of one removes a default, and no rehabilitation after payment is offered.
+
+**A default marked by mistake [D]** is corrected by one command, which returns the loan to `active` and posts nothing. It needs a reason, and **someone other than the person who marked the default**; where nobody else may, the owner alone, with the second factor, recorded as such (`SECOND_PERSON_RULE.md`). It is only for a mistake: repayments since the mark are no ground for it, and they stand unchanged. The database cannot judge whether the mark was a mistake; the second person and the recorded reason are the control. The audit event holds who marked, who corrected and the reason.
+
+| # | Command on a defaulted loan | Expected |
+|---|---|---|
+| A-12 | another member corrects the default, with a reason | `active`; nothing posts; no balance changes |
+| A-13 | the person who marked it tries, where someone else may | refused |
+| A-14 | without a reason, or on a loan that is not `defaulted` | refused |
+| A-15 | after A-12, the newest repayment is reversed | still `active`; it may be marked defaulted again |
+| A-16 | the owner marked it and nobody else may correct it: the owner, with the second factor | `active`; the record says there was no second person |
 
 ## A restricted business [D]
 
@@ -141,7 +152,7 @@ All the entries of one command, the loan's row changes and its audit event commi
 
 ## What is audited
 
-Every command writes one event in the same transaction: who (the member), when, the action, the loan and the amounts. Decisions also carry their reason: approval, rejection and withdrawal (built), and cancellation, default, write-off and every reversal (money slice). A refusal the database alone makes is recorded best effort. Names and contact details are never written into events or narratives; a reason is free text typed by a member, so the screens ask for no personal details in it, and the activity record's two-year retention applies.
+Every command writes one event in the same transaction: who (the member), when, the action, the loan and the amounts. Decisions also carry their reason: approval, rejection and withdrawal (built), and cancellation, default, the correction of a default, write-off and every reversal (money slice). A refusal the database alone makes is recorded best effort. Names and contact details are never written into events or narratives; a reason is free text typed by a member, so the screens ask for no personal details in it, and the activity record's two-year retention applies.
 
 ## For the reviewer: this differs from investments
 
@@ -149,7 +160,7 @@ Loan interest is income **only as it is repaid**, because the owner answered so.
 
 ## Before real books
 
-Period close is required (`PERIOD_CLOSE_CONTRACT.md`): nothing posts into a closed month, and a correction to an entry of a closed month posts in the first open month and names the month it belongs to.
+Period close is required (`PERIOD_CLOSE_CONTRACT.md`): nothing posts into a closed month. A reversal or correction is dated the day it is made and names the month it belongs to.
 
 ## What does not exist yet
 

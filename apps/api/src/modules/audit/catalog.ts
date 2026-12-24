@@ -229,6 +229,19 @@ export const AUDIT_CATALOG = [
     kind: { type: 'string', max: 32 },
     amountMinor: { type: 'string', max: 20 },
   }),
+  atomicA('savings.opening_balance_recorded', {
+    customerId: uuid,
+    wallet: { type: 'string', max: 16 },
+    amountMinor: { type: 'string', max: 20 },
+    replacesId: uuid,
+    replacedAmountMinor: { type: 'string', max: 20 },
+    reversalEntryId: uuid,
+  }),
+  atomicA('savings.opening_balance_reversed', {
+    customerId: uuid,
+    wallet: { type: 'string', max: 16 },
+    amountMinor: { type: 'string', max: 20 },
+  }),
   atomicA('savings.target_goal_set', {
     goalAmountMinor: { type: 'string', max: 20, nullable: true },
     goalDate: { type: 'string', max: 10, nullable: true },
@@ -322,6 +335,8 @@ export const AUDIT_CATALOG = [
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.support_queue_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.support_ticket_read', {}),
+  sensitiveRead('platform.dead_events_read', { limit: { type: 'integer' }, continued: flag }),
+  sensitiveRead('platform.scheduled_tasks_read', {}),
   sensitiveRead('platform.merchant_list_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.merchant_members_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.grant_catalogue_read', {}),
@@ -441,6 +456,8 @@ export const AUDIT_CATALOG = [
       'savings.remittance_approved',
       'savings.money_moved',
       'savings.target_goal_set',
+      'savings.opening_balance_recorded',
+      'savings.opening_balance_reversed',
     ] as const
   ).map((identifier) => bestEffort(identifier, 'denied', denial)),
   ...(

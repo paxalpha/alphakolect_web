@@ -80,6 +80,9 @@ export const OPERATIONS = [
   ['post', '/v1/merchant/customers/{customerId}/target-transfers', 'createTargetTransfer'],
   ['post', '/v1/merchant/customers/{customerId}/withdrawals', 'createWithdrawal'],
   ['get', '/v1/merchant/customers/{customerId}/savings/movements', 'listSavingsMovements'],
+  ['get', '/v1/merchant/customers/{customerId}/opening-balances', 'listOpeningBalances'],
+  ['post', '/v1/merchant/customers/{customerId}/opening-balances', 'createOpeningBalance'],
+  ['post', '/v1/merchant/opening-balances/{openingBalanceId}/reversal', 'reverseOpeningBalance'],
   ['get', '/v1/merchant/loan-products', 'listLoanProducts'],
   ['post', '/v1/merchant/loan-products', 'createLoanProduct'],
   ['patch', '/v1/merchant/loan-products/{productId}', 'updateLoanProduct'],
@@ -119,6 +122,7 @@ export const OPERATIONS = [
  */
 export const AGENT_OPERATIONS = [
   ['post', '/v1/auth/agent/login', 'agentLogin'],
+  ['post', '/v1/auth/agent/login/select', 'agentSelectMembership'],
   ['get', '/v1/agent/membership', 'getAgentMembership'],
   ['get', '/v1/agent/customers', 'listAgentCustomers'],
   ['get', '/v1/agent/collections', 'listAgentCollections'],
@@ -159,6 +163,8 @@ export const PLATFORM_OPERATIONS = [
   ['get', '/v1/platform/support/tickets/{ticketId}', 'getPlatformSupportTicket'],
   ['post', '/v1/platform/support/tickets/{ticketId}/messages', 'replyPlatformSupportTicket'],
   ['post', '/v1/platform/support/tickets/{ticketId}/status', 'setPlatformSupportTicketStatus'],
+  ['get', '/v1/platform/jobs/dead-events', 'listDeadEvents'],
+  ['get', '/v1/platform/jobs/scheduled-tasks', 'listScheduledTasks'],
 ] as const;
 
 /** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */

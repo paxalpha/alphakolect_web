@@ -177,6 +177,8 @@ import {
   declineInvoiceCancellation,
   listInvoiceCancellations,
   requestInvoiceCancellation,
+  listBillingNoticeProblems,
+  resendBillingNotice,
 } from './endpoints/billing.js';
 import {
   createPlatformStaff,
@@ -251,6 +253,8 @@ export const endpoints = {
   declineInvoiceCancellation,
   listInvoiceCancellations,
   requestInvoiceCancellation,
+  listBillingNoticeProblems,
+  resendBillingNotice,
   listNotifications,
   getUnreadNotificationCount,
   markNotificationRead,

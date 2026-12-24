@@ -94,3 +94,17 @@ describe('a reload after a change', () => {
     expect(observer.getCurrentResult().data).toBe('first');
   });
 });
+
+describe('what a reload leaves to the library', () => {
+  it.each([{ refetchType: 'inactive' as const }, { type: 'inactive' as const }])(
+    'lets a shown first load finish when only lists not shown are reloaded (%o)',
+    async (only) => {
+      const { client, asked, observer } = shown();
+      await client.invalidateQueries({ queryKey: KEY, ...only });
+      expect(asked).toHaveLength(1);
+      asked[0]!.answer('first');
+      await settled();
+      expect(observer.getCurrentResult().data).toBe('first');
+    },
+  );
+});

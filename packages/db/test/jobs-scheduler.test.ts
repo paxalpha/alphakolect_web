@@ -12,8 +12,8 @@ const A = FIXTURE.A.merchantId;
 const NOT_RUNNING = '55000';
 const PURGE = 'jobs.purge_terminal';
 const TASKS = [
-  'billing.restrict_overdue',
   'billing.queue_notices',
+  'billing.restrict_overdue',
   'jobs.purge_dedupe_keys',
   'jobs.purge_reminder_state',
   PURGE,

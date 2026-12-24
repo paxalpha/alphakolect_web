@@ -10,7 +10,7 @@ const MESSAGES: Record<string, string> = {
   VALIDATION_ERROR: 'Check what you entered and try again.',
   SELF_APPROVAL_REFUSED: 'Someone else must approve or reject an application you submitted.',
   APPLICATION_WAITING: 'This customer already has an application waiting.',
-  PRODUCT_ARCHIVED: 'This loan product is no longer offered.',
+  PRODUCT_ARCHIVED: 'This product is no longer offered.',
   CSRF_FAILED: 'The request could not be verified. Reload the page and try again.',
   INVALID_OR_EXPIRED_TOKEN: 'This step is no longer available. Sign in again.',
   INVALID_MFA_CODE: 'That code is not right. Wait for a new one and try again.',

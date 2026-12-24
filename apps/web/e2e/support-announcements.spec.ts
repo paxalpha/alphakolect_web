@@ -28,7 +28,7 @@ test('an announcement reaches the business it is for, and only that one', async 
 
   await signIn(page, a, a.business);
   const membership = (await call(page, 'GET', '/v1/merchant/membership')).body as {
-    merchant: { id: string };
+    merchant: { merchantId: string };
   };
   sql(`
     ${identityLike(admin.email, a.email)};
@@ -47,7 +47,7 @@ test('an announcement reaches the business it is for, and only that one', async 
   await team.goto('/platform/support/content');
   await team.getByLabel('Title').fill(title);
   await team.getByLabel('Words').fill('Synthetic words for one business.');
-  await team.getByLabel(/Only these businesses/).fill(membership.merchant.id);
+  await team.getByLabel(/Only these businesses/).fill(membership.merchant.merchantId);
   await team.getByRole('button', { name: 'Publish announcement' }).click();
   await expect(team.getByRole('list', { name: 'Published announcements' })).toContainText(title);
   await team.getByLabel('Question').fill(question);

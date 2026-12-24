@@ -206,4 +206,16 @@ describe('what the platform team reads', () => {
     expect(rows.filter((r) => r.task !== TASK).every((r) => r.overdue === false)).toBe(true);
     expect(await reads('platform.scheduled_tasks_read')).toBe(before + 1);
   });
+
+  it('nothing for platform staff without the permission, and no read recorded', async () => {
+    await dead('unseen', 1);
+    const before = [await reads('platform.dead_events_read'), await reads('platform.scheduled_tasks_read')];
+    for (const rows of [await events(without, 20), await tasks(without)]) {
+      expect(rows).toHaveLength(1);
+      expect(rows[0].outcome).toBe('forbidden');
+    }
+    expect([await reads('platform.dead_events_read'), await reads('platform.scheduled_tasks_read')]).toEqual(
+      before,
+    );
+  });
 });

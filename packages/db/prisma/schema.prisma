@@ -227,6 +227,8 @@ model ChartTemplate {
   nonNegative Boolean @map("non_negative")
   subjectType String? @map("subject_type")
   purpose     String
+  /// Only AlphaKolect's own commands post to it: no manual journal entry, no classification of money received.
+  domainPosted Boolean @map("domain_posted")
 
   @@id([ledgerKind, code])
   @@map("chart_template")

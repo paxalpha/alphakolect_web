@@ -944,7 +944,6 @@ describe('opening balances: what a customer had saved before (owner only; ledger
         customerId: c,
         wallet: 'savings',
         amountMinor: '250000',
-        reason: 'Balance in the old passbook',
       },
     });
     expect(await list(b.session, c)).toHaveLength(2);
@@ -1045,8 +1044,9 @@ describe('opening balances: what a customer had saved before (owner only; ledger
       (
         await one(
           `SELECT count(*)::int AS n FROM audit.audit_events
-            WHERE merchant_id = $1 AND action = 'savings.opening_balance_reversed' AND summary ->> 'reason' = 'Wrong amount'`,
-          [b.merchantId],
+            WHERE merchant_id = $1 AND action = 'savings.opening_balance_reversed' AND target_id = $2
+              AND NOT summary ? 'reason'`,
+          [b.merchantId, first.id],
         )
       ).n,
     ).toBe(1);
@@ -1176,6 +1176,35 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     expect((await reverse(b.session, first.id!)).outcome).toBe('ok');
     expect(await balance(customerId, '2100')).toBe(refilled - 250_000);
     expect((await owner.query(`SELECT * FROM ledger.verify_projections()`)).rows).toEqual([]);
+  });
+
+  it('keeps the reason from the activity record and from reporting, and anonymising the customer clears it', async () => {
+    const { b, c } = await held();
+    const first = await open(b.session, c, { reason: 'Passbook of Mrs Obi, page 4' });
+    expect((await reverse(b.session, first.id!, 'She showed a newer passbook')).outcome).toBe('ok');
+    const words = async () =>
+      one(
+        `SELECT (SELECT count(*)::int FROM audit.audit_events
+                  WHERE merchant_id = $1 AND summary::text LIKE '%passbook%') AS audited,
+                (SELECT json_agg(json_build_array(o.reason, o.reversal_reason)) FROM savings.opening_balances o
+                  WHERE o.customer_id = $2) AS kept`,
+        [b.merchantId, c],
+      );
+    expect(await words()).toEqual({
+      audited: 0,
+      kept: [['Passbook of Mrs Obi, page 4', 'She showed a newer passbook']],
+    });
+    expect(
+      await one(
+        `SELECT has_column_privilege('alphakolect_readonly', 'savings.opening_balances', 'reason', 'SELECT') AS a,
+                  has_column_privilege('alphakolect_readonly', 'savings.opening_balances', 'reversal_reason', 'SELECT') AS b,
+                  has_column_privilege('alphakolect_readonly', 'savings.opening_balances', 'amount_minor', 'SELECT') AS c`,
+      ),
+    ).toEqual({ a: false, b: false, c: true });
+    const anonymised = await call(`SELECT outcome FROM customers.anonymise_customer($1, $2)`, [b.session, c]);
+    expect(anonymised.outcome).toBe('ok');
+    expect(await words()).toEqual({ audited: 0, kept: [[null, null]] });
+    expect(await list(b.session, c)).toMatchObject([{ reason: null, reversal_reason: null }]);
   });
 
   it('is not reversed while the wallet holds less than it, nor through the journal', async () => {

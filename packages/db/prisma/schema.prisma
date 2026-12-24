@@ -1046,7 +1046,8 @@ model SavingsOpeningBalance {
   customerId             String    @map("customer_id") @db.Uuid
   wallet                 String
   amountMinor            BigInt    @map("amount_minor")
-  reason                 String
+  /// Cleared, with the reversal's, when the customer is anonymised.
+  reason                 String?
   entryId                String    @map("entry_id") @db.Uuid
   recordedByMembershipId String    @map("recorded_by_membership_id") @db.Uuid
   idemKey                String    @map("idem_key")

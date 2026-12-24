@@ -10,9 +10,9 @@ INSERT INTO identity.permission_catalog (identifier, scope, grantable, descripti
 
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('savings.opening_balance_recorded', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "wallet": {"type": "string", "max": 16}, "amountMinor": {"type": "string", "max": 20}, "reason": {"type": "string", "max": 300}}'),
+   '{"customerId": {"type": "string", "max": 36}, "wallet": {"type": "string", "max": 16}, "amountMinor": {"type": "string", "max": 20}}'),
   ('savings.opening_balance_reversed', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "wallet": {"type": "string", "max": 16}, "amountMinor": {"type": "string", "max": 20}, "reason": {"type": "string", "max": 300}}'),
+   '{"customerId": {"type": "string", "max": 36}, "wallet": {"type": "string", "max": 16}, "amountMinor": {"type": "string", "max": 20}}'),
   ('savings.opening_balance_recorded', 'denied', 'best_effort', NULL,
    '{"reason": {"type": "string", "max": 64}, "kind": {"type": "string", "max": 16}}'),
   ('savings.opening_balance_reversed', 'denied', 'best_effort', NULL,
@@ -43,7 +43,8 @@ CREATE TABLE savings.opening_balances (
   customer_id               uuid NOT NULL,
   wallet                    text NOT NULL,
   amount_minor              bigint NOT NULL,
-  reason                    text NOT NULL,
+  -- The owner's words. Cleared, with the reversal's, when the customer is anonymised.
+  reason                    text,
   entry_id                  uuid NOT NULL,
   recorded_by_membership_id uuid NOT NULL,
   idem_key                  text NOT NULL,
@@ -73,8 +74,8 @@ CREATE TABLE savings.opening_balances (
   CONSTRAINT opening_balances_key_valid CHECK (idem_key ~ '^[\x21-\x7e]{1,255}$'),
   CONSTRAINT opening_balances_reversal_whole CHECK (
     (reversed_at IS NULL) = (reversed_by_membership_id IS NULL)
-    AND (reversed_at IS NULL) = (reversal_reason IS NULL)
-    AND (reversed_at IS NULL) = (reversal_entry_id IS NULL)),
+    AND (reversed_at IS NULL) = (reversal_entry_id IS NULL)
+    AND (reversal_reason IS NULL OR reversed_at IS NOT NULL)),
   CONSTRAINT opening_balances_reversal_reason_valid CHECK (
     reversal_reason IS NULL OR char_length(btrim(reversal_reason)) BETWEEN 1 AND 300)
 );
@@ -88,7 +89,10 @@ CREATE POLICY opening_balances_app_own_tenant ON savings.opening_balances TO alp
   USING (merchant_id = util.current_merchant_id()) WITH CHECK (merchant_id = util.current_merchant_id());
 CREATE POLICY opening_balances_readonly_all ON savings.opening_balances FOR SELECT TO alphakolect_readonly USING (true);
 REVOKE ALL ON savings.opening_balances FROM alphakolect_app;
-GRANT SELECT ON savings.opening_balances TO alphakolect_readonly;
+-- The reasons are the owner's words about a customer: reporting does not read them.
+GRANT SELECT (id, merchant_id, customer_id, wallet, amount_minor, entry_id, recorded_by_membership_id, idem_key,
+              created_at, reversed_at, reversed_by_membership_id, reversal_entry_id)
+  ON savings.opening_balances TO alphakolect_readonly;
 
 -- A command's answer: the row it wrote, or none with a refusal.
 CREATE FUNCTION savings.opening_balance_result(p_outcome text, p_id uuid)
@@ -229,7 +233,7 @@ BEGIN
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'savings.opening_balance_recorded',
           'savings_opening_balance', v_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
           jsonb_build_object('customerId', v_customer.id::text, 'wallet', p_wallet,
-                             'amountMinor', p_amount_minor::text, 'reason', btrim(p_reason)));
+                             'amountMinor', p_amount_minor::text));
   RETURN QUERY SELECT * FROM savings.opening_balance_result('ok', v_id);
 END
 $function$;
@@ -316,7 +320,7 @@ BEGIN
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'savings.opening_balance_reversed',
           'savings_opening_balance', v_opening.id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
           jsonb_build_object('customerId', v_opening.customer_id::text, 'wallet', v_opening.wallet,
-                             'amountMinor', v_opening.amount_minor::text, 'reason', btrim(p_reason)));
+                             'amountMinor', v_opening.amount_minor::text));
   RETURN QUERY SELECT * FROM savings.opening_balance_result('ok', v_opening.id);
 END
 $function$;

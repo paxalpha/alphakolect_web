@@ -118,6 +118,19 @@ describe('what a reload leaves to the library', () => {
     expect(observer.getCurrentResult().data).toBe('first');
   });
 
+  it('takes the answer of the last of two reloads, for both', async () => {
+    const { client, asked, observer } = shown();
+    const first = client.invalidateQueries({ queryKey: KEY });
+    const second = client.invalidateQueries({ queryKey: KEY });
+    expect(asked).toHaveLength(3);
+    asked[1]!.answer('after the first change');
+    await settled();
+    expect(observer.getCurrentResult().isPending).toBe(true);
+    asked[2]!.answer('after the second change');
+    await Promise.all([first, second]);
+    expect(observer.getCurrentResult().data).toBe('after the second change');
+  });
+
   it('asks once when a first load that waits for the network is reloaded', async () => {
     onlineManager.setOnline(false);
     const { client, asked, observer } = shown();

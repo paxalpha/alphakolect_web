@@ -196,7 +196,7 @@
         },
         "responses": {
           "201": {
-            "description": "The ticket",
+            "description": "The ticket; to a repeated request, as it is now",
             "content": {
               "application/json": {
                 "schema": {
@@ -217,6 +217,16 @@
           },
           "403": {
             "description": "FORBIDDEN — the caller does not hold the permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — the Idempotency-Key made a ticket the caller can no longer open",
             "content": {
               "application/json": {
                 "schema": {

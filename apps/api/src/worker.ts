@@ -1,10 +1,11 @@
 import { destination } from 'pino';
 import { createPaymentProvider } from './integrations/payments/index.js';
-import { runWorkerLoop } from './modules/payments/worker-loop.js';
+import { runWorkerLoop, sleepUnlessAborted } from './modules/payments/worker-loop.js';
 import { PaymentsWorker } from './modules/payments/worker-tasks.js';
 import { ConfigError, loadConfig, type Config } from './platform/config.js';
 import { createDb } from './platform/db.js';
 import { createLogger } from './platform/logger.js';
+import { createSupervisor } from './platform/supervision.js';
 
 // The background worker (P9 §3.7; TA-11): a second entry point of the API, connecting as its own role,
 // alphakolect_worker (P9-R1). The work is kept in the domain's own rows, claimed with a lease (P9-1, P9-R3), so several
@@ -41,6 +42,14 @@ if (!provider) {
   process.exit(78);
 }
 const db = createDb(config.workerDatabaseUrl);
+
+// Least privilege, checked: another role's connection string is refused, whatever it could do.
+const [who] = await db.query<{ role: string }>('SELECT current_user AS role');
+if (who?.role !== 'alphakolect_worker') {
+  await db.close();
+  process.stderr.write('WORKER_DATABASE_URL must connect as alphakolect_worker.\nRefusing to start.\n');
+  process.exit(78);
+}
 const worker = new PaymentsWorker({ db, provider, logger });
 
 const stopping = new AbortController();
@@ -51,13 +60,16 @@ const stop = (signal: NodeJS.Signals) => {
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 
+const supervisor = createSupervisor({ env: process.env, sleep: sleepUnlessAborted });
 logger.info({ provider: config.payments.provider }, 'Worker running');
+supervisor.ready();
 await runWorkerLoop({
   worker,
   logger,
   passMs: config.worker.passMs,
   reconcileMs: config.worker.reconcileMs,
   signal: stopping.signal,
+  sleep: supervisor.wait,
 });
 await db.close();
 logger.info({}, 'Worker stopped: its database connections are closed');

@@ -1,0 +1,14 @@
+# One base backup to the off-machine store (docs/operations/CONTINUOUS_RECOVERY.md): full on Sundays, otherwise the
+# changes since the last full one. Install with its timer once recovery.env is filled and `recovery.sh init` has passed.
+[Unit]
+Description=AlphaKolect pilot base backup to the off-machine store
+After=docker.service
+
+[Service]
+Type=oneshot
+User=akpilot
+Group=akpilot
+WorkingDirectory=/opt/alphakolect-pilot/current
+ExecStart=/usr/bin/bash /opt/alphakolect-pilot/current/infrastructure/server/recovery.sh backup
+NoNewPrivileges=true
+SyslogIdentifier=alphakolect-pilot-recovery-backup

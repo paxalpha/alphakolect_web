@@ -737,6 +737,40 @@ test('loans and investments are applied for by one person and approved by anothe
   await owner.getByRole('button', { name: 'Approve' }).click();
   await expect(owner.getByRole('alert').filter({ hasText: 'Someone else must approve' })).toBeVisible();
 
+  // Opening balances are the owner's alone: the clerk is refused, the owner records one, once, and reverses it.
+  const openingsPath = `/v1/merchant/customers/${borrower.customerId}/opening-balances`;
+  expect((await call(page, 'GET', openingsPath)).status).toBe(403);
+  await owner.goto(`/customers/${borrower.customerId}`);
+  const openings = section(owner, 'Opening balances');
+  // What the wallet holds is shown before anything is entered.
+  await expect(openings.getByText('Savings now', { exact: true })).toBeVisible();
+  const openOnce = async () => {
+    await openings.getByLabel('Opening amount (NGN)').fill('2,500');
+    await openings.getByLabel(/^Reason \(/).fill('Balance in the old passbook');
+    await openings.getByRole('button', { name: 'Review opening balance' }).click();
+    await openings.getByRole('button', { name: 'Record opening balance' }).click();
+  };
+  await openOnce();
+  await expect(openings.getByRole('status')).toHaveText('Opening balance recorded.');
+  expect((await savingsOf(borrower.customerId)).savings).toBe('250000');
+  await openOnce();
+  await expect(openings.getByRole('alert')).toContainText('already has an opening balance');
+  await openings.getByRole('button', { name: 'Back' }).click();
+  await openings.getByRole('button', { name: 'Reverse' }).click();
+  await openings.getByLabel(/^Reason for reversing/).fill('Entered on the wrong customer');
+  await openings.getByRole('button', { name: 'Confirm reversal' }).click();
+  await expect(openings.getByText(/^Reversed .*Entered on the wrong customer$/)).toBeVisible();
+  expect((await savingsOf(borrower.customerId)).savings).toBe('0');
+  // A replacement says what it replaces before and after it is recorded.
+  await openings.getByLabel('Opening amount (NGN)').fill('900');
+  await openings.getByLabel(/^Reason \(/).fill('Counted again');
+  await openings.getByRole('button', { name: 'Review opening balance' }).click();
+  await expect(openings.getByText(/^This replaces the .*2,500.* cannot tell whether/)).toBeVisible();
+  await openings.getByRole('button', { name: 'Record opening balance' }).click();
+  await expect(openings.getByText(/^Replaces .*2,500.* and reversed /)).toBeVisible();
+  await expect(openings.getByText(/^Replaced by .*900/)).toBeVisible();
+  expect((await savingsOf(borrower.customerId)).savings).toBe('90000');
+
   // Another branch: the clerk, moved to a second branch, sees nothing of this customer's.
   const second = await call(owner, 'POST', '/v1/merchant/branches', { name: 'Loans second branch' });
   expect(second.status).toBe(201);
@@ -754,6 +788,64 @@ test('loans and investments are applied for by one person and approved by anothe
   await page.goto(`/investments/${investedId}`);
   await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
   await theirs.close();
+});
+
+test('every screen of the first release fits a phone', async () => {
+  test.setTimeout(150_000);
+  const desktop = owner.viewportSize()!;
+  await owner.setViewportSize({ width: 360, height: 800 });
+  const tooWide: string[] = [];
+
+  const visit = async (path: string) => {
+    await owner.goto(path);
+    await expect(owner.getByRole('heading', { level: 1 }), path).toBeVisible();
+    await expect(owner.getByRole('status').filter({ hasText: /^Loading/ }), path).toHaveCount(0);
+    // A wide table scrolls inside its own box; the page itself must not scroll sideways.
+    const width = await owner.evaluate(() => document.documentElement.scrollWidth);
+    if (width > 360) {
+      // Name what sticks out, so a failure says what to fix.
+      const culprits = await owner.evaluate(() =>
+        [...document.querySelectorAll('main *, header *')]
+          .filter((el) => !el.closest('.table') && el.getBoundingClientRect().right > 360)
+          .slice(0, 5)
+          .map((el) => `${el.tagName} ${(el.textContent ?? '').slice(0, 40)}`),
+      );
+      tooWide.push(`${path}: ${width}px ${culprits.join(' | ')}`);
+    }
+  };
+
+  for (const path of [
+    '/dashboard',
+    '/notifications',
+    '/audit',
+    '/customers',
+    '/customers/new',
+    `/customers/${saver.customerId}`,
+    '/collections',
+    '/remittances',
+    '/branches',
+    `/branches/${ids.branchId}`,
+    '/staff',
+    '/setup',
+    '/subscription',
+    '/settings',
+    '/support',
+    '/ledger',
+    '/ledger/reports',
+    '/ledger/entries/new',
+    '/login/enrol',
+  ])
+    await visit(path);
+
+  // The agent and role pages, reached as a person reaches them: from their lists.
+  for (const list of ['agents', 'roles']) {
+    await visit(`/${list}`);
+    const first = owner.getByRole('main').locator(`a[href^="/${list}/"]`).first();
+    await visit((await first.getAttribute('href'))!);
+  }
+
+  expect(tooWide).toEqual([]);
+  await owner.setViewportSize(desktop);
 });
 
 test('after a session has ended nothing is shown and nothing is done', async ({ browser }) => {

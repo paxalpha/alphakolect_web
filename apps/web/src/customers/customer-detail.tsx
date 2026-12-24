@@ -10,6 +10,7 @@ import { NewInvestmentApplication } from '../investments/new-application';
 import { LoanApplications } from '../loans/applications';
 import { NewLoanApplication } from '../loans/new-application';
 import { Enrolment } from '../savings/enrolment';
+import { OpeningBalances } from '../savings/opening-balances';
 import { SavingsMove } from '../savings/savings-move';
 import { Movements, SavingsSummary } from '../savings/savings-view';
 import { useCan } from '../session/signed-in';
@@ -33,6 +34,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
   const mayInvest = useCan('merchant.investments.apply');
   const mayEnrol = useCan('merchant.packages.manage');
   const mayMoveSavings = useCan('merchant.withdrawals.create');
+  const mayOpenSavings = useCan('merchant.savings.opening');
 
   if (!mayReadCustomer) return <p role="alert">Your account is not allowed to view this customer.</p>;
   if (customer.isPending) return <Loading what="the customer" />;
@@ -76,6 +78,12 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
             <section aria-label="Enrolment">
               <h2>Enrolment</h2>
               <Enrolment customerId={customerId} />
+            </section>
+          ) : null}
+          {mayOpenSavings ? (
+            <section aria-label="Opening balances">
+              <h2>Opening balances</h2>
+              <OpeningBalances key={customerId} customerId={customerId} active={data.status === 'active'} />
             </section>
           ) : null}
           <section aria-label="Collections">

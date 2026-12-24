@@ -3,3 +3,5 @@
 *.sh text eol=lf
 *.sql text eol=lf
 *.psql text eol=lf
+# Read by programs in a Linux container: a CR would become part of a setting.
+infrastructure/server/postgres-recovery/* text eol=lf

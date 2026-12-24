@@ -249,11 +249,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'customers.anonymise_customer': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '14:S', '16:NKU', '16:W', '16:W'],
+    planned: ['2:S', 'A3:NKU', '7:S', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
     writes: [
       'customers.customers',
       'customers.assignments',
       'customers.app_invitations',
+      'savings.opening_balances',
       'audit.audit_events',
     ],
   },
@@ -332,6 +333,28 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'ledger.journal_lines',
       'ledger.balance_projection',
       'savings.movements',
+      'audit.audit_events',
+    ],
+  },
+  'savings.record_opening_balance': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '14:NKU', '+15', '+17'],
+    writes: [
+      'ledger.journal_entries',
+      'ledger.journal_lines',
+      'ledger.balance_projection',
+      'savings.opening_balances',
+      'audit.audit_events',
+    ],
+  },
+  'savings.reverse_opening_balance': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '14:NKU', '17:NKU', '+15'],
+    writes: [
+      'ledger.journal_entries',
+      'ledger.journal_lines',
+      'ledger.balance_projection',
+      'savings.opening_balances',
       'audit.audit_events',
     ],
   },
@@ -857,6 +880,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'customers.customer_result': { class: 'reader' },
   // P8: the savings reads and the commands' answers
   'savings.package_result': { class: 'reader' },
+  'savings.opening_balance_result': { class: 'reader' },
+  'savings.verify_opening_balances': { class: 'reader' },
   'savings.collection_result': { class: 'reader' },
   // ── P11: investments, first slice — as the loans, the investment rows are category 21 ──
   'investments.create_product': {
@@ -929,6 +954,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'savings.list_collections': { class: 'reader' },
   'savings.list_remittances': { class: 'reader' },
   'savings.list_movements': { class: 'reader' },
+  'savings.list_opening_balances': { class: 'reader' },
   'savings.agent_collections': { class: 'reader' },
   'savings.self_collections': { class: 'reader' },
   'savings.collection_branch': { class: 'reader' },
@@ -1194,6 +1220,28 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['jobs.schedules'],
   },
   'jobs.purge_reminder_state': { class: 'reader' },
+  // failed work made visible: the failure is written like a success; the report skips locked rows
+  'jobs.record_schedule_failure': {
+    class: 'operation',
+    planned: ['26:NKU'],
+    writes: ['jobs.schedules'],
+  },
+  'jobs.report_dead_events': {
+    class: 'operation',
+    planned: [],
+    writes: ['jobs.outbox_events'],
+  },
+  // the platform team's reads, each recorded under the reader's membership lock
+  'jobs.list_dead_events': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'jobs.list_scheduled_tasks': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
 };
 
 /**
@@ -1274,6 +1322,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'savings.customer_savings',
   'savings.list_collections',
   'savings.list_movements',
+  'savings.list_opening_balances',
   'savings.list_packages',
   'savings.list_remittances',
   'savings.self_collections',
@@ -1290,6 +1339,8 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
 export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
   'support.list_staff_tickets':
     'a platform read, cross-tenant by design: platform.support.read under the reader’s lock, and recorded (P12)',
+  'jobs.list_dead_events':
+    'a platform read, cross-tenant by design: platform.jobs.read under the reader’s lock, and recorded (P12)',
   'support.get_staff_ticket':
     'a platform read of one ticket of any business: platform.support.read under the reader’s lock, and recorded (P12)',
   'billing.platform_list_subscriptions':
@@ -1352,6 +1403,10 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'an application command’s answer: the application the command holds and wrote, returned by that definer command',
   'loans.product_result':
     'a product command’s answer: the product the command holds and wrote, returned by that definer command',
+  'savings.opening_balance_result':
+    'an opening balance command’s answer: the row the command holds and wrote, returned by that definer command',
+  'savings.verify_opening_balances':
+    'the operator’s check of every business’s standing openings against what was posted to 3200: all businesses by design',
   'savings.package_result':
     'a package command’s answer: the package the command holds and wrote, returned by that definer command',
   'savings.collection_result':
@@ -1372,6 +1427,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
  */
 export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.support_queue_read/success': 'support.list_staff_tickets',
+  'platform.dead_events_read/success': 'jobs.list_dead_events',
+  'platform.scheduled_tasks_read/success': 'jobs.list_scheduled_tasks',
   'platform.support_ticket_read/success': 'support.get_staff_ticket',
   'platform.grant_catalogue_read/success': 'identity.read_platform_grant_catalogue',
   'platform.merchant_list_read/success': 'tenancy.platform_list_merchants',

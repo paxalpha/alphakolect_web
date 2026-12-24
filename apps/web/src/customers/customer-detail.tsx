@@ -5,6 +5,8 @@ import { api } from '../api/client';
 import { unwrap } from '../api/errors';
 import { CollectionList } from '../collections/collection-list';
 
+import { LoanApplications } from '../loans/applications';
+import { NewLoanApplication } from '../loans/new-application';
 import { Enrolment } from '../savings/enrolment';
 import { SavingsMove } from '../savings/savings-move';
 import { Movements, SavingsSummary } from '../savings/savings-view';
@@ -23,6 +25,8 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
       unwrap(api().GET('/v1/merchant/customers/{customerId}', { params: { path: { customerId } } })),
   });
   const mayReadSavings = useCan('merchant.savings.read');
+  const mayReadLoans = useCan('merchant.loans.read');
+  const mayApply = useCan('merchant.loans.apply');
   const mayEnrol = useCan('merchant.packages.manage');
   const mayMoveSavings = useCan('merchant.withdrawals.create');
 
@@ -40,6 +44,15 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
       <CustomerProfile key={customerId} customer={data} />
       <CustomerAssignments key={customerId} customer={data} />
       <CustomerLifecycle key={`lifecycle-${customerId}`} customer={data} />
+      {mayReadLoans ? (
+        <section aria-label="Loans">
+          <h2>Loans</h2>
+          {mayApply && data.status === 'active' ? (
+            <NewLoanApplication key={customerId} customerId={customerId} />
+          ) : null}
+          <LoanApplications customerId={customerId} />
+        </section>
+      ) : null}
       {mayReadSavings ? (
         <>
           <section aria-label="Savings">

@@ -51,6 +51,7 @@ const SCHEMAS = [
   'ledger',
   'customers',
   'savings',
+  'loans',
   'payments',
   'billing',
   'jobs',
@@ -225,6 +226,12 @@ describe('enforcing mode (R34): no finding at all', () => {
       'ledger.journal_entries(reverses_entry_id) partial',
       'ledger.ledgers(merchant_id)',
       'ledger.ledgers(owner_kind) partial',
+      // P11: loans — one waiting application per customer, a submission's key, one active product per name, and a
+      // schedule under its new application
+      'loans.application_installments(merchant_id, application_id, number)',
+      'loans.applications(customer_id) partial',
+      'loans.applications(merchant_id, submitted_by_membership_id, idem_key)',
+      'loans.products(merchant_id, <expr>) partial',
       // P12: a notice once per event, rule and person
       'notifications.notifications(event_id, rule_id, identity_id)',
       // P9: payments — one wallet per business, customer and platform, an alias and an account number per provider;
@@ -782,7 +789,7 @@ describe('self-tests: each violation fails the guard, a conforming copy passes (
       cls: undefined as unknown as FnClass,
     },
     outside: {
-      sql: `() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM loans.no_such_function(NULL); END $$`,
+      sql: `() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM investments.no_such_function(NULL); END $$`,
       cls: IDENTITY,
     },
     // schema-level constructs on a table in scope: a default and a CHECK calling a non-allowlisted function, a cascading

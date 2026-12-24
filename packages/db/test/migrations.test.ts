@@ -71,6 +71,9 @@ const TABLES = [
   'ledger.journal_lines',
   'ledger.ledgers',
   'ledger.posting_templates',
+  'loans.application_installments',
+  'loans.applications',
+  'loans.products',
   // P12: in-app notices
   'notifications.notifications',
   'payments.live_wallets',

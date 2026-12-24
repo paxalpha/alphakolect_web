@@ -105,6 +105,16 @@ import {
   updateSavingsPackage,
 } from './endpoints/savings.js';
 import {
+  cancelLoanApplication,
+  createLoanProduct,
+  decideLoanApplication,
+  getLoanApplication,
+  listLoanApplications,
+  listLoanProducts,
+  submitLoanApplication,
+  updateLoanProduct,
+} from './endpoints/loans.js';
+import {
   classifyWalletReceipt,
   createPlatformWallet,
   getMerchantWallet,
@@ -153,6 +163,7 @@ export * from './endpoints/audit.js';
 export * from './endpoints/ledger.js';
 export * from './endpoints/customers.js';
 export * from './endpoints/savings.js';
+export * from './endpoints/loans.js';
 export * from './endpoints/payments.js';
 export * from './endpoints/billing.js';
 export * from './endpoints/notifications.js';
@@ -259,6 +270,14 @@ export const endpoints = {
   customerRefresh,
   acceptCustomerInvitation,
   getCustomerSelf,
+  cancelLoanApplication,
+  createLoanProduct,
+  decideLoanApplication,
+  getLoanApplication,
+  listLoanApplications,
+  listLoanProducts,
+  submitLoanApplication,
+  updateLoanProduct,
   listSavingsPackages,
   createSavingsPackage,
   updateSavingsPackage,

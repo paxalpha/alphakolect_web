@@ -859,6 +859,39 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'savings.package_result': { class: 'reader' },
   'savings.collection_result': { class: 'reader' },
   'savings.summary_of': { class: 'reader' },
+  // ── P11: loans, first slice. The business, the actor, role and branch, the customer (16), then the loans rows (20).
+  'loans.create_product': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '+20'],
+    writes: ['loans.products', 'audit.audit_events'],
+  },
+  'loans.update_product': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '20:NKU'],
+    writes: ['loans.products', 'audit.audit_events'],
+  },
+  'loans.submit_application': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '16:S', '20:S', '+20'],
+    writes: ['loans.applications', 'loans.application_installments', 'audit.audit_events'],
+  },
+  'loans.decide_application': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '16:S', '20:NKU'],
+    writes: ['loans.applications', 'audit.audit_events'],
+  },
+  'loans.cancel_application': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '16:S', '20:NKU'],
+    writes: ['loans.applications', 'audit.audit_events'],
+  },
+  'loans.schedule': { class: 'reader' },
+  'loans.product_result': { class: 'reader' },
+  'loans.application_result': { class: 'reader' },
+  'loans.list_products': { class: 'reader' },
+  'loans.list_applications': { class: 'reader' },
+  'loans.application_schedule': { class: 'reader' },
+  'loans.application_branch': { class: 'reader' },
   'savings.customer_savings': { class: 'reader' },
   'savings.self_savings': { class: 'reader' },
   'savings.list_packages': { class: 'reader' },
@@ -1077,6 +1110,10 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'ledger.read_entry',
   'ledger.read_statement',
   'ledger.statement_balances',
+  'loans.application_branch',
+  'loans.application_schedule',
+  'loans.list_applications',
+  'loans.list_products',
   'payments.list_receipts',
   'payments.merchant_wallet',
   'savings.agent_collections',
@@ -1148,6 +1185,10 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'P8’s check that an agent records collections only for their own customers (D1): called by its definer functions',
   'payments.template_accounts':
     'the accounts a posting template posts to, for payments.record_order to lock before it posts (P8-3)',
+  'loans.application_result':
+    'an application command’s answer: the application the command holds and wrote, returned by that definer command',
+  'loans.product_result':
+    'a product command’s answer: the product the command holds and wrote, returned by that definer command',
   'savings.package_result':
     'a package command’s answer: the package the command holds and wrote, returned by that definer command',
   'savings.collection_result':

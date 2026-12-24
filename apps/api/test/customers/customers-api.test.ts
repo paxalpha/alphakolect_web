@@ -18,7 +18,7 @@ import { expectError, tenancyFixtures, uniqueEmail } from '../support/tenancy.js
 // 2026-10-25): the business's customers, branch-scoped for a restricted staff member (P5 §7.6); the agent's own
 // customers; the app link, the customer's sign-in and their own record; deactivation and removing personal details.
 
-const { app, auth, email } = await createTestApp();
+const { app, auth, email } = await createTestApp({ customerApp: true });
 const { owner, business, member, call, auditFor } = tenancyFixtures(app, auth);
 const PASSWORD = 'a customer passphrase long enough';
 
@@ -315,6 +315,19 @@ describe('the app link and the customer’s sign-in (Q7)', () => {
       400,
       'INVALID_INVITATION',
     );
+  });
+
+  it('sends no link while there is no app for it to lead to, as the server is run', async () => {
+    const b = await business();
+    const address = uniqueEmail('early');
+    const c = await newCustomer(b.owner.token, b.branchId, { email: address });
+    // The same tokens, on an app wired as the server wires it.
+    const asRun = await createTestApp({ auth });
+    const res = await request(asRun.app)
+      .post(`/v1/merchant/customers/${c.customerId}/app-invitation`)
+      .set('Authorization', `Bearer ${b.owner.token}`);
+    expectError(res, 503, 'CUSTOMER_APP_UNAVAILABLE');
+    expect(asRun.email.to(address)).toEqual([]);
   });
 
   it('refuses a link for a customer without an email; the answer never says whether the address had an account', async () => {

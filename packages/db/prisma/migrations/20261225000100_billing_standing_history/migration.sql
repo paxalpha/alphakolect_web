@@ -13,7 +13,7 @@ CREATE TABLE billing.standing_changes (
   invoice_id      uuid NOT NULL,
   made_by         text NOT NULL,
   identity_id     uuid,
-  changed_at      timestamptz(6) NOT NULL DEFAULT clock_timestamp(),
+  changed_at      timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT standing_changes_pkey PRIMARY KEY (id),
   CONSTRAINT standing_changes_merchant_id_id_key UNIQUE (merchant_id, id),
   -- The scheduler restricts and names no person; a person's decision restores and names them.

@@ -1502,7 +1502,7 @@ model BillingStandingChange {
   invoiceId      String   @map("invoice_id") @db.Uuid
   madeBy         String   @map("made_by")
   identityId     String?  @map("identity_id") @db.Uuid
-  changedAt      DateTime @default(dbgenerated("clock_timestamp()")) @map("changed_at") @db.Timestamptz(6)
+  changedAt      DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
 
   subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "standing_changes_subscription_fkey")
   invoice      BillingInvoice      @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "standing_changes_invoice_fkey")

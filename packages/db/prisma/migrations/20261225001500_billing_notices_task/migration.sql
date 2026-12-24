@@ -2,8 +2,8 @@
 -- the jobs worker runs it again. The function is slice 3's with that arm added. Forward-only.
 
 INSERT INTO jobs.task_catalog (task, internal_function, kind, max_per_run, gate, owner_module) VALUES
-  ('billing.send_notices', 'billing.send_next_notice()', 'state_change', 1, NULL, 'billing');
-INSERT INTO jobs.schedules (task, every_seconds) VALUES ('billing.send_notices', 300);
+  ('billing.queue_notices', 'billing.queue_next_notice()', 'state_change', 1, NULL, 'billing');
+INSERT INTO jobs.schedules (task, every_seconds) VALUES ('billing.queue_notices', 300);
 
 CREATE OR REPLACE FUNCTION jobs.run_scheduled_task(p_task text, p_lease_token uuid, p_batch integer DEFAULT 100, p_subject_id uuid DEFAULT NULL)
  RETURNS TABLE(outcome text, subject_id uuid, processed integer)
@@ -71,8 +71,8 @@ BEGIN
       v_outcome := CASE WHEN v_days >= 7 THEN 'copy_waiting' WHEN v_awaited THEN 'copy_awaited'
                         WHEN v_due THEN 'purge_due' ELSE 'nothing' END;
     -- Kept last: it writes to the outbox, after which nothing more may be waited for.
-    WHEN 'billing.send_notices' THEN
-      v_count := billing.send_next_notice();
+    WHEN 'billing.queue_notices' THEN
+      v_count := billing.queue_next_notice();
       IF v_count >= v_bound THEN
         v_outcome := 'bound_reached';
       END IF;

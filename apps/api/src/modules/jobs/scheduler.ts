@@ -17,7 +17,7 @@ const MAX_TASKS = 20;
 const BATCH = 5000;
 
 /** Tasks that do one item a run: run again while they say there is more, up to the bound. */
-const ONE_AT_A_TIME = new Set(['billing.send_notices']);
+const ONE_AT_A_TIME = new Set(['billing.queue_notices']);
 const DRAIN_LIMIT = 500;
 
 /** Outcomes a person has to act on (the audit purge is an operator command, never run here). */

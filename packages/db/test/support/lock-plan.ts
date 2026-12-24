@@ -1032,10 +1032,10 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     ],
   },
   // one new subject a call: the event (27), then the record that it was queued
-  'billing.send_next_notice': {
+  'billing.queue_next_notice': {
     class: 'operation',
     planned: ['27:NKU', '+27', '+19'],
-    writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events', 'billing.notices'],
+    writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events', 'billing.queued_notices'],
   },
   'billing.platform_list_cancellations': {
     class: 'operation',
@@ -1145,7 +1145,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     class: 'operation',
     planned: ['26:NKU', '26:S', '26:S', '26:S', '27:NKU', '+27', '+19'],
     writes: [
-      'billing.notices',
+      'billing.queued_notices',
       'jobs.subject_sequences',
       'jobs.outbox_events',
       'jobs.dedupe_keys',

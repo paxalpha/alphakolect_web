@@ -6,7 +6,7 @@
 -- An invoice is payable through the seventh day after its billing date. The owner asked for seven days' notice of the
 -- amount (Q7): paid by hand, that is the notice at issue, and a reminder in the last two days. Forward-only.
 
-CREATE FUNCTION billing.send_next_notice()
+CREATE FUNCTION billing.queue_next_notice()
 RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $fn$
@@ -31,7 +31,7 @@ BEGIN
       SELECT CASE WHEN c.restricted THEN 'restricted' ELSE 'restored' END, c.merchant_id, c.id, c.changed_at
         FROM billing.standing_changes c
     ) f
-   WHERE NOT EXISTS (SELECT 1 FROM billing.notices n WHERE n.kind = f.kind AND n.subject_id = f.subject_id)
+   WHERE NOT EXISTS (SELECT 1 FROM billing.queued_notices n WHERE n.kind = f.kind AND n.subject_id = f.subject_id)
    ORDER BY f.happened_at, f.subject_id, f.kind DESC
    LIMIT 1;
   IF v_kind IS NULL THEN
@@ -45,8 +45,8 @@ BEGIN
              END;
   v_ref := 'billing:' || v_kind || ':' || v_subject;
   PERFORM jobs.enqueue_event(v_event, 1, v_merchant, v_ref, 1, v_ref, v_today, '{}'::jsonb);
-  INSERT INTO billing.notices (merchant_id, kind, subject_id) VALUES (v_merchant, v_kind, v_subject);
+  INSERT INTO billing.queued_notices (merchant_id, kind, subject_id) VALUES (v_merchant, v_kind, v_subject);
   RETURN 1;
 END
 $fn$;
-REVOKE ALL ON FUNCTION billing.send_next_notice() FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.queue_next_notice() FROM PUBLIC;

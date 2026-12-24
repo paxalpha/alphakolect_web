@@ -200,8 +200,6 @@ describe('enforcing mode (R34): no finding at all', () => {
       'billing.invoice_cancellations(invoice_id) partial',
       'billing.invoice_cancellations(invoice_id) partial',
       'billing.invoices(subscription_id, billing_on)',
-      // one notice for each fact and kind
-      'billing.notices(kind, subject_id)',
       // one waiting and one confirmed payment for an invoice, one use of a reference, one payment for a key
       'billing.payments(invoice_id) partial',
       'billing.payments(invoice_id) partial',
@@ -209,6 +207,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'billing.payments(submitted_by_identity_id, idem_key)',
       'billing.periods(subscription_id, billing_on)',
       'billing.plans(min_agents, effective_from)',
+      // one queued notice for each fact and kind
+      'billing.queued_notices(kind, subject_id)',
       'billing.subscriptions(merchant_id)',
       // P7: the customers' unique keys — a link, an agent, a sign-in and a phone number per business
       'customers.app_invitations(customer_id) partial',

@@ -89,7 +89,7 @@ describe('a pass', () => {
     expect(await recordedRuns()).toEqual([
       // shipped switched off (review 73.3): never claimed
       { task: 'billing.restrict_overdue', outcome: null },
-      { task: 'billing.send_notices', outcome: 'done' },
+      { task: 'billing.queue_notices', outcome: 'done' },
       { task: 'jobs.purge_dedupe_keys', outcome: 'relay_held' },
       { task: 'jobs.purge_reminder_state', outcome: expect.stringMatching(/^(nothing|purge_due)$/) },
       { task: 'jobs.purge_terminal', outcome: 'relay_held' },
@@ -148,7 +148,7 @@ describe('a task that does one item a run', () => {
   };
 
   it('is run again until it says there is no more, and recorded once with the total', async () => {
-    const t = answering('billing.send_notices', ['bound_reached', 'bound_reached', 'done']);
+    const t = answering('billing.queue_notices', ['bound_reached', 'bound_reached', 'done']);
     await runDueTasks(t.fake, recorder().logger);
     expect(t.runs()).toBe(3);
     expect(t.recorded).toEqual([{ outcome: 'done', processed: 2 }]);

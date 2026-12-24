@@ -1261,8 +1261,8 @@ describe('cancelling an invoice issued by mistake takes two people', () => {
 });
 
 /** Run the sweep until it has nothing left to tell. */
-const sendNotices = async () => {
-  while (((await one(`SELECT billing.send_next_notice() AS n`)).n as number) > 0);
+const queueNotices = async () => {
+  while (((await one(`SELECT billing.queue_next_notice() AS n`)).n as number) > 0);
 };
 const queuedFor = async (merchantId: string) =>
   (
@@ -1275,16 +1275,16 @@ const queuedFor = async (merchantId: string) =>
 describe('the owner is told once of each thing about the subscription', () => {
   it('an invoice issued, once', async () => {
     const b = await invoiced();
-    await sendNotices();
-    await sendNotices();
+    await queueNotices();
+    await queueNotices();
     expect(await queuedFor(b.merchantId)).toEqual(['billing.invoice.issued']);
   });
 
   it('a reminder in the last days before it falls due, once', async () => {
     const b = await invoiced();
     await invoiceFrom(b.merchantId, 5);
-    await sendNotices();
-    await sendNotices();
+    await queueNotices();
+    await queueNotices();
     expect(await queuedFor(b.merchantId)).toEqual([
       'billing.invoice.due_soon',
       'billing.invoice.issued',
@@ -1297,11 +1297,11 @@ describe('the owner is told once of each thing about the subscription', () => {
     expect(await decide(b.admin, (await submit(b.session, b.invoiceId)).id!, 'confirmed')).toBe('ok');
     const late = await invoiceFrom(b.merchantId, 8);
     await restrictOverdue();
-    await sendNotices();
+    await queueNotices();
     expect(await queuedFor(b.merchantId)).toEqual(['billing.subscription.restricted']);
     expect(await decide(b.admin, (await submit(b.session, late)).id!, 'confirmed')).toBe('ok');
-    await sendNotices();
-    await sendNotices();
+    await queueNotices();
+    await queueNotices();
     expect(await queuedFor(b.merchantId)).toEqual([
       'billing.subscription.restored',
       'billing.subscription.restricted',
@@ -1317,13 +1317,13 @@ describe('the owner is told once of each thing about the subscription', () => {
     };
     // cancelled before the sweep reached it: nothing to take back
     await decideOn(await invoiceFrom(b.merchantId, 1), 'confirmed');
-    await sendNotices();
+    await queueNotices();
     await decideOn(b.invoiceId, 'declined');
-    await sendNotices();
+    await queueNotices();
     expect(await queuedFor(b.merchantId)).toEqual(['billing.invoice.issued']);
     await decideOn(b.invoiceId, 'confirmed');
-    await sendNotices();
-    await sendNotices();
+    await queueNotices();
+    await queueNotices();
     expect(await queuedFor(b.merchantId)).toEqual(['billing.invoice.cancelled', 'billing.invoice.issued']);
   });
 
@@ -1331,12 +1331,12 @@ describe('the owner is told once of each thing about the subscription', () => {
     const b = await invoiced();
     const before = await journals(b.merchantId);
     expect((await one(`SELECT state FROM jobs.relay_state`)).state).toBe('held');
-    await sendNotices();
-    expect((await one(`SELECT billing.send_next_notice() AS n`)).n).toBe(0);
+    await queueNotices();
+    expect((await one(`SELECT billing.queue_next_notice() AS n`)).n).toBe(0);
     expect(await queuedFor(b.merchantId)).toEqual(['billing.invoice.issued']);
     expect(await journals(b.merchantId)).toBe(before);
     await expectSqlState(
-      owner.query(`DELETE FROM billing.notices WHERE merchant_id = $1`, [b.merchantId]),
+      owner.query(`DELETE FROM billing.queued_notices WHERE merchant_id = $1`, [b.merchantId]),
       SQLSTATE.restrictViolation,
     );
   });

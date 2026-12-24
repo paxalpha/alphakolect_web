@@ -216,7 +216,10 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
       `SELECT ledger_kind, code FROM ledger.chart_template WHERE domain_posted ORDER BY 1, 2`,
     );
     expect(marked.rows).toEqual(
-      ['1210', '1300', '2120', '2190', '2300', '2310'].map((code) => ({ ledger_kind: 'merchant', code })),
+      ['1210', '1300', '2100', '2110', '2120', '2190', '2300', '2310'].map((code) => ({
+        ledger_kind: 'merchant',
+        code,
+      })),
     );
     const b = await business();
     const added = await owner.query(
@@ -1215,10 +1218,12 @@ describe('the session commands (§5; P6-3)', () => {
     const k = key();
     const fp = hash();
     await claim(b.session, 'ledger.manual_entry', k, fp);
-    const savings = (await subaccount(b.ledgerId, '2100', 'customer', await newCustomer(b))).account_id;
+    // Cash that is not there: office cash never goes below zero.
+    const bank = await account(b.ledgerId, '1000');
+    const cash = await account(b.ledgerId, '1200');
     const r = await manual(b.session, k, fp, [
-      { accountId: savings, side: 'debit', amountMinor: '1' },
-      { accountId: await account(b.ledgerId, '1200'), side: 'credit', amountMinor: '1' },
+      { accountId: bank, side: 'debit', amountMinor: '1' },
+      { accountId: cash, side: 'credit', amountMinor: '1' },
     ]);
     expect(r).toEqual({ outcome: 'insufficient_balance', entry_id: null, refused_account: null });
     expect((await one(`SELECT state FROM util.idempotency_records WHERE idem_key = $1`, [k])).state).toBe(
@@ -1231,13 +1236,32 @@ describe('the session commands (§5; P6-3)', () => {
           k,
           fp,
           [
-            { accountId: savings, side: 'debit', amountMinor: '1' },
-            { accountId: savings, side: 'credit', amountMinor: '1' },
+            { accountId: cash, side: 'debit', amountMinor: '1' },
+            { accountId: cash, side: 'credit', amountMinor: '1' },
           ],
           '2999-01-01',
         )
       ).outcome,
     ).toBe('invalid');
+  });
+
+  it('a customer’s savings and target savings are not posted to by hand', async () => {
+    const b = await business();
+    const cash = await account(b.ledgerId, '1200');
+    const customer = await newCustomer(b);
+    for (const code of ['2100', '2110']) {
+      const wallet = (await subaccount(b.ledgerId, code, 'customer', customer)).account_id;
+      const k = key();
+      const fp = hash();
+      await claim(b.session, 'ledger.manual_entry', k, fp);
+      const r = await manual(b.session, k, fp, [
+        { accountId: cash, side: 'debit', amountMinor: '100' },
+        { accountId: wallet, side: 'credit', amountMinor: '100' },
+      ]);
+      expect(r).toEqual({ outcome: 'domain_account', entry_id: null, refused_account: wallet });
+      expect(await balance(wallet)).toBe(0n);
+    }
+    expect(await balance(cash)).toBe(0n);
   });
 
   it('a reversal of a manual entry; an entry posted by a template is not reversed by hand', async () => {

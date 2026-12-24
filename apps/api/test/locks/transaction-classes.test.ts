@@ -151,6 +151,9 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
     expect(byClass('T4')).toEqual([
       'AuditReadService.merchant',
       'AuditReadService.platform',
+      'BillingService.platformInvoices',
+      'BillingService.platformSubscriptions',
+      'BillingService.platformUnbilled',
       'PaymentsService.platformFindings',
       'PaymentsService.platformUnmatched',
       'PaymentsService.platformWallets',
@@ -164,6 +167,11 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
     // P5.5 steps 3–5: the privileged functions write their own audit rows; their transactions are one operation each
     // (the branch-or-role writes: one of a constant map's two functions; acceptance: admission records #14).
     expect(byClass('T1')).toEqual([
+      // P10: the billing commands — each one call of its planned operation
+      'BillingService.createPrice',
+      'BillingService.issueInvoices',
+      'BillingService.setCustomPrice',
+      'BillingService.startSubscription',
       // P7: the customers' commands — each one call of its planned operation (the app link's acceptance included)
       'CustomerService.acceptAppInvitation',
       'CustomerService.agentCreate',

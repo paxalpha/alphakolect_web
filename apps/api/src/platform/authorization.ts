@@ -105,6 +105,12 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   'platform.payments.read': ASK_A_SUPER_ADMIN,
   'platform.payments.resolve': ASK_A_SUPER_ADMIN,
   'platform.wallet.create': SUPER_ADMIN_ONLY,
+  // P10: billing
+  'merchant.subscription.read': ASK_THE_OWNER,
+  'platform.billing.read': ASK_A_SUPER_ADMIN,
+  'platform.billing.prices': ASK_A_SUPER_ADMIN,
+  'platform.billing.custom_price': ASK_A_SUPER_ADMIN,
+  'platform.billing.manage': ASK_A_SUPER_ADMIN,
   'platform.merchants.read': ASK_A_SUPER_ADMIN,
   'platform.audit.read': ASK_A_SUPER_ADMIN,
   'platform.merchants.lifecycle': 'Only a platform super admin may change a merchant’s status',

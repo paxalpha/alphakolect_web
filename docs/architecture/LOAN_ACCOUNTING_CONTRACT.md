@@ -1,5 +1,7 @@
 # Loan accounting contract
 
+**Not approved.** The reviewer approved the application slice and held this contract. Merging the slice does not approve it.
+
 **For the independent reviewer. No money code is written until this is accepted.** The first loan slice (products and applications) posts nothing.
 
 Sources: the owner's answers of 29 and 30 November 2026 (flat interest; the loan charge taken from the customer's Collection wallet; interest counted as income as it is repaid; early settlement owes all the interest; an overpayment is refused; write-off allowed, with its own permission and a "Bad debts" account), the ledger on `main`, and `docs/business/BUSINESS_RULES.md` 8.1 to 8.3 and 11.1. Wallet and bank payouts, and repayment from a customer's Live wallet, are paused and out of this contract.

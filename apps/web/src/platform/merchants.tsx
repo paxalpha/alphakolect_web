@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { unwrap } from '../api/errors';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
+import { BusinessBilling } from './billing';
 import { MerchantLifecycle } from './merchant-lifecycle';
 import { usePlatformPermission } from './platform-session';
 
@@ -90,6 +91,7 @@ function MerchantDirectory() {
               }}
             />
           ) : null}
+          <BusinessBilling merchantId={business.merchantId} />
           <Members merchantId={business.merchantId} />
         </section>
       ) : null}

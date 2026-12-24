@@ -66,6 +66,12 @@ const CATALOG: ReadonlyArray<readonly [string, 'merchant' | 'platform', boolean]
   ['platform.payments.read', 'platform', true],
   ['platform.payments.resolve', 'platform', true],
   ['platform.wallet.create', 'platform', false],
+  // P10: billing by hand
+  ['merchant.subscription.read', 'merchant', true],
+  ['platform.billing.read', 'platform', true],
+  ['platform.billing.prices', 'platform', true],
+  ['platform.billing.custom_price', 'platform', true],
+  ['platform.billing.manage', 'platform', true],
   ['platform.merchants.read', 'platform', true],
   ['platform.audit.read', 'platform', true],
   ['platform.merchants.lifecycle', 'platform', false],

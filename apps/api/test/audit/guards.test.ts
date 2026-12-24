@@ -239,6 +239,16 @@ const INVENTORY: Record<
   },
   'savings.money_moved/success': { class: 'atomic', pattern: 'A', writer: 'savings.move_savings' },
   'savings.target_goal_set/success': { class: 'atomic', pattern: 'A', writer: 'savings.set_target_goal' },
+  'savings.opening_balance_recorded/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'savings.record_opening_balance',
+  },
+  'savings.opening_balance_reversed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'savings.reverse_opening_balance',
+  },
   // P11: the loan commands (pattern A, each its own definer function); one decision function writes both outcomes
   'loans.product_created/success': { class: 'atomic', pattern: 'A', writer: 'loans.create_product' },
   'loans.product_updated/success': { class: 'atomic', pattern: 'A', writer: 'loans.update_product' },

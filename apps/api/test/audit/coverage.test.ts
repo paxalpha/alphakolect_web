@@ -1862,6 +1862,59 @@ const CASES: Case[] = [
     },
   },
   {
+    pair: 'savings.opening_balance_recorded/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const customerId = await customerOf(owner, b.merchantId, b.branchId);
+      const res = await asOwner(b, 'post', `/v1/merchant/customers/${customerId}/opening-balances`, rid, {
+        wallet: 'savings',
+        amountMinor: '1000',
+        heldIn: 'office_cash',
+        reason: 'Passbook balance',
+      }).set('Idempotency-Key', `cover-${randomBytes(8).toString('hex')}`);
+      return {
+        res,
+        expected: {
+          ...ownerActor(b),
+          target_type: 'savings_opening_balance',
+          target_id: res.body.openingBalanceId ?? null,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*) AS n FROM savings.opening_balances WHERE customer_id = $1`, [
+            customerId,
+          ])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'savings.opening_balance_reversed/success',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const customerId = await customerOf(owner, b.merchantId, b.branchId);
+      const openingId = (
+        await one(
+          `SELECT id FROM savings.record_opening_balance($1, $2, 'savings', 1000, 'bank', 'Passbook', $3)`,
+          [b.owner.sessionId, customerId, `cover-${randomBytes(8).toString('hex')}`],
+        )
+      ).id as string;
+      const res = await asOwner(b, 'post', `/v1/merchant/opening-balances/${openingId}/reversal`, rid, {
+        reason: 'Recorded by mistake',
+      });
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'savings_opening_balance', target_id: openingId },
+        changed: async () =>
+          (
+            await one(`SELECT reversed_at IS NOT NULL AS done FROM savings.opening_balances WHERE id = $1`, [
+              openingId,
+            ])
+          ).done === true,
+      };
+    },
+  },
+  {
     pair: 'savings.target_goal_set/success',
     status: 200,
     run: async (rid) => {

@@ -236,6 +236,8 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'SavingsService.enrol',
       'SavingsService.move',
       'SavingsService.record',
+      'SavingsService.recordOpening',
+      'SavingsService.reverseOpening',
       'SavingsService.setGoal',
       'SavingsService.updatePackage',
     ]);

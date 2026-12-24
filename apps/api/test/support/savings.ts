@@ -15,6 +15,8 @@ export type SavingsResources = {
   /** Another, for the remittance. */
   remittedId: string;
   agentMembershipId: string;
+  /** A standing opening balance, for the reversal. */
+  openingBalanceId: string;
 };
 
 export async function savingsResources(
@@ -75,7 +77,15 @@ export async function savingsResources(
         `matrix-${randomBytes(8).toString('hex')}`,
       ])
     ).id as string;
+  // A standing opening, for the reversal's parameter (the target wallet, so a new savings one is still possible).
+  const openingBalanceId = (
+    await one(
+      `SELECT id FROM savings.record_opening_balance($1, $2, 'target_savings', 500, 'bank', 'Matrix', $3)`,
+      [ownerSessionId, customerId, `matrix-${randomBytes(8).toString('hex')}`],
+    )
+  ).id as string;
   return {
+    openingBalanceId,
     packageId,
     customerId,
     collectionId: await recorded(),
@@ -103,6 +113,13 @@ export const savingsBodies = {
   }),
   createWithdrawal: () => ({ wallet: 'savings', amountMinor: '1' }),
   createTargetTransfer: () => ({ amountMinor: '1' }),
+  createOpeningBalance: () => ({
+    wallet: 'savings',
+    amountMinor: '1',
+    heldIn: 'office_cash',
+    reason: 'Matrix',
+  }),
+  reverseOpeningBalance: () => ({ reason: 'Matrix' }),
   setTargetGoal: () => ({ goalAmountMinor: '100000', goalDate: null }),
   recordCollection: (w: { savings: SavingsResources }) => ({
     customerId: w.savings.customerId,
@@ -117,4 +134,5 @@ export const SAVINGS_SNAPSHOT_SQL = `
   'collections', (SELECT json_agg(c ORDER BY c.id) FROM savings.collections c WHERE c.merchant_id = $1),
   'remittances', (SELECT count(*) FROM savings.remittances r WHERE r.merchant_id = $1),
   'movements', (SELECT count(*) FROM savings.movements m WHERE m.merchant_id = $1),
+  'openings', (SELECT json_agg(o ORDER BY o.id) FROM savings.opening_balances o WHERE o.merchant_id = $1),
   'goals', (SELECT json_agg(g ORDER BY g.id) FROM savings.target_goals g WHERE g.merchant_id = $1)`;

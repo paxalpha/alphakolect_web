@@ -65,6 +65,7 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   entryId: (t) => t.ledger.entryId,
   customerId: (t) => t.customerId,
   packageId: (t) => t.savings.packageId,
+  openingBalanceId: (t) => t.savings.openingBalanceId,
   productId: (t) => t.loans.productId,
   applicationId: (t) => t.loans.applicationId,
   investmentProductId: (t) => t.investments.productId,

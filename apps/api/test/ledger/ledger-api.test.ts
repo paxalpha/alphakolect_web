@@ -202,7 +202,7 @@ describe('manual journal entries (TA-6)', () => {
   });
 
   // Domain records must stay equal to these accounts (the loan and investment contracts, and collections), so only
-  // the domain that owns one posts to it. Each line here would raise the account.
+  // the domain that owns one posts to it, on either side.
   it.each([
     ['cash with an agent', '1210', 'agent'],
     ['a customer’s loan', '1300', 'customer'],
@@ -231,16 +231,54 @@ describe('manual journal entries (TA-6)', () => {
       );
       accountId = opened.rows[0].account_id;
     }
-    const asset = code.startsWith('1');
-    const lines = entry([
-      [asset ? accountId : bk.id('5100'), 'debit', '100'],
-      [asset ? bk.id('3000') : accountId, 'credit', '100'],
-    ]);
-    expectError(
-      await postWithKey(bk.b.owner.token, '/v1/merchant/ledger/entries', key(), lines),
-      422,
-      'ACCOUNT_NOT_POSTABLE',
+    for (const side of ['debit', 'credit'] as const) {
+      const other = side === 'debit' ? 'credit' : 'debit';
+      const res = await postWithKey(
+        bk.b.owner.token,
+        '/v1/merchant/ledger/entries',
+        key(),
+        entry([
+          [accountId, side, '100'],
+          [bk.id('3000'), other, '100'],
+        ]),
+      );
+      expectError(res, 422, 'ACCOUNT_NOT_POSTABLE');
+      expect(res.body.error.message).toContain(code);
+    }
+  });
+
+  // An entry made by hand before these accounts were closed to it is still corrected by reversing it.
+  it.each(['2300', '2190'])('reverses an older manual entry on %s', async (code) => {
+    const bk = await books();
+    const older = await owner.query(
+      `SELECT p.entry_id FROM ledger.ledgers l,
+              ledger.post_entry(l.id, $2, 'manual', CURRENT_DATE, 'Posted before the restriction', NULL, NULL,
+                                $3::jsonb, $4, $5) p
+        WHERE l.merchant_id = $1`,
+      [
+        bk.b.merchantId,
+        `manual:older-${code}`,
+        JSON.stringify(
+          entry([
+            [bk.id('5100'), 'debit', '100'],
+            [bk.id(code), 'credit', '100'],
+          ]).lines,
+        ),
+        bk.b.owner.identityId,
+        bk.b.owner.membershipId,
+      ],
     );
+    const res = await postWithKey(
+      bk.b.owner.token,
+      `/v1/merchant/ledger/entries/${older.rows[0].entry_id}/reversal`,
+      key(),
+      { narrative: 'Posted to the wrong account' },
+    );
+    expect(res.status).toBe(201);
+    const accounts = LedgerAccountList.parse(
+      (await call(bk.b.owner.token, 'get', '/v1/merchant/ledger/accounts')).body,
+    ).items;
+    expect(accounts.find((a) => a.code === code)!.balance.amountMinor).toBe('0');
   });
 
   it('refuses a future date and another business’s account', async () => {

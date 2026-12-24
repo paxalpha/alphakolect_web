@@ -108,6 +108,9 @@ export function evaluate(facts, settings) {
     if (has(settings, 'relay') && db.relay === 'held')
       add('relay-held', 'the relay is held: nothing is being sent');
     for (const task of db.attention) add(`attention:${task}`, `the scheduled task ${task} asks for a person`);
+    for (const [task, times] of Object.entries(db.failing))
+      if (times >= settings.failuresBeforeAlert)
+        add(`task-failing:${task}`, `the scheduled task ${task} has failed ${times} times in a row`);
   }
 
   for (const disk of facts.disks)
@@ -217,6 +220,10 @@ SELECT json_build_object(
   'attention', (SELECT coalesce(json_agg(task ORDER BY task), '[]') FROM jobs.schedules
                  WHERE last_result ->> 'outcome' IN ('purge_due', 'copy_awaited', 'copy_waiting')),
   'dead_events', (SELECT count(*) FROM jobs.outbox_events WHERE state = 'dead'),
+  -- Read through JSON, so that a database from before failures were counted still answers.
+  'failing', (SELECT coalesce(json_object_agg(f.task, f.times), '{}')
+                FROM (SELECT s.task, (to_jsonb(s) ->> 'consecutive_failures')::int AS times FROM jobs.schedules s) f
+               WHERE f.times > 0),
   'relay', (SELECT state FROM jobs.relay_state WHERE id = 1)
 ) FROM pg_stat_archiver a;
 `;

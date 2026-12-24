@@ -173,7 +173,9 @@ sql "INSERT INTO jobs.outbox_events (event_name, schema_version, subject_ref, se
        payload, state, created_epoch, error_code, terminal_at)
      VALUES ('rehearsal.dead', 1, 'rehearsal', 1, 'rehearsal', current_date, '{}', 'dead', 1, 'rehearsal', now())" >/dev/null
 sql "SELECT jobs.relay_hold('rehearsal')" >/dev/null
+sql "UPDATE jobs.schedules SET consecutive_failures = 3 WHERE task = 'jobs.purge_reminder_state'" >/dev/null
 look
+told 'the scheduled task jobs.purge_reminder_state has failed 3 times in a row'
 told 'the scheduler is 60 minutes overdue'
 told '1 outbox event(s) are dead'
 told 'the relay is held'

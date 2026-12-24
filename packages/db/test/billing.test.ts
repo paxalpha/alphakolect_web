@@ -1390,11 +1390,24 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
     (await owner.query(`SELECT * FROM billing.platform_list_invoices($1, 100)`, [admin])).rows.find(
       (r) => r.id === invoiceId,
     );
-  /** As if the relay had delivered this business's notices at `at` (SQL), before the sweep records it. */
-  const deliveredAt = (merchantId: string, at: string) =>
-    owner.query(`UPDATE notifications.notifications SET created_at = ${at} WHERE merchant_id = $1`, [
-      merchantId,
-    ]);
+  /** Keep a notice of this invoice as shown to its owner at `at` (SQL), as the relay's dispatch would. */
+  const shownAt = async (merchantId: string, invoiceId: string, at: string) => {
+    await owner.query(
+      `INSERT INTO billing.queued_notices (merchant_id, kind, subject_id) VALUES ($1, 'invoice_issued', $2)`,
+      [merchantId, invoiceId],
+    );
+    await owner.query(
+      `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, shown_at)
+       VALUES ($1, $2, 'shown', ${at})`,
+      [merchantId, invoiceId],
+    );
+  };
+  const deliveryOf = async (invoiceId: string) =>
+    (
+      await owner.query(`SELECT outcome, shown_at FROM billing.notice_deliveries WHERE invoice_id = $1`, [
+        invoiceId,
+      ])
+    ).rows;
   const setOwner = (merchantId: string, status: 'active' | 'deactivated') =>
     owner.query(
       `UPDATE tenancy.merchant_memberships
@@ -1429,16 +1442,33 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
   it('to the day, in West Africa time', async () => {
     const early = await untold(30);
     const late = await untold(30);
-    await queueNotices();
-    await relayQueued();
-    // the first moment of the eighth day before today, and the last of the ninth
-    await deliveredAt(early.merchantId, `util.wat_midnight(util.wat_date() - 7)`);
-    await deliveredAt(late.merchantId, `util.wat_midnight(util.wat_date() - 7) - interval '1 second'`);
-    await queueNotices();
+    // the first moment of the seventh day before today, and the last of the eighth
+    await shownAt(early.merchantId, early.late, `util.wat_midnight(util.wat_date() - 7)`);
+    await shownAt(late.merchantId, late.late, `util.wat_midnight(util.wat_date() - 7) - interval '1 second'`);
     expect([await daysLeft(early.late), await daysLeft(late.late)]).toEqual([0, -1]);
     await restrictOverdue();
     expect(await statusOf(early.merchantId)).toBe('active');
     expect(await statusOf(late.merchantId)).toBe('suspended');
+  });
+
+  it('is kept as the relay writes the owner’s notice, and a duplicate never moves it', async () => {
+    const b = await untold(30);
+    await queueNotices();
+    await relayQueued();
+    // no sweep since: it was written with the notification
+    const first = await deliveryOf(b.late);
+    expect(first).toEqual([{ outcome: 'shown', shown_at: expect.any(Date) }]);
+    const { event_id } = await one(
+      `SELECT event_id FROM billing.queued_notices WHERE kind = 'invoice_issued' AND subject_id = $1`,
+      [b.late],
+    );
+    await owner.query(
+      `UPDATE notifications.notifications SET created_at = now() + interval '3 days' WHERE event_id = $1`,
+      [event_id],
+    );
+    await owner.query(`SELECT billing.record_notice_shown_locked($1)`, [event_id]);
+    await queueNotices();
+    expect(await deliveryOf(b.late)).toEqual(first);
   });
 
   it('after the scheduler was down for days, the sweep still tells of an old invoice before anything', async () => {

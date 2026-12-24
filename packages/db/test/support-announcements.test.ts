@@ -189,12 +189,20 @@ describe('telling the owners, a batch at a time', () => {
 });
 
 describe('FAQs', () => {
-  const set = async (id: string | null, published: boolean, session = team) =>
+  const set = async (
+    id: string | null,
+    published: boolean,
+    session = team,
+    key = `key-${randomBytes(8).toString('hex')}`,
+    question = 'How?',
+  ) =>
     (
-      await app.query(`SELECT * FROM support.set_faq($1, $2, 'How?', 'Like this.', 1, $3)`, [
+      await app.query(`SELECT * FROM support.set_faq($1, $2, $3, 'Like this.', 1, $4, $5)`, [
         session,
         id,
+        question,
         published,
+        key,
       ])
     ).rows[0] as { outcome: string; faq_id: string };
   const list = async (session: string) =>
@@ -208,5 +216,13 @@ describe('FAQs', () => {
     expect(await list(a.session)).toMatchObject([{ question: 'How?', published: true }]);
     expect((await set(faq_id, false, a.session)).outcome).toBe('forbidden');
     expect((await set('01900000-0000-7000-8000-00000000dead', true)).outcome).toBe('not_found');
+  });
+
+  it('a retried addition adds nothing, also after a change; the key with other words is refused', async () => {
+    const first = await set(null, false, team, 'faq-once');
+    expect((await set(first.faq_id, true)).outcome).toBe('ok');
+    expect(await set(null, false, team, 'faq-once')).toEqual(first);
+    expect((await set(null, false, team, 'faq-once', 'Why?')).outcome).toBe('key_reused');
+    expect(await list(team)).toHaveLength(1);
   });
 });

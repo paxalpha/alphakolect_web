@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { uniquePhone } from './customers.js';
 
-// Loans for the tests that call every endpoint of the registry: a business's product, and an application waiting for a
-// decision, submitted by another member (nobody decides their own), for a customer of its own.
+// Loans for the tests that call every endpoint of the registry: a business's product; an application waiting for a
+// decision, submitted by another member (nobody decides their own), for a customer of its own; a loan of an approved
+// one waiting for its money; and a reversal request about that loan.
 
 export type LoanResources = {
   productId: string;
@@ -11,6 +12,13 @@ export type LoanResources = {
   applicationId: string;
   /** The customer of that application. */
   applicantId: string;
+  /** Opened from an approved application, its money not handed over. */
+  loanId: string;
+  /**
+   * A waiting request to reverse that loan's disbursement, asked by the submitter, who may no longer ask: confirming
+   * it is answered as changed.
+   */
+  reversalId: string;
 };
 
 /** Switch a product on for a business, as an operator does: both are off until then. */
@@ -69,7 +77,38 @@ export async function loanResources(
      SELECT $1, $2, s.number, s.principal_minor, s.interest_minor, s.amount_minor FROM loans.schedule(100000, 10000, 4) s`,
     [merchantId, applicationId],
   );
-  return { productId, applicationId, applicantId };
+  const approvedId = (
+    await one(
+      `INSERT INTO loans.applications
+         (merchant_id, customer_id, product_id, product_name, interest_rate_bp, frequency, installments, charge_minor,
+          principal_minor, interest_minor, total_minor, submitted_by_membership_id, idem_key, status,
+          decided_by_membership_id, decided_at, decision_reason)
+       SELECT merchant_id, customer_id, product_id, product_name, interest_rate_bp, frequency, installments,
+              charge_minor, principal_minor, interest_minor, total_minor, submitted_by_membership_id, idem_key || '-a',
+              'approved', (SELECT membership_id FROM identity.sessions WHERE id = $2), now(), 'Matrix'
+         FROM loans.applications WHERE id = $1 RETURNING id`,
+      [applicationId, ownerSessionId],
+    )
+  ).id as string;
+  const loanId = (
+    await one(
+      `INSERT INTO loans.loans
+         (merchant_id, application_id, customer_id, reference, principal_minor, interest_minor, total_minor,
+          charge_minor, frequency, installments, opened_by_membership_id)
+       VALUES ($1, $2, $3, $4, 100000, 10000, 110000, 0, 'weekly', 4, $5) RETURNING id`,
+      [merchantId, approvedId, applicantId, randomBytes(4).toString('hex').toUpperCase(), submitter],
+    )
+  ).id as string;
+  const reversalId = (
+    await one(
+      `INSERT INTO tenancy.confirmation_requests
+         (merchant_id, kind, subject_type, subject_id, reason, facts, requested_by_membership_id, expires_at)
+       VALUES ($1, 'loans.disbursement_reversal', 'loan', $2, 'Matrix', '{"paidMinor": "0"}', $3,
+               now() + interval '1 day') RETURNING id`,
+      [merchantId, loanId, submitter],
+    )
+  ).id as string;
+  return { productId, applicationId, applicantId, loanId, reversalId };
 }
 
 /** Valid request bodies of the loan commands. */
@@ -90,10 +129,16 @@ export const loanBodies = {
   }),
   decideLoanApplication: () => ({ decision: 'approved', reason: 'Matrix' }),
   cancelLoanApplication: () => ({ reason: 'Matrix' }),
+  cancelLoan: () => ({ reason: 'Matrix' }),
+  requestLoanDisbursementReversal: () => ({ reason: 'Matrix' }),
 };
 
 /** The business's loan rows, for the snapshots that prove a refused call changed nothing. */
 export const LOANS_SNAPSHOT_SQL = `
   'loanProducts', (SELECT json_agg(p ORDER BY p.id) FROM loans.products p WHERE p.merchant_id = $1),
   'loanApplications', (SELECT json_agg(a ORDER BY a.id) FROM loans.applications a WHERE a.merchant_id = $1),
-  'loanInstallments', (SELECT count(*) FROM loans.application_installments i WHERE i.merchant_id = $1)`;
+  'loanInstallments', (SELECT count(*) FROM loans.application_installments i WHERE i.merchant_id = $1),
+  'loans', (SELECT json_agg(l ORDER BY l.id) FROM loans.loans l WHERE l.merchant_id = $1),
+  'loanSchedules', (SELECT count(*) FROM loans.installments i WHERE i.merchant_id = $1),
+  'loanReversals', (SELECT json_agg(r ORDER BY r.id) FROM tenancy.confirmation_requests r
+                     WHERE r.merchant_id = $1 AND r.kind LIKE 'loans.%')`;

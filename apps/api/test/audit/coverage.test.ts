@@ -237,6 +237,45 @@ const closedMonth = async (b: Awaited<ReturnType<typeof fx.business>>) => {
   await asOwner(b, 'post', '/v1/merchant/ledger/period-closes', markerRequestId('cov-setup'), { month });
   return month;
 };
+/**
+ * A business with an approved application (and, asked for, its loan waiting for the money), and cash in its books to
+ * hand over.
+ */
+const loanWaiting = async (opened: boolean) => {
+  const b = await fx.business();
+  const l = await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+  await owner.query(`DELETE FROM tenancy.confirmation_requests WHERE id = $1`, [l.reversalId]);
+  const applicationId = (
+    await one(`SELECT application_id FROM loans.loans WHERE id = $1`, [l.loanId])
+  ).application_id as string;
+  // The fixture's loan makes way: the case opens (or uses) one of its own.
+  await owner.query(`DELETE FROM loans.loans WHERE id = $1`, [l.loanId]);
+  const ledger = await ledgerResources(owner, b.merchantId);
+  await asOwner(b, 'post', '/v1/merchant/ledger/entries', markerRequestId('cov-setup'), {
+    ...ledgerBodies.postJournalEntry(ledger),
+    lines: [
+      { accountId: await cashAccount(b.merchantId), side: 'debit', amountMinor: '1000000' },
+      { accountId: ledger.capitalId, side: 'credit', amountMinor: '1000000' },
+    ],
+  }).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+  const loanId = opened
+    ? ((
+        await asOwner(
+          b,
+          'post',
+          `/v1/merchant/loan-applications/${applicationId}/loan`,
+          markerRequestId('cov-setup'),
+        ).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`)
+      ).body.loanId as string)
+    : '';
+  return { b, l, applicationId, loanId };
+};
+const cashAccount = async (merchantId: string) =>
+  (
+    await one(`SELECT id FROM ledger.accounts WHERE merchant_id = $1 AND code = '1200' AND subject_id IS NULL`, [
+      merchantId,
+    ])
+  ).id as string;
 const asOwner = (
   b: Awaited<ReturnType<typeof fx.business>>,
   method: 'post' | 'patch' | 'put',
@@ -1805,6 +1844,66 @@ const CASES: Case[] = [
     },
   })),
   // ── loans (P11): pattern A, each command's definer function ──────────────────────────────────
+  ...(['opened', 'cancelled', 'disbursed'] as const).map((step): Case => ({
+    pair: `loans.loan_${step}/success`,
+    status: step === 'opened' ? 201 : 200,
+    run: async (rid) => {
+      const { b, l, applicationId, loanId } = await loanWaiting(step !== 'opened');
+      const path = {
+        opened: `/v1/merchant/loan-applications/${applicationId}/loan`,
+        cancelled: `/v1/merchant/loans/${loanId}/cancellation`,
+        disbursed: `/v1/merchant/loans/${loanId}/disbursement`,
+      }[step];
+      const res = await asOwner(
+        b,
+        'post',
+        path,
+        rid,
+        step === 'cancelled' ? { reason: 'Entered twice' } : undefined,
+      ).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'loan', target_id: res.body.loanId ?? null },
+        changed: async () =>
+          (
+            await one(`SELECT status FROM loans.loans WHERE merchant_id = $1 AND customer_id = $2`, [
+              b.merchantId,
+              l.applicantId,
+            ])
+          ).status ===
+          { opened: 'awaiting_disbursement', cancelled: 'cancelled', disbursed: 'active' }[step],
+      };
+    },
+  })),
+  {
+    pair: 'loans.disbursement_reversed/success',
+    status: 200,
+    run: async (rid) => {
+      const { b, loanId } = await loanWaiting(true);
+      const asSetUp = (path: string, body?: object) =>
+        asOwner(b, 'post', path, markerRequestId('cov-setup'), body).set(
+          'Idempotency-Key',
+          `cov-${randomBytes(8).toString('hex')}`,
+        );
+      await asSetUp(`/v1/merchant/loans/${loanId}/disbursement`);
+      const asked = await asSetUp(`/v1/merchant/loans/${loanId}/disbursement-reversal-requests`, {
+        reason: 'The cash was never handed over',
+      });
+      // With nobody else in the business who may reverse, the owner confirms alone.
+      const res = await asOwner(
+        b,
+        'post',
+        `/v1/merchant/loan-reversal-requests/${asked.body.confirmationId}/confirmation`,
+        rid,
+      ).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'loan', target_id: loanId },
+        changed: async () =>
+          (await one(`SELECT status FROM loans.loans WHERE id = $1`, [loanId])).status === 'reversed',
+      };
+    },
+  },
   {
     pair: 'loans.product_created/success',
     status: 201,

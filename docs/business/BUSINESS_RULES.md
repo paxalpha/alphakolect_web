@@ -107,6 +107,11 @@ Rules marked **(please confirm)** are our reading of your answers, not your exac
 - Customers: the app becomes **view-only**. Any action shows *"Please contact the company."*
 
 10.5 When the outstanding amount is paid, access comes back **automatically and immediately**. *(F-B3b)*
+*Note added on 24 December 2026. Decided by the project lead under the owner's delegation, after independent review; the owner did not answer this again himself:*
+- **What a restricted business keeps.** Its owner and staff keep **every read** of their own records that their role already allows, and can report a payment. This **replaces the owner's answer to Q13**, which limited them to the Subscription page, the amount owed, their invoices and their wallet's account number. Everything that changes the business is refused, and agents stay blocked.
+- **The subscription goes on.** Invoices are still issued while a business is restricted, and are owed.
+- **Everything issued must be settled.** Access returns only when every issued invoice is paid, or cancelled as issued by mistake. An invoice not yet due counts.
+- **What the restriction binds.** Every command whose permission is checked after the restriction takes effect. A command already past its check may finish.
 10.6 **(please confirm)** Only **active** agents are counted when working out the price. --> Yes, Approved, Any agent deactivated for 15 days or more should be counted as inactive by the billing system. Only Active agents can log in on the mobile app.
 
 > **Clarification recorded 26 Sep 2026 (from the owner, via his son):** these are two separate rules.

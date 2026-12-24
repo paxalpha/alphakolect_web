@@ -5,6 +5,7 @@ import type {
   MerchantSubscription,
   Money,
   PageQuery,
+  BillingNoticeProblemList,
   InvoiceCancellationList,
   PaymentClaimRequest,
   PaymentList,
@@ -130,6 +131,16 @@ type SubscriptionListRow = Positioned & {
   owed_minor: string;
   created_at: Date;
 };
+type NoticeProblemRow = Positioned & {
+  outcome: string;
+  merchant_id: string;
+  merchant_name: string;
+  billing_on: string;
+  amount_minor: string;
+  problem: 'failed' | 'nobody';
+  attempts: number;
+  has_owner: boolean;
+};
 type InvoiceListRow = Positioned &
   InvoiceFields & {
     outcome: string;
@@ -160,7 +171,9 @@ type DeniedAction =
   | 'billing.cancellation_requested'
   | 'billing.invoice_cancelled'
   | 'billing.cancellation_declined'
-  | 'platform.billing_cancellations_read';
+  | 'platform.billing_cancellations_read'
+  | 'billing.notice_resent'
+  | 'platform.billing_notices_read';
 
 /** What a command answers: its outcome, and the id of what it made. */
 type Outcome = { outcome: string; id: string | null };
@@ -674,6 +687,67 @@ export class BillingService {
       requestedByYou: r.requested_by_you,
       requestedAt: r.created_at.toISOString(),
     }));
+  }
+
+  async platformNoticeProblems(
+    auth: AuthContext,
+    query: PageQuery,
+    ctx: RequestContext,
+  ): Promise<BillingNoticeProblemList> {
+    const scope = 'listBillingNoticeProblems';
+    const after = decodeCursor(query.cursor, scope);
+    const rows = await this.deps.db.transaction((tx) =>
+      tx.query<NoticeProblemRow>(
+        `SELECT outcome, id, merchant_id, merchant_name, billing_on::text AS billing_on, amount_minor, problem,
+                attempts, has_owner, created_at, ${POSITION_AT}
+           FROM billing.platform_list_notice_problems($1, $2, $3::timestamptz, $4, $5, $6, $7)`,
+        [
+          auth.sessionId,
+          query.limit,
+          after?.at ?? null,
+          after?.id ?? null,
+          ctx.ip,
+          ctx.userAgent,
+          ctx.requestId,
+        ],
+      ),
+    );
+    if (rows[0]?.outcome === 'forbidden')
+      throw await this.refused(auth, 'platform.billing_notices_read', 'platform.billing.read', null, ctx);
+    return pageOf(rows, query.limit, scope, (r) => ({
+      invoiceId: r.id,
+      merchantId: r.merchant_id,
+      merchantName: r.merchant_name,
+      billingOn: r.billing_on,
+      amount: money(r.amount_minor),
+      problem: r.problem,
+      attempts: r.attempts,
+      hasOwner: r.has_owner,
+    }));
+  }
+
+  async resendNotice(auth: AuthContext, invoiceId: string, ctx: RequestContext): Promise<void> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<{ outcome: string }>(
+        `SELECT outcome FROM billing.resend_notice($1, $2, $3, $4, $5)`,
+        [auth.sessionId, invoiceId, ctx.ip, ctx.userAgent, ctx.requestId],
+      );
+      return row!;
+    });
+    switch (r.outcome) {
+      case 'ok':
+        return;
+      case 'forbidden':
+        throw await this.refused(auth, 'billing.notice_resent', 'platform.billing.manage', invoiceId, ctx);
+      case 'not_found':
+        throw new AppError(404, 'NOT_FOUND', 'Invoice not found');
+      case 'no_owner':
+        throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This business has no active owner to tell');
+      case 'not_payable':
+        throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This invoice is not to be paid');
+      default:
+        throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This notice has not failed');
+    }
   }
 
   /** A refusal by the database alone (a permission withdrawn between the two checks), recorded best effort. */

@@ -405,8 +405,12 @@ jobs:
             grep -q 'port 14000: IN USE' "$RUNNER_TEMP/$f.txt"
             grep -q 'alphakolect-pilot-postgres' "$RUNNER_TEMP/$f.txt"
           done
-          # /opt/hca is GitHub's own runner agent, which writes to its log at any moment. Everything else counts.
-          CHANGED=$(sudo find /etc/nginx /etc/alphakolect-pilot /opt /var/backups -path /opt/hca -prune -o -newer /tmp/inspect-marker -print 2>/dev/null | head -n 5)
+          # /opt/hca/logs is where GitHub's own runner agent writes at any moment. Everything else counts.
+          if ! sudo find /etc/nginx /etc/alphakolect-pilot /opt /var/backups -path /opt/hca/logs -prune -o \
+            -newer /tmp/inspect-marker -print > "$RUNNER_TEMP/changed.txt"; then
+            echo "::error::the search for changed files failed"; exit 1
+          fi
+          CHANGED=$(head -n 5 "$RUNNER_TEMP/changed.txt")
           test -z "$CHANGED" || { echo "::error::files changed: $CHANGED"; exit 1; }
           docker rm -f legacy-decoy > /dev/null
           cat "$RUNNER_TEMP/inspection.txt" | head -n 60

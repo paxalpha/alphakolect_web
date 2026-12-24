@@ -195,6 +195,29 @@ describe('a payment made outside the app', () => {
       ]),
     );
   });
+  it('shows the last day to pay once the notice has reached an owner, and the team whether it has', async () => {
+    const b = await invoiced('Billing Last Day');
+    const invoiceOf = async (token: string, path: string) =>
+      (
+        (await fx.call(token, 'get', `${path}?limit=100`).expect(200)).body.items as {
+          invoiceId: string;
+        }[]
+      ).find((i) => i.invoiceId === b.invoiceId);
+    const mine = () => invoiceOf(b.owner.token, '/v1/merchant/subscription/invoices');
+    const teams = () => invoiceOf(b.admin.token, '/v1/platform/billing/invoices');
+    expect(await mine()).toMatchObject({ lastPayOn: null });
+    expect(await teams()).toMatchObject({ lastPayOn: null, ownerNotice: 'waiting' });
+    // as the sweep keeps it once the relay has delivered: the database tests stage that path
+    await owner.query(
+      `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, delivered_at)
+       VALUES ($1, $2, 'delivered', now())`,
+      [b.merchantId, b.invoiceId],
+    );
+    const { rows } = await owner.query(`SELECT (util.wat_date() + 7)::text AS day`);
+    expect(await mine()).toMatchObject({ lastPayOn: rows[0].day });
+    expect(await teams()).toMatchObject({ lastPayOn: rows[0].day, ownerNotice: 'delivered' });
+  });
+
   it('is cancelled when issued by mistake: asked for by one person, confirmed by another', async () => {
     const b = await invoiced('Billing Cancels');
     const other = await invoiced('Billing Cancels Not');

@@ -1571,6 +1571,7 @@ model BillingQueuedNotice {
   @@unique([merchantId, id], map: "queued_notices_merchant_id_id_key")
   @@unique([kind, subjectId], map: "queued_notices_once_key")
   @@index([merchantId, queuedAt], map: "queued_notices_merchant_idx")
+  @@index([eventId], map: "queued_notices_event_idx")
   @@map("queued_notices")
   @@schema("billing")
 }

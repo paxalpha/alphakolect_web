@@ -1034,16 +1034,10 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // one new subject a call: the event (27), then the record that it was queued; with nothing to queue, one delivery
   'billing.queue_next_notice': {
     class: 'operation',
-    planned: ['27:NKU', '+27', '+19', '+19'],
-    writes: [
-      'jobs.subject_sequences',
-      'jobs.dedupe_keys',
-      'jobs.outbox_events',
-      'billing.queued_notices',
-      'billing.notice_deliveries',
-    ],
+    planned: ['27:NKU', '+27', '+19'],
+    writes: ['jobs.subject_sequences', 'jobs.dedupe_keys', 'jobs.outbox_events', 'billing.queued_notices'],
   },
-  'billing.record_delivery_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
+  'billing.record_notice_shown_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
   'billing.last_day_to_pay': { class: 'reader' },
   'billing.notice_state': { class: 'reader' },
   'billing.platform_list_cancellations': {
@@ -1131,8 +1125,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // P12: the relay's dispatch (26, the event at 27, then the notices at 28)
   'jobs.record_event_dispatched': {
     class: 'operation',
-    planned: ['26:S', '27:NKU', '+28'],
-    writes: ['notifications.notifications', 'jobs.outbox_events'],
+    planned: ['26:S', '27:NKU', '+28', '+19'],
+    writes: ['notifications.notifications', 'billing.notice_deliveries', 'jobs.outbox_events'],
   },
   // P12: the scheduler and the relay's hold and release (category 26, then what the task takes)
   'jobs.relay_hold': {
@@ -1152,10 +1146,9 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'jobs.run_scheduled_task': {
     class: 'operation',
-    planned: ['26:NKU', '26:S', '26:S', '26:S', '27:NKU', '+27', '+19', '+19'],
+    planned: ['26:NKU', '26:S', '26:S', '26:S', '27:NKU', '+27', '+19'],
     writes: [
       'billing.queued_notices',
-      'billing.notice_deliveries',
       'jobs.subject_sequences',
       'jobs.outbox_events',
       'jobs.dedupe_keys',

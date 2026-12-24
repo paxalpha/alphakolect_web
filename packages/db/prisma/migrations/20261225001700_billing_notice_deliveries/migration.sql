@@ -4,6 +4,7 @@
 
 -- The event a queued notice became, to find what the relay did with it.
 ALTER TABLE billing.queued_notices ADD COLUMN event_id uuid;
+CREATE INDEX queued_notices_event_idx ON billing.queued_notices (event_id);
 
 CREATE TABLE billing.notice_deliveries (
   id           uuid NOT NULL DEFAULT util.uuid_v7(),
@@ -58,35 +59,22 @@ AS $fn$
 $fn$;
 REVOKE ALL ON FUNCTION billing.notice_state(uuid) FROM PUBLIC;
 
--- Keeps the next delivery not yet kept. The relay has processed the event once an owner holds its notification, or
--- the event is marked dispatched; no owner holding one then means it reached nobody.
-CREATE FUNCTION billing.record_delivery_locked() RETURNS integer
+-- Called by the relay's dispatch once it has written the notifications, in its transaction: keeps what became of an
+-- invoice's notice. The first answer stays.
+CREATE FUNCTION billing.record_notice_shown_locked(p_event_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $fn$
-DECLARE
-  v_merchant uuid;
-  v_invoice uuid;
-  v_at timestamptz;
 BEGIN
-  SELECT q.merchant_id, q.subject_id, d.shown_at INTO v_merchant, v_invoice, v_at
-    FROM billing.queued_notices q
-   CROSS JOIN LATERAL (SELECT min(n.created_at) AS shown_at
-                         FROM notifications.notifications n
-                         JOIN tenancy.merchant_memberships mm
-                           ON mm.merchant_id = n.merchant_id AND mm.identity_id = n.identity_id AND mm.kind = 'owner'
-                        WHERE n.event_id = q.event_id AND n.merchant_id = q.merchant_id) d
-   WHERE q.kind = 'invoice_issued'
-     AND NOT EXISTS (SELECT 1 FROM billing.notice_deliveries kept WHERE kept.invoice_id = q.subject_id)
-     AND (d.shown_at IS NOT NULL
-          OR EXISTS (SELECT 1 FROM jobs.outbox_events o WHERE o.id = q.event_id AND o.state = 'dispatched'))
-   ORDER BY q.queued_at, q.id
-   LIMIT 1;
-  IF v_invoice IS NULL THEN
-    RETURN 0;
-  END IF;
   INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome, shown_at)
-  VALUES (v_merchant, v_invoice, CASE WHEN v_at IS NULL THEN 'nobody' ELSE 'shown' END, v_at);
-  RETURN 1;
+  SELECT q.merchant_id, q.subject_id, CASE WHEN n.shown_at IS NULL THEN 'nobody' ELSE 'shown' END, n.shown_at
+    FROM billing.queued_notices q
+   CROSS JOIN LATERAL (SELECT min(x.created_at) AS shown_at
+                         FROM notifications.notifications x
+                         JOIN tenancy.merchant_memberships mm
+                           ON mm.merchant_id = x.merchant_id AND mm.identity_id = x.identity_id AND mm.kind = 'owner'
+                        WHERE x.event_id = q.event_id AND x.merchant_id = q.merchant_id) n
+   WHERE q.event_id = p_event_id AND q.kind = 'invoice_issued'
+  ON CONFLICT (invoice_id) DO NOTHING;
 END
 $fn$;
-REVOKE ALL ON FUNCTION billing.record_delivery_locked() FROM PUBLIC;
+REVOKE ALL ON FUNCTION billing.record_notice_shown_locked(uuid) FROM PUBLIC;

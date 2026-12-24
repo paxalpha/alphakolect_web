@@ -79,7 +79,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'billing.active_agents(uuid, date)': OWNER_ONLY,
   'billing.restrict_overdue(integer)': OWNER_ONLY,
   'billing.queue_next_notice()': OWNER_ONLY,
-  'billing.record_delivery_locked()': OWNER_ONLY,
+  'billing.record_notice_shown_locked(uuid)': OWNER_ONLY,
   'billing.last_day_to_pay(uuid)': OWNER_ONLY,
   'billing.notice_state(uuid)': OWNER_ONLY,
   'billing.is_restricted(uuid)': OWNER_ONLY,

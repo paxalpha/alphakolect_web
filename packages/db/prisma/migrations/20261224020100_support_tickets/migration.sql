@@ -116,7 +116,7 @@ GRANT USAGE ON SCHEMA support TO alphakolect_app;
 -- ── S-01: a business's person opens a ticket ──
 -- At most 5 tickets not yet resolved or closed, and 20 new ones a day (Lagos), per business: the business's row is
 -- locked first, so two requests cannot both pass. Outcomes: 'ok', 'forbidden', 'too_many_open', 'daily_limit',
--- 'key_reused', and 'not_found' for a member limited to an archived branch, which reaches nothing.
+-- 'key_reused', and 'branch_closed' for a member limited to an archived branch: they could not read what they opened.
 CREATE FUNCTION support.open_ticket(p_session_id uuid, p_category text, p_subject text, p_body text, p_idempotency_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, ticket_id uuid)
  LANGUAGE plpgsql
@@ -161,7 +161,7 @@ BEGIN
     RETURN;
   END IF;
   IF v_branch IS NOT NULL AND v_branch_status IS DISTINCT FROM 'active' THEN
-    RETURN QUERY SELECT 'not_found', NULL::uuid;
+    RETURN QUERY SELECT 'branch_closed', NULL::uuid;
     RETURN;
   END IF;
   IF (SELECT count(*) FROM support.tickets t

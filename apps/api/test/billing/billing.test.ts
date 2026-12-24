@@ -195,6 +195,51 @@ describe('a payment made outside the app', () => {
       ]),
     );
   });
+  it('is cancelled when issued by mistake: asked for by one person, confirmed by another', async () => {
+    const b = await invoiced('Billing Cancels');
+    const other = await invoiced('Billing Cancels Not');
+    const second = await fx.platformAdmin();
+    const support = await fx.platformAdmin('support');
+    const path = `/v1/platform/billing/invoices/${b.invoiceId}/cancellations`;
+    const ask = (token: string, body: object = { reason: 'Issued twice' }) =>
+      fx.call(token, 'post', path, body);
+
+    expectError(await ask(b.owner.token), 403, 'WRONG_AUDIENCE');
+    expectError(await ask(support.token), 403, 'FORBIDDEN');
+    expectError(await ask(b.admin.token, { reason: ' ' }), 400, 'VALIDATION_ERROR');
+    const asked = await ask(b.admin.token).expect(201);
+    expect((await ask(b.admin.token).expect(201)).body).toEqual(asked.body);
+    expectError(await ask(second.token), 409, 'ALREADY_EXISTS');
+
+    const listed = await fx.call(second.token, 'get', '/v1/platform/billing/cancellations').expect(200);
+    const id = asked.body.cancellationId as string;
+    expect(
+      (listed.body.items as { cancellationId: string }[]).find((c) => c.cancellationId === id),
+    ).toMatchObject({
+      invoiceId: b.invoiceId,
+      merchantId: b.merchantId,
+      reason: 'Issued twice',
+      status: 'requested',
+      requestedByYou: false,
+      amount: { amountMinor: '500000', currency: 'NGN' },
+    });
+    expectError(await fx.call(support.token, 'get', '/v1/platform/billing/cancellations'), 403, 'FORBIDDEN');
+
+    const decide = (token: string, action: 'confirm' | 'decline') =>
+      fx.call(token, 'post', `/v1/platform/billing/cancellations/${id}/${action}`);
+    expectError(await decide(b.owner.token, 'confirm'), 403, 'WRONG_AUDIENCE');
+    expectError(await decide(support.token, 'confirm'), 403, 'FORBIDDEN');
+    expectError(await decide(b.admin.token, 'confirm'), 403, 'FORBIDDEN');
+    await decide(second.token, 'confirm').expect(204);
+    await decide(second.token, 'confirm').expect(204);
+    expectError(await decide(second.token, 'decline'), 409, 'INVALID_LIFECYCLE_TRANSITION');
+
+    expect(await statusOfInvoice(b.owner.token)).toBe('void');
+    expect(await statusOfInvoice(other.owner.token)).toBe('issued');
+    const sub = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription').expect(200);
+    expect(sub.body.subscription).toMatchObject({ owed: { amountMinor: '0', currency: 'NGN' } });
+    expectError(await ask(b.admin.token), 409, 'INVALID_LIFECYCLE_TRANSITION');
+  });
 });
 
 describe('a business restricted for an overdue invoice (BR-10.4)', () => {

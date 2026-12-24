@@ -114,6 +114,8 @@ describe('the platform grant editor', () => {
       'platform.billing.manage',
       'platform.billing.prices',
       'platform.billing.read',
+      'platform.billing.record',
+      'platform.billing.verify',
       'platform.merchants.read',
     ]);
     const rows = await owner.query(

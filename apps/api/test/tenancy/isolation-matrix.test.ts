@@ -11,6 +11,7 @@ import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from '../suppor
 import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from '../support/loans.js';
 import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from '../support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from '../support/payments.js';
+import { BILLING_SNAPSHOT_SQL, billingBodies, billingResources } from '../support/billing.js';
 
 // The tenant-isolation matrix (P4 exit criterion; ADR-15 T3, T9, T14, T15), driven by the contract registry: every
 // merchant- and agent-audience endpoint, as it is registered — not a hand-picked list. A new tenant endpoint is in
@@ -52,6 +53,7 @@ async function setUp(name: string) {
     loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
+    billing: await billingResources(owner, b.merchantId),
   };
 }
 
@@ -84,6 +86,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
   ...loanBodies,
   ...investmentBodies,
   ...paymentBodies,
+  ...billingBodies,
   updateMerchantProfile: () => ({ name: `Matrix ${randomBytes(3).toString('hex')}` }),
   createBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
   updateBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
@@ -155,7 +158,8 @@ const snapshot = async (merchantId: string) =>
          ${SAVINGS_SNAPSHOT_SQL},
          ${LOANS_SNAPSHOT_SQL},
          ${INVESTMENTS_SNAPSHOT_SQL},
-         ${PAYMENTS_SNAPSHOT_SQL}
+         ${PAYMENTS_SNAPSHOT_SQL},
+         ${BILLING_SNAPSHOT_SQL}
        )::text AS s`,
       [merchantId],
     )
@@ -223,6 +227,27 @@ describe('another tenant’s resources are not found (T15)', () => {
   });
 });
 
+// The invoice travels in the body, not the path, so the cases above never address another business's.
+describe('a payment claimed against another business’s invoice (T15)', () => {
+  it('submitSubscriptionPayment: B’s invoice → 404, the same answer as a missing one; B unchanged', async () => {
+    const claim = (invoiceId: string) =>
+      call(A.owner.token, 'post', '/v1/merchant/subscription/payments', {
+        ...billingBodies.submitSubscriptionPayment(A),
+        invoiceId,
+      }).set(requiredHeaders('submitSubscriptionPayment'));
+    const before = await snapshot(B.merchantId);
+    const foreign = await claim(B.billing.invoiceId);
+    const missing = await claim(MISSING);
+    expect(answer(foreign), JSON.stringify(foreign.body)).toEqual({
+      status: 404,
+      code: 'NOT_FOUND',
+      message: expect.any(String),
+    });
+    expect(answer(foreign)).toEqual(answer(missing));
+    expect(await snapshot(B.merchantId)).toBe(before);
+  });
+});
+
 describe('collections show nothing of another tenant', () => {
   it.each(withoutParams)('%s: no identifier, email or name of B in A’s answer', async (id, e) => {
     const res = await send(id, e, callerFor(e, A), () => '', A);
@@ -248,6 +273,8 @@ describe('collections show nothing of another tenant', () => {
       B.roleId,
       B.branchId,
       B.invitationId,
+      B.billing.invoiceId,
+      B.billing.paymentId,
       'Matrix Beta',
     ];
     if (id === 'listMerchantAuditEvents') {

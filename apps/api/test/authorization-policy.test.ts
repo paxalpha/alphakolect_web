@@ -39,6 +39,7 @@ import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from './support
 import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from './support/loans.js';
 import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from './support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from './support/payments.js';
+import { billingBodies, billingResources } from './support/billing.js';
 
 // The policy middleware (P5.4; TARGET_ARCHITECTURE ADR-16 §3.5; P5 plan §4 invariants 3–8, §7.6, §8.2a rule 6, §9.4):
 // the decision, unit-tested with synthetic branch resources; the middleware's behaviour, including failing closed;
@@ -316,6 +317,7 @@ async function setUp() {
     loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
+    billing: await billingResources(owner, b.merchantId),
   };
 }
 
@@ -338,6 +340,7 @@ const PARAMS: Record<string, (w: World) => string> = {
   receiptId: (w) => w.payments.receiptId,
   transactionId: (w) => w.payments.transactionId,
   findingId: (w) => w.payments.findingId,
+  paymentId: (w) => w.billing.paymentId,
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...ledgerBodies,
@@ -347,6 +350,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...loanBodies,
   ...investmentBodies,
   ...paymentBodies,
+  ...billingBodies,
   createBillingPrice: () => ({
     minAgents: 1,
     maxAgents: 3,

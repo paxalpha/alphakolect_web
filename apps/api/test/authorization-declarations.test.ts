@@ -169,6 +169,12 @@ const FROZEN: Record<string, unknown> = {
   listBillingSubscriptions: perm('platform.billing.read'),
   listBillingInvoices: perm('platform.billing.read'),
   listUnbilledDates: perm('platform.billing.read'),
+  submitSubscriptionPayment: perm('merchant.subscription.pay'),
+  listMerchantPayments: perm('merchant.subscription.read'),
+  recordBillingPayment: perm('platform.billing.record'),
+  listBillingPayments: perm('platform.billing.read'),
+  confirmBillingPayment: perm('platform.billing.verify'),
+  rejectBillingPayment: perm('platform.billing.verify'),
   // P12: the caller's own in-app notices
   listNotifications: SELF,
   getUnreadNotificationCount: SELF,
@@ -177,11 +183,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 142 operations, one class each', () => {
+  it('declare exactly the frozen route map: 148 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(142);
+    expect(Object.keys(declared)).toHaveLength(148);
     expect(declared).toEqual(FROZEN);
   });
 

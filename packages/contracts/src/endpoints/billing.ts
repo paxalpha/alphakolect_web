@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AmountMinor, ErrorResponse, Id, Money, PageQuery } from '../primitives.js';
+import { AmountMinor, ErrorResponse, Id, IdempotencyKeyHeader, Money, PageQuery } from '../primitives.js';
 import { defineEndpoint } from '../registry.js';
 import { LedgerDate } from './ledger.js';
 import { Timestamp } from './merchant.js';
@@ -132,6 +132,59 @@ export const IssuedInvoices = z
   })
   .meta({ id: 'IssuedInvoices' });
 
+export const PaymentMethod = z.enum(['bank_transfer', 'cash']);
+export const PaymentStatus = z.enum(['pending', 'confirmed', 'rejected']);
+
+const paymentFields = {
+  paymentId: Id,
+  invoiceId: Id,
+  billingOn: LedgerDate,
+  amount: Money,
+  method: PaymentMethod,
+  reference: z.string(),
+  status: PaymentStatus,
+  rejectionReason: z.string().nullable(),
+  submittedAt: Timestamp,
+};
+export const Payment = z
+  .object(paymentFields)
+  .meta({ id: 'Payment', description: 'A payment made outside the app, claimed against an invoice' });
+export type Payment = z.infer<typeof Payment>;
+export const PaymentList = z
+  .object({ items: z.array(Payment), nextCursor: z.string().nullable() })
+  .meta({ id: 'PaymentList', description: 'Newest first' });
+export type PaymentList = z.infer<typeof PaymentList>;
+export const PlatformPayment = z
+  .object({
+    ...paymentFields,
+    merchantId: Id,
+    merchantName: z.string(),
+    /** The caller claimed it, so somebody else decides it. */
+    submittedByYou: z.boolean(),
+  })
+  .meta({ id: 'PlatformPayment' });
+export const PlatformPaymentList = z
+  .object({ items: z.array(PlatformPayment), nextCursor: z.string().nullable() })
+  .meta({ id: 'PlatformPaymentList', description: 'Newest first' });
+export type PlatformPaymentList = z.infer<typeof PlatformPaymentList>;
+
+export const PaymentClaimRequest = z
+  .object({
+    invoiceId: Id,
+    /** The invoice's whole amount: there are no part payments. */
+    amountMinor: PositiveAmount,
+    method: PaymentMethod,
+    /** The bank's reference or the receipt number. */
+    reference: z.string().trim().min(1).max(64),
+  })
+  .meta({ id: 'PaymentClaimRequest' });
+export type PaymentClaimRequest = z.infer<typeof PaymentClaimRequest>;
+export const ClaimedPayment = z.object({ paymentId: Id }).meta({ id: 'ClaimedPayment' });
+export const RejectPaymentRequest = z
+  .object({ reason: z.string().trim().min(1).max(200) })
+  .meta({ id: 'RejectPaymentRequest' });
+export type RejectPaymentRequest = z.infer<typeof RejectPaymentRequest>;
+
 const merchantRead = {
   class: 'permission',
   permission: 'merchant.subscription.read',
@@ -142,7 +195,9 @@ const platform = (
     | 'platform.billing.read'
     | 'platform.billing.prices'
     | 'platform.billing.custom_price'
-    | 'platform.billing.manage',
+    | 'platform.billing.manage'
+    | 'platform.billing.record'
+    | 'platform.billing.verify',
 ) => ({ class: 'permission', permission, branchScope: 'merchant_wide' }) as const;
 const forbidden = (permission: string) => ({
   403: error(`FORBIDDEN — the caller does not hold ${permission}`),
@@ -305,5 +360,117 @@ export const listUnbilledDates = defineEndpoint({
   responses: {
     200: { description: 'One page', schema: UnbilledDateList },
     ...pageRefused('platform.billing.read'),
+  },
+});
+
+const claimRefused = {
+  400: error('VALIDATION_ERROR — including an amount that is not the invoice’s'),
+  404: error('NOT_FOUND — no such invoice'),
+  409: error(
+    'ALREADY_EXISTS — a payment is already waiting; INVALID_LIFECYCLE_TRANSITION — the invoice is not to be paid; ' +
+      'IDEMPOTENCY_KEY_REUSED — the key was used with another request',
+  ),
+};
+
+export const submitSubscriptionPayment = defineEndpoint({
+  id: 'submitSubscriptionPayment',
+  method: 'post',
+  path: '/v1/merchant/subscription/payments',
+  authorization: {
+    class: 'permission',
+    permission: 'merchant.subscription.pay',
+    branchScope: 'merchant_wide',
+  },
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Report a payment made for an invoice; it pays nothing until AlphaKolect confirms it',
+  request: { headers: IdempotencyKeyHeader, body: PaymentClaimRequest },
+  responses: {
+    201: { description: 'Reported (or, for a retry, the first answer)', schema: ClaimedPayment },
+    ...forbidden('merchant.subscription.pay'),
+    ...claimRefused,
+  },
+});
+
+export const listMerchantPayments = defineEndpoint({
+  id: 'listMerchantPayments',
+  method: 'get',
+  path: '/v1/merchant/subscription/payments',
+  authorization: merchantRead,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'The payments reported or recorded for the business, and what was decided',
+  request: { query: PageQuery },
+  responses: {
+    200: { description: 'One page', schema: PaymentList },
+    ...pageRefused('merchant.subscription.read'),
+  },
+});
+
+export const recordBillingPayment = defineEndpoint({
+  id: 'recordBillingPayment',
+  method: 'post',
+  path: '/v1/platform/billing/payments',
+  authorization: platform('platform.billing.record'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Record a payment a business made; somebody else confirms it',
+  request: { headers: IdempotencyKeyHeader, body: PaymentClaimRequest },
+  responses: {
+    201: { description: 'Recorded (or, for a retry, the first answer)', schema: ClaimedPayment },
+    ...forbidden('platform.billing.record'),
+    ...claimRefused,
+  },
+});
+
+export const listBillingPayments = defineEndpoint({
+  id: 'listBillingPayments',
+  method: 'get',
+  path: '/v1/platform/billing/payments',
+  authorization: platform('platform.billing.read'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Every payment, newest first (each page is recorded in the activity record)',
+  request: { query: PageQuery },
+  responses: {
+    200: { description: 'One page', schema: PlatformPaymentList },
+    ...pageRefused('platform.billing.read'),
+  },
+});
+
+const paymentParams = z.object({ paymentId: Id });
+const decisionRefused = {
+  ...forbidden('platform.billing.verify, or the caller claimed this payment'),
+  404: error('NOT_FOUND'),
+  409: error(
+    'INVALID_LIFECYCLE_TRANSITION — already decided; ALREADY_EXISTS — the reference paid another invoice',
+  ),
+};
+
+export const confirmBillingPayment = defineEndpoint({
+  id: 'confirmBillingPayment',
+  method: 'post',
+  path: '/v1/platform/billing/payments/{paymentId}/confirm',
+  authorization: platform('platform.billing.verify'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Confirm a payment somebody else claimed: the invoice is paid',
+  request: { params: paymentParams },
+  responses: { 204: { description: 'Confirmed' }, ...decisionRefused },
+});
+
+export const rejectBillingPayment = defineEndpoint({
+  id: 'rejectBillingPayment',
+  method: 'post',
+  path: '/v1/platform/billing/payments/{paymentId}/reject',
+  authorization: platform('platform.billing.verify'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Reject a payment somebody else claimed, with the reason; the invoice stays owed',
+  request: { params: paymentParams, body: RejectPaymentRequest },
+  responses: {
+    204: { description: 'Rejected' },
+    400: error('VALIDATION_ERROR'),
+    ...decisionRefused,
   },
 });

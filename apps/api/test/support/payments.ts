@@ -112,7 +112,9 @@ export const paymentBodies = {
 
 /**
  * The business's payments rows, for the snapshots that prove a refused call changed nothing: what a command could change,
- * not what the worker running beside the test keeps up to date (a finding's last sighting, a wallet's lease).
+ * not what the worker running beside the test keeps up to date (a finding's last sighting, a wallet's lease), nor the
+ * open balance finding it may add at any moment (no event key: only the worker's comparison opens one). A call that
+ * wrongly resolved such a finding still shows, as a resolved one that was not there before.
  */
 export const PAYMENTS_SNAPSHOT_SQL = `
   'wallets', (SELECT json_agg(json_build_array(w.id, w.status) ORDER BY w.id) FROM payments.live_wallets w
@@ -121,4 +123,5 @@ export const PAYMENTS_SNAPSHOT_SQL = `
   'transactions', (SELECT json_agg(t ORDER BY t.id) FROM payments.provider_transactions t
                      JOIN payments.live_wallets w ON w.id = t.wallet_id WHERE w.merchant_id = $1),
   'findings', (SELECT json_agg(json_build_array(f.id, f.status) ORDER BY f.id) FROM payments.reconciliation_findings f
-                 JOIN payments.live_wallets w ON w.id = f.wallet_id WHERE w.merchant_id = $1)`;
+                 JOIN payments.live_wallets w ON w.id = f.wallet_id
+                WHERE w.merchant_id = $1 AND NOT (f.status = 'open' AND f.event_key IS NULL))`;

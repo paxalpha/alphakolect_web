@@ -50,6 +50,7 @@ All three read the route registry, so a new route is covered or the test fails.
 |---|---|
 | 10.4, 10.5 suspension and restoring | Not on main. In open pull requests, to ship switched off |
 | 12.2, telling businesses | The 30 days are enforced; the telling is an announcement someone publishes, not automatic |
+| 12.2, a business's own price | The 30 days apply to the price bands only. A custom price (21 or more agents) set or changed the day before a billing date is used on that date, as the P10 plan describes |
 | 12.1, 12.3 | Commitments of conduct, not behaviour of the system |
 | 2.3, 2.4, 4.x, 5.4, 8.2, 10.3 | Live wallets and payments, outside the first release |
 | 7.2 to loan repayment, 8.x | Loans, outside the first release |

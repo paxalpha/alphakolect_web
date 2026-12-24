@@ -273,6 +273,25 @@ describe('deleting a closed ticket', () => {
     });
   });
 
+  it('is counted beforehand by the platform team, exactly as it then deletes, and by nobody else', async () => {
+    const counted = async (session: string) =>
+      (await app.query(`SELECT * FROM support.count_purgeable($1)`, [session])).rows;
+    expect(await counted(team)).toEqual([{ tickets: '0', messages: '0' }]);
+
+    const due = [await closed('25 months'), await closed('26 months')];
+    await closed('23 months');
+    const waiting = await closed('25 months');
+    await owner.query(
+      `UPDATE jobs.outbox_events SET state = 'pending', terminal_at = NULL WHERE subject_ref = $1`,
+      [`ticket:${waiting}`],
+    );
+    const messages = (await messagesOf(due[0]!)) + (await messagesOf(due[1]!));
+    expect(await counted(team)).toEqual([{ tickets: '2', messages: String(messages) }]);
+    expect(await counted(member)).toEqual([]);
+    expect(await purge()).toBe(2);
+    expect(await counted(team)).toEqual([{ tickets: '0', messages: '0' }]);
+  });
+
   it('takes the ticket and its messages, and leaves its audit events', async () => {
     const old = await closed('25 months');
     const recent = await closed('23 months');

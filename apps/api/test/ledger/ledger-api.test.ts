@@ -63,7 +63,7 @@ describe('the chart of accounts', () => {
     const res = await call(b.owner.token, 'get', '/v1/merchant/ledger/accounts');
     expect(res.status).toBe(200);
     const { items } = LedgerAccountList.parse(res.body);
-    expect(items).toHaveLength(24);
+    expect(items).toHaveLength(26);
     expect(items[0]).toMatchObject({
       code: '1000',
       name: 'Cash at bank',
@@ -199,6 +199,86 @@ describe('manual journal entries (TA-6)', () => {
       Number(status),
       error,
     );
+  });
+
+  // Domain records must stay equal to these accounts (the loan and investment contracts, and collections), so only
+  // the domain that owns one posts to it, on either side.
+  it.each([
+    ['cash with an agent', '1210', 'agent'],
+    ['a customer’s loan', '1300', 'customer'],
+    ['a customer’s investment', '2120', 'customer'],
+    ['collections awaiting confirmation', '2190', null],
+    ['unearned loan interest', '2300', null],
+    ['accrued investment interest', '2310', null],
+  ] as const)('refuses %s: only its domain posts to it', async (_label, code, subject) => {
+    const bk = await books();
+    let accountId = bk.id(code);
+    if (subject) {
+      const subjectId =
+        subject === 'agent'
+          ? (await member(bk.b, 'agent')).membershipId
+          : (
+              await owner.query(
+                `INSERT INTO customers.customers (merchant_id, branch_id, full_name, phone)
+                 VALUES ($1, $2, 'Domain account', '+2348000000002') RETURNING id`,
+                [bk.b.merchantId, bk.b.branchId],
+              )
+            ).rows[0].id;
+      const opened = await owner.query(
+        `SELECT s.account_id FROM ledger.ledgers l, ledger.open_subaccount(l.id, $2, $3, $4) s
+          WHERE l.merchant_id = $1`,
+        [bk.b.merchantId, code, subject, subjectId],
+      );
+      accountId = opened.rows[0].account_id;
+    }
+    for (const side of ['debit', 'credit'] as const) {
+      const other = side === 'debit' ? 'credit' : 'debit';
+      const res = await postWithKey(
+        bk.b.owner.token,
+        '/v1/merchant/ledger/entries',
+        key(),
+        entry([
+          [accountId, side, '100'],
+          [bk.id('3000'), other, '100'],
+        ]),
+      );
+      expectError(res, 422, 'ACCOUNT_NOT_POSTABLE');
+      expect(res.body.error.message).toContain(code);
+    }
+  });
+
+  // An entry made by hand before these accounts were closed to it is still corrected by reversing it.
+  it.each(['2300', '2190'])('reverses an older manual entry on %s', async (code) => {
+    const bk = await books();
+    const older = await owner.query(
+      `SELECT p.entry_id FROM ledger.ledgers l,
+              ledger.post_entry(l.id, $2, 'manual', CURRENT_DATE, 'Posted before the restriction', NULL, NULL,
+                                $3::jsonb, $4, $5) p
+        WHERE l.merchant_id = $1`,
+      [
+        bk.b.merchantId,
+        `manual:older-${code}`,
+        JSON.stringify(
+          entry([
+            [bk.id('5100'), 'debit', '100'],
+            [bk.id(code), 'credit', '100'],
+          ]).lines,
+        ),
+        bk.b.owner.identityId,
+        bk.b.owner.membershipId,
+      ],
+    );
+    const res = await postWithKey(
+      bk.b.owner.token,
+      `/v1/merchant/ledger/entries/${older.rows[0].entry_id}/reversal`,
+      key(),
+      { narrative: 'Posted to the wrong account' },
+    );
+    expect(res.status).toBe(201);
+    const accounts = LedgerAccountList.parse(
+      (await call(bk.b.owner.token, 'get', '/v1/merchant/ledger/accounts')).body,
+    ).items;
+    expect(accounts.find((a) => a.code === code)!.balance.amountMinor).toBe('0');
   });
 
   it('refuses a future date and another business’s account', async () => {

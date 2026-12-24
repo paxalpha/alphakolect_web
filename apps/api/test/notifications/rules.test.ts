@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { RULES } from '../../src/modules/notifications/rules.js';
+
+// What a notice may say (P12): fixed words, nothing taken from the event, so no message, name or amount can reach one.
+
+describe('the notice rules', () => {
+  it('say the same words whatever the event carries', () => {
+    const planted = { ticketId: 'PLANTED-ID', message: 'PLANTED-TEXT', name: 'PLANTED-NAME', amount: 123456 };
+    for (const [event, rules] of Object.entries(RULES)) {
+      for (const rule of rules) {
+        expect(rule.title(planted), event).toBe(rule.title({}));
+        expect(rule.body(planted), event).toBe(rule.body({}));
+        expect(`${rule.title(planted)} ${rule.body(planted)}`, event).not.toMatch(/PLANTED|123456/);
+      }
+    }
+  });
+
+  it('send a business’s events to the business and the platform’s to the team', () => {
+    const scopes = Object.fromEntries(
+      Object.entries(RULES).map(([event, rules]) => [event, rules.map((r) => r.permission.split('.')[0])]),
+    );
+    expect(scopes).toEqual({
+      'support.ticket.opened.v1': ['platform'],
+      'support.request.replied.v1': ['platform'],
+      'support.message.added.v1': ['merchant'],
+      'support.ticket.status_changed.v1': ['merchant'],
+    });
+  });
+});

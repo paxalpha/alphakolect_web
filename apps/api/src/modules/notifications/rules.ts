@@ -27,7 +27,7 @@ export const RULES: Rules = {
   // P10: the subscription. Paid by hand, the notice at issue is the seven days' notice of the amount (Q7).
   'billing.invoice.issued.v1': owner(
     'A subscription invoice is due',
-    'The amount and the last day to pay it are on the Subscription page.',
+    'Open Subscription for the amount, the last day to pay it, and whether it is still owed.',
   ),
   'billing.invoice.due_soon.v1': owner(
     'A subscription payment is due soon',

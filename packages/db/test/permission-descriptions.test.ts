@@ -58,6 +58,10 @@ const APPROVED: Record<string, string> = {
   'merchant.loans.manage': 'Add, change and archive loan products.',
   'merchant.loans.apply': 'Record or cancel a loan application for a customer.',
   'merchant.loans.approve': 'Approve or reject loan applications that someone else recorded.',
+  'merchant.investments.read': 'See investment products and investment applications.',
+  'merchant.investments.manage': 'Add, change and archive investment products.',
+  'merchant.investments.apply': 'Record or cancel an investment application for a customer.',
+  'merchant.investments.approve': 'Approve or reject investment applications that someone else recorded.',
   // P9: the Live wallet's permissions — approved by the owner as written on 2026-10-26
   // (docs/business/P9_OWNER_PAYMENTS.md Q8)
   'merchant.wallet.read':

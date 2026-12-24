@@ -10,6 +10,7 @@ import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } f
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from './support/customers.js';
 import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from './support/savings.js';
 import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from './support/loans.js';
+import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from './support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from './support/payments.js';
 import { BRANCH_RESOLVED_ENDPOINTS } from '../src/platform/http/routes.js';
 import { BILLING_SNAPSHOT_SQL, withIssuing } from './support/billing.js';
@@ -177,6 +178,7 @@ async function setUp() {
     customerId: await customerOf(owner, b.merchantId, b.branchId),
     savings: await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
+    investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
   };
 }
@@ -197,6 +199,8 @@ const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
   packageId: (w) => w.savings.packageId,
   productId: (w) => w.loans.productId,
   applicationId: (w) => w.loans.applicationId,
+  investmentProductId: (w) => w.investments.productId,
+  investmentApplicationId: (w) => w.investments.applicationId,
   collectionId: (w) => w.savings.collectionId,
   receiptId: (w) => w.payments.receiptId,
   transactionId: (w) => w.payments.transactionId,
@@ -208,6 +212,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...customerBodies,
   ...savingsBodies,
   ...loanBodies,
+  ...investmentBodies,
   ...paymentBodies,
   createBillingPrice: () => ({
     minAgents: 1,
@@ -275,6 +280,7 @@ const snapshot = async (merchantId: string, platformMembershipId: string) =>
          ${CUSTOMERS_SNAPSHOT_SQL},
          ${SAVINGS_SNAPSHOT_SQL},
          ${LOANS_SNAPSHOT_SQL},
+         ${INVESTMENTS_SNAPSHOT_SQL},
          ${PAYMENTS_SNAPSHOT_SQL},
          ${BILLING_SNAPSHOT_SQL}
        )::text AS s`,

@@ -181,6 +181,12 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'CustomerService.inviteToApp',
       'CustomerService.setStatus',
       'CustomerService.update',
+      // P11: the investment commands — each one call of its planned operation
+      'InvestmentsService.cancel',
+      'InvestmentsService.createProduct',
+      'InvestmentsService.decide',
+      'InvestmentsService.submit',
+      'InvestmentsService.updateProduct',
       'InvitationService.accept',
       'InvitationService.create',
       'InvitationService.revoke',

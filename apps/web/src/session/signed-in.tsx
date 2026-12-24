@@ -108,6 +108,9 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
           {showSavings ? <a href="/collections">Collections</a> : null}
           {showSavings ? <a href="/remittances">Remittances</a> : null}
           {membership.data.permissions.includes('merchant.loans.read') ? <a href="/loans">Loans</a> : null}
+          {membership.data.permissions.includes('merchant.investments.read') ? (
+            <a href="/investments">Investments</a>
+          ) : null}
           {showLedger ? <a href="/ledger">Ledger</a> : null}
           {showBranches ? <a href="/branches">Branches</a> : null}
           {staff ? <a href="/staff">Staff</a> : null}

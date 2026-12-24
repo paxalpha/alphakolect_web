@@ -63,6 +63,7 @@ const KEYED = new Set([
   'createWithdrawal',
   'createTargetTransfer',
   'submitLoanApplication',
+  'submitInvestmentApplication',
   'recordCollection',
 ]);
 

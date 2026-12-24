@@ -30,6 +30,7 @@ let agent: Awaited<ReturnType<typeof agentSession>>;
 let ids: Awaited<ReturnType<typeof setUp>>;
 let saver: { customerId: string; name: string };
 let loanApplicationId: string;
+let investmentApplicationId: string;
 
 test.beforeAll(async ({ browser, playwright }) => {
   test.setTimeout(120_000);
@@ -61,6 +62,24 @@ test.beforeAll(async ({ browser, playwright }) => {
   );
   expect(application.status).toBe(201);
   loanApplicationId = (application.body as { applicationId: string }).applicationId;
+
+  const plan = await call(owner, 'POST', '/v1/merchant/investment-products', {
+    name: 'Synthetic plan',
+    rateBp: 1000,
+    termDays: 90,
+    minPrincipalMinor: '1000',
+    maxPrincipalMinor: '1000000',
+  });
+  expect(plan.status).toBe(201);
+  const investment = await call(
+    owner,
+    'POST',
+    `/v1/merchant/customers/${saver.customerId}/investment-applications`,
+    { productId: (plan.body as { productId: string }).productId, principalMinor: '100000' },
+    { idempotencyKey: randomUUID() },
+  );
+  expect(investment.status).toBe(201);
+  investmentApplicationId = (investment.body as { applicationId: string }).applicationId;
 });
 
 test.afterAll(async () => {
@@ -555,6 +574,15 @@ test('another business reaches none of this one’s records, whatever ids it use
   expect(
     (await call(page, 'POST', `${loan}/decision`, { decision: 'approved', reason: 'Synthetic' })).status,
   ).toBe(404);
+  await page.goto(`/investments/${investmentApplicationId}`);
+  await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await page.goto('/investments');
+  await expect(page.getByText('No investment applications yet.')).toBeVisible();
+  const invested = `/v1/merchant/investment-applications/${investmentApplicationId}`;
+  expect((await call(page, 'GET', invested)).status).toBe(404);
+  expect(
+    (await call(page, 'POST', `${invested}/decision`, { decision: 'approved', reason: 'Synthetic' })).status,
+  ).toBe(404);
   expect((await call(page, 'GET', `/v1/merchant/members/${ids.agentMembershipId}`)).status).toBe(404);
   const customer = `/v1/merchant/customers/${saver.customerId}`;
   for (const path of [customer, `${customer}/savings`, `${customer}/savings/movements`])
@@ -594,9 +622,9 @@ test('another business reaches none of this one’s records, whatever ids it use
   expect((kept.body as { fullName: string }).fullName).toBe(saver.name);
 });
 
-// The first loan journey. It lives here to share this file's signed-in owner: every further sign-in counts against the
-// per-IP limit of a browser shard.
-test('a loan is applied for by one person and approved by another, within their branch', async ({
+// The first loan and investment journeys. They live here to share this file's signed-in owner: every further sign-in
+// counts against the per-IP limit of a browser shard.
+test('loans and investments are applied for by one person and approved by another, within their branch', async ({
   browser,
   request,
 }) => {
@@ -614,11 +642,27 @@ test('a loan is applied for by one person and approved by another, within their 
   await products.getByRole('button', { name: 'Add product' }).click();
   await expect(products.getByRole('cell', { name: 'Market loan', exact: true })).toBeVisible();
 
+  await owner.goto('/investments');
+  const plans = section(owner, 'Investment products');
+  await plans.getByLabel('Product name').fill('Market plan');
+  await plans.getByLabel('Return for the whole term (%)').fill('10');
+  await plans.getByLabel('Term (days)').fill('90');
+  await plans.getByLabel('Lowest amount (NGN)').fill('1000');
+  await plans.getByLabel('Highest amount (NGN)').fill('500000');
+  await plans.getByRole('button', { name: 'Add product' }).click();
+  await expect(plans.getByRole('cell', { name: 'Market plan', exact: true })).toBeVisible();
+
   const clerk = person('loan-clerk');
   const role = await call(owner, 'POST', '/v1/merchant/roles', { name: 'Loan clerk' });
   expect(role.status).toBe(201);
   const roleId = (role.body as { roleId: string }).roleId;
-  const permissions = ['merchant.customers.read', 'merchant.loans.read', 'merchant.loans.apply'];
+  const permissions = [
+    'merchant.customers.read',
+    'merchant.loans.read',
+    'merchant.loans.apply',
+    'merchant.investments.read',
+    'merchant.investments.apply',
+  ];
   expect((await call(owner, 'PUT', `/v1/merchant/roles/${roleId}/permissions`, { permissions })).status).toBe(
     200,
   );
@@ -667,6 +711,32 @@ test('a loan is applied for by one person and approved by another, within their 
   await owner.getByRole('button', { name: 'Approve' }).click();
   await expect(owner.getByRole('alert').filter({ hasText: 'Someone else must approve' })).toBeVisible();
 
+  // The same for an investment: the clerk submits, is refused a decision, and the owner approves.
+  await page.goto(`/customers/${borrower.customerId}`);
+  const investments = section(page, 'Investments');
+  await investments
+    .getByLabel('Investment product')
+    .selectOption({ label: 'Market plan (NGN 1,000.00 to NGN 500,000.00)' });
+  await investments.getByLabel('Amount (NGN)').fill('100,000');
+  await investments.getByRole('button', { name: 'Submit application' }).click();
+  await expect(investments.getByRole('status')).toContainText('previewed return of NGN 10,000.00');
+  await investments.getByRole('link', { name: 'Open' }).click();
+  await expect(page.getByText('The return is a preview only.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  const investedId = page.url().split('/').pop()!;
+  expect(
+    (await call(page, 'POST', `/v1/merchant/investment-applications/${investedId}/decision`, decision))
+      .status,
+  ).toBe(403);
+  await owner.goto(`/investments/${investedId}`);
+  await owner.getByLabel(/^Reason/).fill('Known saver');
+  await owner.getByRole('button', { name: 'Approve' }).click();
+  await expect(owner.getByText('Approved (no money taken in)')).toBeVisible();
+  await owner.goto(`/investments/${investmentApplicationId}`);
+  await owner.getByLabel(/^Reason/).fill('My own');
+  await owner.getByRole('button', { name: 'Approve' }).click();
+  await expect(owner.getByRole('alert').filter({ hasText: 'Someone else must approve' })).toBeVisible();
+
   // Another branch: the clerk, moved to a second branch, sees nothing of this customer's.
   const second = await call(owner, 'POST', '/v1/merchant/branches', { name: 'Loans second branch' });
   expect(second.status).toBe(201);
@@ -681,6 +751,8 @@ test('a loan is applied for by one person and approved by another, within their 
   await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
   await page.goto('/loans');
   await expect(page.getByText('No loan applications yet.')).toBeVisible();
+  await page.goto(`/investments/${investedId}`);
+  await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
   await theirs.close();
 });
 

@@ -94,6 +94,11 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   'merchant.loans.manage': ASK_THE_OWNER,
   'merchant.loans.apply': ASK_THE_OWNER,
   'merchant.loans.approve': ASK_THE_OWNER,
+  // P11: investments, all four grantable
+  'merchant.investments.read': ASK_THE_OWNER,
+  'merchant.investments.manage': ASK_THE_OWNER,
+  'merchant.investments.apply': ASK_THE_OWNER,
+  'merchant.investments.approve': ASK_THE_OWNER,
   // P9: the Live wallet and payments (the owner's answers of 2026-10-26, Q8, Q6)
   'merchant.wallet.read': ASK_THE_OWNER,
   'merchant.wallet.classify': ASK_THE_OWNER,

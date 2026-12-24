@@ -21,6 +21,7 @@ export const MODULE_DEPENDENCIES = {
   customers: ['audit', 'identity', 'tenancy'],
   savings: ['audit', 'identity', 'tenancy', 'customers'],
   loans: ['audit', 'identity', 'tenancy', 'customers'],
+  investments: ['audit', 'identity', 'tenancy', 'customers'],
   payments: ['audit', 'identity', 'tenancy'],
 };
 const MODULES = Object.keys(MODULE_DEPENDENCIES);

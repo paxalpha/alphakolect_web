@@ -76,6 +76,9 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'loans.products': 20,
   'loans.applications': 20,
   'loans.application_installments': 20,
+  // P11: investments, after loans
+  'investments.products': 21,
+  'investments.applications': 21,
   // P9 (plan §3): payments after savings, so a command holds the projections it posts to (14) before its own rows.
   // Within the category: wallets, then events, then transactions, receipts, orders and findings.
   'payments.live_wallets': 18,

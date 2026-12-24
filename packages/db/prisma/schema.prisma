@@ -73,6 +73,8 @@ model Merchant {
   loanProducts      LoanProduct[]
   loanApplications  LoanApplication[]
   loanInstallments  LoanApplicationInstallment[]
+  investmentProducts     InvestmentProduct[]
+  investmentApplications InvestmentApplication[]
 
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
   @@map("merchants")
@@ -781,6 +783,9 @@ model MerchantMembership {
   loanProductsCreated LoanProduct[] @relation("LoanProductCreatedBy")
   loanApplicationsSubmitted LoanApplication[] @relation("LoanApplicationSubmittedBy")
   loanApplicationsDecided   LoanApplication[] @relation("LoanApplicationDecidedBy")
+  investmentProductsCreated InvestmentProduct[] @relation("InvestmentProductCreatedBy")
+  investmentApplicationsSubmitted InvestmentApplication[] @relation("InvestmentApplicationSubmittedBy")
+  investmentApplicationsDecided   InvestmentApplication[] @relation("InvestmentApplicationDecidedBy")
 
   @@unique([merchantId, id])
   @@unique([merchantId, identityId])
@@ -828,6 +833,7 @@ model Customer {
   targetGoals    TargetGoal[]
   liveWallets    LiveWallet[]
   loanApplications LoanApplication[]
+  investmentApplications InvestmentApplication[]
 
   @@unique([merchantId, id], map: "customers_merchant_id_id_key")
   @@index([merchantId, branchId, createdAt, id], map: "customers_merchant_branch_idx")
@@ -1688,4 +1694,62 @@ model LoanApplicationInstallment {
   @@id([merchantId, applicationId, number], map: "application_installments_pkey")
   @@map("application_installments")
   @@schema("loans")
+}
+
+model InvestmentProduct {
+  id                    String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId            String    @map("merchant_id") @db.Uuid
+  name                  String
+  rateBp                Int       @map("rate_bp")
+  termDays              Int       @map("term_days")
+  minPrincipalMinor     BigInt    @map("min_principal_minor")
+  maxPrincipalMinor     BigInt    @map("max_principal_minor")
+  status                String    @default("active")
+  createdByMembershipId String?   @map("created_by_membership_id") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  archivedAt            DateTime? @map("archived_at") @db.Timestamptz(6)
+
+  merchant  Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "products_merchant_fkey")
+  createdBy MerchantMembership? @relation("InvestmentProductCreatedBy", fields: [merchantId, createdByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "products_created_by_fkey")
+  applications InvestmentApplication[]
+
+  @@unique([merchantId, id], map: "products_merchant_id_id_key")
+  @@index([merchantId, createdAt, id], map: "products_merchant_created_idx")
+  @@map("products")
+  @@schema("investments")
+}
+
+model InvestmentApplication {
+  id                      String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId              String    @map("merchant_id") @db.Uuid
+  customerId              String    @map("customer_id") @db.Uuid
+  productId               String    @map("product_id") @db.Uuid
+  productName             String    @map("product_name")
+  rateBp                  Int       @map("rate_bp")
+  termDays                Int       @map("term_days")
+  principalMinor          BigInt    @map("principal_minor")
+  interestMinor           BigInt    @map("interest_minor")
+  totalMinor              BigInt    @map("total_minor")
+  purpose                 String?
+  status                  String    @default("submitted")
+  submittedByMembershipId String    @map("submitted_by_membership_id") @db.Uuid
+  decidedByMembershipId   String?   @map("decided_by_membership_id") @db.Uuid
+  decidedAt               DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionReason          String?   @map("decision_reason")
+  idemKey                 String    @map("idem_key")
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "applications_merchant_fkey")
+  customer    Customer            @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_customer_fkey")
+  product     InvestmentProduct         @relation(fields: [merchantId, productId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_product_fkey")
+  submittedBy MerchantMembership  @relation("InvestmentApplicationSubmittedBy", fields: [merchantId, submittedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_submitted_by_fkey")
+  decidedBy   MerchantMembership? @relation("InvestmentApplicationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_decided_by_fkey")
+
+  @@unique([merchantId, id], map: "applications_merchant_id_id_key")
+  @@unique([merchantId, submittedByMembershipId, idemKey], map: "applications_actor_key")
+  @@index([merchantId, createdAt, id], map: "applications_merchant_created_idx")
+  @@index([customerId, createdAt, id], map: "applications_customer_idx")
+  @@map("applications")
+  @@schema("investments")
 }

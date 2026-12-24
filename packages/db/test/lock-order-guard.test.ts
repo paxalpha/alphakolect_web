@@ -52,6 +52,7 @@ const SCHEMAS = [
   'customers',
   'savings',
   'loans',
+  'investments',
   'payments',
   'billing',
   'jobs',
@@ -209,6 +210,10 @@ describe('enforcing mode (R34): no finding at all', () => {
       'identity.platform_membership_grants(platform_membership_id, permission)',
       'identity.platform_memberships(identity_id)',
       'identity.totp_credentials(identity_id)',
+      // P11: investments — one waiting application per customer and product, a submission's key, one active name
+      'investments.applications(customer_id, product_id) partial',
+      'investments.applications(merchant_id, submitted_by_membership_id, idem_key)',
+      'investments.products(merchant_id, <expr>) partial',
       // P12: the outbox — a subject's counter, and an event's scoped dedupe key
       'jobs.dedupe_keys(event_id)',
       'jobs.dedupe_keys(scope_key, event_name, schema_version, dedupe_key)',
@@ -789,7 +794,7 @@ describe('self-tests: each violation fails the guard, a conforming copy passes (
       cls: undefined as unknown as FnClass,
     },
     outside: {
-      sql: `() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM investments.no_such_function(NULL); END $$`,
+      sql: `() RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM kyc.no_such_function(NULL); END $$`,
       cls: IDENTITY,
     },
     // schema-level constructs on a table in scope: a default and a CHECK calling a non-allowlisted function, a cascading

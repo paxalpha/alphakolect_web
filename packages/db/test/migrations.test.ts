@@ -57,6 +57,8 @@ const TABLES = [
   'identity.sessions',
   'identity.totp_credentials',
   // P12: the outbox
+  'investments.applications',
+  'investments.products',
   'jobs.dedupe_keys',
   'jobs.event_types',
   'jobs.outbox_events',

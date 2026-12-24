@@ -266,6 +266,44 @@ describe('a payment made outside the app', () => {
   });
 });
 
+describe('an invoice notice that failed', () => {
+  it('is listed for the team, sent again once, and refused to anyone else', async () => {
+    const b = await invoiced('Billing Notice Failed');
+    // as the sweep leaves a notice the relay gave up on: the database tests stage that path
+    await owner.query(
+      `INSERT INTO billing.queued_notices (merchant_id, kind, subject_id) VALUES ($1, 'invoice_issued', $2)`,
+      [b.merchantId, b.invoiceId],
+    );
+    await owner.query(
+      `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome) VALUES ($1, $2, 'failed')`,
+      [b.merchantId, b.invoiceId],
+    );
+    const list = '/v1/platform/billing/notice-problems';
+    const resend = `/v1/platform/billing/invoices/${b.invoiceId}/notice-resends`;
+    const mine = async () =>
+      (
+        (await fx.call(b.admin.token, 'get', `${list}?limit=100`).expect(200)).body.items as {
+          invoiceId: string;
+        }[]
+      ).find((i) => i.invoiceId === b.invoiceId);
+    expect(await mine()).toMatchObject({
+      merchantId: b.merchantId,
+      problem: 'failed',
+      attempts: 1,
+      hasOwner: true,
+    });
+
+    const support = await fx.platformAdmin('support');
+    expectError(await fx.call(support.token, 'get', list), 403, 'FORBIDDEN');
+    expectError(await fx.call(support.token, 'post', resend), 403, 'FORBIDDEN');
+    expectError(await fx.call(b.owner.token, 'post', resend), 403, 'WRONG_AUDIENCE');
+
+    await fx.call(b.admin.token, 'post', resend).expect(204);
+    expect(await mine()).toBeUndefined();
+    expectError(await fx.call(b.admin.token, 'post', resend), 409, 'INVALID_LIFECYCLE_TRANSITION');
+  });
+});
+
 describe('a business restricted for an overdue invoice (BR-10.4)', () => {
   it('reads and reports a payment, is refused everything else, and is restored by the confirmation', async () => {
     const admin = await fx.platformAdmin();

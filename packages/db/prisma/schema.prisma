@@ -75,6 +75,7 @@ model Merchant {
   loanInstallments  LoanApplicationInstallment[]
   investmentProducts     InvestmentProduct[]
   investmentApplications InvestmentApplication[]
+  billingNotices BillingNotice[]
 
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
   @@map("merchants")
@@ -1534,6 +1535,23 @@ model BillingInvoiceCancellation {
   @@index([requestedAt, id], map: "invoice_cancellations_requested_idx")
   @@index([merchantId, requestedAt, id], map: "invoice_cancellations_merchant_idx")
   @@map("invoice_cancellations")
+  @@schema("billing")
+}
+
+/// P10: what the owner was told about the subscription, so that nothing is told twice.
+model BillingNotice {
+  id         String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId String   @map("merchant_id") @db.Uuid
+  kind       String
+  subjectId  String   @map("subject_id") @db.Uuid
+  queuedAt   DateTime @default(now()) @map("queued_at") @db.Timestamptz(6)
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "notices_merchant_fkey")
+
+  @@unique([merchantId, id], map: "notices_merchant_id_id_key")
+  @@unique([kind, subjectId], map: "notices_once_key")
+  @@index([merchantId, queuedAt], map: "notices_merchant_idx")
+  @@map("notices")
   @@schema("billing")
 }
 

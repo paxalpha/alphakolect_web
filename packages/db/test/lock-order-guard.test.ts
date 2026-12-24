@@ -200,6 +200,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'billing.invoice_cancellations(invoice_id) partial',
       'billing.invoice_cancellations(invoice_id) partial',
       'billing.invoices(subscription_id, billing_on)',
+      // one notice for each fact and kind
+      'billing.notices(kind, subject_id)',
       // one waiting and one confirmed payment for an invoice, one use of a reference, one payment for a key
       'billing.payments(invoice_id) partial',
       'billing.payments(invoice_id) partial',

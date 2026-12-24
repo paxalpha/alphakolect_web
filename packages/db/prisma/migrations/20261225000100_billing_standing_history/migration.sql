@@ -36,6 +36,6 @@ CREATE POLICY standing_changes_readonly_all ON billing.standing_changes FOR SELE
 REVOKE ALL ON billing.standing_changes FROM alphakolect_app;
 GRANT SELECT ON billing.standing_changes TO alphakolect_readonly;
 
-INSERT INTO audit.event_catalog (identifier, outcome, class, pattern, summary_allowlist) VALUES
+INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('billing.restricted', 'success', 'atomic', 'A', '{"billingOn": {"type": "string", "max": 10}}'),
   ('billing.restored', 'success', 'atomic', 'A', '{"billingOn": {"type": "string", "max": 10}}');

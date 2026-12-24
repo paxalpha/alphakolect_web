@@ -95,6 +95,8 @@ export function supportHandlers({ db }: { db: Db }) {
       'SELECT outcome, ticket_id FROM support.open_ticket($1, $2, $3, $4, $5, $6, $7, $8)',
       [session(req), input.category, input.subject, input.message, idempotencyKey(req), ...context(req)],
     );
+    // the one way opening finds nothing: the caller's branch is archived
+    if (row!.outcome === 'not_found') throw notFound('Your branch is archived, so it opens no tickets');
     check(row!.outcome);
     // The caller may open tickets without being allowed to read them: answer from what was just written.
     const now = new Date().toISOString();

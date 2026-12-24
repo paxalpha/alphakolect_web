@@ -4,6 +4,7 @@
 //   node infrastructure/server/make-secrets.mjs database --out /etc/alphakolect-pilot/database.env [--db-port 15436]
 //   node infrastructure/server/make-secrets.mjs api --database-env /etc/alphakolect-pilot/database.env \
 //        --out /etc/alphakolect-pilot/api.env --public-url https://pilot.example.org
+//   node infrastructure/server/make-secrets.mjs recovery --out /etc/alphakolect-pilot/recovery.env
 import { randomBytes, generateKeyPairSync } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -102,6 +103,12 @@ if (kind === 'database') {
   process.stdout.write(
     `wrote ${found.out}: database address, signing key, MFA key and web address; mode 600. SMTP_URL and MAIL_FROM are still empty.\n`,
   );
+} else if (kind === 'recovery') {
+  const values = { RECOVERY_CIPHER_PASS: randomBytes(48).toString('base64url') };
+  create(found.out, fill(readFileSync(here('recovery.env.example'), 'utf8'), values));
+  process.stdout.write(
+    `wrote ${found.out}: the backup encryption passphrase, mode 600. Copy it off this server; the store's values are still empty.\n`,
+  );
 } else {
-  fail('the first argument is "database" or "api"');
+  fail('the first argument is "database", "api" or "recovery"');
 }

@@ -43,6 +43,8 @@ Interest for the term is `I = floor(principal × rate_bp / 10000)`, in `numeric`
 
 The run for day X happens after X has ended, and its entry's effective date is X. **A run that catches up over a month end posts one entry per month end passed, dated that month end, and then one for the latest day**, so a late run never moves expense into the wrong month or year. A difference of zero posts nothing.
 
+**Before real books, period close is required** (`PERIOD_CLOSE_CONTRACT.md`). Once a month is closed, nothing is dated into it: a late accrual posts in the first open month and names the month it belongs to.
+
 ## The worked investment, crossing a year end
 
 ₦100,001 at 3.33% flat for 90 days, funded 1 December 2026. Principal `10,000,100`; `I = floor(10,000,100 × 333 / 10000) = 333,003`; M is 1 March 2027. Amounts in kobo. Runs are shown at month ends only: daily runs reach the same totals.

@@ -147,6 +147,10 @@ Every command writes one event in the same transaction: who (the member), when, 
 
 Loan interest is income **only as it is repaid**, because the owner answered so. Investment interest is an expense **as time passes**, accrued daily (`INVESTMENT_ACCOUNTING_CONTRACT.md`). The two sides of the books are on different bases, which an accountant should confirm.
 
+## Before real books
+
+Period close is required (`PERIOD_CLOSE_CONTRACT.md`): nothing posts into a closed month, and a correction to an entry of a closed month posts in the first open month and names the month it belongs to.
+
 ## What does not exist yet
 
 Account `5400` and the four new templates. A separate ledger controls change adds them to the chart and to existing ledgers and refuses manual entries on accounts a domain posts to. Nothing uses them until this contract is accepted.

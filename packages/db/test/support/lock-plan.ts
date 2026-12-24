@@ -1057,6 +1057,17 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['26:S', '+28'],
     writes: ['notifications.notifications', 'support.announcements'],
   },
+  // P12: what becomes of a finished ticket. Rows another transaction holds are skipped, so neither waits on one
+  'support.close_resolved': {
+    class: 'operation',
+    planned: [],
+    writes: ['support.tickets', 'audit.audit_events'],
+  },
+  'support.purge_closed': {
+    class: 'operation',
+    planned: [],
+    writes: ['support.messages', 'support.tickets'],
+  },
   'support.list_announcements': { class: 'reader' },
   'support.list_staff_announcements': { class: 'reader' },
   'support.list_faqs': { class: 'reader' },

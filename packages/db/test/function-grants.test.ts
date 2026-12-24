@@ -268,6 +268,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'support.set_status(uuid, uuid, text, text, text, text)': APP,
   // P12: announcements and FAQs
   'support.fan_out_announcements(integer)': OWNER_ONLY,
+  'support.close_resolved(integer)': OWNER_ONLY,
+  'support.purge_closed(integer)': OWNER_ONLY,
   'support.list_announcements(uuid)': APP,
   'support.list_faqs(uuid)': APP,
   'support.list_staff_announcements(uuid)': APP,

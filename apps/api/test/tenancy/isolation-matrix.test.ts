@@ -221,10 +221,15 @@ describe('another tenant’s resources are not found (T15)', () => {
     },
   );
 
-  it.each(withParams)('%s: control — the same call on A’s own resource is not a 404', async (id, e) => {
-    const own = await send(id, e, callerFor(e, A), (p) => RESOLVERS[p]!(A), A);
-    expect(own.status, JSON.stringify(own.body)).not.toBe(404);
-  });
+  it.each(withParams)(
+    '%s: control — the same call on A’s own resource is not a 404 or a 5xx',
+    async (id, e) => {
+      const own = await send(id, e, callerFor(e, A), (p) => RESOLVERS[p]!(A), A);
+      const detail = `${id}: ${own.status} ${JSON.stringify(own.body)}`;
+      expect(own.status, detail).not.toBe(404);
+      expect(own.status, detail).toBeLessThan(500);
+    },
+  );
 });
 
 // The invoice travels in the body, not the path, so the cases above never address another business's.

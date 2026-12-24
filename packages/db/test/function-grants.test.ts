@@ -96,6 +96,9 @@ const EXPECTED: Record<string, Grantee[]> = {
   'billing.lock_subscriptions(uuid[], uuid[])': OWNER_ONLY,
   'billing.record_restoration_locked(uuid, uuid, uuid, uuid, uuid, text, text, text)': OWNER_ONLY,
   'billing.platform_list_cancellations(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
+  'billing.platform_list_notice_problems(uuid, integer, timestamp with time zone, uuid, text, text, text)':
+    APP,
+  'billing.resend_notice(uuid, uuid, text, text, text)': APP,
   'billing.decide_cancellation(uuid, uuid, text, text, text, text)': APP,
   'billing.request_cancellation(uuid, uuid, text, text, text, text)': APP,
   'billing.create_price(uuid, integer, integer, bigint, date, text, text, text)': APP,

@@ -1047,6 +1047,23 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.record_failure_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
   'billing.last_day_to_pay': { class: 'reader' },
   'billing.notice_state': { class: 'reader' },
+  'billing.platform_list_notice_problems': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  // the subscription every payment command queues on, then the event it adds
+  'billing.resend_notice': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '19:NKU', '27:NKU', '+27', '+19'],
+    writes: [
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'billing.notice_resends',
+      'audit.audit_events',
+    ],
+  },
   'billing.platform_list_cancellations': {
     class: 'operation',
     planned: ['A1:S'],
@@ -1374,6 +1391,8 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'billing.platform_list_cancellations':
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
+  'billing.platform_list_notice_problems':
+    'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'notifications.list_notifications':
     'a person’s own notices: joined to the session’s identity, audience and business (none for platform staff, so IS NOT DISTINCT FROM); notification-reads.test.ts shows another business’s session sees none',
   'notifications.unread_count': 'the count of the same rows as list_notifications, joined the same way',
@@ -1466,6 +1485,7 @@ export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.billing_unbilled_read/success': 'billing.platform_list_unbilled',
   'platform.billing_payments_read/success': 'billing.platform_list_payments',
   'platform.billing_cancellations_read/success': 'billing.platform_list_cancellations',
+  'platform.billing_notices_read/success': 'billing.platform_list_notice_problems',
 };
 
 /**

@@ -201,8 +201,10 @@ describe('enforcing mode (R34): no finding at all', () => {
       'billing.invoice_cancellations(invoice_id) partial',
       'billing.invoice_cancellations(invoice_id) partial',
       'billing.invoices(subscription_id, billing_on)',
-      // one kept delivery for an invoice
-      'billing.notice_deliveries(invoice_id)',
+      // one kept outcome for each attempt, one shown for an invoice; one resend for each attempt
+      'billing.notice_deliveries(invoice_id) partial',
+      'billing.notice_deliveries(invoice_id, attempt)',
+      'billing.notice_resends(invoice_id, attempt)',
       // one waiting and one confirmed payment for an invoice, one use of a reference, one payment for a key
       'billing.payments(invoice_id) partial',
       'billing.payments(invoice_id) partial',

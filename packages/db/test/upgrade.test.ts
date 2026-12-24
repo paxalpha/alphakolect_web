@@ -28,6 +28,10 @@ const REFERENCE_TABLES = [
   'ledger.posting_templates',
 ];
 
+/** The chart gained accounts, so each existing ledger gained rows here; checked by name below. */
+const GROWN_TABLES = ['ledger.accounts', 'ledger.balance_projection'];
+const NEW_ACCOUNTS = ['2310', '5400'];
+
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const migrationsDir = path.join(packageDir, 'prisma/migrations');
 const allMigrations = readdirSync(migrationsDir, { withFileTypes: true })
@@ -356,14 +360,34 @@ describe(`a filled database takes the migrations from ${FIRST_NEW_MIGRATION} on`
   it('keeps every row, in every table it had', async () => {
     for (const [table, was] of before.tables) {
       const now = await readRows(table, was.columns);
-      if (REFERENCE_TABLES.includes(table)) expect(now, table).toEqual(expect.arrayContaining(was.rows));
+      if (REFERENCE_TABLES.includes(table) || GROWN_TABLES.includes(table))
+        expect(now, table).toEqual(expect.arrayContaining(was.rows));
       else expect(now, table).toEqual(was.rows);
+    }
+  });
+
+  it('gives each business that existed the chart’s new accounts, empty, and nothing else', async () => {
+    const { rows } = await owner.query(
+      `SELECT a.merchant_id::text AS merchant, a.code, a.is_system, p.balance_minor::text AS balance
+         FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id
+        WHERE a.code IN ('2310', '5400') ORDER BY 1, 2`,
+    );
+    expect(rows).toEqual(
+      [a.merchantId, b.merchantId]
+        .sort()
+        .flatMap((merchant) =>
+          ['2310', '5400'].map((code) => ({ merchant, code, is_system: true, balance: '0' })),
+        ),
+    );
+    for (const table of GROWN_TABLES) {
+      const was = before.tables.get(table)!;
+      expect(await readRows(table, was.columns), table).toHaveLength(was.rows.length + rows.length);
     }
   });
 
   it('keeps every ledger balance, each still the sum of its journal lines', async () => {
     const now = await ledgerBalances();
-    expect(now).toEqual(before.balances);
+    expect(now.filter((r) => !NEW_ACCOUNTS.includes(r.code))).toEqual(before.balances);
     for (const row of now) expect(row.from_lines, `${row.merchant} ${row.code}`).toBe(row.kept);
     expect(now.filter((r) => r.kept !== '0').length).toBeGreaterThan(0);
   });
@@ -445,4 +469,32 @@ describe(`a filled database takes the migrations from ${FIRST_NEW_MIGRATION} on`
     for (const row of await ledgerBalances())
       expect(row.from_lines, `${row.merchant} ${row.code}`).toBe(row.kept);
   });
+});
+
+describe('the upgrade and a business that already used a new chart code', () => {
+  it('stops and says so, rather than post to the business’s own account', async () => {
+    const name = await createTestDatabase();
+    const db = new pg.Client(connectionConfig('migrator', name));
+    try {
+      deployOldMigrations(name);
+      await db.connect();
+      const { rows } = await db.query(`SELECT merchant_id FROM identity.signup_merchant_owner($1, $2, $3)`, [
+        email('owner'),
+        ARGON,
+        'Upgrade C',
+      ]);
+      await db.query(
+        `WITH added AS (
+           INSERT INTO ledger.accounts (merchant_id, ledger_id, code, name, type)
+           SELECT merchant_id, id, '5400', 'Fuel', 'expense' FROM ledger.ledgers WHERE merchant_id = $1
+           RETURNING id, merchant_id)
+         INSERT INTO ledger.balance_projection (account_id, merchant_id) SELECT id, merchant_id FROM added`,
+        [rows[0].merchant_id],
+      );
+      expect(() => migrateDeploy(name)).toThrow(/already use code 2310 or 5400/);
+    } finally {
+      await db.end();
+      await dropTestDatabase(name);
+    }
+  }, 300_000);
 });

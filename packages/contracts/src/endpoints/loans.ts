@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { AmountMinor, ErrorResponse, Id, IdempotencyKeyHeader, Money, PageQuery } from '../primitives.js';
 import { defineEndpoint } from '../registry.js';
+import { ConfirmationAccepted } from './ledger.js';
 import { Timestamp } from './merchant.js';
 
-// Loans, first slice (P11): a business's loan products, and applications with their repayment schedules, approved or
-// rejected by another person. No money moves: no disbursement, no repayment, no journal entry, no balance. Amounts are
-// kobo strings (ADR-11). A staff member restricted to a branch reaches that branch's customers only (P5 §7.6).
+// Loans (P11): a business's loan products; applications with their repayment schedules, approved or rejected by another
+// person; and the loan opened from an approved one, whose money is recorded as handed over, or reversed by two people.
+// Repayments come later. Amounts are kobo strings (ADR-11). A staff member restricted to a branch reaches that branch's customers only (P5 §7.6).
 
 const error = (description: string) => ({ description, schema: ErrorResponse });
 const PositiveAmountMinor = AmountMinor.refine((v) => v !== '0', 'must be more than zero');
@@ -142,10 +143,109 @@ export const LoanWithdrawalRequest = z
   .meta({ id: 'LoanWithdrawalRequest' });
 export type LoanWithdrawalRequest = z.infer<typeof LoanWithdrawalRequest>;
 
+export const LoanStatus = z.enum(['awaiting_disbursement', 'active', 'cancelled', 'reversed']).meta({
+  id: 'LoanStatus',
+  description:
+    'awaiting_disbursement: no money has moved; active: the money was handed over; cancelled before it; reversed after it',
+});
+
+export const Loan = z
+  .object({
+    loanId: Id,
+    applicationId: Id,
+    customerId: Id,
+    /** The short reference the ledger's narratives carry. */
+    reference: z.string(),
+    principal: Money,
+    interest: Money,
+    total: Money,
+    /** Taken from the customer's savings when the money is handed over. */
+    charge: Money,
+    frequency: LoanFrequency,
+    installments: z.number().int(),
+    status: LoanStatus,
+    paid: Money,
+    openedAt: Timestamp,
+    disbursedAt: Timestamp.nullable(),
+    /** The business's day (Lagos) the money was handed over; the due dates count from it. */
+    disbursedOn: z.iso.date().nullable(),
+    closedAt: Timestamp.nullable(),
+  })
+  .meta({ id: 'Loan' });
+export type Loan = z.infer<typeof Loan>;
+
+export const LoanDetail = Loan.extend({
+  /** Empty until the money is handed over. */
+  schedule: z.array(
+    z.object({
+      number: z.number().int(),
+      dueOn: z.iso.date(),
+      principal: Money,
+      interest: Money,
+      amount: Money,
+    }),
+  ),
+}).meta({ id: 'LoanDetail' });
+export type LoanDetail = z.infer<typeof LoanDetail>;
+
+export const LoanList = z
+  .object({ items: z.array(Loan), nextCursor: z.string().nullable() })
+  .meta({ id: 'LoanList', description: 'Oldest first' });
+export type LoanList = z.infer<typeof LoanList>;
+
+export const LoanListQuery = PageQuery.extend({
+  applicationId: Id.optional(),
+  customerId: Id.optional(),
+  status: LoanStatus.optional(),
+});
+export type LoanListQuery = z.infer<typeof LoanListQuery>;
+
+export const LoanAccepted = z.object({ loanId: Id }).meta({ id: 'LoanAccepted' });
+export type LoanAccepted = z.infer<typeof LoanAccepted>;
+
+export const LoanCancellationRequest = z
+  .object({ reason: z.string().trim().min(1).max(300) })
+  .meta({ id: 'LoanCancellationRequest' });
+export type LoanCancellationRequest = z.infer<typeof LoanCancellationRequest>;
+
+export const LoanReversalRequest = z
+  .object({ reason: z.string().trim().min(1).max(500) })
+  .meta({ id: 'LoanReversalRequest' });
+export type LoanReversalRequest = z.infer<typeof LoanReversalRequest>;
+
+export const WaitingLoanReversal = z
+  .object({
+    reversalId: Id,
+    loanId: Id,
+    reference: z.string(),
+    customerId: Id,
+    reason: z.string(),
+    requestedByMembershipId: Id,
+    requestedAt: Timestamp,
+    expiresAt: Timestamp,
+    mine: z.boolean(),
+    mayConfirm: z.boolean(),
+    /** Nobody else may confirm it, so the owner who asked may: recorded as having no second person. */
+    wouldBeAlone: z.boolean(),
+  })
+  .meta({ id: 'WaitingLoanReversal' });
+export type WaitingLoanReversal = z.infer<typeof WaitingLoanReversal>;
+
+export const LoanReversalList = z
+  .object({ items: z.array(WaitingLoanReversal) })
+  .meta({ id: 'LoanReversalList', description: 'Newest first' });
+export type LoanReversalList = z.infer<typeof LoanReversalList>;
+
 const customerParams = z.object({ customerId: Id });
 const applicationParams = z.object({ applicationId: Id });
 const permission = (
-  name: 'merchant.loans.read' | 'merchant.loans.manage' | 'merchant.loans.apply' | 'merchant.loans.approve',
+  name:
+    | 'merchant.loans.read'
+    | 'merchant.loans.manage'
+    | 'merchant.loans.apply'
+    | 'merchant.loans.approve'
+    | 'merchant.loans.disburse'
+    | 'merchant.loans.reverse',
   branchScope: 'branch' | 'merchant_wide',
 ) => ({ class: 'permission', permission: name, branchScope }) as const;
 const forbidden = (name: string) => ({ 403: error(`FORBIDDEN — the caller does not hold ${name}`) });
@@ -291,5 +391,175 @@ export const cancelLoanApplication = defineEndpoint({
     ...forbidden('merchant.loans.apply'),
     ...applicationNotFound,
     409: error('INVALID_LIFECYCLE_TRANSITION — not waiting'),
+  },
+});
+
+const loanParams = z.object({ loanId: Id });
+const reversalParams = z.object({ reversalId: Id });
+const loanNotFound = { 404: error('NOT_FOUND — no such loan in this business (or in your branch)') };
+const reversalNotFound = { 404: error('NOT_FOUND — no such request in this business (or in your branch)') };
+const keyRefusals = 'IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS';
+const disburser = permission('merchant.loans.disburse', 'branch');
+const reverser = permission('merchant.loans.reverse', 'branch');
+
+export const listLoans = defineEndpoint({
+  id: 'listLoans',
+  method: 'get',
+  path: '/v1/merchant/loans',
+  authorization: permission('merchant.loans.read', 'branch'),
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'The business’s loans, by application, customer or status',
+  request: { query: LoanListQuery },
+  responses: {
+    200: { description: 'A page of loans', schema: LoanList },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.loans.read'),
+  },
+});
+
+export const getLoan = defineEndpoint({
+  id: 'getLoan',
+  method: 'get',
+  path: '/v1/merchant/loans/{loanId}',
+  authorization: permission('merchant.loans.read', 'branch'),
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'A loan with its repayment schedule',
+  request: { params: loanParams },
+  responses: {
+    200: { description: 'The loan', schema: LoanDetail },
+    ...forbidden('merchant.loans.read'),
+    ...loanNotFound,
+  },
+});
+
+export const openLoan = defineEndpoint({
+  id: 'openLoan',
+  method: 'post',
+  path: '/v1/merchant/loan-applications/{applicationId}/loan',
+  authorization: disburser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Open the loan of an approved application; nothing is posted until the money is handed over',
+  request: { params: applicationParams, headers: IdempotencyKeyHeader },
+  responses: {
+    201: { description: 'The loan (or, for a retry, the first answer)', schema: LoanAccepted },
+    ...forbidden('merchant.loans.disburse'),
+    ...applicationNotFound,
+    409: error(
+      `LOAN_ALREADY_OPEN; INVALID_LIFECYCLE_TRANSITION — not approved, or the customer is not active; ${keyRefusals}`,
+    ),
+  },
+});
+
+export const cancelLoan = defineEndpoint({
+  id: 'cancelLoan',
+  method: 'post',
+  path: '/v1/merchant/loans/{loanId}/cancellation',
+  authorization: disburser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Cancel a loan whose money was not handed over',
+  request: { params: loanParams, headers: IdempotencyKeyHeader, body: LoanCancellationRequest },
+  responses: {
+    200: { description: 'The loan (or, for a retry, the first answer)', schema: LoanAccepted },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.loans.disburse'),
+    ...loanNotFound,
+    409: error(`INVALID_LIFECYCLE_TRANSITION — the money was handed over, or it is closed; ${keyRefusals}`),
+  },
+});
+
+export const disburseLoan = defineEndpoint({
+  id: 'disburseLoan',
+  method: 'post',
+  path: '/v1/merchant/loans/{loanId}/disbursement',
+  authorization: disburser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary:
+    'Record the cash as handed over: principal and interest owed, the charge from savings, all or nothing',
+  request: { params: loanParams, headers: IdempotencyKeyHeader },
+  responses: {
+    200: { description: 'The loan (or, for a retry, the first answer)', schema: LoanAccepted },
+    ...forbidden('merchant.loans.disburse'),
+    ...loanNotFound,
+    409: error(
+      `INSUFFICIENT_CASH — the books hold less cash than the loan; INSUFFICIENT_SAVINGS — the savings cannot cover the charge; INVALID_LIFECYCLE_TRANSITION; ${keyRefusals}`,
+    ),
+  },
+});
+
+export const requestLoanDisbursementReversal = defineEndpoint({
+  id: 'requestLoanDisbursementReversal',
+  method: 'post',
+  path: '/v1/merchant/loans/{loanId}/disbursement-reversal-requests',
+  authorization: reverser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Ask for a disbursement to be reversed: nothing changes until someone else confirms',
+  request: { params: loanParams, headers: IdempotencyKeyHeader, body: LoanReversalRequest },
+  responses: {
+    201: { description: 'The request (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.loans.reverse'),
+    ...loanNotFound,
+    409: error(
+      `CONFIRMATION_WAITING; LOAN_HAS_REPAYMENTS; INVALID_LIFECYCLE_TRANSITION — not active; ${keyRefusals}`,
+    ),
+  },
+});
+
+export const listLoanReversals = defineEndpoint({
+  id: 'listLoanReversals',
+  method: 'get',
+  path: '/v1/merchant/loan-reversal-requests',
+  authorization: reverser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'The loan reversals waiting for a second person',
+  request: {},
+  responses: {
+    200: { description: 'The requests', schema: LoanReversalList },
+    ...forbidden('merchant.loans.reverse'),
+  },
+});
+
+export const confirmLoanReversal = defineEndpoint({
+  id: 'confirmLoanReversal',
+  method: 'post',
+  path: '/v1/merchant/loan-reversal-requests/{reversalId}/confirmation',
+  authorization: reverser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Confirm a reversal someone else asked for: the mirror entries are posted',
+  request: { params: reversalParams, headers: IdempotencyKeyHeader },
+  responses: {
+    200: { description: 'Reversed (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    403: error(
+      'FORBIDDEN — the caller does not hold merchant.loans.reverse; SECOND_PERSON_NEEDED — someone else must confirm',
+    ),
+    ...reversalNotFound,
+    409: error(
+      `CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED — no longer as asked, ask again; ${keyRefusals}`,
+    ),
+  },
+});
+
+export const withdrawLoanReversal = defineEndpoint({
+  id: 'withdrawLoanReversal',
+  method: 'post',
+  path: '/v1/merchant/loan-reversal-requests/{reversalId}/withdrawal',
+  authorization: reverser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Withdraw a waiting request',
+  request: { params: reversalParams },
+  responses: {
+    200: { description: 'Withdrawn', schema: ConfirmationAccepted },
+    ...forbidden('merchant.loans.reverse'),
+    ...reversalNotFound,
+    409: error('CONFIRMATION_DECIDED'),
   },
 });

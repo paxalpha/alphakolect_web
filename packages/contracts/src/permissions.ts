@@ -34,6 +34,8 @@ export const PERMISSIONS = [
   'merchant.loans.manage',
   'merchant.loans.apply',
   'merchant.loans.approve',
+  'merchant.loans.disburse',
+  'merchant.loans.reverse',
   'merchant.investments.read',
   'merchant.investments.manage',
   'merchant.investments.apply',

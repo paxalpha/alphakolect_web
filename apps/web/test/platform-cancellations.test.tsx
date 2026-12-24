@@ -7,7 +7,8 @@ import { Cancellations, CancelInvoiceForm } from '../src/platform/cancellations'
 
 vi.mock('../src/platform/platform-session', () => ({ usePlatformPermission: () => true }));
 
-const request = (cancellationId: string, requestedByYou: boolean, status = 'requested') => ({
+const request = (cancellationId: string, requestedByYou: boolean, invoiceStatus = 'issued') => ({
+  invoiceStatus,
   cancellationId,
   invoiceId: `invoice-of-${cancellationId}`,
   merchantId: 'm-1',
@@ -15,13 +16,14 @@ const request = (cancellationId: string, requestedByYou: boolean, status = 'requ
   billingOn: '2026-12-01',
   amount: { amountMinor: '500000', currency: 'NGN' },
   reason: 'Issued twice',
-  status,
+  status: 'requested',
   requestedByYou,
   requestedAt: '2026-12-02T09:00:00.000Z',
 });
 
 const sent: { path: string; body: string }[] = [];
 let refuse = false;
+let listed: object[] | null = null;
 
 vi.mock('../src/api/client', () => ({
   api: () =>
@@ -32,7 +34,7 @@ vi.mock('../src/api/client', () => ({
         if (r.method === 'POST') sent.push({ path, body: await r.text() });
         const [status, body] =
           r.method !== 'POST'
-            ? [200, { items: [request('A', false), request('B', true)], nextCursor: null }]
+            ? [200, { items: listed ?? [request('A', false), request('B', true)], nextCursor: null }]
             : refuse
               ? [409, { error: { code: 'INVALID_LIFECYCLE_TRANSITION', message: 'server words' } }]
               : path.endsWith('/cancellations')
@@ -50,6 +52,7 @@ afterEach(() => {
   cleanup();
   sent.length = 0;
   refuse = false;
+  listed = null;
 });
 
 const show = (node: React.ReactNode) =>
@@ -79,6 +82,17 @@ describe('cancelling an invoice issued by mistake', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
     expect(await screen.findByText('The invoice stays to be paid.')).toBeTruthy();
     expect(sent.map((s) => s.path)).toEqual(['/v1/platform/billing/cancellations/B/decline']);
+  });
+
+  it('offers no confirmation once the invoice is paid, and says it can only be declined', async () => {
+    listed = [request('C', false, 'paid')];
+    show(<Cancellations />);
+    expect(await screen.findByText('Paid since it was asked for: it can only be declined.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirm the cancellation' })).toBeNull();
+    expect(screen.getByRole('cell', { name: 'Paid' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    expect(await screen.findByText('The invoice stays to be paid.')).toBeTruthy();
+    expect(sent.map((s) => s.path)).toEqual(['/v1/platform/billing/cancellations/C/decline']);
   });
 
   it('says what to do when a payment is waiting, without the server’s words', async () => {

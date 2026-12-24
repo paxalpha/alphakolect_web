@@ -96,14 +96,24 @@ An approved application (built in the first slice) is **only approved**: it post
 | `defaulted` | a repayment leaving something owed [D] | `defaulted` | repayment, interest earned |
 | `active`, `defaulted` | a repayment bringing `paid` to the total (early payoff included) | `repaid` | repayment, interest earned |
 | `active` | mark defaulted (by hand) | `defaulted` | nothing |
+| `defaulted` | correct a default marked by mistake [D] | `active` | nothing |
 | `active`, `defaulted` | write off | `written_off` | the two write-off entries |
-| `active`, `defaulted`, `repaid` | reverse the newest repayment | from `repaid`: `defaulted` if the loan had been marked defaulted, else `active`; otherwise unchanged [D] | the mirrors |
+| `active`, `defaulted`, `repaid` | reverse the newest repayment | from `repaid`: `defaulted` if a default mark stands, else `active`; otherwise unchanged [D] | the mirrors |
 | `active` with no standing repayment | reverse the disbursement | `reversed` | the mirrors |
 | `written_off` | reverse the write-off (a mistake) | as before the write-off | the mirrors |
 
 `repaid`, `written_off`, `reversed` and `cancelled` take no new repayment. Overdue is read from the dates, never stored, and posts nothing.
 
-**Defaulted stays defaulted [D]; no accountant has confirmed it.** A part payment changes what is owed, not the state. Only full settlement moves a defaulted loan on, to `repaid`. Nothing returns it to `active`, automatically or by hand: a rehabilitation step is not offered. So a default marked by mistake cannot be undone, and reversing a repayment never removes a default.
+**Defaulted stays defaulted [D]; no accountant has confirmed it.** A part payment changes what is owed, not the state. Only full settlement moves a defaulted loan on, to `repaid`. Neither a payment nor the reversal of one removes a default, and no rehabilitation after payment is offered.
+
+**A default marked by mistake [D]** is corrected by one command, which returns the loan to `active` and posts nothing. It needs a reason, and **someone other than the person who marked the default**. It is only for a mistake: repayments since the mark are no ground for it, and they stand unchanged. The database cannot judge whether the mark was a mistake; the second person and the recorded reason are the control. The audit event holds who marked, who corrected and the reason.
+
+| # | Command on a defaulted loan | Expected |
+|---|---|---|
+| A-12 | another member corrects the default, with a reason | `active`; nothing posts; no balance changes |
+| A-13 | the person who marked it tries | refused |
+| A-14 | without a reason, or on a loan that is not `defaulted` | refused |
+| A-15 | after A-12, the newest repayment is reversed | still `active`; it may be marked defaulted again |
 
 ## A restricted business [D]
 
@@ -141,7 +151,7 @@ All the entries of one command, the loan's row changes and its audit event commi
 
 ## What is audited
 
-Every command writes one event in the same transaction: who (the member), when, the action, the loan and the amounts. Decisions also carry their reason: approval, rejection and withdrawal (built), and cancellation, default, write-off and every reversal (money slice). A refusal the database alone makes is recorded best effort. Names and contact details are never written into events or narratives; a reason is free text typed by a member, so the screens ask for no personal details in it, and the activity record's two-year retention applies.
+Every command writes one event in the same transaction: who (the member), when, the action, the loan and the amounts. Decisions also carry their reason: approval, rejection and withdrawal (built), and cancellation, default, the correction of a default, write-off and every reversal (money slice). A refusal the database alone makes is recorded best effort. Names and contact details are never written into events or narratives; a reason is free text typed by a member, so the screens ask for no personal details in it, and the activity record's two-year retention applies.
 
 ## For the reviewer: this differs from investments
 

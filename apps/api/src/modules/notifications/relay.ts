@@ -68,7 +68,10 @@ export async function runRelayPass(db: Db, rules: Rules, logger: RelayLogger): P
           event.lease_token,
           code,
         ]);
-        logger.error({ event: name, code, result: row!.r }, 'An event could not be dispatched');
+        logger.error(
+          { eventId: event.event_id, event: name, code, result: row!.r },
+          'An event could not be dispatched',
+        );
       } catch (err) {
         logger.error({ err, event: name, code }, 'An event could not be dispatched or returned');
       }

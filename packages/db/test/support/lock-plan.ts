@@ -1143,8 +1143,10 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'jobs.run_scheduled_task': {
     class: 'operation',
-    planned: ['26:NKU', '26:S', '26:S', '26:S'],
+    planned: ['26:NKU', '26:S', '26:S', '26:S', '27:NKU', '+27', '+19'],
     writes: [
+      'billing.notices',
+      'jobs.subject_sequences',
       'jobs.outbox_events',
       'jobs.dedupe_keys',
       'notifications.notifications',

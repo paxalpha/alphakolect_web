@@ -238,6 +238,29 @@ const INVENTORY: Record<
     writer: 'savings.approve_remittance',
   },
   'savings.money_moved/success': { class: 'atomic', pattern: 'A', writer: 'savings.move_savings' },
+  'support.ticket_opened/success': { class: 'atomic', pattern: 'A', writer: 'support.open_ticket' },
+  'support.message_added/success': { class: 'atomic', pattern: 'A', writer: 'support.add_message' },
+  'platform.announcement_published/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'support.publish_announcement',
+  },
+  'platform.announcement_updated/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'support.update_announcement',
+  },
+  'platform.faq_set/success': { class: 'atomic', pattern: 'A', writer: 'support.set_faq' },
+  'platform.support_message_added/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'support.add_staff_message',
+  },
+  'platform.support_ticket_status_changed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'support.set_status',
+  },
   'savings.target_goal_set/success': { class: 'atomic', pattern: 'A', writer: 'savings.set_target_goal' },
   // P11: the loan commands (pattern A, each its own definer function); one decision function writes both outcomes
   'loans.product_created/success': { class: 'atomic', pattern: 'A', writer: 'loans.create_product' },
@@ -338,6 +361,13 @@ const INVENTORY: Record<
   },
   'billing.custom_price_set/success': { class: 'atomic', pattern: 'A', writer: 'billing.set_custom_price' },
   'billing.invoice_issued/success': { class: 'atomic', pattern: 'A', writer: 'billing.issue_invoices' },
+  'billing.payment_submitted/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.add_payment_locked',
+  },
+  'billing.payment_confirmed/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
+  'billing.payment_rejected/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
   ...Object.fromEntries(
     [
       ...[
@@ -455,6 +485,10 @@ const INVENTORY: Record<
         'platform.billing_subscriptions_read',
         'platform.billing_invoices_read',
         'platform.billing_unbilled_read',
+        'billing.payment_submitted',
+        'billing.payment_confirmed',
+        'billing.payment_rejected',
+        'platform.billing_payments_read',
       ].map((i) => `${i}/denied`),
       // P5.4: the policy middleware's refusal
       'authz.denied/denied',

@@ -90,6 +90,16 @@ export const AUDIT_CATALOG = [
     kind,
   }),
   atomicA('platform.super_admin_bootstrapped', { additional: flag }),
+  atomicA('support.ticket_opened', { category: { type: 'string', max: 16 } }),
+  atomicA('support.message_added', { reopened: flag }),
+  atomicA('platform.support_message_added', {}),
+  atomicA('platform.announcement_published', { allBusinesses: flag, targets: { type: 'integer' } }),
+  atomicA('platform.announcement_updated', {}),
+  atomicA('platform.faq_set', { published: flag }),
+  atomicA('platform.support_ticket_status_changed', {
+    from: { type: 'string', max: 24 },
+    to: { type: 'string', max: 24 },
+  }),
   atomicA('platform.second_factor_reset', {
     reason: { type: 'string', max: 200 },
     operator: name,
@@ -302,7 +312,16 @@ export const AUDIT_CATALOG = [
   sensitiveRead('platform.billing_subscriptions_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.billing_invoices_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.billing_unbilled_read', { limit: { type: 'integer' }, continued: flag }),
+  atomicA('billing.payment_submitted', {
+    amountMinor: { type: 'string', max: 20 },
+    method: { type: 'string', max: 16 },
+  }),
+  atomicA('billing.payment_confirmed', { amountMinor: { type: 'string', max: 20 } }),
+  atomicA('billing.payment_rejected', { reason: { type: 'string', max: 200 } }),
+  sensitiveRead('platform.billing_payments_read', { limit: { type: 'integer' }, continued: flag }),
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
+  sensitiveRead('platform.support_queue_read', { limit: { type: 'integer' }, continued: flag }),
+  sensitiveRead('platform.support_ticket_read', {}),
   sensitiveRead('platform.merchant_list_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.merchant_members_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.grant_catalogue_read', {}),
@@ -409,6 +428,10 @@ export const AUDIT_CATALOG = [
   bestEffort('platform.billing_subscriptions_read', 'denied', { reason }),
   bestEffort('platform.billing_invoices_read', 'denied', { reason }),
   bestEffort('platform.billing_unbilled_read', 'denied', { reason }),
+  bestEffort('billing.payment_submitted', 'denied', { reason }),
+  bestEffort('billing.payment_confirmed', 'denied', { reason }),
+  bestEffort('billing.payment_rejected', 'denied', { reason }),
+  bestEffort('platform.billing_payments_read', 'denied', { reason }),
   ...(
     [
       'savings.package_created',

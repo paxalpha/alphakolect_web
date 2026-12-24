@@ -59,6 +59,7 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'billing.custom_prices',
   'billing.invoices',
   'billing.periods',
+  'billing.payments',
   'billing.lifecycle_history',
   'audit.audit_events',
   'tenancy.role_permissions',
@@ -71,6 +72,10 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'jobs.outbox_events',
   // P12: a person's notices, read through functions alone
   'notifications.notifications',
+  // P12: support tickets and their messages, through the support functions alone
+  'support.tickets',
+  'support.messages',
+  'support.announcement_targets',
 ];
 
 let app: pg.Client;

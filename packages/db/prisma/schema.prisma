@@ -40,39 +40,41 @@ model Merchant {
   deactivatedAt      DateTime? @map("deactivated_at") @db.Timestamptz(6)
   deactivationReason String?   @map("deactivation_reason")
 
-  ledgers           Ledger[]
-  accounts          Account[]
-  journalEntries    JournalEntry[]
-  journalLines      JournalLine[]
-  balanceProjection BalanceProjection[]
-  idempotencyRecords IdempotencyRecord[]
-  auditEvents       AuditEvent[]
-  memberships       MerchantMembership[]
-  customers          Customer[]
-  customerAssignments CustomerAssignment[]
+  ledgers                Ledger[]
+  accounts               Account[]
+  journalEntries         JournalEntry[]
+  journalLines           JournalLine[]
+  balanceProjection      BalanceProjection[]
+  idempotencyRecords     IdempotencyRecord[]
+  auditEvents            AuditEvent[]
+  memberships            MerchantMembership[]
+  customers              Customer[]
+  customerAssignments    CustomerAssignment[]
   customerAppInvitations CustomerAppInvitation[]
-  savingsPackages    SavingsPackage[]
-  savingsEnrolments  SavingsEnrolment[]
-  savingsCycles      SavingsCycle[]
-  remittances        Remittance[]
-  collections        Collection[]
-  savingsMovements   SavingsMovement[]
-  targetGoals        TargetGoal[]
-  liveWallets        LiveWallet[]
-  billingSubscription BillingSubscription?
-  billingLifecycle    BillingLifecycleEntry[]
-  paymentReceipts    PaymentReceipt[]
-  branches          Branch[]
-  roles             Role[]
-  invitations       Invitation[]
-  outboxEvents      OutboxEvent[]
-  dedupeKeys        DedupeKey[]
-  notifications     Notification[]
+  savingsPackages        SavingsPackage[]
+  savingsEnrolments      SavingsEnrolment[]
+  savingsCycles          SavingsCycle[]
+  remittances            Remittance[]
+  collections            Collection[]
+  savingsMovements       SavingsMovement[]
+  targetGoals            TargetGoal[]
+  liveWallets            LiveWallet[]
+  billingSubscription    BillingSubscription?
+  billingLifecycle       BillingLifecycleEntry[]
+  paymentReceipts        PaymentReceipt[]
+  branches               Branch[]
+  roles                  Role[]
+  invitations            Invitation[]
+  outboxEvents           OutboxEvent[]
+  dedupeKeys             DedupeKey[]
+  notifications          Notification[]
+  supportTickets         SupportTicket[]
+  announcementTargets    SupportAnnouncementTarget[]
 
   /// P5.7: the platform list of businesses, newest first (chosen from recorded query plans)
-  loanProducts      LoanProduct[]
-  loanApplications  LoanApplication[]
-  loanInstallments  LoanApplicationInstallment[]
+  loanProducts           LoanProduct[]
+  loanApplications       LoanApplication[]
+  loanInstallments       LoanApplicationInstallment[]
   investmentProducts     InvestmentProduct[]
   investmentApplications InvestmentApplication[]
 
@@ -95,7 +97,7 @@ model Ledger {
   merchant       Merchant?      @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   accounts       Account[]
   journalEntries JournalEntry[]
-  paymentOrders PaymentOrder[]
+  paymentOrders  PaymentOrder[]
 
   @@unique([merchantId, id])
   @@map("ledgers")
@@ -108,14 +110,14 @@ model Ledger {
 model Account {
   id              String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
   merchantId      String?   @map("merchant_id") @db.Uuid
-  ledgerId        String   @map("ledger_id") @db.Uuid
+  ledgerId        String    @map("ledger_id") @db.Uuid
   code            String
   name            String
   type            String
-  parentAccountId String?  @map("parent_account_id") @db.Uuid
+  parentAccountId String?   @map("parent_account_id") @db.Uuid
   /// What a sub-account belongs to (e.g. "customer"), with its id. Both null for plain accounts.
-  subjectType     String?  @map("subject_type")
-  subjectId       String?  @map("subject_id") @db.Uuid
+  subjectType     String?   @map("subject_type")
+  subjectId       String?   @map("subject_id") @db.Uuid
   isSystem        Boolean   @default(false) @map("is_system")
   /// A posting may not take this account below zero (BR-7.4).
   nonNegative     Boolean   @default(false) @map("non_negative")
@@ -154,22 +156,22 @@ model JournalEntry {
   templateVersion Int?     @map("template_version")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  merchant   Merchant?      @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  ledger     Ledger?        @relation(fields: [merchantId, ledgerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict)
-  template   PostingTemplate? @relation(fields: [entryType, templateVersion], references: [code, version], onDelete: Restrict, onUpdate: Restrict, map: "journal_entries_template_fkey")
-  reverses   JournalEntry?  @relation("EntryReversal", fields: [merchantId, reversesEntryId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict)
-  reversedBy JournalEntry[] @relation("EntryReversal")
-  creator    Identity?      @relation("JournalEntryCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  lines      JournalLine[]
-  collectionsRecorded  Collection[]      @relation("CollectionRecordedEntry")
-  collectionsConfirmed Collection[]      @relation("CollectionConfirmedEntry")
-  collectionFees       Collection[]      @relation("CollectionFeeEntry")
-  collectionsCancelled Collection[]      @relation("CollectionCancelEntry")
+  merchant             Merchant?             @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ledger               Ledger?               @relation(fields: [merchantId, ledgerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict)
+  template             PostingTemplate?      @relation(fields: [entryType, templateVersion], references: [code, version], onDelete: Restrict, onUpdate: Restrict, map: "journal_entries_template_fkey")
+  reverses             JournalEntry?         @relation("EntryReversal", fields: [merchantId, reversesEntryId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict)
+  reversedBy           JournalEntry[]        @relation("EntryReversal")
+  creator              Identity?             @relation("JournalEntryCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lines                JournalLine[]
+  collectionsRecorded  Collection[]          @relation("CollectionRecordedEntry")
+  collectionsConfirmed Collection[]          @relation("CollectionConfirmedEntry")
+  collectionFees       Collection[]          @relation("CollectionFeeEntry")
+  collectionsCancelled Collection[]          @relation("CollectionCancelEntry")
   savingsMovements     SavingsMovement[]
   providerTransactions ProviderTransaction[]
-  receiptsReceived     PaymentReceipt[]  @relation("ReceiptReceivedEntry")
-  receiptsClassified   PaymentReceipt[]  @relation("ReceiptClassifiedEntry")
-  paymentOrders        PaymentOrder[]    @relation("PaymentOrderEntry")
+  receiptsReceived     PaymentReceipt[]      @relation("ReceiptReceivedEntry")
+  receiptsClassified   PaymentReceipt[]      @relation("ReceiptClassifiedEntry")
+  paymentOrders        PaymentOrder[]        @relation("PaymentOrderEntry")
 
   @@unique([merchantId, id])
   @@unique([merchantId, idempotencyKey])
@@ -227,6 +229,8 @@ model ChartTemplate {
   nonNegative Boolean @map("non_negative")
   subjectType String? @map("subject_type")
   purpose     String
+  /// Only AlphaKolect's own commands post to it: no manual journal entry, no classification of money received.
+  domainPosted Boolean @map("domain_posted")
 
   @@id([ledgerKind, code])
   @@map("chart_template")
@@ -484,9 +488,9 @@ model Identity {
   platformMembership            PlatformMembership?
   merchantMemberships           MerchantMembership[]
   sessions                      Session[]
-  liveWalletsRequested LiveWallet[] @relation("LiveWalletRequestedBy")
-  transactionsResolved ProviderTransaction[] @relation("ProviderTransactionResolvedBy")
-  findingsResolved     ReconciliationFinding[] @relation("FindingResolvedBy")
+  liveWalletsRequested          LiveWallet[]                   @relation("LiveWalletRequestedBy")
+  transactionsResolved          ProviderTransaction[]          @relation("ProviderTransactionResolvedBy")
+  findingsResolved              ReconciliationFinding[]        @relation("FindingResolvedBy")
   oneTimeTokens                 OneTimeToken[]
   mfaChallenges                 MfaChallenge[]
   membershipSelectionChallenges MembershipSelectionChallenge[]
@@ -499,7 +503,12 @@ model Identity {
   customers                     Customer[]
   customerAppInvitations        CustomerAppInvitation[]
 
-  notifications Notification[]
+  notifications        Notification[]
+  supportTicketsOpened SupportTicket[]
+  supportMessages      SupportMessage[]
+  supportAnnouncements SupportAnnouncement[]
+  supportFaqs          SupportFaq[]
+
   @@map("identities")
   @@schema("identity")
 }
@@ -649,7 +658,7 @@ model MfaChallenge {
   consumedAt           DateTime? @map("consumed_at") @db.Timestamptz(6)
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  identity           Identity           @relation(fields: [identityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  identity           Identity            @relation(fields: [identityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   platformMembership PlatformMembership? @relation(fields: [platformMembershipId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   merchantMembership MerchantMembership? @relation(fields: [merchantMembershipId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
@@ -703,6 +712,8 @@ model Branch {
   memberships MerchantMembership[]
   invitations Invitation[]
   customers   Customer[]
+
+  supportTickets SupportTicket[]
 
   @@unique([merchantId, id])
   @@map("branches")
@@ -759,31 +770,31 @@ model MerchantMembership {
   /// Staff only: restricted to this branch; NULL = all branches (the default, OPEN-2).
   branchId      String?   @map("branch_id") @db.Uuid
 
-  merchant            Merchant     @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  identity            Identity     @relation(fields: [identityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  role                Role?        @relation(fields: [merchantId, roleId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict)
-  branch              Branch?      @relation(fields: [merchantId, branchId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict)
-  sessions            Session[]
-  invitationsSent     Invitation[] @relation("InvitationInviter")
-  invitationsAccepted Invitation[] @relation("InvitationAcceptedMembership")
-  customersCreated    Customer[]   @relation("CustomerCreatedBy")
-  agentAssignments    CustomerAssignment[] @relation("AssignmentAgent")
-  assignmentsMade     CustomerAssignment[] @relation("AssignmentAssignedBy")
-  assignmentsEnded    CustomerAssignment[] @relation("AssignmentEndedBy")
-  packagesCreated     SavingsPackage[]     @relation("PackageCreatedBy")
-  enrolmentsMade      SavingsEnrolment[]   @relation("EnrolmentEnrolledBy")
-  agentRemittances    Remittance[]         @relation("RemittanceAgent")
-  remittancesApproved Remittance[]         @relation("RemittanceApprovedBy")
-  agentCollections    Collection[]         @relation("CollectionAgent")
-  collectionsCancelled Collection[]        @relation("CollectionCancelledBy")
-  savingsMovementsMade SavingsMovement[]
-  targetGoalsSet      TargetGoal[]
-  receiptsClassified  PaymentReceipt[]     @relation("ReceiptClassifiedBy")
-  mfaChallenges       MfaChallenge[]
-  loanProductsCreated LoanProduct[] @relation("LoanProductCreatedBy")
-  loanApplicationsSubmitted LoanApplication[] @relation("LoanApplicationSubmittedBy")
-  loanApplicationsDecided   LoanApplication[] @relation("LoanApplicationDecidedBy")
-  investmentProductsCreated InvestmentProduct[] @relation("InvestmentProductCreatedBy")
+  merchant                        Merchant                @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  identity                        Identity                @relation(fields: [identityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role                            Role?                   @relation(fields: [merchantId, roleId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch                          Branch?                 @relation(fields: [merchantId, branchId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict)
+  sessions                        Session[]
+  invitationsSent                 Invitation[]            @relation("InvitationInviter")
+  invitationsAccepted             Invitation[]            @relation("InvitationAcceptedMembership")
+  customersCreated                Customer[]              @relation("CustomerCreatedBy")
+  agentAssignments                CustomerAssignment[]    @relation("AssignmentAgent")
+  assignmentsMade                 CustomerAssignment[]    @relation("AssignmentAssignedBy")
+  assignmentsEnded                CustomerAssignment[]    @relation("AssignmentEndedBy")
+  packagesCreated                 SavingsPackage[]        @relation("PackageCreatedBy")
+  enrolmentsMade                  SavingsEnrolment[]      @relation("EnrolmentEnrolledBy")
+  agentRemittances                Remittance[]            @relation("RemittanceAgent")
+  remittancesApproved             Remittance[]            @relation("RemittanceApprovedBy")
+  agentCollections                Collection[]            @relation("CollectionAgent")
+  collectionsCancelled            Collection[]            @relation("CollectionCancelledBy")
+  savingsMovementsMade            SavingsMovement[]
+  targetGoalsSet                  TargetGoal[]
+  receiptsClassified              PaymentReceipt[]        @relation("ReceiptClassifiedBy")
+  mfaChallenges                   MfaChallenge[]
+  loanProductsCreated             LoanProduct[]           @relation("LoanProductCreatedBy")
+  loanApplicationsSubmitted       LoanApplication[]       @relation("LoanApplicationSubmittedBy")
+  loanApplicationsDecided         LoanApplication[]       @relation("LoanApplicationDecidedBy")
+  investmentProductsCreated       InvestmentProduct[]     @relation("InvestmentProductCreatedBy")
   investmentApplicationsSubmitted InvestmentApplication[] @relation("InvestmentApplicationSubmittedBy")
   investmentApplicationsDecided   InvestmentApplication[] @relation("InvestmentApplicationDecidedBy")
 
@@ -819,20 +830,20 @@ model Customer {
   deactivatedAt         DateTime? @map("deactivated_at") @db.Timestamptz(6)
   anonymisedAt          DateTime? @map("anonymised_at") @db.Timestamptz(6)
 
-  merchant       Merchant              @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "customers_merchant_fkey")
-  branch         Branch                @relation(fields: [merchantId, branchId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "customers_branch_fkey")
-  identity       Identity?             @relation(fields: [identityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "customers_identity_fkey")
-  createdBy      MerchantMembership?   @relation("CustomerCreatedBy", fields: [merchantId, createdByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "customers_created_by_fkey")
-  assignments    CustomerAssignment[]
-  appInvitations CustomerAppInvitation[]
-  sessions       Session[]
-  enrolments     SavingsEnrolment[]
-  savingsCycles  SavingsCycle[]
-  collections    Collection[]
-  movements      SavingsMovement[]
-  targetGoals    TargetGoal[]
-  liveWallets    LiveWallet[]
-  loanApplications LoanApplication[]
+  merchant               Merchant                @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "customers_merchant_fkey")
+  branch                 Branch                  @relation(fields: [merchantId, branchId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "customers_branch_fkey")
+  identity               Identity?               @relation(fields: [identityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "customers_identity_fkey")
+  createdBy              MerchantMembership?     @relation("CustomerCreatedBy", fields: [merchantId, createdByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "customers_created_by_fkey")
+  assignments            CustomerAssignment[]
+  appInvitations         CustomerAppInvitation[]
+  sessions               Session[]
+  enrolments             SavingsEnrolment[]
+  savingsCycles          SavingsCycle[]
+  collections            Collection[]
+  movements              SavingsMovement[]
+  targetGoals            TargetGoal[]
+  liveWallets            LiveWallet[]
+  loanApplications       LoanApplication[]
   investmentApplications InvestmentApplication[]
 
   @@unique([merchantId, id], map: "customers_merchant_id_id_key")
@@ -1099,13 +1110,13 @@ model LiveWallet {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   activatedAt   DateTime? @map("activated_at") @db.Timestamptz(6)
 
-  merchant     Merchant?             @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "live_wallets_merchant_fkey")
-  customer     Customer?             @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "live_wallets_customer_fkey")
-  requester    Identity?             @relation("LiveWalletRequestedBy", fields: [requestedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "live_wallets_requested_by_fkey")
+  merchant     Merchant?               @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "live_wallets_merchant_fkey")
+  customer     Customer?               @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "live_wallets_customer_fkey")
+  requester    Identity?               @relation("LiveWalletRequestedBy", fields: [requestedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "live_wallets_requested_by_fkey")
   transactions ProviderTransaction[]
   receipts     PaymentReceipt[]
-  ordersFrom   PaymentOrder[]        @relation("PaymentOrderFrom")
-  ordersTo     PaymentOrder[]        @relation("PaymentOrderTo")
+  ordersFrom   PaymentOrder[]          @relation("PaymentOrderFrom")
+  ordersTo     PaymentOrder[]          @relation("PaymentOrderTo")
   findings     ReconciliationFinding[]
 
   @@unique([merchantId, id], map: "live_wallets_merchant_id_id_key")
@@ -1139,25 +1150,25 @@ model ProviderEvent {
 
 /// A provider transaction acted on, once (TA-8): what the provider confirmed and what was done with it.
 model ProviderTransaction {
-  id             String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
-  provider       String
-  providerTxId   String    @map("provider_tx_id")
-  walletId       String?   @map("wallet_id") @db.Uuid
-  accountNumber  String?   @map("account_number")
-  amountMinor    BigInt    @map("amount_minor")
+  id               String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  provider         String
+  providerTxId     String    @map("provider_tx_id")
+  walletId         String?   @map("wallet_id") @db.Uuid
+  accountNumber    String?   @map("account_number")
+  amountMinor      BigInt    @map("amount_minor")
   /// What the provider received and kept (Option B). Both null on rows made before they were kept.
-  grossAmountMinor BigInt? @map("gross_amount_minor")
-  providerFeeMinor BigInt? @map("provider_fee_minor")
-  currency       String
-  providerStatus String    @map("provider_status")
-  matched        String
-  occurredAt     DateTime? @map("occurred_at") @db.Timestamptz(6)
-  confirmedAt    DateTime  @default(now()) @map("confirmed_at") @db.Timestamptz(6)
-  entryId        String?   @map("entry_id") @db.Uuid
-  resolution     String?
-  resolutionNote String?   @map("resolution_note")
-  resolvedBy     String?   @map("resolved_by") @db.Uuid
-  resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(6)
+  grossAmountMinor BigInt?   @map("gross_amount_minor")
+  providerFeeMinor BigInt?   @map("provider_fee_minor")
+  currency         String
+  providerStatus   String    @map("provider_status")
+  matched          String
+  occurredAt       DateTime? @map("occurred_at") @db.Timestamptz(6)
+  confirmedAt      DateTime  @default(now()) @map("confirmed_at") @db.Timestamptz(6)
+  entryId          String?   @map("entry_id") @db.Uuid
+  resolution       String?
+  resolutionNote   String?   @map("resolution_note")
+  resolvedBy       String?   @map("resolved_by") @db.Uuid
+  resolvedAt       DateTime? @map("resolved_at") @db.Timestamptz(6)
 
   wallet   LiveWallet?     @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "provider_transactions_wallet_fkey")
   entry    JournalEntry?   @relation(fields: [entryId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "provider_transactions_entry_fkey")
@@ -1251,8 +1262,8 @@ model ReconciliationFinding {
   reason               String?
 
   event    ProviderEvent? @relation(fields: [providerEventId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_event_fkey")
-  wallet   LiveWallet? @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_wallet_fkey")
-  resolver Identity?   @relation("FindingResolvedBy", fields: [resolvedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_resolved_by_fkey")
+  wallet   LiveWallet?    @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_wallet_fkey")
+  resolver Identity?      @relation("FindingResolvedBy", fields: [resolvedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reconciliation_findings_resolved_by_fkey")
 
   @@index([foundAt, id], map: "reconciliation_findings_found_idx")
   @@map("reconciliation_findings")
@@ -1365,16 +1376,16 @@ model BillingPlan {
 
 /// P10: a business's subscription, one for a business. Reached only through definer functions.
 model BillingSubscription {
-  id               String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
-  merchantId       String   @unique(map: "subscriptions_merchant_key") @map("merchant_id") @db.Uuid
-  status           String
-  trialEndsOn      DateTime @map("trial_ends_on") @db.Date
-  anchorDay        Int      @map("anchor_day")
-  nextInvoiceOn    DateTime @map("next_invoice_on") @db.Date
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  id            String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId    String   @unique(map: "subscriptions_merchant_key") @map("merchant_id") @db.Uuid
+  status        String
+  trialEndsOn   DateTime @map("trial_ends_on") @db.Date
+  anchorDay     Int      @map("anchor_day")
+  nextInvoiceOn DateTime @map("next_invoice_on") @db.Date
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
-  merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "subscriptions_merchant_fkey")
+  merchant     Merchant             @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "subscriptions_merchant_fkey")
   invoices     BillingInvoice[]
   customPrices BillingCustomPrice[]
   periods      BillingPeriod[]
@@ -1396,8 +1407,8 @@ model BillingCustomPrice {
 
   subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "custom_prices_subscription_fkey")
 
-  @@index([subscriptionId, setAt], map: "custom_prices_subscription_idx")
   @@unique([merchantId, id], map: "custom_prices_merchant_id_id_key")
+  @@index([subscriptionId, setAt], map: "custom_prices_subscription_idx")
   @@map("custom_prices")
   @@schema("billing")
 }
@@ -1418,8 +1429,8 @@ model BillingPeriod {
   invoice      BillingInvoice?     @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "periods_invoice_fkey")
 
   @@unique([subscriptionId, billingOn], map: "periods_date_key")
-  @@index([createdAt, id], map: "periods_created_idx")
   @@unique([merchantId, id], map: "periods_merchant_id_id_key")
+  @@index([createdAt, id], map: "periods_created_idx")
   @@map("periods")
   @@schema("billing")
 }
@@ -1433,8 +1444,8 @@ model BillingLifecycleEntry {
 
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "lifecycle_history_merchant_fkey")
 
-  @@index([merchantId, changedAt], map: "lifecycle_history_merchant_idx")
   @@unique([merchantId, id], map: "lifecycle_history_merchant_id_id_key")
+  @@index([merchantId, changedAt], map: "lifecycle_history_merchant_idx")
   @@map("lifecycle_history")
   @@schema("billing")
 }
@@ -1453,12 +1464,41 @@ model BillingInvoice {
 
   subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "invoices_subscription_fkey")
   periods      BillingPeriod[]
+  payments     BillingPayment[]
 
   @@unique([merchantId, id], map: "invoices_merchant_id_id_key")
   @@unique([subscriptionId, billingOn], map: "invoices_date_key")
   @@index([createdAt, id], map: "invoices_created_idx")
   @@index([merchantId, createdAt, id], map: "invoices_merchant_created_idx")
   @@map("invoices")
+  @@schema("billing")
+}
+
+/// A payment made outside the app, claimed by one person and decided by another. The partial unique indexes (one
+/// waiting and one confirmed for an invoice, one use of a reference) are in the migration only.
+model BillingPayment {
+  id                    String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId            String    @map("merchant_id") @db.Uuid
+  invoiceId             String    @map("invoice_id") @db.Uuid
+  amountMinor           BigInt    @map("amount_minor")
+  method                String
+  reference             String
+  status                String    @default("pending")
+  idemKey               String    @map("idem_key")
+  submittedByIdentityId String    @map("submitted_by_identity_id") @db.Uuid
+  submittedByAudience   String    @map("submitted_by_audience")
+  submittedAt           DateTime  @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  decidedByIdentityId   String?   @map("decided_by_identity_id") @db.Uuid
+  decidedAt             DateTime? @map("decided_at") @db.Timestamptz(6)
+  rejectionReason       String?   @map("rejection_reason")
+
+  invoice BillingInvoice @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "payments_invoice_fkey")
+
+  @@unique([merchantId, id], map: "payments_merchant_id_id_key")
+  @@unique([submittedByIdentityId, idemKey], map: "payments_key_key")
+  @@index([submittedAt, id], map: "payments_created_idx")
+  @@index([merchantId, submittedAt, id], map: "payments_merchant_created_idx")
+  @@map("payments")
   @@schema("billing")
 }
 
@@ -1617,6 +1657,117 @@ model Notification {
   @@schema("notifications")
 }
 
+/// P12: a business's ticket to AlphaKolect support. Reached through the support functions alone.
+model SupportTicket {
+  id               String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId       String    @map("merchant_id") @db.Uuid
+  openedBy         String    @map("opened_by") @db.Uuid
+  /// the opener's branch when it was opened; null when they were limited to none
+  branchId         String?   @map("branch_id") @db.Uuid
+  category         String
+  /// the opener's idempotency key: the same request again makes nothing new
+  idemKey          String    @map("idem_key")
+  subject          String
+  /// open | in_progress | waiting_on_business | resolved | closed (CHECK in SQL)
+  state            String    @default("open")
+  tenantSequence   Int       @default(0) @map("tenant_sequence")
+  platformSequence Int       @default(0) @map("platform_sequence")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  resolvedAt       DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_merchant_fkey")
+  opener   Identity         @relation(fields: [openedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_opened_by_fkey")
+  messages SupportMessage[]
+  branch   Branch?          @relation(fields: [merchantId, branchId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_branch_fkey")
+
+  @@unique([merchantId, id], map: "tickets_merchant_id_id_key")
+  @@index([merchantId, openedBy, idemKey], map: "tickets_request_idx")
+  @@index([merchantId, updatedAt, id], map: "tickets_merchant_updated_idx")
+  @@index([updatedAt, id], map: "tickets_updated_idx")
+  @@map("tickets")
+  @@schema("support")
+}
+
+/// P12: one message of a ticket; never edited or deleted. Plain text.
+model SupportMessage {
+  id           String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId   String   @map("merchant_id") @db.Uuid
+  ticketId     String   @map("ticket_id") @db.Uuid
+  authorId     String   @map("author_id") @db.Uuid
+  fromPlatform Boolean  @map("from_platform")
+  body         String
+  idemKey      String   @map("idem_key")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ticket SupportTicket @relation(fields: [merchantId, ticketId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "messages_ticket_fkey")
+  author Identity      @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "messages_author_fkey")
+
+  @@unique([merchantId, id], map: "messages_merchant_id_id_key")
+  @@index([merchantId, authorId, idemKey], map: "messages_request_idx")
+  @@index([merchantId, ticketId, createdAt, id], map: "messages_ticket_idx")
+  @@map("messages")
+  @@schema("support")
+}
+
+/// P12: an announcement to businesses; plain text, no personal data.
+model SupportAnnouncement {
+  id            String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  title         String
+  body          String
+  allBusinesses Boolean   @map("all_businesses")
+  publishAt     DateTime  @map("publish_at") @db.Timestamptz(6)
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdBy     String    @map("created_by") @db.Uuid
+  idemKey       String    @map("idem_key")
+  requestDigest String    @map("request_digest")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// the fan-out's place: the last business told
+  fanOutAfter   String?   @map("fan_out_after") @db.Uuid
+  fannedOutAt   DateTime? @map("fanned_out_at") @db.Timestamptz(6)
+
+  author  Identity                    @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "announcements_author_fkey")
+  targets SupportAnnouncementTarget[]
+
+  @@unique([createdBy, idemKey], map: "announcements_request_key")
+  @@index([publishAt, id], map: "announcements_publish_idx")
+  @@map("announcements")
+  @@schema("support")
+}
+
+/// P12: the businesses of an announcement that is not for all.
+model SupportAnnouncementTarget {
+  announcementId String @map("announcement_id") @db.Uuid
+  merchantId     String @map("merchant_id") @db.Uuid
+
+  announcement SupportAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "announcement_targets_announcement_fkey")
+  merchant     Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "announcement_targets_merchant_fkey")
+
+  @@id([announcementId, merchantId], map: "announcement_targets_pkey")
+  @@index([merchantId, announcementId], map: "announcement_targets_merchant_idx")
+  @@map("announcement_targets")
+  @@schema("support")
+}
+
+/// P12: a frequently asked question and its answer.
+model SupportFaq {
+  id            String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  question      String
+  answer        String
+  position      Int
+  published     Boolean
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  createdBy     String   @map("created_by") @db.Uuid
+  idemKey       String   @map("idem_key")
+  requestDigest String   @map("request_digest")
+
+  author Identity @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "faqs_author_fkey")
+
+  @@unique([createdBy, idemKey], map: "faqs_request_key")
+  @@map("faqs")
+  @@schema("support")
+}
+
 model LoanProduct {
   id                    String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
   merchantId            String    @map("merchant_id") @db.Uuid
@@ -1633,8 +1784,8 @@ model LoanProduct {
   updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   archivedAt            DateTime? @map("archived_at") @db.Timestamptz(6)
 
-  merchant  Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "products_merchant_fkey")
-  createdBy MerchantMembership? @relation("LoanProductCreatedBy", fields: [merchantId, createdByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "products_created_by_fkey")
+  merchant     Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "products_merchant_fkey")
+  createdBy    MerchantMembership? @relation("LoanProductCreatedBy", fields: [merchantId, createdByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "products_created_by_fkey")
   applications LoanApplication[]
 
   @@unique([merchantId, id], map: "products_merchant_id_id_key")
@@ -1665,11 +1816,11 @@ model LoanApplication {
   idemKey                 String    @map("idem_key")
   createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "applications_merchant_fkey")
-  customer    Customer            @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_customer_fkey")
-  product     LoanProduct         @relation(fields: [merchantId, productId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_product_fkey")
-  submittedBy MerchantMembership  @relation("LoanApplicationSubmittedBy", fields: [merchantId, submittedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_submitted_by_fkey")
-  decidedBy   MerchantMembership? @relation("LoanApplicationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_decided_by_fkey")
+  merchant    Merchant                     @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "applications_merchant_fkey")
+  customer    Customer                     @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_customer_fkey")
+  product     LoanProduct                  @relation(fields: [merchantId, productId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_product_fkey")
+  submittedBy MerchantMembership           @relation("LoanApplicationSubmittedBy", fields: [merchantId, submittedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_submitted_by_fkey")
+  decidedBy   MerchantMembership?          @relation("LoanApplicationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_decided_by_fkey")
   schedule    LoanApplicationInstallment[]
 
   @@unique([merchantId, id], map: "applications_merchant_id_id_key")
@@ -1710,8 +1861,8 @@ model InvestmentProduct {
   updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   archivedAt            DateTime? @map("archived_at") @db.Timestamptz(6)
 
-  merchant  Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "products_merchant_fkey")
-  createdBy MerchantMembership? @relation("InvestmentProductCreatedBy", fields: [merchantId, createdByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "products_created_by_fkey")
+  merchant     Merchant                @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "products_merchant_fkey")
+  createdBy    MerchantMembership?     @relation("InvestmentProductCreatedBy", fields: [merchantId, createdByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "products_created_by_fkey")
   applications InvestmentApplication[]
 
   @@unique([merchantId, id], map: "products_merchant_id_id_key")
@@ -1742,7 +1893,7 @@ model InvestmentApplication {
 
   merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "applications_merchant_fkey")
   customer    Customer            @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_customer_fkey")
-  product     InvestmentProduct         @relation(fields: [merchantId, productId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_product_fkey")
+  product     InvestmentProduct   @relation(fields: [merchantId, productId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_product_fkey")
   submittedBy MerchantMembership  @relation("InvestmentApplicationSubmittedBy", fields: [merchantId, submittedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_submitted_by_fkey")
   decidedBy   MerchantMembership? @relation("InvestmentApplicationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "applications_decided_by_fkey")
 

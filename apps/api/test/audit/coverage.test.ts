@@ -69,6 +69,17 @@ const webPost = (jar: Jar, path: string) =>
 
 const one = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
 const count = async (sql: string, params: unknown[]) => Number((await one(sql, params))?.n ?? 0);
+const SUPPORT_TICKET = { category: 'other', subject: 'Coverage ticket', message: 'A question' };
+async function supportTicket() {
+  const b = await fx.business();
+  const res = await fx
+    .call(b.owner.token, 'post', '/v1/merchant/support/tickets', SUPPORT_TICKET)
+    .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return { b, id: res.body.id as string };
+}
+const messagesOf = (ticketId: string) =>
+  count(`SELECT count(*)::int AS n FROM support.messages WHERE ticket_id = $1`, [ticketId]);
 const sessionsOf = (identityId: string) =>
   count(`SELECT count(*)::int AS n FROM identity.sessions WHERE identity_id = $1`, [identityId]);
 const passwordOf = async (identityId: string) =>
@@ -78,6 +89,33 @@ const passwordOf = async (identityId: string) =>
 /** Start a business's subscription, so a case can act on it. */
 const billingSubscription = (token: string, merchantId: string) =>
   fx.call(token, 'post', '/v1/platform/billing/subscriptions', { merchantId }).expect(201);
+
+/** A business with one issued invoice, and the administrator who issued it. */
+async function invoicedBusiness() {
+  const admin = await fx.platformAdmin();
+  const b = await fx.business();
+  await withIssuing(owner, async () => {
+    await billingSubscription(admin.token, b.merchantId);
+    await owner.query(
+      `UPDATE billing.subscriptions SET next_invoice_on = util.wat_date() WHERE merchant_id = $1`,
+      [b.merchantId],
+    );
+    await fx.call(admin.token, 'post', '/v1/platform/billing/invoices/issue').expect(200);
+  });
+  const { id } = await one(`SELECT id FROM billing.invoices WHERE merchant_id = $1`, [b.merchantId]);
+  return { ...b, admin, invoiceId: id as string };
+}
+const claimOf = (b: { invoiceId: string }) => ({
+  invoiceId: b.invoiceId,
+  amountMinor: '500000',
+  method: 'bank_transfer',
+  reference: `REF-${b.invoiceId}`,
+});
+const paymentIs = async (invoiceId: string, status: string) =>
+  (await count(`SELECT count(*)::int AS n FROM billing.payments WHERE invoice_id = $1 AND status = $2`, [
+    invoiceId,
+    status,
+  ])) === 1;
 
 /** A person with a password and no membership. */
 async function person(tag: string) {
@@ -722,6 +760,129 @@ const CASES: Case[] = [
       };
     },
   },
+  {
+    pair: 'support.ticket_opened/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const res = await marked(
+        fx
+          .call(b.owner.token, 'post', '/v1/merchant/support/tickets', SUPPORT_TICKET)
+          .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`),
+        rid,
+      );
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'support_ticket', target_id: res.body.id },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM support.tickets WHERE merchant_id = $1`, [
+            b.merchantId,
+          ])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'support.message_added/success',
+    status: 204,
+    run: async (rid) => {
+      const { b, id } = await supportTicket();
+      const path = `/v1/merchant/support/tickets/${id}/messages`;
+      const res = await marked(
+        fx
+          .call(b.owner.token, 'post', path, { message: 'More' })
+          .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`),
+        rid,
+      );
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'support_ticket', target_id: id },
+        changed: async () => (await messagesOf(id)) === 2,
+      };
+    },
+  },
+  ...(['message_added', 'ticket_status_changed'] as const).map((what): Case => ({
+    pair: `platform.support_${what}/success`,
+    status: 204,
+    run: async (rid) => {
+      const { b, id } = await supportTicket();
+      const admin = await fx.platformAdmin();
+      const res = await marked(
+        what === 'message_added'
+          ? fx
+              .call(admin.token, 'post', `/v1/platform/support/tickets/${id}/messages`, {
+                message: 'Looking',
+              })
+              .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`)
+          : fx.call(admin.token, 'post', `/v1/platform/support/tickets/${id}/status`, { status: 'resolved' }),
+        rid,
+      );
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'support_ticket',
+          target_id: id,
+        },
+        changed: async () =>
+          what === 'message_added'
+            ? (await messagesOf(id)) === 2
+            : (await one(`SELECT state FROM support.tickets WHERE id = $1`, [id])).state === 'resolved',
+      };
+    },
+  })),
+  ...(['announcement_published', 'announcement_updated', 'faq_set'] as const).map((what): Case => ({
+    pair: `platform.${what}/success`,
+    status: what === 'announcement_updated' ? 204 : 201,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      const title = `Coverage ${randomBytes(6).toString('hex')}`;
+      const publish = () =>
+        fx
+          .call(admin.token, 'post', '/v1/platform/support/announcements', { title, body: 'Words' })
+          .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      const made = what === 'announcement_updated' ? (await publish()).body.id : undefined;
+      const res = await marked(
+        what === 'announcement_published'
+          ? publish()
+          : what === 'announcement_updated'
+            ? fx.call(admin.token, 'put', `/v1/platform/support/announcements/${made}`, {
+                title: `${title} changed`,
+                body: 'Words',
+                expiresAt: null,
+              })
+            : fx
+                .call(admin.token, 'post', '/v1/platform/support/faqs', {
+                  question: title,
+                  answer: 'Yes.',
+                  position: 1,
+                  published: true,
+                })
+                .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`),
+        rid,
+      );
+      return {
+        res,
+        expected: {
+          merchant_id: null,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: what === 'faq_set' ? 'faq' : 'announcement',
+          target_id: made ?? res.body.id,
+        },
+        changed: async () =>
+          (await count(
+            what === 'faq_set'
+              ? `SELECT count(*)::int AS n FROM support.faqs WHERE question = $1`
+              : `SELECT count(*)::int AS n FROM support.announcements WHERE title = $1`,
+            [what === 'announcement_updated' ? `${title} changed` : title],
+          )) === 1,
+      };
+    },
+  })),
   ...(['branch', 'role'] as const).flatMap((item): Case[] => {
     const table = item === 'branch' ? 'branches' : 'roles';
     const idOf = (b: Awaited<ReturnType<typeof fx.business>>) => (item === 'branch' ? b.branchId : b.roleId);
@@ -1482,6 +1643,56 @@ const CASES: Case[] = [
       };
     },
   },
+  {
+    pair: 'billing.payment_submitted/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      const res = await asOwner(b, 'post', '/v1/merchant/subscription/payments', rid, claimOf(b)).set(
+        'Idempotency-Key',
+        rid,
+      );
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'billing_payment', target_id: res.body.paymentId ?? null },
+        changed: () => paymentIs(b.invoiceId, 'pending'),
+      };
+    },
+  },
+  ...(['confirmed', 'rejected'] as const).map((decision) => ({
+    pair: `billing.payment_${decision}/success` as const,
+    status: 204,
+    run: async (rid: string) => {
+      const b = await invoicedBusiness();
+      const claimed = await asOwner(
+        b,
+        'post',
+        '/v1/merchant/subscription/payments',
+        `${rid}-claim`,
+        claimOf(b),
+      )
+        .set('Idempotency-Key', `${rid}-claim`)
+        .expect(201);
+      const paymentId = claimed.body.paymentId as string;
+      const action = decision === 'confirmed' ? 'confirm' : 'reject';
+      const request = fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/payments/${paymentId}/${action}`)
+        .set('X-Request-ID', rid);
+      const res = await (decision === 'rejected' ? request.send({ reason: 'Not received' }) : request);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_payment',
+          target_id: paymentId,
+        },
+        changed: () => paymentIs(b.invoiceId, decision),
+      };
+    },
+  })),
   // ── loans (P11): pattern A, each command's definer function ──────────────────────────────────
   {
     pair: 'loans.product_created/success',

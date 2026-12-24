@@ -89,6 +89,14 @@ const reply = async (ticket: string) =>
       `key-${randomBytes(8).toString('hex')}`,
     ])
   ).rows[0].outcome as string;
+const staffReply = async (ticket: string) =>
+  (
+    await app.query(`SELECT * FROM support.add_staff_message($1, $2, 'Answer', $3)`, [
+      team,
+      ticket,
+      `key-${randomBytes(8).toString('hex')}`,
+    ])
+  ).rows[0].outcome as string;
 const status = async (ticket: string, to: string) =>
   (await app.query(`SELECT support.set_status($1, $2, $3) AS r`, [team, ticket, to])).rows[0].r as string;
 
@@ -312,6 +320,80 @@ describe('deleting a closed ticket', () => {
     expect(await purge(second)).toBe(0);
     expect(await ticketRow(older)).toBeUndefined();
     expect(await ticketRow(newer)).toBeUndefined();
+  });
+});
+
+/** Until that backend is waiting for a lock. */
+async function blocked(pid: number) {
+  for (let i = 0; i < 200; i++) {
+    const { rowCount } = await second.query(`SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted`, [pid]);
+    if (rowCount) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('never waited');
+}
+
+describe('a ticket being purged, and someone else', () => {
+  it.each([
+    ['the business', reply],
+    ['the team', staffReply],
+  ])('a reply by %s waits, then finds nothing and writes nothing', async (_, send) => {
+    const id = await closed('25 months');
+    const { pid } = (await app.query(`SELECT pg_backend_pid() AS pid`)).rows[0];
+    const before = await outboxCount();
+    let sent: Promise<string> | undefined;
+    await owner.query('BEGIN');
+    try {
+      expect(await purge()).toBe(1);
+      sent = send(id);
+      await blocked(pid);
+      await owner.query('COMMIT');
+    } catch (err) {
+      await owner.query('ROLLBACK');
+      throw err;
+    }
+    expect(await sent).toBe('not_found');
+    expect(await messagesOf(id)).toBe(0);
+    expect(await outboxCount()).toBe(before);
+    expect((await auditOf(id)).filter((e) => e.action.endsWith('message_added'))).toEqual([]);
+  });
+
+  it('a ticket another transaction holds is skipped, without waiting', async () => {
+    const id = await closed('25 months');
+    await second.query('BEGIN');
+    try {
+      await second.query(`SELECT 1 FROM support.tickets WHERE id = $1 FOR NO KEY UPDATE`, [id]);
+      await owner.query(`SET lock_timeout = '2s'`);
+      expect(await purge()).toBe(0);
+    } finally {
+      await owner.query(`RESET lock_timeout`);
+      await second.query('ROLLBACK');
+    }
+    expect(await purge()).toBe(1);
+  });
+
+  it('looks for undelivered events by their index, not through the whole outbox', async () => {
+    const fn = await one(
+      `SELECT prosrc FROM pg_proc WHERE oid = 'support.purge_closed(integer)'::regprocedure`,
+    );
+    const search = /FROM \(\s*(SELECT t\.id[\s\S]*?SKIP LOCKED)\) due;/
+      .exec(fn.prosrc as string)![1]!
+      .replace('p_batch', '100');
+    await atOneInstant(async () => {
+      // mostly delivered events, and a few not yet
+      await owner.query(
+        `INSERT INTO jobs.outbox_events
+           (event_name, schema_version, subject_ref, sequence, dedupe_key, occurred_on, payload, state, terminal_at,
+            created_epoch)
+         SELECT 'support.ticket.opened', 1, 'ticket:' || g, 1, 'plan:' || g, current_date, '{}'::jsonb,
+                CASE WHEN g % 4000 = 0 THEN 'pending' ELSE 'dispatched' END,
+                CASE WHEN g % 4000 = 0 THEN NULL ELSE now() END, 0
+           FROM generate_series(1, 20000) g`,
+      );
+      await owner.query('ANALYZE jobs.outbox_events');
+      const { rows } = await owner.query(`EXPLAIN (FORMAT JSON) ${search}`);
+      expect(JSON.stringify(rows[0]['QUERY PLAN'])).toContain('outbox_events_undelivered_subject_idx');
+    });
   });
 });
 

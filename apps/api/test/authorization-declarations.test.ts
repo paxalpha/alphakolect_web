@@ -135,6 +135,9 @@ const FROZEN: Record<string, unknown> = {
   listLoanReversals: bperm('merchant.loans.reverse'),
   confirmLoanReversal: bperm('merchant.loans.reverse'),
   withdrawLoanReversal: bperm('merchant.loans.reverse'),
+  recordLoanRepayment: bperm('merchant.loans.repay'),
+  requestLoanRepaymentReversal: bperm('merchant.loans.reverse'),
+  confirmLoanRepaymentReversal: bperm('merchant.loans.reverse'),
   // P11: investments — products business-wide, applications branch-scoped
   listInvestmentProducts: perm('merchant.investments.read'),
   createInvestmentProduct: perm('merchant.investments.manage'),

@@ -5,6 +5,7 @@ import {
   LoanDetail,
   LoanList,
   LoanProduct,
+  LoanRepaymentAccepted,
   LoanReversalList,
 } from '@alphakolect/contracts';
 import { randomBytes } from 'node:crypto';
@@ -60,8 +61,10 @@ async function staffWith(b: Business, permissions: string[], branchId: string | 
   return { ...s, roleId };
 }
 
-/** Cash in the books, from capital. */
+/** Cash in the books, from capital; a negative amount takes it out again. */
 async function putCash(b: Business, amountMinor: string) {
+  const out = amountMinor.startsWith('-');
+  const amount = amountMinor.replace('-', '');
   const ledger = await ledgerResources(owner, b.merchantId);
   const cash = (
     await owner.query(
@@ -73,8 +76,8 @@ async function putCash(b: Business, amountMinor: string) {
     effectiveDate: today(),
     narrative: 'Cash brought in',
     lines: [
-      { accountId: cash, side: 'debit', amountMinor },
-      { accountId: ledger.capitalId, side: 'credit', amountMinor },
+      { accountId: cash, side: out ? 'credit' : 'debit', amountMinor: amount },
+      { accountId: ledger.capitalId, side: out ? 'debit' : 'credit', amountMinor: amount },
     ],
   });
   expect(res.status, JSON.stringify(res.body)).toBe(201);
@@ -85,7 +88,7 @@ async function balances(merchantId: string) {
   const { rows } = await owner.query<{ code: string; own: boolean; balance: string }>(
     `SELECT a.code, a.subject_id IS NOT NULL AS own, p.balance_minor::text AS balance
        FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id
-      WHERE a.merchant_id = $1 AND a.code IN ('1200', '1300', '2100', '2300', '4300') AND p.balance_minor <> 0`,
+      WHERE a.merchant_id = $1 AND a.code IN ('1200', '1300', '2100', '2300', '4200', '4300') AND p.balance_minor <> 0`,
     [merchantId],
   );
   return Object.fromEntries(rows.map((r) => [r.own ? `${r.code}:own` : r.code, r.balance]));
@@ -152,17 +155,17 @@ const loanOf = async (b: Business, loanId: string) =>
   LoanDetail.parse((await call(b.owner.token, 'get', `/v1/merchant/loans/${loanId}`)).body);
 
 /** A business with cash, and a loan opened for a customer with enough savings for the charge. */
-async function waiting() {
+async function waiting(savingsMinor = '3000') {
   const b = await business();
   await putCash(b, '500000');
-  const a = await approved(b, '3000');
+  const a = await approved(b, savingsMinor);
   const opened = await open(b.owner.token, a.applicationId);
   expect(opened.status, JSON.stringify(opened.body)).toBe(201);
   return { b, ...a, loanId: LoanAccepted.parse(opened.body).loanId };
 }
 
-async function disbursed() {
-  const w = await waiting();
+async function disbursed(savingsMinor?: string) {
+  const w = await waiting(savingsMinor);
   const res = await disburse(w.b.owner.token, w.loanId);
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   return w;
@@ -391,5 +394,147 @@ describe('reversing a disbursement takes two people', () => {
     expectError(await withdraw(other.token), 409, 'CONFIRMATION_NOT_YOURS');
     expect((await withdraw(asker.token)).status).toBe(200);
     expectError(await confirm(other.token, confirmationId), 409, 'CONFIRMATION_DECIDED');
+  });
+});
+
+const repay = (token: string, loanId: string, amountMinor: string, source = 'cash', k = key()) =>
+  keyed(token, `/v1/merchant/loans/${loanId}/repayments`, { amountMinor, source }, k);
+async function repaid(b: Business, loanId: string, amountMinor: string, source = 'cash') {
+  const res = await repay(b.owner.token, loanId, amountMinor, source);
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return LoanRepaymentAccepted.parse(res.body).repaymentId;
+}
+const askUndo = (token: string, loanId: string, repaymentId: string, k = key()) =>
+  keyed(
+    token,
+    `/v1/merchant/loans/${loanId}/repayment-reversal-requests`,
+    { repaymentId, reason: 'Recorded twice' },
+    k,
+  );
+const confirmUndo = (token: string, reversalId: string, k = key()) =>
+  keyed(token, `/v1/merchant/loan-repayment-reversal-requests/${reversalId}/confirmation`, undefined, k);
+const paidPerInstalment = async (b: Business, loanId: string) =>
+  (await loanOf(b, loanId)).schedule.map((i) => i.paid.amountMinor);
+/** The interest each standing repayment earned, in the order recorded. */
+const earned = async (b: Business, loanId: string) =>
+  (await loanOf(b, loanId)).repayments.filter((r) => !r.reversedAt).map((r) => r.interest.amountMinor);
+
+describe('repaying a loan', () => {
+  it('cash and savings pay the oldest instalment first and earn interest as they go, up to repaid', async () => {
+    const { b, loanId } = await disbursed('40000'); // 38,000 left after the charge
+    await repaid(b, loanId, '10000');
+    expect(await paidPerInstalment(b, loanId)).toEqual(['10000', '0', '0', '0']);
+    expect(await earned(b, loanId)).toEqual(['909']); // floor(10,000 × 10,000 / 110,000)
+    expect(await balances(b.merchantId)).toEqual({
+      '1200': '410000',
+      '1300:own': '100000',
+      '2100:own': '38000',
+      '2300': '9091',
+      '4200': '909',
+      '4300': '2000',
+    });
+
+    await repaid(b, loanId, '27500', 'savings');
+    expect(await paidPerInstalment(b, loanId)).toEqual(['27500', '10000', '0', '0']);
+    expect(await earned(b, loanId)).toEqual(['909', '2500']); // floor(37,500 / 11) = 3,409 so far
+    expect((await balances(b.merchantId))['2100:own']).toBe('10500');
+    expect((await balances(b.merchantId))['1200']).toBe('410000');
+
+    const posted = await entries(b.merchantId);
+    expectError(await repay(b.owner.token, loanId, '72501'), 409, 'LOAN_OVERPAYMENT');
+    expectError(await repay(b.owner.token, loanId, '10501', 'savings'), 409, 'INSUFFICIENT_SAVINGS');
+    expectError(await repay(b.owner.token, loanId, '1', 'target_savings'), 409, 'INSUFFICIENT_SAVINGS');
+    expect(await entries(b.merchantId)).toBe(posted);
+
+    await repaid(b, loanId, '72500'); // early: all of the interest is owed and earned
+    const loan = await loanOf(b, loanId);
+    expect([loan.status, loan.paid.amountMinor]).toEqual(['repaid', '110000']);
+    expect(await paidPerInstalment(b, loanId)).toEqual(['27500', '27500', '27500', '27500']);
+    expect(await balances(b.merchantId)).toEqual({
+      '1200': '482500',
+      '2100:own': '10500',
+      '4200': '10000',
+      '4300': '2000',
+    });
+    expectError(await repay(b.owner.token, loanId, '1'), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    expectError(await askReversal(b.owner.token, loanId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+  });
+
+  it('a retry posts once; two at once that together exceed what is owed: one posts', async () => {
+    const { b, loanId } = await disbursed();
+    const k = key();
+    const first = await repay(b.owner.token, loanId, '60000', 'cash', k);
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    const posted = await entries(b.merchantId);
+    expect((await repay(b.owner.token, loanId, '60000', 'cash', k)).body).toEqual(first.body);
+    expect(await entries(b.merchantId)).toBe(posted);
+    const both = await Promise.all([
+      repay(b.owner.token, loanId, '30000'),
+      repay(b.owner.token, loanId, '30000'),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect((await loanOf(b, loanId)).paid.amountMinor).toBe('90000');
+  });
+
+  it('needs its own permission, and the loan’s branch', async () => {
+    const { b, loanId } = await disbursed();
+    const lender = await staffWith(b, ['merchant.loans.read', 'merchant.loans.disburse']);
+    expectError(await repay(lender.token, loanId, '1000'), 403, 'FORBIDDEN');
+    const branch = await call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Elsewhere' });
+    const elsewhere = await staffWith(b, ['merchant.loans.repay'], branch.body.id as string);
+    expectError(await repay(elsewhere.token, loanId, '1000'), 404, 'NOT_FOUND');
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+  });
+
+  it('is reversed newest first, by two people, back to exactly what was there', async () => {
+    const { b, loanId } = await disbursed();
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const first = await repaid(b, loanId, '10000');
+    const before = await balances(b.merchantId);
+    const newest = await repaid(b, loanId, '100000');
+    expect((await loanOf(b, loanId)).status).toBe('repaid');
+
+    expectError(await askUndo(b.owner.token, loanId, first), 409, 'LOAN_NOT_NEWEST_REPAYMENT');
+    expectError(await askReversal(b.owner.token, loanId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    const { confirmationId } = ConfirmationAccepted.parse(
+      (await askUndo(b.owner.token, loanId, newest)).body,
+    );
+    expectError(await confirmUndo(b.owner.token, confirmationId), 403, 'SECOND_PERSON_NEEDED');
+    const waitingList = LoanReversalList.parse(
+      (await call(second.token, 'get', '/v1/merchant/loan-reversal-requests')).body,
+    );
+    expect(waitingList.items).toMatchObject([
+      { kind: 'repayment', repaymentId: newest, amount: { amountMinor: '100000' }, mayConfirm: true },
+    ]);
+    expect((await confirmUndo(second.token, confirmationId)).status).toBe(200);
+    expect(await balances(b.merchantId)).toEqual(before);
+    const loan = await loanOf(b, loanId);
+    expect([loan.status, loan.paid.amountMinor]).toEqual(['active', '10000']);
+    expect(await paidPerInstalment(b, loanId)).toEqual(['10000', '0', '0', '0']);
+    expect(await earned(b, loanId)).toEqual(['909']);
+    expectError(await askReversal(b.owner.token, loanId), 409, 'LOAN_HAS_REPAYMENTS');
+    expectError(await askUndo(b.owner.token, loanId, newest), 409, 'LOAN_NOT_NEWEST_REPAYMENT');
+  });
+
+  it('a repayment recorded after asking: the confirmation is refused as changed (S-10)', async () => {
+    const { b, loanId } = await disbursed();
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const first = await repaid(b, loanId, '10000');
+    const { confirmationId } = ConfirmationAccepted.parse((await askUndo(b.owner.token, loanId, first)).body);
+    await repaid(b, loanId, '5000');
+    const before = await balances(b.merchantId);
+    expectError(await confirmUndo(second.token, confirmationId), 409, 'CONFIRMATION_CHANGED');
+    expect(await balances(b.merchantId)).toEqual(before);
+  });
+
+  it('a cash repayment is not reversed once the cash has left the books; the request waits', async () => {
+    const { b, loanId } = await disbursed();
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const made = await repaid(b, loanId, '10000');
+    const { confirmationId } = ConfirmationAccepted.parse((await askUndo(b.owner.token, loanId, made)).body);
+    await putCash(b, '-410000');
+    expectError(await confirmUndo(second.token, confirmationId), 409, 'INSUFFICIENT_CASH');
+    await putCash(b, '10000');
+    expect((await confirmUndo(second.token, confirmationId)).status).toBe(200);
   });
 });

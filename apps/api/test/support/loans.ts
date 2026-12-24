@@ -131,6 +131,9 @@ export const loanBodies = {
   cancelLoanApplication: () => ({ reason: 'Matrix' }),
   cancelLoan: () => ({ reason: 'Matrix' }),
   requestLoanDisbursementReversal: () => ({ reason: 'Matrix' }),
+  recordLoanRepayment: () => ({ amountMinor: '1', source: 'cash' }),
+  // A repayment of no loan: an allowed caller is answered further on (404).
+  requestLoanRepaymentReversal: () => ({ repaymentId: '0190a1b2-0000-7000-8000-000000000000', reason: 'Matrix' }),
 };
 
 /** The business's loan rows, for the snapshots that prove a refused call changed nothing. */

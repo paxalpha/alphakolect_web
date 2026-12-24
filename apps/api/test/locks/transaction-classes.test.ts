@@ -205,9 +205,12 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'LedgerService.withdrawReopen',
       // P11: the loan commands — each one call of its planned operation (a submission reads its schedule back)
       'LoanMoneyService.cancel',
+      'LoanMoneyService.confirmRepaymentReversal',
       'LoanMoneyService.confirmReversal',
       'LoanMoneyService.disburse',
       'LoanMoneyService.open',
+      'LoanMoneyService.repay',
+      'LoanMoneyService.requestRepaymentReversal',
       'LoanMoneyService.requestReversal',
       'LoanMoneyService.withdrawReversal',
       'LoansService.cancel',

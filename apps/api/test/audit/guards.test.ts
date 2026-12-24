@@ -217,6 +217,12 @@ const INVENTORY: Record<
     pattern: 'A',
     writer: 'loans.confirm_disbursement_reversal',
   },
+  'loans.repayment_recorded/success': { class: 'atomic', pattern: 'A', writer: 'loans.repay' },
+  'loans.repayment_reversed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'loans.confirm_repayment_reversal',
+  },
   'ledger.period_reopened/success': { class: 'atomic', pattern: 'A', writer: 'ledger.confirm_period_reopen' },
   'confirmation.requested/success': { class: 'atomic', pattern: 'A', writer: 'tenancy.open_confirmation' },
   'confirmation.confirmed/success': {
@@ -474,6 +480,7 @@ const INVENTORY: Record<
       'loans.loan_opened/denied',
       'loans.loan_cancelled/denied',
       'loans.loan_disbursed/denied',
+      'loans.repayment_recorded/denied',
       // P7: a customer command refused by the database, and a failed acceptance of the app link
       ...[
         'created',

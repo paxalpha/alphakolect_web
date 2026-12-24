@@ -175,6 +175,10 @@ const FROZEN: Record<string, unknown> = {
   listBillingPayments: perm('platform.billing.read'),
   confirmBillingPayment: perm('platform.billing.verify'),
   rejectBillingPayment: perm('platform.billing.verify'),
+  requestInvoiceCancellation: perm('platform.billing.record'),
+  listInvoiceCancellations: perm('platform.billing.read'),
+  confirmInvoiceCancellation: perm('platform.billing.verify'),
+  declineInvoiceCancellation: perm('platform.billing.verify'),
   // P12: the caller's own in-app notices
   listNotifications: SELF,
   getUnreadNotificationCount: SELF,

@@ -468,6 +468,10 @@ const INVENTORY: Record<
         'billing.payment_confirmed',
         'billing.payment_rejected',
         'platform.billing_payments_read',
+        'billing.cancellation_requested',
+        'billing.invoice_cancelled',
+        'billing.cancellation_declined',
+        'platform.billing_cancellations_read',
       ].map((i) => `${i}/denied`),
       // P5.4: the policy middleware's refusal
       'authz.denied/denied',

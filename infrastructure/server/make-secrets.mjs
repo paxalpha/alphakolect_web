@@ -4,6 +4,8 @@
 //   node infrastructure/server/make-secrets.mjs database --out /etc/alphakolect-pilot/database.env [--db-port 15436]
 //   node infrastructure/server/make-secrets.mjs api --database-env /etc/alphakolect-pilot/database.env \
 //        --out /etc/alphakolect-pilot/api.env --public-url https://pilot.example.org
+//   node infrastructure/server/make-secrets.mjs jobs|relay --database-env <database.env> --out <jobs.env|relay.env>
+//   node infrastructure/server/make-secrets.mjs worker --database-env <database.env> --api-env <api.env> --out <worker.env>
 //   node infrastructure/server/make-secrets.mjs recovery --out /etc/alphakolect-pilot/recovery.env
 import { randomBytes, generateKeyPairSync } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -67,21 +69,38 @@ if (!found.out) fail('--out <file> is required');
 const dbPort = found['db-port'] ?? '15436';
 if (!isPort(dbPort)) fail('--db-port must be a port number, 1 to 65535');
 
+/** The background services, each with its own database role. */
+const SERVICES = {
+  jobs: ['CORE_JOBS_DATABASE_URL', 'alphakolect_core_jobs', 'DB_CORE_JOBS_PASSWORD'],
+  relay: ['PLATFORM_DATABASE_URL', 'alphakolect_platform', 'DB_PLATFORM_PASSWORD'],
+  worker: ['WORKER_DATABASE_URL', 'alphakolect_worker', 'DB_WORKER_PASSWORD'],
+};
+
+function databaseFile(path) {
+  const database = Object.fromEntries(
+    readFileSync(path, 'utf8')
+      .split('\n')
+      .map((line) => /^([A-Z0-9_]+)=(.*)$/.exec(line))
+      .filter(Boolean)
+      .map((m) => [m[1], m[2]]),
+  );
+  if (!isPort(database.PILOT_DB_PORT)) fail('the database file has no PILOT_DB_PORT between 1 and 65535');
+  return database;
+}
+
+function address(database, role, passwordName) {
+  if (!database[passwordName]) fail(`the database file has no ${passwordName}`);
+  return `postgresql://${role}:${database[passwordName]}@127.0.0.1:${database.PILOT_DB_PORT}/alphakolect`;
+}
+
 if (kind === 'database') {
   const values = { ...Object.fromEntries(PASSWORDS.map((name) => [name, secret()])), PILOT_DB_PORT: dbPort };
   create(found.out, fill(readFileSync(here('database.env.example'), 'utf8'), values));
   process.stdout.write(`wrote ${found.out}: ${PASSWORDS.length} passwords, mode 600\n`);
 } else if (kind === 'api') {
   if (!found['database-env'] || !found['public-url']) fail('--database-env and --public-url are required');
-  const database = Object.fromEntries(
-    readFileSync(found['database-env'], 'utf8')
-      .split('\n')
-      .map((line) => /^([A-Z0-9_]+)=(.*)$/.exec(line))
-      .filter(Boolean)
-      .map((m) => [m[1], m[2]]),
-  );
-  if (!database.DB_APP_PASSWORD) fail('the database file has no DB_APP_PASSWORD');
-  if (!isPort(database.PILOT_DB_PORT)) fail('the database file has no PILOT_DB_PORT between 1 and 65535');
+  const database = databaseFile(found['database-env']);
+  const databaseUrl = address(database, 'alphakolect_app', 'DB_APP_PASSWORD');
   let origin;
   try {
     origin = new URL(found['public-url']);
@@ -92,7 +111,7 @@ if (kind === 'database') {
     fail('--public-url must be an https:// origin with no path and no trailing slash');
   const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
   const values = {
-    DATABASE_URL: `postgresql://alphakolect_app:${database.DB_APP_PASSWORD}@127.0.0.1:${database.PILOT_DB_PORT}/alphakolect`,
+    DATABASE_URL: databaseUrl,
     PILOT_DB_PORT: database.PILOT_DB_PORT,
     AUTH_SIGNING_JWK: `'${JSON.stringify({ ...jwk, kid: `pilot-${new Date().toISOString().slice(0, 10)}` })}'`,
     MFA_ENCRYPTION_KEY: `pilot-1:${randomBytes(32).toString('base64')}`,
@@ -109,6 +128,18 @@ if (kind === 'database') {
   process.stdout.write(
     `wrote ${found.out}: the backup encryption passphrase, mode 600. Copy it off this server; the store's values are still empty.\n`,
   );
+} else if (Object.hasOwn(SERVICES, kind)) {
+  const [variable, role, passwordName] = SERVICES[kind];
+  if (!found['database-env']) fail('--database-env is required');
+  const url = address(databaseFile(found['database-env']), role, passwordName);
+  if (kind === 'worker') {
+    // The payments worker reads the API's settings too, and its own role's address, which api.env must not hold.
+    if (!found['api-env']) fail('--api-env is required');
+    create(found.out, `${readFileSync(found['api-env'], 'utf8')}\n${variable}=${url}\n`);
+  } else {
+    create(found.out, fill(readFileSync(here(`${kind}.env.example`), 'utf8'), { [variable]: url }));
+  }
+  process.stdout.write(`wrote ${found.out}: the ${role} database address, mode 600\n`);
 } else {
-  fail('the first argument is "database", "api" or "recovery"');
+  fail('the first argument is "database", "api", "recovery", "jobs", "relay" or "worker"');
 }

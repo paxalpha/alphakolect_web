@@ -583,6 +583,10 @@ describe('money received, to be classified (Q1)', () => {
       await accountId(b.merchantId, '2290'),
       await accountId(b.merchantId, '2100'),
       subAccount,
+      // Accounts only AlphaKolect posts to.
+      await accountId(b.merchantId, '2190'),
+      await accountId(b.merchantId, '2300'),
+      await accountId(b.merchantId, '2310'),
       await accountId(other.merchantId, '3000'),
     ])
       expect((await classify(b.session, receiptId, account)).outcome).toBe('invalid_account');

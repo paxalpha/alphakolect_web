@@ -28,6 +28,10 @@ const REFERENCE_TABLES = [
   'ledger.posting_templates',
 ];
 
+/** The chart gained accounts, so each existing ledger gained rows here; checked by name below. */
+const GROWN_TABLES = ['ledger.accounts', 'ledger.balance_projection'];
+const NEW_ACCOUNTS = ['2310', '3200', '5400'];
+
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const migrationsDir = path.join(packageDir, 'prisma/migrations');
 const allMigrations = readdirSync(migrationsDir, { withFileTypes: true })
@@ -356,14 +360,35 @@ describe(`a filled database takes the migrations from ${FIRST_NEW_MIGRATION} on`
   it('keeps every row, in every table it had', async () => {
     for (const [table, was] of before.tables) {
       const now = await readRows(table, was.columns);
-      if (REFERENCE_TABLES.includes(table)) expect(now, table).toEqual(expect.arrayContaining(was.rows));
+      if (REFERENCE_TABLES.includes(table) || GROWN_TABLES.includes(table))
+        expect(now, table).toEqual(expect.arrayContaining(was.rows));
       else expect(now, table).toEqual(was.rows);
+    }
+  });
+
+  it('gives each business that existed the chart’s new accounts, empty, and nothing else', async () => {
+    const { rows } = await owner.query(
+      `SELECT a.merchant_id::text AS merchant, a.code, a.is_system, p.balance_minor::text AS balance
+         FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id
+        WHERE a.code = ANY ($1) ORDER BY 1, 2`,
+      [NEW_ACCOUNTS],
+    );
+    expect(rows).toEqual(
+      [a.merchantId, b.merchantId]
+        .sort()
+        .flatMap((merchant) =>
+          NEW_ACCOUNTS.map((code) => ({ merchant, code, is_system: true, balance: '0' })),
+        ),
+    );
+    for (const table of GROWN_TABLES) {
+      const was = before.tables.get(table)!;
+      expect(await readRows(table, was.columns), table).toHaveLength(was.rows.length + rows.length);
     }
   });
 
   it('keeps every ledger balance, each still the sum of its journal lines', async () => {
     const now = await ledgerBalances();
-    expect(now).toEqual(before.balances);
+    expect(now.filter((r) => !NEW_ACCOUNTS.includes(r.code))).toEqual(before.balances);
     for (const row of now) expect(row.from_lines, `${row.merchant} ${row.code}`).toBe(row.kept);
     expect(now.filter((r) => r.kept !== '0').length).toBeGreaterThan(0);
   });
@@ -445,4 +470,136 @@ describe(`a filled database takes the migrations from ${FIRST_NEW_MIGRATION} on`
     for (const row of await ledgerBalances())
       expect(row.from_lines, `${row.merchant} ${row.code}`).toBe(row.kept);
   });
+});
+
+describe('the upgrade and a business that already used a new chart code', () => {
+  // packages/db/README.md, "An upgrade stops: an account code is already in use", rehearsed: the upgrade stops and
+  // renumbers nothing; the operator gives the business's accounts other codes, marks the stopped migration rolled
+  // back and deploys again.
+  it('stops on its own 2310 and 5400, and goes on once they have other codes, their money where it was', async () => {
+    const stopped = '20261224040100_ledger_loan_investment_chart';
+    const name = await createTestDatabase();
+    const db = new pg.Client(connectionConfig('migrator', name));
+    try {
+      deployOldMigrations(name);
+      await db.connect();
+      const merchant = (
+        await db.query(`SELECT merchant_id FROM identity.signup_merchant_owner($1, $2, $3)`, [
+          email('owner'),
+          ARGON,
+          'Upgrade C',
+        ])
+      ).rows[0].merchant_id as string;
+      const own = async (code: string, title: string, type: string) =>
+        (
+          await db.query(
+            `WITH added AS (
+               INSERT INTO ledger.accounts (merchant_id, ledger_id, code, name, type)
+               SELECT merchant_id, id, $2, $3, $4 FROM ledger.ledgers WHERE merchant_id = $1
+               RETURNING id, merchant_id)
+             INSERT INTO ledger.balance_projection (account_id, merchant_id) SELECT id, merchant_id FROM added
+             RETURNING account_id`,
+            [merchant, code, title, type],
+          )
+        ).rows[0].account_id as string;
+      const deposits = await own('2310', 'Members deposits', 'liability');
+      const fuel = await own('5400', 'Fuel', 'expense');
+      const posted = await db.query(
+        `SELECT p.outcome FROM ledger.ledgers l,
+                LATERAL ledger.post_entry(l.id, 'fuel', 'manual', CURRENT_DATE, 'Fuel', NULL, NULL, $2, NULL, NULL) p
+          WHERE l.merchant_id = $1`,
+        [
+          merchant,
+          JSON.stringify([
+            { accountId: fuel, side: 'debit', amountMinor: '700' },
+            { accountId: deposits, side: 'credit', amountMinor: '700' },
+          ]),
+        ],
+      );
+      expect(posted.rows).toEqual([{ outcome: 'ok' }]);
+      const accounts = async () =>
+        (
+          await db.query(
+            `SELECT a.id, a.code, a.name, a.is_system, p.balance_minor::text AS balance
+               FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id
+              WHERE a.merchant_id = $1 AND a.code IN ('2310', '5400', '2319', '5490') ORDER BY a.code`,
+            [merchant],
+          )
+        ).rows;
+
+      expect(() => migrateDeploy(name)).toThrow(/already use code 2310 or 5400/);
+      expect(await accounts()).toEqual([
+        { id: deposits, code: '2310', name: 'Members deposits', is_system: false, balance: '700' },
+        { id: fuel, code: '5400', name: 'Fuel', is_system: false, balance: '700' },
+      ]);
+
+      for (const [id, code] of [
+        [deposits, '2319'],
+        [fuel, '5490'],
+      ])
+        await db.query(`UPDATE ledger.accounts SET code = $2 WHERE id = $1 AND NOT is_system`, [id, code]);
+      expect(runPrisma(['migrate', 'resolve', '--rolled-back', stopped], name).status).toBe(0);
+      migrateDeploy(name);
+      expect(await accounts()).toEqual([
+        expect.objectContaining({ code: '2310', is_system: true, balance: '0' }),
+        { id: deposits, code: '2319', name: 'Members deposits', is_system: false, balance: '700' },
+        expect.objectContaining({ code: '5400', is_system: true, balance: '0' }),
+        { id: fuel, code: '5490', name: 'Fuel', is_system: false, balance: '700' },
+      ]);
+    } finally {
+      await db.end();
+      await dropTestDatabase(name);
+    }
+  }, 300_000);
+
+  // docs/architecture/OPENING_BALANCES.md: the operator agrees a free code with the business, changes that one
+  // account's code, marks the stopped migration rolled back and deploys again.
+  it('stops on 3200, and goes on once the business’s account has another code, its money where it was', async () => {
+    const stopped = '20261224050080_ledger_opening_balances_account';
+    const name = await createTestDatabase();
+    const db = new pg.Client(connectionConfig('migrator', name));
+    try {
+      deployOldMigrations(name);
+      await db.connect();
+      const { rows } = await db.query(`SELECT merchant_id FROM identity.signup_merchant_owner($1, $2, $3)`, [
+        email('owner'),
+        ARGON,
+        'Upgrade D',
+      ]);
+      const merchant = rows[0].merchant_id as string;
+      const own = (
+        await db.query(
+          `WITH added AS (
+             INSERT INTO ledger.accounts (merchant_id, ledger_id, code, name, type)
+             SELECT merchant_id, id, '3200', 'Partner capital', 'equity' FROM ledger.ledgers WHERE merchant_id = $1
+             RETURNING id, merchant_id)
+           INSERT INTO ledger.balance_projection (account_id, merchant_id) SELECT id, merchant_id FROM added
+           RETURNING account_id`,
+          [merchant],
+        )
+      ).rows[0].account_id as string;
+      expect(() => migrateDeploy(name)).toThrow(/already use code 3200/);
+      const coded = async () =>
+        (
+          await db.query(
+            `SELECT id, code, name, is_system FROM ledger.accounts
+              WHERE merchant_id = $1 AND code IN ('3200', '3290') ORDER BY code`,
+            [merchant],
+          )
+        ).rows;
+      // Stopped, with nothing renumbered or added.
+      expect(await coded()).toEqual([{ id: own, code: '3200', name: 'Partner capital', is_system: false }]);
+
+      await db.query(`UPDATE ledger.accounts SET code = '3290' WHERE id = $1 AND NOT is_system`, [own]);
+      expect(runPrisma(['migrate', 'resolve', '--rolled-back', stopped], name).status).toBe(0);
+      migrateDeploy(name);
+      expect(await coded()).toEqual([
+        expect.objectContaining({ code: '3200', name: 'Opening balances', is_system: true }),
+        { id: own, code: '3290', name: 'Partner capital', is_system: false },
+      ]);
+    } finally {
+      await db.end();
+      await dropTestDatabase(name);
+    }
+  }, 300_000);
 });

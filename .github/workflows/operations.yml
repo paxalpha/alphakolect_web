@@ -201,6 +201,28 @@ jobs:
       - name: Destroy the database and restore it, to the latest point and to a chosen time
         run: bash infrastructure/server/rehearse-recovery.sh
 
+  services:
+    name: Scheduler, relay and worker under systemd, each with its own database role
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: The shell script is well formed
+        run: shellcheck -S warning infrastructure/server/rehearse-services.sh
+
+      - name: Build the API the services run
+        run: pnpm --filter '@alphakolect/api...' build
+
+      - name: Run, kill, hang and misconfigure the services
+        run: bash infrastructure/server/rehearse-services.sh
+
   server-pack:
     name: Server pack, production boot behind a TLS proxy (shared server)
     runs-on: ubuntu-latest

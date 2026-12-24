@@ -148,6 +148,43 @@ test('the secrets generator accepts a port from 1 to 65535 and no other', () => 
   }
 });
 
+test('each background service gets its own database role and nothing of the others', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'make-services-'));
+  const at = (name) => join(folder, name);
+  const run = (...args) =>
+    spawnSync(process.execPath, [script('make-secrets.mjs'), ...args], { encoding: 'utf8' });
+  try {
+    assert.equal(run('database', '--out', at('database.env')).status, 0);
+    const database = parseEnv(readFileSync(at('database.env'), 'utf8'));
+    writeFileSync(at('api.env'), 'NODE_ENV=production\n');
+    for (const [kind, variable, role, password] of [
+      ['jobs', 'CORE_JOBS_DATABASE_URL', 'alphakolect_core_jobs', database.DB_CORE_JOBS_PASSWORD],
+      ['relay', 'PLATFORM_DATABASE_URL', 'alphakolect_platform', database.DB_PLATFORM_PASSWORD],
+      ['worker', 'WORKER_DATABASE_URL', 'alphakolect_worker', database.DB_WORKER_PASSWORD],
+    ]) {
+      const made = run(
+        kind,
+        '--database-env',
+        at('database.env'),
+        '--api-env',
+        at('api.env'),
+        '--out',
+        at(kind),
+      );
+      assert.equal(made.status, 0, made.stderr);
+      assert.ok(!`${made.stdout}${made.stderr}`.includes(password), `${kind}: the password was printed`);
+      const env = parseEnv(readFileSync(at(kind), 'utf8'));
+      assert.equal(env[variable], `postgresql://${role}:${password}@127.0.0.1:15436/alphakolect`);
+      assert.deepEqual(
+        Object.keys(env).filter((name) => name.endsWith('DATABASE_URL')),
+        [variable],
+      );
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test('the recovery file gets a new passphrase that is not printed, and is never overwritten', () => {
   const folder = mkdtempSync(join(tmpdir(), 'make-recovery-'));
   const run = (path) =>

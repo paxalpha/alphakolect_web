@@ -1,8 +1,8 @@
 import type { Db } from '../../platform/db.js';
 
 // One pass of the scheduler (P12 plan §4.7, §20.5): claim each due task, run it, record the outcome. The database owns
-// what a task does, its bound and its lease; this only calls the three entry points. A task that fails keeps its lease,
-// so it is claimed again when the lease ends, and nothing is recorded for it.
+// what a task does, its bound and its lease; this only calls the entry points. A task that fails keeps its lease, so it
+// is claimed again when the lease ends; the failure is recorded against it as a code, for the platform screen.
 
 export type SchedulerLogger = {
   info: (obj: object, msg: string) => void;
@@ -18,6 +18,12 @@ const BATCH = 5000;
 
 /** Outcomes a person has to act on (the audit purge is an operator command, never run here). */
 const NEEDS_ATTENTION = new Set(['purge_due', 'copy_awaited', 'copy_waiting', 'relay_held']);
+
+/** The database's own code when it gave one, never its message, which can quote a row. */
+function errorCode(err: unknown): string {
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? `sql_${code.toLowerCase()}` : 'run_failed';
+}
 
 /** Returns how many tasks were run and recorded. */
 export async function runDueTasks(db: Db, logger: SchedulerLogger): Promise<number> {
@@ -50,6 +56,11 @@ export async function runDueTasks(db: Db, logger: SchedulerLogger): Promise<numb
       else logger.info(line, 'Scheduled task completed');
     } catch (err) {
       logger.error({ err, task }, 'A scheduled task failed');
+      try {
+        await db.query('SELECT jobs.record_schedule_failure($1, $2, $3)', [task, token, errorCode(err)]);
+      } catch (err) {
+        logger.error({ err, task }, 'A scheduled task’s failure could not be recorded');
+      }
     }
   }
   return recorded;

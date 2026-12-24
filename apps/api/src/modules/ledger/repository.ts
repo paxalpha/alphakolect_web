@@ -83,13 +83,19 @@ export type PostingOutcome =
   | 'unknown_account'
   | 'inactive_account'
   | 'control_account'
+  | 'domain_account'
   | 'insufficient_balance'
   | 'already_reversed'
   | 'key_reused'
   | 'not_found'
   | 'not_reversible'
   | 'is_reversal';
-export type Posting = { outcome: PostingOutcome; entry_id: string | null };
+export type Posting = {
+  outcome: PostingOutcome;
+  entry_id: string | null;
+  /** The code and name of the account a manual entry may not touch ('domain_account'). */
+  refused_account?: string | null;
+};
 
 const ACCOUNT_COLUMNS = `id, code, name, type, status, non_negative, is_system, parent_account_id, subject_type,
               subject_id, balance_minor, created_at`;
@@ -215,7 +221,7 @@ export const ledgerRepository = {
   ): Promise<Posting> {
     const { sessionId } = scopeOf(tx);
     const [row] = await tx.query<Posting>(
-      `SELECT outcome, entry_id FROM ledger.post_manual_entry($1, $2, $3, $4::date, $5, $6::jsonb, $7, $8, $9)`,
+      `SELECT outcome, entry_id, refused_account FROM ledger.post_manual_entry($1, $2, $3, $4::date, $5, $6::jsonb, $7, $8, $9)`,
       [
         sessionId,
         claim.key,

@@ -68,6 +68,15 @@ const webPost = (jar: Jar, path: string) =>
     .set(CSRF_HEADER, jar.csrf);
 
 const one = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
+/** A customer made by the real command, so with the wallet accounts an opening balance posts to. */
+const walletCustomer = async (sessionId: string, branchId: string) =>
+  (
+    await one(`SELECT id FROM customers.create_customer($1, $2, 'Saver', $3, NULL, NULL, NULL, NULL)`, [
+      sessionId,
+      branchId,
+      uniquePhone(),
+    ])
+  ).id as string;
 const count = async (sql: string, params: unknown[]) => Number((await one(sql, params))?.n ?? 0);
 const sessionsOf = (identityId: string) =>
   count(`SELECT count(*)::int AS n FROM identity.sessions WHERE identity_id = $1`, [identityId]);
@@ -1866,7 +1875,7 @@ const CASES: Case[] = [
     status: 201,
     run: async (rid) => {
       const b = await fx.business();
-      const customerId = await customerOf(owner, b.merchantId, b.branchId);
+      const customerId = await walletCustomer(b.owner.sessionId, b.branchId);
       const res = await asOwner(b, 'post', `/v1/merchant/customers/${customerId}/opening-balances`, rid, {
         wallet: 'savings',
         amountMinor: '1000',
@@ -1892,7 +1901,7 @@ const CASES: Case[] = [
     status: 200,
     run: async (rid) => {
       const b = await fx.business();
-      const customerId = await customerOf(owner, b.merchantId, b.branchId);
+      const customerId = await walletCustomer(b.owner.sessionId, b.branchId);
       const openingId = (
         await one(
           `SELECT id FROM savings.record_opening_balance($1, $2, 'savings', 1000, 'bank', 'Passbook', $3)`,

@@ -95,6 +95,17 @@ export const SupportStatusRequest = z.object({
   status: z.enum(['in_progress', 'waiting_on_business', 'resolved', 'closed']),
 });
 export type SupportStatusRequest = z.infer<typeof SupportStatusRequest>;
+export const SupportHoldRequest = z.object({
+  held: z.boolean(),
+  reason: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    // eslint-disable-next-line no-control-regex -- refusing control characters is the point
+    .regex(/^[^\u0000-\u001f\u007f]*$/, 'must be one line of plain text'),
+});
+export type SupportHoldRequest = z.infer<typeof SupportHoldRequest>;
 export const PlatformSupportQuery = PageQuery.extend({ state: SupportTicketState.optional() });
 export type PlatformSupportQuery = z.infer<typeof PlatformSupportQuery>;
 
@@ -167,10 +178,28 @@ export const replySupportTicket = defineEndpoint({
   },
 });
 
+const Count = z.number().int().min(0);
 export const SupportPurgePreview = z
-  .object({ tickets: z.number().int().min(0), messages: z.number().int().min(0) })
+  .object({ tickets: Count, messages: Count, held: Count, awaitingDelivery: Count })
   .meta({ id: 'SupportPurgePreview' });
 export type SupportPurgePreview = z.infer<typeof SupportPurgePreview>;
+
+export const setPlatformSupportTicketHold = defineEndpoint({
+  id: 'setPlatformSupportTicketHold',
+  method: 'post',
+  path: '/v1/platform/support/tickets/{ticketId}/hold',
+  authorization: platform('platform.support.manage'),
+  ...platformSession,
+  summary: 'Hold a ticket from the automatic close and the retention purge, or lift the hold, saying why',
+  request: { params: ticketParams, body: SupportHoldRequest },
+  responses: {
+    204: { description: 'Held or lifted' },
+    ...invalid,
+    ...forbidden,
+    ...notFound,
+    409: error('SUPPORT_STATE_NOT_ALLOWED — already held, or not held'),
+  },
+});
 
 export const getSupportPurgePreview = defineEndpoint({
   id: 'getSupportPurgePreview',

@@ -1,55 +1,24 @@
 'use client';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { type FormEvent } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
-import { changeFailure } from '../api/messages';
+import { ApiError, unwrap } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
-import { useHydrated } from '../ui/use-hydrated';
+import { useChange } from '../ui/use-change';
+import { PaymentForm, paymentMethods, paymentStatuses } from '../subscription/payment-form';
 import { usePlatformPermission } from './platform-session';
 
-// AlphaKolect's team (P10): prices, subscriptions and invoices. Payment happens outside the system.
+// AlphaKolect's team (P10): prices, subscriptions, invoices and payments. Money moves outside the system; here a
+// payment is recorded by one person and decided by another.
 
 const statuses = { trial: 'Free trial', active: 'Active', suspended: 'Suspended', cancelled: 'Cancelled' };
 const invoiceStatuses = { issued: 'To be paid', paid: 'Paid', void: 'Cancelled' };
-
-/** One change at a time; says what happened, and reloads what it may have changed either way. */
-function useChange(keys: readonly string[]) {
-  const ready = useHydrated();
-  const cache = useQueryClient();
-  const sending = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string>();
-  const [issue, setIssue] = useState<string>();
-
-  async function run(change: () => Promise<string>) {
-    if (!ready || sending.current) return;
-    sending.current = true;
-    setBusy(true);
-    setNotice(undefined);
-    setIssue(undefined);
-    try {
-      setNotice(await change());
-    } catch (error) {
-      setIssue(changeFailure(error));
-    } finally {
-      await Promise.all(keys.map((key) => cache.invalidateQueries({ queryKey: [key] })));
-      sending.current = false;
-      setBusy(false);
-    }
-  }
-
-  const outcome = (
-    <>
-      {notice ? <p role="status">{notice}</p> : null}
-      {issue ? <p role="alert">{issue}</p> : null}
-    </>
-  );
-  return { run, disabled: !ready || busy, outcome, setIssue };
-}
+// A confirmed reference pays one invoice only, and two businesses can honestly write the same one for cash.
+const referenceUsed =
+  'That reference already paid another invoice, so this payment cannot be confirmed. Reject it with a reason, and have it reported again with a distinct reference.';
 
 export function PlatformBilling() {
   const mayRead = usePlatformPermission('platform.billing.read');
@@ -63,6 +32,7 @@ export function PlatformBilling() {
           {mayIssue ? <IssueInvoices /> : null}
           <Subscriptions />
           <Invoices />
+          <Payments />
           <Unbilled />
           <Prices mayPrice={mayPrice} />
         </>
@@ -141,6 +111,7 @@ function Subscriptions() {
 }
 
 function Invoices() {
+  const mayRecord = usePlatformPermission('platform.billing.record');
   const { query, items } = useCursorPages(['platform-invoices'], (cursor) =>
     unwrap(api().GET('/v1/platform/billing/invoices', { params: { query: { cursor } } })),
   );
@@ -173,6 +144,137 @@ function Invoices() {
                   <td>{item.agentsCounted}</td>
                   <td>{formatMoney(item.amount)}</td>
                   <td>{invoiceStatuses[item.status]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <More query={query} />
+      {mayRecord
+        ? items
+            .filter((item) => item.status === 'issued')
+            .map((item) => (
+              <PaymentForm
+                key={item.invoiceId}
+                label={`Record a payment from ${item.merchantName} for ${item.billingOn}`}
+                invoiceId={item.invoiceId}
+                amount={item.amount}
+                action="Record this payment"
+                saved="Saved. The invoice is paid once somebody else confirms this."
+                send={(params, body) => unwrap(api().POST('/v1/platform/billing/payments', { params, body }))}
+                keys={['platform-payments']}
+              />
+            ))
+        : null}
+    </section>
+  );
+}
+
+function Payments() {
+  const mayVerify = usePlatformPermission('platform.billing.verify');
+  const change = useChange(['platform-payments', 'platform-invoices', 'platform-subscriptions']);
+  const { query, items } = useCursorPages(['platform-payments'], (cursor) =>
+    unwrap(api().GET('/v1/platform/billing/payments', { params: { query: { cursor } } })),
+  );
+
+  const confirm = (paymentId: string) =>
+    change.run(async () => {
+      try {
+        await unwrap(
+          api().POST('/v1/platform/billing/payments/{paymentId}/confirm', {
+            params: { path: { paymentId } },
+          }),
+        );
+      } catch (error) {
+        // The only thing that can already exist at confirmation is the reference.
+        if (!(error instanceof ApiError && error.code === 'ALREADY_EXISTS')) throw error;
+        change.setIssue(referenceUsed);
+        return '';
+      }
+      return 'The payment was confirmed.';
+    });
+
+  function reject(event: FormEvent<HTMLFormElement>, paymentId: string) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get('reason')).trim();
+    void change.run(async () => {
+      await unwrap(
+        api().POST('/v1/platform/billing/payments/{paymentId}/reject', {
+          params: { path: { paymentId } },
+          body: { reason },
+        }),
+      );
+      return 'The payment was rejected.';
+    });
+  }
+
+  return (
+    <section aria-label="All payments">
+      <h2>Payments</h2>
+      {change.outcome}
+      {query.isPending ? (
+        <Loading what="payments" />
+      ) : query.isError && !items.length ? (
+        <Failure error={query.error} retry={() => void query.refetch()} />
+      ) : !items.length ? (
+        <Empty>No payments yet.</Empty>
+      ) : (
+        <div className="table">
+          <table aria-label="Platform payments">
+            <thead>
+              <tr>
+                <th scope="col">Business</th>
+                <th scope="col">Invoice of</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Paid by</th>
+                <th scope="col">Reference</th>
+                <th scope="col">Status</th>
+                <th scope="col">Decision</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.paymentId}>
+                  <th scope="row">{item.merchantName}</th>
+                  <td>{item.billingOn}</td>
+                  <td>{formatMoney(item.amount)}</td>
+                  <td>{paymentMethods[item.method]}</td>
+                  <td>{item.reference}</td>
+                  <td>
+                    {paymentStatuses[item.status]}
+                    {item.rejectionReason ? `: ${item.rejectionReason}` : ''}
+                  </td>
+                  <td>
+                    {item.status !== 'pending' || !mayVerify ? (
+                      '—'
+                    ) : item.submittedByYou ? (
+                      'Somebody else must decide'
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={change.disabled}
+                          onClick={() => void confirm(item.paymentId)}
+                        >
+                          Confirm
+                        </button>
+                        <form
+                          method="post"
+                          aria-label="Reject"
+                          onSubmit={(event) => reject(event, item.paymentId)}
+                        >
+                          <label>
+                            Why not
+                            <input name="reason" required maxLength={200} autoComplete="off" />
+                          </label>
+                          <button type="submit" disabled={change.disabled}>
+                            Reject
+                          </button>
+                        </form>
+                      </>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -87,6 +87,13 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'payments.receipts': 18,
   'payments.payment_orders': 18,
   'payments.reconciliation_findings': 18,
+  // P12: support tickets, before the events their changes write
+  'support.tickets': 25,
+  'support.messages': 25,
+  // P12: announcements and FAQs: after the schedule row the fan-out task holds, before the notices it writes
+  'support.announcements': 26,
+  'support.announcement_targets': 26,
+  'support.faqs': 26,
   // P10: billing after payments; prices, then subscriptions, then invoices
   'billing.plans': 19,
   'billing.subscriptions': 19,
@@ -94,6 +101,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'billing.lifecycle_history': 19,
   'billing.custom_prices': 19,
   'billing.periods': 19,
+  'billing.payments': 19,
   // P12 Batch 1 (§12.1.2): relay state precedes outbox waits.
   'jobs.relay_state': 26,
   'jobs.schedules': 26,

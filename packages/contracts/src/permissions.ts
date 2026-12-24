@@ -37,6 +37,8 @@ export const PERMISSIONS = [
   'merchant.investments.approve',
   'merchant.wallet.read',
   'merchant.wallet.classify',
+  'merchant.support.read',
+  'merchant.support.create',
   'platform.merchants.read',
   'platform.audit.read',
   'platform.merchants.lifecycle',
@@ -44,12 +46,17 @@ export const PERMISSIONS = [
   'platform.staff.manage',
   'platform.payments.read',
   'platform.payments.resolve',
+  'platform.support.manage',
+  'platform.support.read',
   'platform.wallet.create',
   'merchant.subscription.read',
   'platform.billing.read',
   'platform.billing.prices',
   'platform.billing.custom_price',
   'platform.billing.manage',
+  'merchant.subscription.pay',
+  'platform.billing.record',
+  'platform.billing.verify',
 ] as const;
 
 /** A catalog permission identifier. */

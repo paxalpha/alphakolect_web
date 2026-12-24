@@ -37,12 +37,16 @@ const ALL_PLATFORM = [
   'platform.billing.manage',
   'platform.billing.prices',
   'platform.billing.read',
+  'platform.billing.record',
+  'platform.billing.verify',
   'platform.merchants.lifecycle',
   'platform.merchants.read',
   'platform.merchants.transfer_ownership',
   'platform.payments.read',
   'platform.payments.resolve',
   'platform.staff.manage',
+  'platform.support.manage',
+  'platform.support.read',
   'platform.wallet.create',
 ];
 
@@ -577,13 +581,18 @@ describe('the scoped grant editor', () => {
         [retired],
       );
       const visible = await owner.query(read, [admin.session, ctx().requestId]);
+      // the editor offers the support permissions too: a super admin gives them to staff
       expect(visible.rows.map((row) => row.identifier)).toEqual([
         'platform.audit.read',
         'platform.billing.custom_price',
         'platform.billing.manage',
         'platform.billing.prices',
         'platform.billing.read',
+        'platform.billing.record',
+        'platform.billing.verify',
         'platform.merchants.read',
+        'platform.support.manage',
+        'platform.support.read',
       ]);
       const result = await owner.query(write, [
         admin.session,

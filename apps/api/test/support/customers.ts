@@ -9,14 +9,28 @@ import type pg from 'pg';
 export const uniquePhone = () =>
   `+234${String(randomBytes(5).readUIntBE(0, 5) % 10_000_000_000).padStart(10, '0')}`;
 
+/**
+ * A customer of the branch with the four wallet accounts a real customer is opened with (customers.create_customer,
+ * P7-3), so that a command posting to them is not stopped by the fixture.
+ */
 export async function customerOf(owner: pg.Client, merchantId: string, branchId: string): Promise<string> {
-  return (
+  const id = (
     await owner.query(
       `INSERT INTO customers.customers (merchant_id, branch_id, full_name, phone) VALUES ($1, $2, 'Matrix customer', $3)
        RETURNING id`,
       [merchantId, branchId, uniquePhone()],
     )
   ).rows[0].id as string;
+  const { rows } = await owner.query(
+    `SELECT s.outcome
+       FROM ledger.ledgers l, unnest(ARRAY['1300', '2100', '2110', '2120']) code,
+            LATERAL ledger.open_subaccount(l.id, code, 'customer', $2) s
+      WHERE l.merchant_id = $1`,
+    [merchantId, id],
+  );
+  if (rows.length !== 4 || rows.some((row) => row.outcome !== 'ok'))
+    throw new Error(`customerOf: the wallet accounts were not opened: ${JSON.stringify(rows)}`);
+  return id;
 }
 
 /** Valid request bodies of the customers' commands, in the caller's own branch. */

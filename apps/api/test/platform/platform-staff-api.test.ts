@@ -114,7 +114,12 @@ describe('the platform grant editor', () => {
       'platform.billing.manage',
       'platform.billing.prices',
       'platform.billing.read',
+      'platform.billing.record',
+      'platform.billing.verify',
       'platform.merchants.read',
+      // the support permissions are offered too: a super admin gives them to staff
+      'platform.support.manage',
+      'platform.support.read',
     ]);
     const rows = await owner.query(
       'SELECT identifier, description FROM identity.permission_catalog WHERE identifier = ANY($1::text[]) ORDER BY identifier',

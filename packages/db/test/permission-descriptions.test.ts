@@ -67,7 +67,11 @@ const APPROVED: Record<string, string> = {
   'merchant.wallet.read':
     "See the business's Live wallet: its account number, balance and the money received.",
   'merchant.wallet.classify': 'Record what money received in the Live wallet was for.',
+  'merchant.support.read': "Read the business's support tickets to AlphaKolect.",
+  'merchant.support.create': 'Open support tickets to AlphaKolect and reply to them.',
   // P10: the owner approved this wording on 2026-11-11 (docs/business/P10_OWNER_BILLING.md on the P10 branch)
+  // P10 slice 2: proposed wording, not yet approved by the owner
+  'merchant.subscription.pay': 'Report a payment made to AlphaKolect for an invoice',
   'merchant.subscription.read':
     'See the subscription: price, trial, billing date, invoices and the amount owed',
 };
@@ -124,6 +128,14 @@ describe('the merchant permission descriptions (O13)', () => {
           "See every business's billing: state, invoices, amount owed, and what billing would charge",
       },
       {
+        identifier: 'platform.billing.record',
+        description: 'Record a payment a business made outside the app',
+      },
+      {
+        identifier: 'platform.billing.verify',
+        description: 'Confirm or reject a payment somebody else reported or recorded',
+      },
+      {
         identifier: 'platform.merchants.read',
         description: 'View the businesses on AlphaKolect and their members.',
       },
@@ -134,6 +146,14 @@ describe('the merchant permission descriptions (O13)', () => {
       {
         identifier: 'platform.payments.resolve',
         description: 'Resolve money we have no record of, and differences found by reconciliation.',
+      },
+      {
+        identifier: 'platform.support.manage',
+        description: 'Reply to support tickets and change their state.',
+      },
+      {
+        identifier: 'platform.support.read',
+        description: "Read every business's support tickets.",
       },
       {
         identifier: 'platform.wallet.create',

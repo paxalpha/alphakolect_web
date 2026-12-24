@@ -140,6 +140,21 @@ test('a ticket is opened, answered and answered back, each side told by a notice
   expect((await call(staff, 'GET', `/v1/merchant/support/tickets/${ticketId}`)).status).toBe(403);
   await staff.goto('/notifications');
   await expect(staff.getByText('No notifications.')).toBeVisible();
+
+  // the same colleague, now with the permission but limited to a branch: the owner's ticket, which has none, is not theirs
+  sql(`
+    INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission)
+      SELECT merchant_id, id, p FROM tenancy.roles, unnest(ARRAY['merchant.support.read', 'merchant.support.create']) p
+       WHERE merchant_id = ${merchant} AND name = 'No support';
+    INSERT INTO tenancy.branches (merchant_id, name) VALUES (${merchant}, 'Synthetic branch');
+    UPDATE tenancy.merchant_memberships SET branch_id =
+        (SELECT id FROM tenancy.branches WHERE merchant_id = ${merchant} AND name = 'Synthetic branch')
+     WHERE identity_id = (SELECT id FROM identity.identities WHERE email = ${quote(colleague.email)});
+  `);
+  await staff.goto('/support');
+  await expect(staff.getByText('No tickets yet.')).toBeVisible();
+  await expect(staff.getByText(subject)).toHaveCount(0);
+  expect((await call(staff, 'GET', `/v1/merchant/support/tickets/${ticketId}`)).status).toBe(404);
   await colleagueContext.close();
   await platformContext.close();
 });

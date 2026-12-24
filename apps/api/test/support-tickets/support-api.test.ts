@@ -152,3 +152,60 @@ describe('a ticket', () => {
     expect([seen.body.state, seen.body.messages.length]).toEqual(['open', 1]);
   });
 });
+
+describe('a member limited to a branch', () => {
+  it('lists, reads and answers only their branch’s tickets over HTTP; another’s is not found', async () => {
+    const a = await business('Branches Ltd');
+    await owner.query(
+      `INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission)
+       VALUES ($1, $2, 'merchant.support.read'), ($1, $2, 'merchant.support.create') ON CONFLICT DO NOTHING`,
+      [a.merchantId, a.roleId],
+    );
+    const limited = async (name: string) => {
+      const {
+        rows: [b],
+      } = await owner.query(`INSERT INTO tenancy.branches (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+        a.merchantId,
+        name,
+      ]);
+      const who = await member(a, 'staff');
+      await owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+        who.membershipId,
+        b.id,
+      ]);
+      return who;
+    };
+    const [north, south] = [await limited('North'), await limited('South')];
+    const open = async (token: string, subject: string) => {
+      const made = await call(token, 'post', '/v1/merchant/support/tickets', {
+        category: 'other',
+        subject,
+        message: 'Words',
+      }).set('Idempotency-Key', `branch-${randomBytes(8).toString('hex')}`);
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body.id as string;
+    };
+    const northern = await open(north.token, 'North');
+    const southern = await open(south.token, 'South');
+    const whole = await open(a.owner.token, 'Whole');
+    const list = async (token: string) =>
+      (await call(token, 'get', '/v1/merchant/support/tickets')).body.items
+        .map((t: { subject: string }) => t.subject)
+        .sort();
+
+    expect(await list(a.owner.token)).toEqual(['North', 'South', 'Whole']);
+    expect(await list(north.token)).toEqual(['North']);
+    const own = await call(north.token, 'get', `/v1/merchant/support/tickets/${northern}`);
+    expect(own.body.messages).toHaveLength(1);
+    for (const hidden of [southern, whole]) {
+      expectError(await call(north.token, 'get', `/v1/merchant/support/tickets/${hidden}`), 404, 'NOT_FOUND');
+      expectError(
+        await call(north.token, 'post', `/v1/merchant/support/tickets/${hidden}/messages`, {
+          message: 'x',
+        }).set('Idempotency-Key', `branch-${randomBytes(8).toString('hex')}`),
+        404,
+        'NOT_FOUND',
+      );
+    }
+  });
+});

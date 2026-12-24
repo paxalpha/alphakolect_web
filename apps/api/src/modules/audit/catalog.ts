@@ -249,6 +249,22 @@ export const AUDIT_CATALOG = [
   sensitiveRead('platform.wallets_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.unmatched_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.findings_read', { limit: { type: 'integer' }, continued: flag }),
+  // billing (P10)
+  atomicA('billing.price_set', {
+    minAgents: { type: 'integer' },
+    maxAgents: { type: 'integer' },
+    priceMinor: { type: 'string', max: 20 },
+    effectiveFrom: { type: 'string', max: 10 },
+  }),
+  atomicA('billing.subscription_started', { trialEndsOn: { type: 'string', max: 10 } }),
+  atomicA('billing.custom_price_set', { priceMinor: { type: 'string', max: 20 } }),
+  atomicA('billing.invoice_issued', {
+    amountMinor: { type: 'string', max: 20 },
+    billingOn: { type: 'string', max: 10 },
+  }),
+  sensitiveRead('platform.billing_subscriptions_read', { limit: { type: 'integer' }, continued: flag }),
+  sensitiveRead('platform.billing_invoices_read', { limit: { type: 'integer' }, continued: flag }),
+  sensitiveRead('platform.billing_unbilled_read', { limit: { type: 'integer' }, continued: flag }),
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.support_queue_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.support_ticket_read', {}),
@@ -351,6 +367,13 @@ export const AUDIT_CATALOG = [
   bestEffort('platform.wallets_read', 'denied', { reason }),
   bestEffort('platform.unmatched_read', 'denied', { reason }),
   bestEffort('platform.findings_read', 'denied', { reason }),
+  bestEffort('billing.price_set', 'denied', { reason }),
+  bestEffort('billing.subscription_started', 'denied', { reason }),
+  bestEffort('billing.custom_price_set', 'denied', { reason }),
+  bestEffort('billing.invoice_issued', 'denied', { reason }),
+  bestEffort('platform.billing_subscriptions_read', 'denied', { reason }),
+  bestEffort('platform.billing_invoices_read', 'denied', { reason }),
+  bestEffort('platform.billing_unbilled_read', 'denied', { reason }),
   ...(
     [
       'savings.package_created',

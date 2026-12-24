@@ -140,6 +140,17 @@ const FROZEN: Record<string, unknown> = {
   resolveReconciliationFinding: perm('platform.payments.resolve'),
   createPlatformWallet: perm('platform.wallet.create'),
   receivePaystackEvent: { class: 'public' },
+  // P10: billing by hand
+  getMerchantSubscription: perm('merchant.subscription.read'),
+  listMerchantInvoices: perm('merchant.subscription.read'),
+  listBillingPlans: perm('platform.billing.read'),
+  createBillingPrice: perm('platform.billing.prices'),
+  startBillingSubscription: perm('platform.billing.manage'),
+  setBillingCustomPrice: perm('platform.billing.custom_price'),
+  issueBillingInvoices: perm('platform.billing.manage'),
+  listBillingSubscriptions: perm('platform.billing.read'),
+  listBillingInvoices: perm('platform.billing.read'),
+  listUnbilledDates: perm('platform.billing.read'),
   // P12: the caller's own in-app notices
   listNotifications: SELF,
   getUnreadNotificationCount: SELF,
@@ -166,11 +177,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 132 operations, one class each', () => {
+  it('declare exactly the frozen route map: 142 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(132);
+    expect(Object.keys(declared)).toHaveLength(142);
     expect(declared).toEqual(FROZEN);
   });
 

@@ -277,6 +277,33 @@ describe('invoices (BR-10, BR-11)', () => {
   });
 });
 
+describe('the billable agents (BR-10.6a)', () => {
+  /** How many agents count at today's billing date when one signed in `sinceMidnight` around `daysBefore` days ago. */
+  const counted = async (b: Business, sessionId: string, daysBefore: number, sinceMidnight: string) => {
+    await owner.query(
+      `UPDATE identity.sessions SET created_at = util.wat_midnight(util.wat_date() - $2::int) + $3::interval
+        WHERE id = $1`,
+      [sessionId, daysBefore, sinceMidnight],
+    );
+    return (await one(`SELECT billing.active_agents($1, util.wat_date()) AS n`, [b.merchantId])).n as number;
+  };
+
+  it('counts activity after the start of the fifteenth day before, and not at it or earlier', async () => {
+    const b = await business();
+    const { session: s } = await member(b, 'agent');
+    expect(await counted(b, s, 15, '1 microsecond')).toBe(1);
+    expect(await counted(b, s, 15, '0')).toBe(0);
+    expect(await counted(b, s, 16, '12 hours')).toBe(0);
+  });
+
+  it('leaves activity on the billing date itself to the next date', async () => {
+    const b = await business();
+    const { session: s } = await member(b, 'agent');
+    expect(await counted(b, s, 0, '-1 microsecond')).toBe(1);
+    expect(await counted(b, s, 0, '0')).toBe(0);
+  });
+});
+
 describe('prices (BR-12.2)', () => {
   const price = async (s: string, from: string) =>
     (await call(`SELECT outcome FROM billing.create_price($1, 1, 3, 600000, $2)`, [s, from]))

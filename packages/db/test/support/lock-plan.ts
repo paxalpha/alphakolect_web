@@ -1171,6 +1171,9 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'jobs.dedupe_keys',
       'notifications.notifications',
       'support.announcements',
+      'support.tickets',
+      'support.messages',
+      'audit.audit_events',
     ],
   },
   'jobs.record_schedule_run': {

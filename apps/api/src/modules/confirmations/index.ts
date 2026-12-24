@@ -20,7 +20,10 @@ export type ConfirmationOutcome =
   | 'changed'
   | 'second_person_needed'
   /** Period reopen: only the latest closed month. */
-  | 'not_latest';
+  | 'not_latest'
+  /** Loan reversals: the loan is not active, or something was repaid. */
+  | 'invalid_status'
+  | 'has_repayments';
 
 export type ConfirmationResult = { outcome: ConfirmationOutcome; confirmation_id: string | null };
 
@@ -46,6 +49,10 @@ export function confirmationRefusal(outcome: Refused): AppError {
       return new AppError(403, 'SECOND_PERSON_NEEDED', 'Someone else must confirm this request');
     case 'not_latest':
       return new AppError(409, 'PERIOD_NOT_LATEST', 'Only the latest closed month can be reopened');
+    case 'invalid_status':
+      return new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'The status does not allow this');
+    case 'has_repayments':
+      return new AppError(409, 'LOAN_HAS_REPAYMENTS', 'The loan has repayments: reverse those first');
   }
 }
 

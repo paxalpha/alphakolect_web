@@ -380,7 +380,7 @@ describe('a member limited to a branch', () => {
     expect(await titles(member.session)).toEqual([]);
     expect(await ticket(member.session, northern)).toBeUndefined();
     expect(await reply(member.session, northern)).toBe('not_found');
-    expect((await open(member.session, 'Archived')).outcome).toBe('forbidden');
+    expect((await open(member.session, 'Archived')).outcome).toBe('not_found');
   });
 
   it('puts the ticket’s branch, and nothing else new, into the business’s events', async () => {

@@ -127,6 +127,7 @@ export const openSupportTicket = defineEndpoint({
     201: { description: 'The ticket', schema: SupportTicket },
     ...invalid,
     ...forbidden,
+    404: error('NOT_FOUND — the caller is limited to a branch that is archived'),
     409: error('SUPPORT_TOO_MANY_OPEN — five tickets are already open; or IDEMPOTENCY_KEY_REUSED'),
     429: error('SUPPORT_DAILY_LIMIT — no more today'),
   },

@@ -1,4 +1,4 @@
-import { QueryObserver } from '@tanstack/react-query';
+import { onlineManager, QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppQueryClient } from '../src/api/query-client';
 
@@ -22,6 +22,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
   for (const client of clients.splice(0)) client.clear();
+  onlineManager.setOnline(true);
 });
 
 describe('a reload after a change', () => {
@@ -107,4 +108,20 @@ describe('what a reload leaves to the library', () => {
       expect(observer.getCurrentResult().data).toBe('first');
     },
   );
+
+  it('asks once when a first load that waits for the network is reloaded', async () => {
+    onlineManager.setOnline(false);
+    const { client, asked, observer } = shown();
+    // As the app's provider does: a mounted client is what resumes requests when the network returns.
+    client.mount();
+    expect(asked).toHaveLength(0);
+    await client.invalidateQueries({ queryKey: KEY });
+    onlineManager.setOnline(true);
+    await settled();
+    expect(asked).toHaveLength(1);
+    asked[0]!.answer('after the change');
+    await settled();
+    expect(observer.getCurrentResult().data).toBe('after the change');
+    client.unmount();
+  });
 });

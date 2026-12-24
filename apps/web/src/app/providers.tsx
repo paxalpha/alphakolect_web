@@ -1,12 +1,13 @@
 'use client';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
+import { AppQueryClient } from '../api/query-client';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [client] = useState(
     () =>
-      new QueryClient({
+      new AppQueryClient({
         // No silent retries: the session layer repeats what is safe, and everything else is shown.
         defaultOptions: {
           queries: { retry: false, refetchOnWindowFocus: false },

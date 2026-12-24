@@ -370,9 +370,8 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
 
   // A platform member without the billing grant sees none of it.
   const clerk = person('billing-clerk');
-  expect(
-    (await call(page, 'POST', '/v1/platform/staff', { email: clerk.email, role: 'support' })).status,
-  ).toBe(201);
+  const hired = await call(page, 'POST', '/v1/platform/staff', { email: clerk.email, role: 'support' });
+  expect(hired.status).toBe(201);
   await setPassword(request, clerk);
   const clerkContext = await browser.newContext();
   const clerkPage = await clerkContext.newPage();
@@ -382,6 +381,41 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot view billing');
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/subscriptions')).status).toBe(403);
+  expect((await call(clerkPage, 'GET', '/v1/platform/billing/cancellations')).status).toBe(403);
+
+  // An invoice issued by mistake is cancelled: one person asks, with a reason, and another confirms.
+  billOverdue(tenant.email, 9);
+  await tenantPage.reload();
+  await expect(notice).toBeVisible();
+  await page.reload();
+  const ask = page.getByRole('form', { name: new RegExp(`^Cancel the invoice of ${tenant.business}`) });
+  await ask.getByLabel('Why cancel').fill('Issued by mistake');
+  await ask.getByRole('button', { name: 'Ask to cancel' }).click();
+  const cancellation = (p: Page) =>
+    p
+      .getByRole('table', { name: 'Platform cancellations' })
+      .getByRole('row')
+      .filter({ hasText: tenant.business });
+  await expect(cancellation(page)).toContainText('Somebody else must confirm');
+  await expect(cancellation(page).getByRole('button', { name: 'Confirm the cancellation' })).toHaveCount(0);
+  await expect(notice).toBeVisible();
+
+  // The same person as before, now allowed to read billing and to verify, is the second one.
+  const granted = await call(
+    page,
+    'PUT',
+    `/v1/platform/staff/${(hired.body as { platformMembershipId: string }).platformMembershipId}/permissions`,
+    { permissions: ['platform.billing.read', 'platform.billing.verify'] },
+  );
+  expect(granted.status).toBe(200);
+  await clerkPage.goto('/platform/billing');
+  await cancellation(clerkPage).getByRole('button', { name: 'Confirm the cancellation' }).click();
+  await expect(cancellation(clerkPage)).toContainText('Cancelled');
+  await tenantPage.reload();
+  await expect(summary).toContainText('Active');
+  await expect(notice).toHaveCount(0);
+  await expect(mine).toContainText('Cancelled');
+  await expect(summary).toContainText('NGN 0.00');
 
   await clerkContext.close();
   await otherContext.close();

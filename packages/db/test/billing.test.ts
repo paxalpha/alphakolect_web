@@ -1048,6 +1048,26 @@ describe('what a restricted business may still do (BR-10.4)', () => {
     expect(recorded.outcome).toBe('forbidden');
   });
 
+  it('restores it only when the last of several unpaid invoices is paid', async () => {
+    const b = await invoiced();
+    const older = await invoiceFrom(b.merchantId, 40);
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    const confirmer = await platformMember('super_admin');
+    const pay = async (invoiceId: string) => {
+      const { id } = await submit(b.session, invoiceId);
+      expect(await decide(confirmer, id!, 'confirmed')).toBe('ok');
+    };
+    // The oldest first, then the one that is not yet due: neither settles everything.
+    await pay(older);
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    await pay(b.invoiceId);
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    await pay(late);
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect((await changesOf(b.merchantId)).map((c) => c.restricted)).toEqual([true, false]);
+  });
+
   it('gives everything back when it is restored, and never touches another business', async () => {
     const neighbour = await invoiced();
     const b = await restricted();

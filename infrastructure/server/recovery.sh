@@ -118,8 +118,8 @@ case "${1:-}" in
   backup)
     type=${2:-}
     if [ -z "$type" ]; then
-      type=diff
-      if [ "$(date -u +%u)" = 7 ]; then type=full; fi
+      type='diff'
+      if [ "$(date -u +%u)" = 7 ]; then type='full'; fi
     fi
     case "$type" in full | diff) ;; *) fail "backup takes full or diff" ;; esac
     pgbr --type="$type" backup

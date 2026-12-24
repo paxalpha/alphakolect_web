@@ -60,4 +60,11 @@ describe('a scheduled task that fails', () => {
     await jobs.query(`SELECT jobs.record_schedule_run($1, $2, '{"outcome": "done"}')`, [TASK, token]);
     expect(await schedule()).toMatchObject({ last_error_code: 'sql_42883', consecutive_failures: 0 });
   });
+
+  it('is recorded only for the holder of the lease, and only as a code', async () => {
+    const token = await hold();
+    await expectSqlState(fail('00000000-0000-0000-0000-000000000001'), NOT_RUNNING);
+    await expectSqlState(fail(token, 'mail to a@b.test bounced'), SQLSTATE.checkViolation);
+    expect(await schedule()).toMatchObject({ consecutive_failures: 0, last_failure_at: null });
+  });
 });

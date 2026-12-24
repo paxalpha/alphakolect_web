@@ -243,6 +243,7 @@ describe('a payment made outside the app', () => {
       merchantId: b.merchantId,
       reason: 'Issued twice',
       status: 'requested',
+      invoiceStatus: 'issued',
       requestedByYou: false,
       amount: { amountMinor: '500000', currency: 'NGN' },
     });

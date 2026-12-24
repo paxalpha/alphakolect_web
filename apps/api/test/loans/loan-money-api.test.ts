@@ -1,0 +1,395 @@
+import {
+  ConfirmationAccepted,
+  LoanAccepted,
+  LoanApplicationDetail,
+  LoanDetail,
+  LoanList,
+  LoanProduct,
+  LoanReversalList,
+} from '@alphakolect/contracts';
+import { randomBytes } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { createTestApp } from '../support/app.js';
+import { uniquePhone } from '../support/customers.js';
+import { ledgerResources } from '../support/ledger.js';
+import { switchOn } from '../support/loans.js';
+import { expectError, tenancyFixtures } from '../support/tenancy.js';
+
+// A loan's money through the real app and database (LOAN_ACCOUNTING_CONTRACT.md): opened from an approved application,
+// handed over, and reversed by two people. The ledger is checked account by account: ₦1,000 at 10% with a ₦20 charge
+// is principal 100,000, interest 10,000 and charge 2,000 kobo.
+
+const { app, auth } = await createTestApp();
+const { owner, business: newBusiness, member, call } = tenancyFixtures(app, auth);
+
+const key = () => `loan-money-${randomBytes(8).toString('hex')}`;
+/** The business's day in Lagos, which is an hour ahead of UTC all year. */
+const today = () => new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
+const plusDays = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+async function business() {
+  const b = await newBusiness();
+  await switchOn(owner, b.merchantId, 'loans');
+  return b;
+}
+type Business = Awaited<ReturnType<typeof business>>;
+
+const keyed = (token: string, path: string, body?: object, k = key()) =>
+  call(token, 'post', path, body).set('Idempotency-Key', k);
+
+/** A staff member with exactly these permissions, on a role of their own. */
+async function staffWith(b: Business, permissions: string[], branchId: string | null = null) {
+  const s = await member(b, 'staff');
+  const roleId = (
+    await owner.query(`INSERT INTO tenancy.roles (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+      b.merchantId,
+      `Role ${randomBytes(3).toString('hex')}`,
+    ])
+  ).rows[0].id as string;
+  for (const p of permissions)
+    await owner.query(
+      `INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission) VALUES ($1, $2, $3)`,
+      [b.merchantId, roleId, p],
+    );
+  await owner.query(`UPDATE tenancy.merchant_memberships SET role_id = $2, branch_id = $3 WHERE id = $1`, [
+    s.membershipId,
+    roleId,
+    branchId,
+  ]);
+  return { ...s, roleId };
+}
+
+/** Cash in the books, from capital. */
+async function putCash(b: Business, amountMinor: string) {
+  const ledger = await ledgerResources(owner, b.merchantId);
+  const cash = (
+    await owner.query(
+      `SELECT id FROM ledger.accounts WHERE merchant_id = $1 AND code = '1200' AND subject_id IS NULL`,
+      [b.merchantId],
+    )
+  ).rows[0].id as string;
+  const res = await keyed(b.owner.token, '/v1/merchant/ledger/entries', {
+    effectiveDate: today(),
+    narrative: 'Cash brought in',
+    lines: [
+      { accountId: cash, side: 'debit', amountMinor },
+      { accountId: ledger.capitalId, side: 'credit', amountMinor },
+    ],
+  });
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+}
+
+/** Balances by account code, a customer's own accounts marked `:own`; accounts never posted to are left out. */
+async function balances(merchantId: string) {
+  const { rows } = await owner.query<{ code: string; own: boolean; balance: string }>(
+    `SELECT a.code, a.subject_id IS NOT NULL AS own, p.balance_minor::text AS balance
+       FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id
+      WHERE a.merchant_id = $1 AND a.code IN ('1200', '1300', '2100', '2300', '4300') AND p.balance_minor <> 0`,
+    [merchantId],
+  );
+  return Object.fromEntries(rows.map((r) => [r.own ? `${r.code}:own` : r.code, r.balance]));
+}
+
+const entries = async (merchantId: string) =>
+  (
+    await owner.query(`SELECT count(*)::int AS n FROM ledger.journal_entries WHERE merchant_id = $1`, [
+      merchantId,
+    ])
+  ).rows[0].n as number;
+
+/** A customer with an approved application for ₦1,000; with `savingsMinor`, savings they had before. */
+async function approved(b: Business, savingsMinor = '0') {
+  const product = await call(b.owner.token, 'post', '/v1/merchant/loan-products', {
+    name: `Loan ${randomBytes(3).toString('hex')}`,
+    interestRateBp: 1000,
+    frequency: 'weekly',
+    installments: 4,
+    chargeMinor: '2000',
+    minPrincipalMinor: '1000',
+    maxPrincipalMinor: '100000000',
+  });
+  expect(product.status, JSON.stringify(product.body)).toBe(201);
+  const customer = await call(b.owner.token, 'post', '/v1/merchant/customers', {
+    branchId: b.branchId,
+    fullName: 'Ada Obi',
+    phone: uniquePhone(),
+  });
+  expect(customer.status, JSON.stringify(customer.body)).toBe(201);
+  const customerId = customer.body.customerId as string;
+  if (savingsMinor !== '0') {
+    const opening = await keyed(b.owner.token, `/v1/merchant/customers/${customerId}/opening-balances`, {
+      wallet: 'savings',
+      amountMinor: savingsMinor,
+      reason: 'Savings from the notebook',
+    });
+    expect(opening.status, JSON.stringify(opening.body)).toBe(201);
+  }
+  const clerk = await staffWith(b, ['merchant.loans.apply']);
+  const submitted = await keyed(clerk.token, `/v1/merchant/customers/${customerId}/loan-applications`, {
+    productId: LoanProduct.parse(product.body).productId,
+    principalMinor: '100000',
+  });
+  const { applicationId } = LoanApplicationDetail.parse(submitted.body);
+  const decided = await call(
+    b.owner.token,
+    'post',
+    `/v1/merchant/loan-applications/${applicationId}/decision`,
+    {
+      decision: 'approved',
+      reason: 'Good record',
+    },
+  );
+  expect(decided.status, JSON.stringify(decided.body)).toBe(200);
+  return { customerId, applicationId };
+}
+
+const open = (token: string, applicationId: string, k = key()) =>
+  keyed(token, `/v1/merchant/loan-applications/${applicationId}/loan`, undefined, k);
+const disburse = (token: string, loanId: string, k = key()) =>
+  keyed(token, `/v1/merchant/loans/${loanId}/disbursement`, undefined, k);
+const loanOf = async (b: Business, loanId: string) =>
+  LoanDetail.parse((await call(b.owner.token, 'get', `/v1/merchant/loans/${loanId}`)).body);
+
+/** A business with cash, and a loan opened for a customer with enough savings for the charge. */
+async function waiting() {
+  const b = await business();
+  await putCash(b, '500000');
+  const a = await approved(b, '3000');
+  const opened = await open(b.owner.token, a.applicationId);
+  expect(opened.status, JSON.stringify(opened.body)).toBe(201);
+  return { b, ...a, loanId: LoanAccepted.parse(opened.body).loanId };
+}
+
+async function disbursed() {
+  const w = await waiting();
+  const res = await disburse(w.b.owner.token, w.loanId);
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  return w;
+}
+
+const askReversal = (token: string, loanId: string, k = key()) =>
+  keyed(
+    token,
+    `/v1/merchant/loans/${loanId}/disbursement-reversal-requests`,
+    { reason: 'The cash was never handed over' },
+    k,
+  );
+const confirm = (token: string, reversalId: string, k = key()) =>
+  keyed(token, `/v1/merchant/loan-reversal-requests/${reversalId}/confirmation`, undefined, k);
+
+const HANDED_OVER = {
+  '1200': '400000',
+  '1300:own': '110000',
+  '2100:own': '1000',
+  '2300': '10000',
+  '4300': '2000',
+};
+const BEFORE = { '1200': '500000', '2100:own': '3000' };
+
+describe('handing a loan over', () => {
+  it('opening posts nothing; disbursement posts principal, interest and charge and sets the due dates', async () => {
+    const { b, loanId, applicationId, customerId } = await waiting();
+    expect(await balances(b.merchantId)).toEqual(BEFORE);
+    expect(await loanOf(b, loanId)).toMatchObject({
+      status: 'awaiting_disbursement',
+      disbursedOn: null,
+      schedule: [],
+    });
+
+    const res = await disburse(b.owner.token, loanId);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+    const loan = await loanOf(b, loanId);
+    expect(loan).toMatchObject({
+      applicationId,
+      customerId,
+      status: 'active',
+      disbursedOn: today(),
+      principal: { amountMinor: '100000' },
+      interest: { amountMinor: '10000' },
+      total: { amountMinor: '110000' },
+      charge: { amountMinor: '2000' },
+      paid: { amountMinor: '0' },
+    });
+    expect(loan.schedule.map((i) => [i.number, i.dueOn, i.amount.amountMinor])).toEqual(
+      [1, 2, 3, 4].map((n) => [n, plusDays(loan.disbursedOn!, 7 * n), '27500']),
+    );
+    const narratives = await owner.query(
+      `SELECT idempotency_key, narrative FROM ledger.journal_entries
+        WHERE merchant_id = $1 AND source_type = 'loan' ORDER BY idempotency_key`,
+      [b.merchantId],
+    );
+    expect(narratives.rows.map((r) => r.idempotency_key)).toEqual(
+      ['charge', 'interest', 'principal'].map((part) => `loan:${loanId}:disbursement:${part}`),
+    );
+    for (const r of narratives.rows) expect(r.narrative).toContain(loan.reference);
+    const list = LoanList.parse(
+      (await call(b.owner.token, 'get', `/v1/merchant/loans?applicationId=${applicationId}`)).body,
+    );
+    expect(list.items.map((l) => l.loanId)).toEqual([loanId]);
+  });
+
+  it('a retry posts once; a second attempt under another key is refused', async () => {
+    const { b, loanId } = await waiting();
+    const k = key();
+    const first = await disburse(b.owner.token, loanId, k);
+    expect(first.status).toBe(200);
+    const posted = await entries(b.merchantId);
+    const again = await disburse(b.owner.token, loanId, k);
+    expect([again.status, again.body]).toEqual([200, { loanId }]);
+    expectError(await disburse(b.owner.token, loanId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    expect(await entries(b.merchantId)).toBe(posted);
+  });
+
+  it('two disbursements at once: one posts', async () => {
+    const { b, loanId } = await waiting();
+    const results = await Promise.all([disburse(b.owner.token, loanId), disburse(b.owner.token, loanId)]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+  });
+
+  it('refused, with nothing posted, without the cash in the books or the savings for the charge', async () => {
+    const poor = await business();
+    const a = await approved(poor, '3000');
+    const { loanId } = LoanAccepted.parse((await open(poor.owner.token, a.applicationId)).body);
+    let posted = await entries(poor.merchantId);
+    expectError(await disburse(poor.owner.token, loanId), 409, 'INSUFFICIENT_CASH');
+    expect(await entries(poor.merchantId)).toBe(posted);
+
+    await putCash(poor, '500000');
+    const second = await approved(poor, '1999');
+    const other = LoanAccepted.parse((await open(poor.owner.token, second.applicationId)).body);
+    posted = await entries(poor.merchantId);
+    expectError(await disburse(poor.owner.token, other.loanId), 409, 'INSUFFICIENT_SAVINGS');
+    expect(await entries(poor.merchantId)).toBe(posted);
+    expect((await loanOf(poor, other.loanId)).status).toBe('awaiting_disbursement');
+  });
+
+  it('an application has one loan; a cancelled one makes way, and cancelling posts nothing', async () => {
+    const { b, loanId, applicationId } = await waiting();
+    expectError(await open(b.owner.token, applicationId), 409, 'LOAN_ALREADY_OPEN');
+    const posted = await entries(b.merchantId);
+    const cancel = () =>
+      keyed(b.owner.token, `/v1/merchant/loans/${loanId}/cancellation`, { reason: 'Changed their mind' });
+    expect((await cancel()).status).toBe(200);
+    expect(await entries(b.merchantId)).toBe(posted);
+    expect((await loanOf(b, loanId)).status).toBe('cancelled');
+    expectError(await disburse(b.owner.token, loanId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    expectError(await cancel(), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    expect((await open(b.owner.token, applicationId)).status).toBe(201);
+  });
+
+  it('refuses a role without the permission, another branch, another business, and loans switched off', async () => {
+    const { b, loanId } = await waiting();
+    const reader = await staffWith(b, ['merchant.loans.read']);
+    expectError(await disburse(reader.token, loanId), 403, 'FORBIDDEN');
+    const branch = await call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Elsewhere' });
+    const elsewhere = await staffWith(
+      b,
+      ['merchant.loans.read', 'merchant.loans.disburse'],
+      branch.body.id as string,
+    );
+    expectError(await disburse(elsewhere.token, loanId), 404, 'NOT_FOUND');
+    const stranger = await business();
+    expectError(await disburse(stranger.owner.token, loanId), 404, 'NOT_FOUND');
+
+    await owner.query(`SELECT * FROM tenancy.set_product_access($1, 'loans', false, 'test')`, [b.merchantId]);
+    expectError(await disburse(b.owner.token, loanId), 403, 'FORBIDDEN');
+    expect(await balances(b.merchantId)).toEqual(BEFORE);
+  });
+});
+
+describe('reversing a disbursement takes two people', () => {
+  it('the asker cannot confirm while someone else may; the second person does, and every entry is mirrored', async () => {
+    const { b, loanId } = await disbursed();
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const asked = await askReversal(b.owner.token, loanId);
+    expect(asked.status, JSON.stringify(asked.body)).toBe(201);
+    const { confirmationId } = ConfirmationAccepted.parse(asked.body);
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+    expectError(await askReversal(b.owner.token, loanId), 409, 'CONFIRMATION_WAITING');
+    expectError(await confirm(b.owner.token, confirmationId), 403, 'SECOND_PERSON_NEEDED');
+
+    const seen = LoanReversalList.parse(
+      (await call(second.token, 'get', '/v1/merchant/loan-reversal-requests')).body,
+    );
+    expect(seen.items).toMatchObject([{ reversalId: confirmationId, loanId, mine: false, mayConfirm: true }]);
+
+    const k = key();
+    const res = await confirm(second.token, confirmationId, k);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect((await confirm(second.token, confirmationId, k)).status).toBe(200);
+    expect(await balances(b.merchantId)).toEqual(BEFORE);
+    expect((await loanOf(b, loanId)).status).toBe('reversed');
+    const events = await owner.query(
+      `SELECT actor_membership_id, summary FROM audit.audit_events
+        WHERE merchant_id = $1 AND action = 'loans.disbursement_reversed'`,
+      [b.merchantId],
+    );
+    expect(events.rows).toEqual([
+      {
+        actor_membership_id: second.membershipId,
+        summary: expect.objectContaining({ secondPerson: true, principalMinor: '100000' }),
+      },
+    ]);
+  });
+
+  it('with nobody else, the owner confirms alone and the record says so', async () => {
+    const { b, loanId } = await disbursed();
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    expect((await confirm(b.owner.token, confirmationId)).status).toBe(200);
+    const events = await owner.query(
+      `SELECT summary ->> 'secondPerson' AS second FROM audit.audit_events
+        WHERE merchant_id = $1 AND action = 'loans.disbursement_reversed'`,
+      [b.merchantId],
+    );
+    expect(events.rows).toEqual([{ second: 'false' }]);
+    expectError(await askReversal(b.owner.token, loanId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+  });
+
+  it('refused when the asker may no longer ask, when expired, and twice over', async () => {
+    const { b, loanId } = await disbursed();
+    const asker = await staffWith(b, ['merchant.loans.reverse']);
+    const first = ConfirmationAccepted.parse((await askReversal(asker.token, loanId)).body);
+    await owner.query(`DELETE FROM tenancy.role_permissions WHERE merchant_id = $1 AND role_id = $2`, [
+      b.merchantId,
+      asker.roleId,
+    ]);
+    expectError(await confirm(b.owner.token, first.confirmationId), 409, 'CONFIRMATION_CHANGED');
+    expectError(await confirm(b.owner.token, first.confirmationId), 409, 'CONFIRMATION_DECIDED');
+
+    const second = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    await owner.query(
+      `UPDATE tenancy.confirmation_requests SET expires_at = now() - interval '1 second' WHERE id = $1`,
+      [second.confirmationId],
+    );
+    expectError(await confirm(b.owner.token, second.confirmationId), 409, 'CONFIRMATION_EXPIRED');
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+  });
+
+  it('two confirmations at once: one posts the mirrors', async () => {
+    const { b, loanId } = await disbursed();
+    const one = await staffWith(b, ['merchant.loans.reverse']);
+    const two = await staffWith(b, ['merchant.loans.reverse']);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    const results = await Promise.all([
+      confirm(one.token, confirmationId),
+      confirm(two.token, confirmationId),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await balances(b.merchantId)).toEqual(BEFORE);
+  });
+
+  it('the asker or the owner withdraws; nobody else does', async () => {
+    const { b, loanId } = await disbursed();
+    const asker = await staffWith(b, ['merchant.loans.reverse']);
+    const other = await staffWith(b, ['merchant.loans.reverse']);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(asker.token, loanId)).body);
+    const withdraw = (token: string) =>
+      call(token, 'post', `/v1/merchant/loan-reversal-requests/${confirmationId}/withdrawal`);
+    expectError(await withdraw(other.token), 409, 'CONFIRMATION_NOT_YOURS');
+    expect((await withdraw(asker.token)).status).toBe(200);
+    expectError(await confirm(other.token, confirmationId), 409, 'CONFIRMATION_DECIDED');
+  });
+});

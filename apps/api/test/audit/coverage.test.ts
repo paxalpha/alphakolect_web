@@ -245,9 +245,8 @@ const loanWaiting = async (opened: boolean) => {
   const b = await fx.business();
   const l = await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
   await owner.query(`DELETE FROM tenancy.confirmation_requests WHERE id = $1`, [l.reversalId]);
-  const applicationId = (
-    await one(`SELECT application_id FROM loans.loans WHERE id = $1`, [l.loanId])
-  ).application_id as string;
+  const applicationId = (await one(`SELECT application_id FROM loans.loans WHERE id = $1`, [l.loanId]))
+    .application_id as string;
   // The fixture's loan makes way: the case opens (or uses) one of its own.
   await owner.query(`DELETE FROM loans.loans WHERE id = $1`, [l.loanId]);
   const ledger = await ledgerResources(owner, b.merchantId);
@@ -272,9 +271,10 @@ const loanWaiting = async (opened: boolean) => {
 };
 const cashAccount = async (merchantId: string) =>
   (
-    await one(`SELECT id FROM ledger.accounts WHERE merchant_id = $1 AND code = '1200' AND subject_id IS NULL`, [
-      merchantId,
-    ])
+    await one(
+      `SELECT id FROM ledger.accounts WHERE merchant_id = $1 AND code = '1200' AND subject_id IS NULL`,
+      [merchantId],
+    )
   ).id as string;
 const asOwner = (
   b: Awaited<ReturnType<typeof fx.business>>,
@@ -1870,8 +1870,7 @@ const CASES: Case[] = [
               b.merchantId,
               l.applicantId,
             ])
-          ).status ===
-          { opened: 'awaiting_disbursement', cancelled: 'cancelled', disbursed: 'active' }[step],
+          ).status === { opened: 'awaiting_disbursement', cancelled: 'cancelled', disbursed: 'active' }[step],
       };
     },
   })),

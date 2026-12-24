@@ -8,6 +8,7 @@ describe('the billing notices', () => {
   const events = [
     'billing.invoice.issued.v1',
     'billing.invoice.due_soon.v1',
+    'billing.invoice.cancelled.v1',
     'billing.subscription.restricted.v1',
     'billing.subscription.restored.v1',
   ];

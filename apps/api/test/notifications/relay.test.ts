@@ -116,6 +116,7 @@ describe('the relay', () => {
     const events = [
       'billing.invoice.issued',
       'billing.invoice.due_soon',
+      'billing.invoice.cancelled',
       'billing.subscription.restricted',
       'billing.subscription.restored',
     ];

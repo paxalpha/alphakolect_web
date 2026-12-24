@@ -923,7 +923,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.add_payment_locked': { class: 'locked', writes: ['billing.payments', 'audit.audit_events'] },
   'billing.decide_payment': {
     class: 'operation',
-    planned: ['A1:S', '2:S', '19:NKU', '+19'],
+    // the payment and its invoice are updated under the subscription every payment command queues on
+    planned: ['A1:S', '2:S', '19:NKU', '19:W', '19:W'],
     writes: ['billing.payments', 'billing.invoices', 'audit.audit_events'],
   },
   'billing.platform_list_payments': {

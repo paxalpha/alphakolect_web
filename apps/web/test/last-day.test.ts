@@ -14,8 +14,13 @@ describe('the last day to pay an invoice', () => {
 
   it('is not set until the notice arrives, and the team sees why', () => {
     expect(myLastDay(notYet)).toBe('Not set yet');
-    expect(teamLastDay({ ...notYet, ownerNotice: 'waiting' })).toBe('Not set: notice not delivered yet');
-    expect(teamLastDay({ ...notYet, ownerNotice: 'nobody' })).toBe('Nobody could be told: not restricted');
+    expect(teamLastDay({ ...notYet, ownerNotice: 'waiting' })).toBe('Not set: not yet shown to the owner');
+    expect(teamLastDay({ ...notYet, ownerNotice: 'nobody' })).toBe(
+      'Needs attention: nobody to tell, so not restricted',
+    );
+    expect(teamLastDay({ ...notYet, ownerNotice: 'failed' })).toBe(
+      'Needs attention: the notice failed, so not restricted',
+    );
   });
 
   it('is nothing for an invoice no longer owed', () => {

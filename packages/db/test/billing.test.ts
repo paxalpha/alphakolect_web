@@ -1238,6 +1238,25 @@ describe('the owner is told once of each thing about the subscription', () => {
     ]);
   });
 
+  it('a cancellation, only of an invoice the owner was told was issued', async () => {
+    const b = await invoiced();
+    const second = await platformMember('super_admin');
+    const decideOn = async (invoiceId: string, decision: 'confirmed' | 'declined') => {
+      const { id } = await askToCancel(b.admin, invoiceId);
+      expect(await decideCancel(second, id!, decision)).toBe('ok');
+    };
+    // cancelled before the sweep reached it: nothing to take back
+    await decideOn(await invoiceFrom(b.merchantId, 1), 'confirmed');
+    await sendNotices();
+    await decideOn(b.invoiceId, 'declined');
+    await sendNotices();
+    expect(await queuedFor(b.merchantId)).toEqual(['billing.invoice.issued']);
+    await decideOn(b.invoiceId, 'confirmed');
+    await sendNotices();
+    await sendNotices();
+    expect(await queuedFor(b.merchantId)).toEqual(['billing.invoice.cancelled', 'billing.invoice.issued']);
+  });
+
   it('queues while the relay is held, one notice a call, and posts nothing', async () => {
     const b = await invoiced();
     const before = await journals(b.merchantId);

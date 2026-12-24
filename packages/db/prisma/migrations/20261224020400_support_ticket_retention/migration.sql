@@ -20,7 +20,7 @@ UPDATE support.tickets SET closed_at = updated_at WHERE state = 'closed';
 ALTER TABLE support.tickets ADD CONSTRAINT tickets_closed_at_valid CHECK ((state = 'closed') = (closed_at IS NOT NULL));
 ALTER TABLE support.tickets ADD COLUMN held_at timestamptz(6), ADD COLUMN hold_reason text;
 ALTER TABLE support.tickets ADD CONSTRAINT tickets_hold_valid CHECK ((held_at IS NULL) = (hold_reason IS NULL)
-  AND (hold_reason IS NULL OR (length(btrim(hold_reason)) BETWEEN 1 AND 300 AND hold_reason !~ '[\x00-\x1f\x7f]')));
+  AND (hold_reason IS NULL OR (length(btrim(hold_reason)) >= 1 AND length(btrim(hold_reason)) <= 300 AND hold_reason !~ '[\x00-\x1f\x7f]')));
 -- what each task looks for, and nothing else
 CREATE INDEX tickets_resolved_due_idx ON support.tickets (resolved_at, id) WHERE state = 'resolved';
 CREATE INDEX tickets_closed_due_idx ON support.tickets (closed_at, id) WHERE state = 'closed';

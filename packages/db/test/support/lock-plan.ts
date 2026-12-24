@@ -938,7 +938,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'support.set_faq': {
     class: 'operation',
-    planned: ['A1:S', '26:NKU'],
+    planned: ['A1:S', '26:NKU', '+26'],
     writes: ['support.faqs', 'audit.audit_events'],
   },
   'support.fan_out_announcements': {

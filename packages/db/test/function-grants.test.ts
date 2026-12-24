@@ -232,7 +232,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'support.list_staff_announcements(uuid)': APP,
   'support.publish_announcement(uuid, text, text, uuid[], timestamp with time zone, timestamp with time zone, text, text, text, text)':
     APP,
-  'support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text)': APP,
+  'support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text, text)': APP,
   'support.update_announcement(uuid, uuid, text, text, timestamp with time zone, text, text, text)': APP,
   'tenancy.accept_invitation(text, uuid, text, text, text)': APP,
   'tenancy.issue_invitation(uuid, text, text, uuid, uuid, text, text, integer, text, text, text)': APP,

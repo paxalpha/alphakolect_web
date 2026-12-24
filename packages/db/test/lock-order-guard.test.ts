@@ -245,6 +245,7 @@ describe('enforcing mode (R34): no finding at all', () => {
       // P12: an announcement's request key, and its targets
       'support.announcement_targets(announcement_id, merchant_id)',
       'support.announcements(created_by, idem_key)',
+      'support.faqs(created_by, idem_key)',
       'tenancy.branches(merchant_id, <expr>) partial',
       'tenancy.invitations(merchant_id, email) partial',
       'tenancy.merchant_memberships(merchant_id) partial',

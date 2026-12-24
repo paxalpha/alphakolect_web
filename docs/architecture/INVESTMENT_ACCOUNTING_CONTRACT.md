@@ -78,7 +78,7 @@ An approved application is **only approved**: it posts nothing and no investment
 | `correction_pending` | reverse the funding [D] | `reversed` | the mirrors of every standing accrual, newest first, then of the funding |
 | `withdrawn` | reverse the withdrawal | `matured` | the mirror |
 
-**Reversal rules [D].** Every reversal needs a reason. Its entries are dated the day it is made; earlier months are not restated. **A maturity can be reversed only while nothing has been withdrawn, and by someone other than the person who funded the investment and the person who matured it** (a scheduled run has no person). Its accruals stand, since the days did pass. An investment funded by mistake is then put right by reversing its funding, which removes the accruals too. `reversed` is final.
+**Reversal rules [D].** Every reversal needs a reason. Its entries are dated the day it is made; earlier months are not restated. **A maturity can be reversed only while nothing has been withdrawn, and by someone other than the person who funded the investment and the person who made the standing maturity** (a scheduled run has no person). Its accruals stand, since the days did pass. An investment funded by mistake is then put right by reversing its funding, which removes the accruals too. `reversed` is final.
 
 ## Correction pending: after a maturity is reversed [D]
 
@@ -86,7 +86,7 @@ No accountant has confirmed this. A reversed maturity does **not** return the in
 
 - **The system never touches it.** The list of due maturities holds only `active` investments, and the system's maturity function itself refuses any other state, so a run that listed it before the reversal changes nothing. No accrual is due: all `n` days are already recognised.
 - **What the books hold while it waits:** `2120` the principal, `2310` the whole interest `I`. Nothing can be withdrawn.
-- **It leaves only by a person's command**, one of two: **mature again** (the same amounts, a new entry), or **reverse the funding** (for an investment that should not exist).
+- **It leaves only by a person's command**, one of two: **mature again** (the same amounts, a new entry), or **reverse the funding** (for an investment that should not exist). Both are dated the day they are made.
 - **Who:** a member holding `merchant.investments.approve` for the investment's branch, the one who reversed the maturity included. Both commands require a reason.
 - **Retry:** the same `Idempotency-Key` returns the first answer. Maturing again takes the next maturity key, `investment:{id}:mature:{k}`; each mirror has its `reversal:{entryId}` key.
 - **Two at once** (two people, or the two different commands): each locks the investment and then checks its state, so one succeeds and the other is refused because the investment is no longer `correction_pending`; it writes nothing.
@@ -139,14 +139,14 @@ A read-only daily check records a finding for every difference and changes nothi
 | I-1, per customer | principal of `active` and `correction_pending`, plus principal and interest of `matured` | the customer's `2120` balance |
 | I-2, per business | recognised on `active` and `correction_pending` | the `2310` balance |
 | I-3, per business | recognised on `active`, `correction_pending`, `matured` and `withdrawn` | net of the `5300` entries investments posted |
-| I-4, per investment | recognised is `floor(I × d / n)` for the last day it reached, and that day is yesterday or the last day of the term (an older day is a missed run, restricted business or not) | the investment's standing accrual entries |
+| I-4, per investment | recognised is `floor(I × d / n)` for the last day it reached. An `active` one has reached yesterday, or the last day of its term once that has passed (an older day is a missed run), and one still `active` after the day `M` is a missed maturity; restricted business or not | the investment's standing accrual entries |
 | I-5, per entry | every entry investments posted has its investment, and each state has exactly the entries it implies | entries by source and key |
 
 `ledger.verify_projections()` separately checks each balance against its lines. A manual journal entry on `2100`, `2120` or `2310` would break these checks; refusing them is the separate ledger controls change.
 
 ## What is audited
 
-Who, when, the action, the investment and the amounts, in the command's own transaction. A scheduled run is recorded as the system's, not a person's. Approval, rejection, withdrawal of an application (built) and every reversal carry a reason. A reason is free text typed by a member; the activity record's two-year retention applies. No name goes into an event or a narrative.
+Who, when, the action, the investment and the amounts, in the command's own transaction. A scheduled run is recorded as the system's, not a person's. Approval, rejection, withdrawal of an application (built), maturing again and every reversal carry a reason. A reason is free text typed by a member; the activity record's two-year retention applies. No name goes into an event or a narrative.
 
 ## For the reviewer: this differs from loans
 

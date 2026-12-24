@@ -85,6 +85,22 @@ describe('decide (§4, §7.6)', () => {
     expect(decide(actor(), MERCHANT_WIDE('platform.merchants.read'))).toEqual(refused);
   });
 
+  it('says the business is restricted for what the restriction withholds, and only that', () => {
+    const restricted = actor({ permissions: ['merchant.branches.read'], restricted: true });
+    expect(decide(restricted, MERCHANT_WIDE('merchant.branches.manage'))).toEqual({
+      allowed: false,
+      status: 402,
+      reason: 'restricted',
+    });
+    expect(decide(restricted, MERCHANT_WIDE('merchant.branches.read'))).toEqual({ allowed: true });
+    // A read the actor never held is the ordinary refusal: the restriction takes no read away.
+    expect(decide(restricted, MERCHANT_WIDE('merchant.ledger.read'))).toEqual({
+      allowed: false,
+      status: 403,
+      reason: 'missing_permission',
+    });
+  });
+
   it('a merchant-wide endpoint is not narrowed by a branch restriction — even one to an archived branch', () => {
     const required = MERCHANT_WIDE('merchant.branches.read');
     expect(decide(actor(), required)).toEqual({ allowed: true });

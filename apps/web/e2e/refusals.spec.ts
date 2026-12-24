@@ -768,7 +768,16 @@ test('every screen of the first release fits a phone', async () => {
     await expect(owner.getByRole('status').filter({ hasText: /^Loading/ }), path).toHaveCount(0);
     // A wide table scrolls inside its own box; the page itself must not scroll sideways.
     const width = await owner.evaluate(() => document.documentElement.scrollWidth);
-    if (width > 360) tooWide.push(`${path}: ${width}px`);
+    if (width > 360) {
+      // Name what sticks out, so a failure says what to fix.
+      const culprits = await owner.evaluate(() =>
+        [...document.querySelectorAll('main *, header *')]
+          .filter((el) => !el.closest('.table') && el.getBoundingClientRect().right > 360)
+          .slice(0, 5)
+          .map((el) => `${el.tagName} ${(el.textContent ?? '').slice(0, 40)}`),
+      );
+      tooWide.push(`${path}: ${width}px ${culprits.join(' | ')}`);
+    }
   };
 
   for (const path of [

@@ -1019,6 +1019,18 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['A1:S', '2:S', '19:NKU', '+19'],
     writes: ['billing.invoice_cancellations', 'audit.audit_events'],
   },
+  'billing.decide_cancellation': {
+    class: 'operation',
+    // the request and its invoice are updated under the subscription every payment command queues on
+    planned: ['A1:S', '2:S', '19:NKU', '19:W', '19:W'],
+    writes: [
+      'billing.invoice_cancellations',
+      'billing.invoices',
+      'billing.subscriptions',
+      'billing.standing_changes',
+      'audit.audit_events',
+    ],
+  },
   'billing.lock_subscriptions': { class: 'helper' },
   'billing.is_restricted': { class: 'reader' },
 

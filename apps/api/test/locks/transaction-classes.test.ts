@@ -151,6 +151,7 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
     expect(byClass('T4')).toEqual([
       'AuditReadService.merchant',
       'AuditReadService.platform',
+      'BillingService.platformCancellations',
       'BillingService.platformInvoices',
       'BillingService.platformPayments',
       'BillingService.platformSubscriptions',
@@ -170,9 +171,11 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
     expect(byClass('T1')).toEqual([
       // P10: the billing commands — each one call of its planned operation
       'BillingService.createPrice',
+      'BillingService.decideCancellation',
       'BillingService.decidePayment',
       'BillingService.issueInvoices',
       'BillingService.recordPayment',
+      'BillingService.requestCancellation',
       'BillingService.setCustomPrice',
       'BillingService.startSubscription',
       'BillingService.submitPayment',

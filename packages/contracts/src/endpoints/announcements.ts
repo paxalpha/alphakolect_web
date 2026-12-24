@@ -154,8 +154,13 @@ export const createFaq = defineEndpoint({
   path: '/v1/platform/support/faqs',
   ...team('platform.support.manage'),
   summary: 'Add a FAQ',
-  request: { body: FaqRequest },
-  responses: { 201: { description: 'Added', schema: z.object({ id: Id }) }, ...invalid, ...forbidden },
+  request: { headers: IdempotencyKeyHeader, body: FaqRequest },
+  responses: {
+    201: { description: 'Added', schema: z.object({ id: Id }) },
+    ...invalid,
+    ...forbidden,
+    409: error('IDEMPOTENCY_KEY_REUSED'),
+  },
 });
 export const updateFaq = defineEndpoint({
   id: 'updateFaq',

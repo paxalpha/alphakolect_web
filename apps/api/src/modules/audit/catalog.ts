@@ -106,6 +106,12 @@ export const AUDIT_CATALOG = [
     operator: name,
     secondPerson: name,
   }),
+  atomicA('platform.product_access_set', {
+    merchantId: uuid,
+    product: { type: 'string', max: 16 },
+    enabled: flag,
+    reason: { type: 'string', max: 500 },
+  }),
   atomicA('platform.authorization_containment_set', {
     merchantGrantsSuspended: flag,
     platformGrantsSuspended: flag,

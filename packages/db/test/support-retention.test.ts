@@ -100,6 +100,9 @@ const staffReply = async (ticket: string) =>
 const status = async (ticket: string, to: string) =>
   (await app.query(`SELECT support.set_status($1, $2, $3) AS r`, [team, ticket, to])).rows[0].r as string;
 
+const setHold = async (ticket: string, held: boolean, as = team, client = app) =>
+  (await client.query(`SELECT support.set_hold($1, $2, $3, 'A dispute') AS r`, [as, ticket, held])).rows[0]
+    .r as string;
 const close = async (client = owner, batch = 1000) =>
   (await client.query(`SELECT support.close_resolved($1) AS n`, [batch])).rows[0].n as number;
 const purge = async (client = owner, batch = 1000) =>
@@ -273,10 +276,11 @@ describe('deleting a closed ticket', () => {
     });
   });
 
-  it('is counted beforehand by the platform team, exactly as it then deletes, and by nobody else', async () => {
+  it('is counted beforehand by the platform team, held and waiting ones apart, and by nobody else', async () => {
     const counted = async (session: string) =>
       (await app.query(`SELECT * FROM support.count_purgeable($1)`, [session])).rows;
-    expect(await counted(team)).toEqual([{ tickets: '0', messages: '0' }]);
+    const none = { tickets: '0', messages: '0', held: '0', awaiting_delivery: '0' };
+    expect(await counted(team)).toEqual([none]);
 
     const due = [await closed('25 months'), await closed('26 months')];
     await closed('23 months');
@@ -285,11 +289,14 @@ describe('deleting a closed ticket', () => {
       `UPDATE jobs.outbox_events SET state = 'pending', terminal_at = NULL WHERE subject_ref = $1`,
       [`ticket:${waiting}`],
     );
+    expect(await setHold(await closed('25 months'), true)).toBe('ok');
     const messages = (await messagesOf(due[0]!)) + (await messagesOf(due[1]!));
-    expect(await counted(team)).toEqual([{ tickets: '2', messages: String(messages) }]);
+    expect(await counted(team)).toEqual([
+      { tickets: '2', messages: String(messages), held: '1', awaiting_delivery: '1' },
+    ]);
     expect(await counted(member)).toEqual([]);
     expect(await purge()).toBe(2);
-    expect(await counted(team)).toEqual([{ tickets: '0', messages: '0' }]);
+    expect(await counted(team)).toEqual([{ ...none, held: '1', awaiting_delivery: '1' }]);
   });
 
   it('takes the ticket and its messages, and leaves its audit events', async () => {
@@ -343,6 +350,93 @@ describe('deleting a closed ticket', () => {
 });
 
 /** Until that backend is waiting for a lock. */
+describe('a ticket on hold', () => {
+  it('is not closed by the automatic close until the hold is lifted', async () => {
+    const id = await resolved('30 days');
+    expect(await setHold(id, true)).toBe('ok');
+    expect(await close()).toBe(0);
+    expect(await ticketRow(id)).toMatchObject({ state: 'resolved' });
+    expect(await setHold(id, false)).toBe('ok');
+    expect(await close()).toBe(1);
+  });
+
+  it('keeps its whole conversation past 24 months, and goes once the hold is lifted', async () => {
+    const id = await closed('30 months');
+    expect(await setHold(id, true)).toBe('ok');
+    expect(await purge()).toBe(0);
+    expect([await ticketRow(id), await messagesOf(id)]).toEqual([{ state: 'closed', stamped: true }, 1]);
+    expect(await setHold(id, false)).toBe('ok');
+    expect(await purge()).toBe(1);
+  });
+
+  it('records who, why and when for the platform, not for the business, and changes nothing it sees', async () => {
+    const id = await closed('25 months');
+    const seen = async () => (await app.query(`SELECT * FROM support.get_ticket($1, $2)`, [member, id])).rows;
+    const before = await seen();
+    const events = await outboxCount();
+    expect(await setHold(id, true)).toBe('ok');
+    expect(await seen()).toEqual(before);
+    expect(await outboxCount()).toBe(events);
+    expect(await setHold(id, false)).toBe('ok');
+    const { rows } = await owner.query(
+      `SELECT action, merchant_id, actor_audience, actor_identity_id IS NOT NULL AS by_someone, summary
+         FROM audit.audit_events WHERE target_id = $1 AND action IN
+              ('platform.support_ticket_held', 'platform.support_ticket_released') ORDER BY action`,
+      [id],
+    );
+    const by = { merchant_id: null, actor_audience: 'platform', by_someone: true };
+    expect(rows).toEqual([
+      { action: 'platform.support_ticket_held', ...by, summary: { reason: 'A dispute' } },
+      { action: 'platform.support_ticket_released', ...by, summary: { reason: 'A dispute' } },
+    ]);
+  });
+
+  it('is set only by the platform team, once, with a reason, on a ticket that exists', async () => {
+    const id = await closed('25 months');
+    expect(await setHold(id, true, member)).toBe('forbidden');
+    expect(await setHold(id, false)).toBe('not_allowed');
+    expect(await setHold(id, true)).toBe('ok');
+    expect(await setHold(id, true)).toBe('not_allowed');
+    expect(await setHold('01900000-0000-7000-8000-00000000dead', true)).toBe('not_found');
+    await expectSqlState(
+      app.query(`SELECT support.set_hold($1, $2, false, '  ')`, [team, id]),
+      SQLSTATE.checkViolation,
+    );
+  });
+
+  it('set while a purge runs waits and finds nothing; a purge meanwhile skips one being held', async () => {
+    const purged = await closed('26 months');
+    const { pid } = (await app.query(`SELECT pg_backend_pid() AS pid`)).rows[0];
+    let held: Promise<string> | undefined;
+    await owner.query('BEGIN');
+    try {
+      expect(await purge()).toBe(1);
+      held = setHold(purged, true);
+      await blocked(pid);
+      await owner.query('COMMIT');
+    } catch (err) {
+      await owner.query('ROLLBACK');
+      throw err;
+    }
+    expect(await held).toBe('not_found');
+
+    const kept = await closed('25 months');
+    await app.query('BEGIN');
+    try {
+      expect(await setHold(kept, true)).toBe('ok');
+      await owner.query(`SET lock_timeout = '2s'`);
+      expect(await purge()).toBe(0);
+      await app.query('COMMIT');
+    } catch (err) {
+      await app.query('ROLLBACK');
+      throw err;
+    } finally {
+      await owner.query(`RESET lock_timeout`);
+    }
+    expect([await purge(), await messagesOf(kept)]).toEqual([0, 1]);
+  });
+});
+
 async function blocked(pid: number) {
   for (let i = 0; i < 200; i++) {
     const { rowCount } = await second.query(`SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted`, [pid]);

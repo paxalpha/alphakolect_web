@@ -701,6 +701,8 @@ model Branch {
   invitations Invitation[]
   customers   Customer[]
 
+  supportTickets SupportTicket[]
+
   @@unique([merchantId, id])
   @@map("branches")
   @@schema("tenancy")
@@ -1611,6 +1613,8 @@ model SupportTicket {
   id               String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
   merchantId       String    @map("merchant_id") @db.Uuid
   openedBy         String    @map("opened_by") @db.Uuid
+  /// the opener's branch when it was opened; null when they were limited to none
+  branchId         String?   @map("branch_id") @db.Uuid
   category         String
   /// the opener's idempotency key: the same request again makes nothing new
   idemKey          String    @map("idem_key")
@@ -1626,6 +1630,7 @@ model SupportTicket {
   merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_merchant_fkey")
   opener   Identity         @relation(fields: [openedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_opened_by_fkey")
   messages SupportMessage[]
+  branch   Branch?          @relation(fields: [merchantId, branchId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_branch_fkey")
 
   @@unique([merchantId, id], map: "tickets_merchant_id_id_key")
   @@index([merchantId, openedBy, idemKey], map: "tickets_request_idx")

@@ -11,6 +11,10 @@
 --   event and its outbox event in the same transaction.
 -- Not in this slice: attachments (documents do not exist), email, internal notes, assignment and the close-after-14-days
 -- task. A billing-restricted business is not treated differently (S11b is not answered; nothing restricts one yet).
+-- - A ticket carries the branch of the member who opened it (none for a member of all branches) and keeps it, also when
+--   that member moves. A member limited to a branch lists, reads and answers only that branch's tickets, and only while
+--   the branch is active; another branch's ticket, or one with no branch, is not found. Access follows the branch the
+--   member has now. Notices follow the same rule.
 -- Forward-only; earlier migrations untouched.
 
 -- ── permissions (D12) ──
@@ -35,14 +39,18 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
 INSERT INTO jobs.event_types (name, schema_version, scope, owner_module, payload_spec) VALUES
   ('support.ticket.opened', 1, 'platform', 'support', '{"ticketId": {"type": "uuid", "required": true}}'),
   ('support.request.replied', 1, 'platform', 'support', '{"ticketId": {"type": "uuid", "required": true}}'),
-  ('support.message.added', 1, 'tenant', 'support', '{"ticketId": {"type": "uuid", "required": true}}'),
-  ('support.ticket.status_changed', 1, 'tenant', 'support', '{"ticketId": {"type": "uuid", "required": true}}');
+  ('support.message.added', 1, 'tenant', 'support',
+   '{"ticketId": {"type": "uuid", "required": true}, "branchId": {"type": "uuid", "required": false}}'),
+  ('support.ticket.status_changed', 1, 'tenant', 'support',
+   '{"ticketId": {"type": "uuid", "required": true}, "branchId": {"type": "uuid", "required": false}}');
 
 -- ── tickets ──
 CREATE TABLE support.tickets (
   id                  uuid NOT NULL DEFAULT util.uuid_v7(),
   merchant_id         uuid NOT NULL,
   opened_by           uuid NOT NULL,
+  -- the opener's branch when it was opened; NULL when they were limited to none
+  branch_id           uuid,
   category            text NOT NULL,
   idem_key            text NOT NULL,
   subject             text NOT NULL,
@@ -56,6 +64,8 @@ CREATE TABLE support.tickets (
   CONSTRAINT tickets_pkey PRIMARY KEY (id),
   CONSTRAINT tickets_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT tickets_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT tickets_branch_fkey FOREIGN KEY (merchant_id, branch_id) REFERENCES tenancy.branches (merchant_id, id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT tickets_opened_by_fkey FOREIGN KEY (opened_by) REFERENCES identity.identities (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -118,6 +128,8 @@ DECLARE
   v_actor uuid;
   v_actor_identity uuid;
   v_actor_role uuid;
+  v_branch uuid;
+  v_branch_status text;
   v_ticket uuid;
   v_same boolean;
   v_today date := (now() AT TIME ZONE 'Africa/Lagos')::date;
@@ -135,6 +147,7 @@ BEGIN
     RETURN QUERY SELECT 'forbidden', NULL::uuid;
     RETURN;
   END IF;
+  SELECT s.branch_id, s.branch_status INTO v_branch, v_branch_status FROM identity.session_authority(p_session_id) s;
   -- the same request again, before any cap: what it made the first time
   SELECT t.id, t.category = p_category AND t.subject = btrim(p_subject)
          -- the opener's own first message: someone else may since have used the same key on this ticket
@@ -145,6 +158,10 @@ BEGIN
    WHERE t.merchant_id = v_merchant AND t.opened_by = v_actor_identity AND t.idem_key = p_idempotency_key;
   IF FOUND THEN
     RETURN QUERY SELECT CASE WHEN v_same THEN 'ok' ELSE 'key_reused' END, CASE WHEN v_same THEN v_ticket END;
+    RETURN;
+  END IF;
+  IF v_branch IS NOT NULL AND v_branch_status IS DISTINCT FROM 'active' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
     RETURN;
   END IF;
   IF (SELECT count(*) FROM support.tickets t
@@ -158,8 +175,9 @@ BEGIN
     RETURN;
   END IF;
 
-  INSERT INTO support.tickets (merchant_id, opened_by, category, subject, idem_key, platform_sequence)
-  VALUES (v_merchant, v_actor_identity, p_category, btrim(p_subject), p_idempotency_key, 1) RETURNING id INTO v_ticket;
+  INSERT INTO support.tickets (merchant_id, opened_by, branch_id, category, subject, idem_key, platform_sequence)
+  VALUES (v_merchant, v_actor_identity, v_branch, p_category, btrim(p_subject), p_idempotency_key, 1)
+  RETURNING id INTO v_ticket;
   INSERT INTO support.messages (merchant_id, ticket_id, author_id, from_platform, body, idem_key)
   VALUES (v_merchant, v_ticket, v_actor_identity, false, p_body, p_idempotency_key);
   INSERT INTO audit.audit_events
@@ -188,6 +206,8 @@ DECLARE
   v_actor uuid;
   v_actor_identity uuid;
   v_actor_role uuid;
+  v_branch uuid;
+  v_branch_status text;
   v_state text;
   v_resolved timestamptz;
   v_sequence integer;
@@ -207,6 +227,15 @@ BEGIN
   PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
   IF tenancy.assert_authority(p_session_id, 'merchant.support.create') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden', NULL::uuid;
+    RETURN;
+  END IF;
+  SELECT s.branch_id, s.branch_status INTO v_branch, v_branch_status FROM identity.session_authority(p_session_id) s;
+  -- before anything about the ticket is answered, a repeat included: is it one this member can open? (its branch never
+  -- changes, so no lock is needed for this)
+  IF NOT EXISTS (SELECT 1 FROM support.tickets t
+                  WHERE t.id = p_ticket_id AND t.merchant_id = v_merchant
+                    AND (v_branch IS NULL OR (t.branch_id = v_branch AND v_branch_status = 'active'))) THEN
+    RETURN QUERY SELECT 'not_found', NULL::uuid;
     RETURN;
   END IF;
   SELECT g.id, g.ticket_id = p_ticket_id AND g.body = p_body INTO v_message, v_same
@@ -264,6 +293,7 @@ DECLARE
   v_actor uuid;
   v_actor_identity uuid;
   v_merchant uuid;
+  v_branch uuid;
   v_state text;
   v_sequence integer;
   v_message uuid;
@@ -280,7 +310,7 @@ BEGIN
     RETURN QUERY SELECT 'forbidden', NULL::uuid;
     RETURN;
   END IF;
-  SELECT t.merchant_id, t.state, t.tenant_sequence INTO v_merchant, v_state, v_sequence
+  SELECT t.merchant_id, t.branch_id, t.state, t.tenant_sequence INTO v_merchant, v_branch, v_state, v_sequence
     FROM support.tickets t WHERE t.id = p_ticket_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
@@ -308,7 +338,7 @@ BEGIN
           p_ticket_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id, '{}'::jsonb);
   PERFORM jobs.enqueue_event('support.message.added', 1, v_merchant, 'ticket:' || p_ticket_id, v_sequence + 1,
                              'message:' || v_message, (now() AT TIME ZONE 'Africa/Lagos')::date,
-                             jsonb_build_object('ticketId', p_ticket_id));
+                             jsonb_strip_nulls(jsonb_build_object('ticketId', p_ticket_id, 'branchId', v_branch)));
   RETURN QUERY SELECT 'ok', v_message;
 END
 $function$;
@@ -326,6 +356,7 @@ DECLARE
   v_actor uuid;
   v_actor_identity uuid;
   v_merchant uuid;
+  v_branch uuid;
   v_state text;
   v_sequence integer;
 BEGIN
@@ -338,7 +369,7 @@ BEGIN
   IF tenancy.assert_authority(p_session_id, 'platform.support.manage') <> 'ok' THEN
     RETURN 'forbidden';
   END IF;
-  SELECT t.merchant_id, t.state, t.tenant_sequence INTO v_merchant, v_state, v_sequence
+  SELECT t.merchant_id, t.branch_id, t.state, t.tenant_sequence INTO v_merchant, v_branch, v_state, v_sequence
     FROM support.tickets t WHERE t.id = p_ticket_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RETURN 'not_found';
@@ -362,7 +393,8 @@ BEGIN
           jsonb_build_object('from', v_state, 'to', p_status));
   PERFORM jobs.enqueue_event('support.ticket.status_changed', 1, v_merchant, 'ticket:' || p_ticket_id, v_sequence + 1,
                              'ticket:' || p_ticket_id || ':' || (v_sequence + 1),
-                             (now() AT TIME ZONE 'Africa/Lagos')::date, jsonb_build_object('ticketId', p_ticket_id));
+                             (now() AT TIME ZONE 'Africa/Lagos')::date,
+                             jsonb_strip_nulls(jsonb_build_object('ticketId', p_ticket_id, 'branchId', v_branch)));
   RETURN 'ok';
 END
 $function$;
@@ -378,6 +410,7 @@ AS $function$
     FROM identity.session_authority(p_session_id) s
     JOIN support.tickets t ON t.merchant_id = s.merchant_id
    WHERE s.audience = 'merchant' AND s.scope = 'full' AND 'merchant.support.read' = ANY (s.permissions)
+     AND (s.branch_id IS NULL OR (t.branch_id = s.branch_id AND s.branch_status = 'active'))
      AND (p_before_at IS NULL OR (t.updated_at, t.id) < (p_before_at, p_before_id))
    ORDER BY t.updated_at DESC, t.id DESC
    LIMIT least(greatest(p_limit, 1), 100) + 1;
@@ -397,7 +430,8 @@ AS $function$
     FROM identity.session_authority(p_session_id) s
     JOIN support.tickets t ON t.merchant_id = s.merchant_id
    WHERE t.id = p_ticket_id AND s.audience = 'merchant' AND s.scope = 'full'
-     AND 'merchant.support.read' = ANY (s.permissions);
+     AND 'merchant.support.read' = ANY (s.permissions)
+     AND (s.branch_id IS NULL OR (t.branch_id = s.branch_id AND s.branch_status = 'active'));
 $function$;
 
 -- ── S-05: the platform queue; each page is recorded before it is returned ──

@@ -191,7 +191,7 @@ async function seed(ledgerId: string, accountId: string, amount: bigint) {
 }
 
 describe('ledgers and the chart (TA-1, owner Q1)', () => {
-  it('every business has one ledger with the 26 system accounts of the chart, each with its projection', async () => {
+  it('every business has one ledger with the 27 system accounts of the chart, each with its projection', async () => {
     const b = await business();
     const { rows } = await owner.query(
       `SELECT a.code, a.name, a.type, a.non_negative, a.is_system, p.balance_minor::text AS balance
@@ -204,7 +204,7 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
         `SELECT code, name, type, non_negative FROM ledger.chart_template WHERE ledger_kind = 'merchant' ORDER BY code`,
       )
     ).rows;
-    expect(rows).toHaveLength(26);
+    expect(rows).toHaveLength(27);
     expect(rows.map(({ code, name, type, non_negative }) => ({ code, name, type, non_negative }))).toEqual(
       chart,
     );
@@ -253,7 +253,7 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
           WHERE l.merchant_id = $1`,
         [id],
       );
-      expect(n).toBe(26);
+      expect(n).toBe(27);
     } finally {
       await owner.query('ROLLBACK');
     }
@@ -284,7 +284,7 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
     const { n } = await one(`SELECT count(*)::int AS n FROM ledger.accounts WHERE ledger_id = $1`, [
       b.ledgerId,
     ]);
-    expect(n).toBe(26);
+    expect(n).toBe(27);
   });
 
   it('every template names accounts of its own chart, with the right subject (checked at migration, here again)', async () => {
@@ -1428,11 +1428,11 @@ describe('the reads (§3.5): the business from the session', () => {
 
   it('the chart with balances: a control account includes its sub-accounts; sub-accounts on request', async () => {
     const { rows } = await app.query(`SELECT * FROM ledger.list_accounts($1)`, [b.session]);
-    expect(rows).toHaveLength(26);
+    expect(rows).toHaveLength(27);
     const byCode = Object.fromEntries(rows.map((r) => [r.code, r.balance_minor]));
     expect(byCode).toMatchObject({ '1200': '1750', '2100': '1650', '4400': '100' });
     const all = (await app.query(`SELECT * FROM ledger.list_accounts($1, true)`, [b.session])).rows;
-    expect(all).toHaveLength(28);
+    expect(all).toHaveLength(29);
     expect(all.find((r) => r.id === customerSavings)).toMatchObject({
       subject_type: 'customer',
       balance_minor: '1150',

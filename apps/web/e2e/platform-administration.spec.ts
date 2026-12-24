@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { call, section, setUpFactor, signIn, type Factor } from './support/browser';
-import { endTrial } from './support/clock';
+import { billOverdue, endTrial } from './support/clock';
 import { API, mailedToken, newBusiness, person } from './support/synthetic';
 
 async function setPassword(request: APIRequestContext, identity: { email: string; password: string }) {
@@ -246,12 +246,12 @@ test('platform admins manage businesses and audit history while read grants and 
   await tenantContext.close();
 });
 
-test('billing: a subscription is started and invoiced, and only its business and the billing team see it', async ({
+test('billing: an invoice is paid by hand and confirmed; an overdue one restricts until it is', async ({
   page,
   request,
   browser,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const tenant = await newBusiness(request, 'billing-tenant');
   const other = await newBusiness(request, 'billing-other');
   // Its free 90 days are over (the only way a browser test can reach a billing date).
@@ -323,6 +323,41 @@ test('billing: a subscription is started and invoiced, and only its business and
   await expect(mine).toContainText('Paid');
   await expect(reported).toContainText('Confirmed');
   await expect(summary).toContainText('NGN 0.00');
+
+  // An invoice left unpaid past its due date restricts the business: signing in lands on what it owes.
+  billOverdue(tenant.email);
+  await tenantPage.goto('/dashboard');
+  await expect(tenantPage).toHaveURL(/\/subscription$/);
+  const notice = tenantPage.getByRole('region', { name: 'Payment overdue' });
+  await expect(notice).toContainText('You owe NGN 5,000.00');
+  await expect(summary).toContainText('Suspended');
+  // Its records are still read; a change is refused.
+  expect((await call(tenantPage, 'GET', '/v1/merchant/customers')).status).toBe(200);
+  const refused = await call(tenantPage, 'POST', '/v1/merchant/branches', { name: 'Second branch' });
+  expect(refused.status).toBe(402);
+  expect(refused.body.error.code).toBe('SUBSCRIPTION_SUSPENDED');
+
+  // Reporting the payment restores nothing; confirming it does.
+  const reference = `E2E-OVERDUE-${Date.now()}`;
+  const overdue = tenantPage.getByRole('form', { name: /^Payment for / });
+  await overdue.getByLabel('Bank reference or receipt number').fill(reference);
+  await overdue.getByRole('button', { name: 'Report this payment' }).click();
+  await expect(reported).toContainText(reference);
+  await tenantPage.reload();
+  await expect(notice).toBeVisible();
+  await page.reload();
+  const second = page
+    .getByRole('table', { name: 'Platform payments' })
+    .getByRole('row')
+    .filter({ hasText: reference });
+  await second.getByRole('button', { name: 'Confirm' }).click();
+  await expect(second).toContainText('Confirmed');
+  await tenantPage.reload();
+  await expect(summary).toContainText('Active');
+  await expect(notice).toHaveCount(0);
+  expect((await call(tenantPage, 'POST', '/v1/merchant/branches', { name: 'Second branch' })).status).toBe(
+    201,
+  );
 
   // Another business sees only its own, which is nothing.
   const otherContext = await browser.newContext();

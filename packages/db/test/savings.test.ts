@@ -1108,13 +1108,13 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     expect(await balance(customerId, '2100')).toBe(saved + 90_000);
   });
 
-  it('the cash and bank held are entered by hand, and what stays in Opening balances is money no longer held', async () => {
+  it('the cash and bank held are entered by hand, and the rest stays in Opening balances, not yet explained', async () => {
     const { b, c } = await held();
     const first = await open(b.session, c);
     await enterAsHeld(b, { '1200': 100_000, '1000': 50_000 });
     expect(await systemBalance(b, '1200')).toBe(100_000);
     expect(await systemBalance(b, '1000')).toBe(50_000);
-    // Owed 250,000, held 150,000: the difference stays in sight.
+    // Owed 250,000, held 150,000: the difference stays in sight until something explains it.
     expect(await systemBalance(b, '3200')).toBe(-100_000);
     expect(await balance(c, '2100')).toBe(250_000);
     // The opening is reversed without regard to the cash, which was never part of it.

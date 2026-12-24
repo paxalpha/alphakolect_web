@@ -31,6 +31,13 @@ type TicketRow = {
   created_at: Date;
   updated_at: Date;
 };
+type OpenedRow = {
+  outcome: string;
+  ticket_id: string;
+  ticket_state: SupportTicket['state'];
+  ticket_created_at: Date;
+  ticket_updated_at: Date;
+};
 type StaffRow = TicketRow & { merchant_id: string; merchant_name: string };
 type StoredMessage = { id: string; fromPlatform: boolean; body: string; createdAt: string };
 
@@ -97,21 +104,21 @@ export function supportHandlers({ db }: { db: Db }) {
 
   const openSupportTicket: RequestHandler = async (req, res) => {
     const input = req.body as OpenSupportTicketRequest;
-    const [row] = await db.query<{ outcome: string; ticket_id: string }>(
-      'SELECT outcome, ticket_id FROM support.open_ticket($1, $2, $3, $4, $5, $6, $7, $8)',
+    const [row] = await db.query<OpenedRow>(
+      'SELECT * FROM support.open_ticket($1, $2, $3, $4, $5, $6, $7, $8)',
       [session(req), input.category, input.subject, input.message, idempotencyKey(req), ...context(req)],
     );
     check(row!.outcome);
-    // The caller may open tickets without being allowed to read them: answer from what was just written.
-    const now = new Date().toISOString();
-    const body: SupportTicket = {
+    // The caller may open tickets without being allowed to read them: a receipt of the stored ticket, no messages. A
+    // repeated request gets it as it is now. Category and subject are the request's: a different one was refused.
+    const body = ticketOf({
       id: row!.ticket_id,
       category: input.category,
       subject: input.subject,
-      state: 'open',
-      createdAt: now,
-      updatedAt: now,
-    };
+      state: row!.ticket_state,
+      created_at: row!.ticket_created_at,
+      updated_at: row!.ticket_updated_at,
+    });
     res.status(201).json(body);
   };
 

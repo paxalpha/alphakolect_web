@@ -77,6 +77,15 @@ const EXPECTED: Record<string, Grantee[]> = {
   // billing (P10): the app calls the commands and reads, each deciding authority inside; the date rule and the agent
   // count are called by definer functions only, and the invoice trigger by the database
   'billing.active_agents(uuid, date)': OWNER_ONLY,
+  'billing.add_payment_locked(uuid, uuid, bigint, text, text, text, uuid, text, uuid, text, text, text)':
+    OWNER_ONLY,
+  'billing.decide_payment(uuid, uuid, text, text, text, text, text)': APP,
+  'billing.merchant_payments(uuid, integer, timestamp with time zone, uuid)': APP,
+  'billing.platform_list_payments(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
+  'billing.protect_invoice_status()': OWNER_ONLY,
+  'billing.protect_payment()': OWNER_ONLY,
+  'billing.record_payment(uuid, uuid, bigint, text, text, text, text, text, text)': APP,
+  'billing.submit_payment(uuid, uuid, bigint, text, text, text, text, text, text)': APP,
   'billing.lock_subscriptions(uuid[], uuid[])': OWNER_ONLY,
   'billing.create_price(uuid, integer, integer, bigint, date, text, text, text)': APP,
   'billing.issue_invoices(uuid, text, text, text)': APP,

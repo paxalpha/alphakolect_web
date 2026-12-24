@@ -325,7 +325,14 @@ jobs:
             -keyout /etc/alphakolect-pilot/tls/privkey.pem -out /etc/alphakolect-pilot/tls/fullchain.pem 2> /dev/null
           sed "s/127.0.0.1:13000/127.0.0.1:$WEBP/" infrastructure/server/nginx/alphakolect-pilot-proxy.conf | sudo tee /etc/nginx/snippets/alphakolect-pilot-proxy.conf > /dev/null
           sed 's/PILOT_HOST/pilot.test/g' infrastructure/server/nginx/alphakolect-pilot.conf | sudo tee /etc/nginx/sites-enabled/zz-alphakolect-pilot > /dev/null
+          # The configuration exactly as a server gets it.
           sudo nginx -t
+          # Some runners keep a process of their own on 127.0.0.2:443, so nginx cannot take 443 on every address there.
+          # Both sites move together to the address the tests call, so which one is read first still decides.
+          for site in legacy zz-alphakolect-pilot; do
+            sudo sed -i 's/listen 443 ssl;/listen 127.0.0.1:443 ssl;/' "/etc/nginx/sites-enabled/$site"
+            sudo grep -q 'listen 127.0.0.1:443 ssl;' "/etc/nginx/sites-enabled/$site"
+          done
           if ! sudo systemctl start nginx; then
             # Say why, then fail. No nginx configuration is printed: the older site's holds a secret.
             set +e

@@ -124,9 +124,10 @@ export const openSupportTicket = defineEndpoint({
   summary: 'Open a ticket to AlphaKolect support',
   request: { headers: IdempotencyKeyHeader, body: OpenSupportTicketRequest },
   responses: {
-    201: { description: 'The ticket', schema: SupportTicket },
+    201: { description: 'The ticket; to a repeated request, as it is now', schema: SupportTicket },
     ...invalid,
     ...forbidden,
+    404: error('NOT_FOUND — the Idempotency-Key made a ticket the caller can no longer open'),
     409: error(
       'SUPPORT_TOO_MANY_OPEN — five tickets are already open; SUPPORT_BRANCH_CLOSED — the caller’s branch is archived; or IDEMPOTENCY_KEY_REUSED',
     ),

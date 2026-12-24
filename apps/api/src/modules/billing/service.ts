@@ -5,6 +5,9 @@ import type {
   MerchantSubscription,
   Money,
   PageQuery,
+  PaymentClaimRequest,
+  PaymentList,
+  PlatformPaymentList,
   Permission,
   PlatformInvoiceList,
   UnbilledDateList,
@@ -18,7 +21,7 @@ import { decodeCursor, pageOf, POSITION_AT, type Positioned } from '../../platfo
 import type { RequestContext } from '../../platform/request-context.js';
 import { withTenant, type TenantContext } from '../../platform/tenant.js';
 import type { AuditLog } from '../audit/index.js';
-import { billingRepository as repo, type InvoiceFields } from './repository.js';
+import { billingRepository as repo, type InvoiceFields, type PaymentFields } from './repository.js';
 
 // Billing by hand (P10 slice 1). The business's reads go through its session; a platform command is one call of one
 // billing.* function, which locks, checks the permission, writes and records in one transaction; the platform lists are
@@ -35,6 +38,49 @@ const toInvoice = (r: InvoiceFields) => ({
   status: r.status,
   issuedAt: r.created_at.toISOString(),
 });
+
+const toPayment = (r: PaymentFields) => ({
+  paymentId: r.id,
+  invoiceId: r.invoice_id,
+  billingOn: r.billing_on,
+  amount: money(r.amount_minor),
+  method: r.method,
+  reference: r.reference,
+  status: r.status,
+  rejectionReason: r.rejection_reason,
+  submittedAt: r.created_at.toISOString(),
+});
+
+type PaymentListRow = Positioned &
+  PaymentFields & {
+    outcome: string;
+    merchant_id: string;
+    merchant_name: string;
+    submitted_by_you: boolean;
+  };
+
+/** Why a claimed payment was not stored. */
+function claimRefusal(outcome: string): AppError {
+  switch (outcome) {
+    case 'not_found':
+      return new AppError(404, 'NOT_FOUND', 'Invoice not found');
+    case 'amount_mismatch':
+      return new AppError(400, 'VALIDATION_ERROR', 'The amount must be the invoice’s amount');
+    case 'pending_exists':
+      return new AppError(409, 'ALREADY_EXISTS', 'A payment for this invoice is already waiting');
+    case 'already_paid':
+    case 'not_payable':
+      return new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This invoice is not to be paid');
+    case 'key_reused':
+      return new AppError(
+        409,
+        'IDEMPOTENCY_KEY_REUSED',
+        'This Idempotency-Key was used with another request',
+      );
+    default:
+      return new AppError(400, 'VALIDATION_ERROR', 'The payment is not valid');
+  }
+}
 
 type SubscriptionListRow = Positioned & {
   outcome: string;
@@ -64,7 +110,11 @@ type DeniedAction =
   | 'billing.invoice_issued'
   | 'platform.billing_subscriptions_read'
   | 'platform.billing_invoices_read'
-  | 'platform.billing_unbilled_read';
+  | 'platform.billing_unbilled_read'
+  | 'platform.billing_payments_read'
+  | 'billing.payment_submitted'
+  | 'billing.payment_confirmed'
+  | 'billing.payment_rejected';
 
 /** What a command answers: its outcome, and the id of what it made. */
 type Outcome = { outcome: string; id: string | null };
@@ -93,6 +143,43 @@ export class BillingService {
     const after = decodeCursor(query.cursor, scope);
     const rows = await withTenant(this.deps.db, tenant, (tx) => repo.invoices(tx, query.limit, after));
     return pageOf(rows, query.limit, scope, toInvoice);
+  }
+
+  async payments(tenant: TenantContext, query: PageQuery): Promise<PaymentList> {
+    const scope = 'listMerchantPayments';
+    const after = decodeCursor(query.cursor, scope);
+    const rows = await withTenant(this.deps.db, tenant, (tx) => repo.payments(tx, query.limit, after));
+    return pageOf(rows, query.limit, scope, toPayment);
+  }
+
+  /** The business's claim: the same key and request give the same payment. */
+  async submitPayment(
+    auth: AuthContext,
+    body: PaymentClaimRequest,
+    key: string,
+    ctx: RequestContext,
+  ): Promise<{ paymentId: string }> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<Outcome>(
+        `SELECT outcome, id FROM billing.submit_payment($1, $2, $3::bigint, $4, $5, $6, $7, $8, $9)`,
+        [
+          auth.sessionId,
+          body.invoiceId,
+          body.amountMinor,
+          body.method,
+          body.reference,
+          key,
+          ctx.ip,
+          ctx.userAgent,
+          ctx.requestId,
+        ],
+      );
+      return row!;
+    });
+    if (r.outcome === 'ok' || r.outcome === 'replayed') return { paymentId: r.id! };
+    if (r.outcome === 'forbidden')
+      throw await this.refused(auth, 'billing.payment_submitted', 'merchant.subscription.pay', null, ctx);
+    throw claimRefusal(r.outcome);
   }
 
   // ── the platform team ──
@@ -345,6 +432,103 @@ export class BillingService {
     }));
   }
 
+  async recordPayment(
+    auth: AuthContext,
+    body: PaymentClaimRequest,
+    key: string,
+    ctx: RequestContext,
+  ): Promise<{ paymentId: string }> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<Outcome>(
+        `SELECT outcome, id FROM billing.record_payment($1, $2, $3::bigint, $4, $5, $6, $7, $8, $9)`,
+        [
+          auth.sessionId,
+          body.invoiceId,
+          body.amountMinor,
+          body.method,
+          body.reference,
+          key,
+          ctx.ip,
+          ctx.userAgent,
+          ctx.requestId,
+        ],
+      );
+      return row!;
+    });
+    if (r.outcome === 'ok' || r.outcome === 'replayed') return { paymentId: r.id! };
+    if (r.outcome === 'forbidden')
+      throw await this.refused(auth, 'billing.payment_submitted', 'platform.billing.record', null, ctx);
+    throw claimRefusal(r.outcome);
+  }
+
+  async decidePayment(
+    auth: AuthContext,
+    paymentId: string,
+    decision: 'confirmed' | 'rejected',
+    reason: string | null,
+    ctx: RequestContext,
+  ): Promise<void> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<{ outcome: string }>(
+        `SELECT outcome FROM billing.decide_payment($1, $2, $3, $4, $5, $6, $7)`,
+        [auth.sessionId, paymentId, decision, reason, ctx.ip, ctx.userAgent, ctx.requestId],
+      );
+      return row!;
+    });
+    const action = decision === 'confirmed' ? 'billing.payment_confirmed' : 'billing.payment_rejected';
+    switch (r.outcome) {
+      case 'ok':
+      case 'replayed':
+        return;
+      case 'forbidden':
+        throw await this.refused(auth, action, 'platform.billing.verify', paymentId, ctx);
+      case 'same_person':
+        await this.refused(auth, action, 'platform.billing.verify', paymentId, ctx);
+        throw new AppError(403, 'FORBIDDEN', 'Someone else must decide a payment you recorded');
+      case 'not_found':
+        throw new AppError(404, 'NOT_FOUND', 'Payment not found');
+      case 'already_decided':
+        throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This payment was already decided');
+      case 'reference_used':
+        throw new AppError(409, 'ALREADY_EXISTS', 'That reference already paid another invoice');
+      default:
+        throw new AppError(400, 'VALIDATION_ERROR', 'A rejection needs a reason');
+    }
+  }
+
+  async platformPayments(
+    auth: AuthContext,
+    query: PageQuery,
+    ctx: RequestContext,
+  ): Promise<PlatformPaymentList> {
+    const scope = 'listBillingPayments';
+    const after = decodeCursor(query.cursor, scope);
+    const rows = await this.deps.db.transaction((tx) =>
+      tx.query<PaymentListRow>(
+        `SELECT outcome, id, merchant_id, merchant_name, invoice_id, billing_on::text AS billing_on, amount_minor,
+                method, reference, status, rejection_reason, submitted_by_you, created_at, ${POSITION_AT}
+           FROM billing.platform_list_payments($1, $2, $3::timestamptz, $4, $5, $6, $7)`,
+        [
+          auth.sessionId,
+          query.limit,
+          after?.at ?? null,
+          after?.id ?? null,
+          ctx.ip,
+          ctx.userAgent,
+          ctx.requestId,
+        ],
+      ),
+    );
+    if (rows[0]?.outcome === 'forbidden')
+      throw await this.refused(auth, 'platform.billing_payments_read', 'platform.billing.read', null, ctx);
+    return pageOf(rows, query.limit, scope, (r) => ({
+      ...toPayment(r),
+      merchantId: r.merchant_id,
+      merchantName: r.merchant_name,
+      submittedByYou: r.submitted_by_you,
+    }));
+  }
+
   /** A refusal by the database alone (a permission withdrawn between the two checks), recorded best effort. */
   private async refused(
     auth: AuthContext,
@@ -356,8 +540,9 @@ export class BillingService {
     await this.deps.audit.recordBestEffort({
       action,
       outcome: 'denied',
+      merchantId: auth.merchantId,
       actorIdentityId: auth.identityId,
-      actorAudience: 'platform',
+      actorAudience: auth.audience,
       actorMembershipId: auth.membershipId,
       targetType: targetId ? 'billing' : null,
       targetId,

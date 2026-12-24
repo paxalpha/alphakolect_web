@@ -73,8 +73,14 @@ function section(rows: MovementRow[], type: MovementRow['type']) {
 const STATEMENT_DAY = /^(\d{4}-\d{2}-\d{2})T00:00:00\.000000Z$/;
 
 /** The answer for each refusal of a posting command. */
-function refusal(outcome: Exclude<PostingOutcome, 'ok' | 'forbidden'>): AppError {
+function refusal(outcome: Exclude<PostingOutcome, 'ok' | 'forbidden'>, account?: string | null): AppError {
   switch (outcome) {
+    case 'domain_account':
+      return new AppError(
+        422,
+        'ACCOUNT_NOT_POSTABLE',
+        `Account ${account} is posted to only by AlphaKolect itself, so it cannot be used in a manual journal entry`,
+      );
     case 'not_claimed':
       return inProgress();
     case 'not_found':
@@ -388,7 +394,7 @@ export class LedgerService {
       await this.denied(tenant, action, 'ledger_entry', targetId, ctx);
       throw new AppError(403, 'FORBIDDEN', refusalMessage('merchant.ledger.post'));
     }
-    throw refusal(result.outcome);
+    throw refusal(result.outcome, result.refused_account);
   }
 
   /** A refusal by the database alone (a permission withdrawn between the two checks), recorded best effort. */

@@ -1205,6 +1205,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: [],
     writes: ['jobs.outbox_events'],
   },
+  // a dead event back in the queue: the reader's membership, the event's business, the relay's state, then the event
+  'jobs.requeue_dead_event': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '26:S', '27:NKU'],
+    writes: ['jobs.outbox_events', 'audit.audit_events'],
+  },
   // the platform team's reads, each recorded under the reader's membership lock
   'jobs.list_dead_events': {
     class: 'operation',

@@ -11,6 +11,15 @@ import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 
 const WALLETS = { savings: 'Savings', target_savings: 'Target savings' } as const;
+type Opening = {
+  openingBalanceId: string;
+  wallet: keyof typeof WALLETS;
+  amount: Parameters<typeof formatMoney>[0];
+  recordedAt: string;
+  reversedAt: string | null;
+  replacesOpeningBalanceId: string | null;
+};
+const day = (instant: string) => instant.slice(0, 10);
 type Intent = {
   wallet: keyof typeof WALLETS;
   amountMinor: string;
@@ -52,13 +61,13 @@ export function OpeningBalances({ customerId, active }: { customerId: string; ac
           {openings.data.items.map((opening) => (
             <li key={opening.openingBalanceId}>
               <p>
-                {WALLETS[opening.wallet]} · {formatMoney(opening.amount)} · recorded{' '}
-                {opening.recordedAt.slice(0, 10)}
+                {WALLETS[opening.wallet]} · {formatMoney(opening.amount)} · recorded {day(opening.recordedAt)}
               </p>
+              <Chain opening={opening} all={openings.data.items} />
               {opening.reason ? <p>Reason: {opening.reason}</p> : null}
               {opening.reversedAt ? (
                 <p>
-                  Reversed {opening.reversedAt.slice(0, 10)}
+                  Reversed {day(opening.reversedAt)}
                   {opening.reversalReason ? `: ${opening.reversalReason}` : ''}
                 </p>
               ) : active ? (
@@ -71,9 +80,30 @@ export function OpeningBalances({ customerId, active }: { customerId: string; ac
       {active ? (
         <>
           <BalancesNow customerId={customerId} />
-          <NewOpeningBalance customerId={customerId} changed={changed} />
+          <NewOpeningBalance
+            customerId={customerId}
+            openings={openings.data?.items ?? []}
+            changed={changed}
+          />
         </>
       ) : null}
+    </>
+  );
+}
+
+/** What this opening replaced, and what replaced it: original, reversal and replacement read as one. */
+function Chain({ opening, all }: { opening: Opening; all: Opening[] }) {
+  const replaced = all.find((other) => other.openingBalanceId === opening.replacesOpeningBalanceId);
+  const replacement = all.find((other) => other.replacesOpeningBalanceId === opening.openingBalanceId);
+  return (
+    <>
+      {replaced?.reversedAt ? (
+        <p>
+          Replaces {formatMoney(replaced.amount)} recorded {day(replaced.recordedAt)} and reversed{' '}
+          {day(replaced.reversedAt)}.
+        </p>
+      ) : null}
+      {replacement ? <p>Replaced by {formatMoney(replacement.amount)}.</p> : null}
     </>
   );
 }
@@ -147,7 +177,15 @@ function Reversal({ openingBalanceId, changed }: { openingBalanceId: string; cha
   );
 }
 
-function NewOpeningBalance({ customerId, changed }: { customerId: string; changed: () => void }) {
+function NewOpeningBalance({
+  customerId,
+  openings,
+  changed,
+}: {
+  customerId: string;
+  openings: Opening[];
+  changed: () => void;
+}) {
   const ready = useHydrated();
   const [draft, setDraft] = useState({ wallet: 'savings', amount: '', reason: '' });
   const [intent, setIntent] = useState<Intent>();
@@ -223,6 +261,7 @@ function NewOpeningBalance({ customerId, changed }: { customerId: string; change
             {WALLETS[intent.wallet]} · {formatMoney({ amountMinor: intent.amountMinor, currency: 'NGN' })}
           </p>
           <p>Reason: {intent.reason}</p>
+          <Replacing wallet={intent.wallet} openings={openings} />
           <p>
             This adds to what you owe the customer, against the Opening balances account. It adds no cash or
             bank: enter what you actually hold as a journal entry to Opening balances.
@@ -231,5 +270,21 @@ function NewOpeningBalance({ customerId, changed }: { customerId: string; change
       ) : null}
       {notice ? <p role="status">{notice}</p> : null}
     </div>
+  );
+}
+
+/** Said before a replacement is recorded: what it replaces, and that nothing checks the new amount. */
+function Replacing({ wallet, openings }: { wallet: string; openings: Opening[] }) {
+  const replaced = openings.find(
+    (opening) =>
+      opening.wallet === wallet &&
+      !openings.some((other) => other.replacesOpeningBalanceId === opening.openingBalanceId),
+  );
+  if (!replaced?.reversedAt) return null;
+  return (
+    <p>
+      This replaces the {formatMoney(replaced.amount)} opening balance reversed on {day(replaced.reversedAt)}.
+      AlphaKolect cannot tell whether the new amount is right.
+    </p>
   );
 }

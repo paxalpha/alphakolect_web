@@ -476,6 +476,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'payments.template_accounts': { class: 'reader' },
   'payments.reconcile_wallets': { class: 'reader' },
+  'payments.paystack_open_settlements': { class: 'reader' },
+  'payments.record_paystack_settlement': {
+    class: 'operation',
+    planned: ['18:W'],
+    writes: ['payments.provider_transactions'],
+  },
   'payments.merchant_wallet': { class: 'reader' },
   'payments.list_receipts': { class: 'reader' },
   // operator only: the containment switch (§11.1, P5.5 step 6) — its one row, then #39
@@ -1066,6 +1072,8 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
     'a platform read, cross-tenant by design: platform.payments.read under the reader’s lock, and recorded (P9)',
   'payments.platform_list_findings':
     'a platform read, cross-tenant by design: platform.payments.read under the reader’s lock, and recorded (P9)',
+  'payments.paystack_open_settlements':
+    'the worker reconciles the main Paystack integration across active wallets using transaction references and amounts',
   'payments.reconcile_wallets':
     'the worker’s reconciliation (TA-11, P9): every active wallet with its books balance, cross-tenant by design; it takes no session and returns no personal detail',
 };

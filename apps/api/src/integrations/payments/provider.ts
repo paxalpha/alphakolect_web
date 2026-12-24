@@ -82,6 +82,14 @@ export class ProviderError extends Error {
   }
 }
 
+export type SettlementEvidence = Readonly<{
+  batchId: string;
+  state: 'pending' | 'success' | 'failed';
+  grossMinor: bigint;
+  feeMinor: bigint;
+  netMinor: bigint;
+}>;
+
 export interface PaymentProvider {
   readonly name: string;
   /** What this provider offers beyond the core; the worker adapts (P9-3). */
@@ -116,6 +124,11 @@ export interface PaymentProvider {
   listTransactions(account: VaRef, since: Date, cursor?: string): Promise<Page<ProviderTransaction>>;
   /** Balance of one VA, or the provider-wide (pooled) balance when `account` is omitted. */
   getBalance(account?: VaRef): Promise<Money>;
+  /** Evidence from a complete, bounded settlement scan. Multiple batches for one reference are ambiguous. */
+  getSettlementEvidence?(
+    since: Date,
+    references: ReadonlySet<string>,
+  ): Promise<Map<string, SettlementEvidence[]>>;
   /**
    * Whether a notification really came from the provider: its signature over the exact bytes received. A notification
    * that fails is refused and not stored. A genuine one is still only a lead, confirmed through the API (P9-2).

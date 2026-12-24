@@ -1135,6 +1135,8 @@ model ProviderTransaction {
   currency       String
   providerStatus String    @map("provider_status")
   matched        String
+  settlementBatchId String? @map("settlement_batch_id")
+  settlementConfirmedAt DateTime? @map("settlement_confirmed_at") @db.Timestamptz(6)
   occurredAt     DateTime? @map("occurred_at") @db.Timestamptz(6)
   confirmedAt    DateTime  @default(now()) @map("confirmed_at") @db.Timestamptz(6)
   entryId        String?   @map("entry_id") @db.Uuid

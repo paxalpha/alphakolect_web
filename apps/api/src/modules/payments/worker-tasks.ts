@@ -10,6 +10,7 @@ import {
 } from '../../integrations/payments/provider.js';
 import type { Db, Queryable } from '../../platform/db.js';
 import { ngn } from '../../platform/money.js';
+import { reconcilePaystackSettlements } from './paystack-reconciliation.js';
 
 // The payments worker's tasks (P9 §3; TA-8, TA-11). Each claims one row in a short transaction, calls the provider with
 // no transaction open (P9-4), and records what the provider said in another. The database functions decide what it means;
@@ -331,6 +332,18 @@ export class PaymentsWorker {
   /** Compare the books with the provider: per wallet where it can say, otherwise in total (P9-3, Q5). */
   async reconcile(): Promise<void> {
     const { db, provider, logger } = this.deps;
+    const balanceOf = async (account?: VaRef) => {
+      try {
+        return (await provider.getBalance(account)).amountMinor;
+      } catch (err) {
+        logger.warn({ code: (err as ProviderError).code }, 'The provider’s balance was not available');
+        return null;
+      }
+    };
+    if (provider.name === 'paystack' && provider.getSettlementEvidence) {
+      await reconcilePaystackSettlements(db, provider.getSettlementEvidence, balanceOf, logger);
+      return;
+    }
     const wallets = await db.transaction((tx) =>
       tx.query<{ wallet_id: string; provider: string; provider_ref: string; books_minor: string }>(
         `SELECT wallet_id, provider, provider_ref, books_minor FROM payments.reconcile_wallets()`,
@@ -346,15 +359,6 @@ export class PaymentsWorker {
         if (row!.outcome === 'recorded')
           logger.error({ scope, walletId }, 'Reconciliation found a difference');
       });
-    // No answer is not a difference: the next run compares again.
-    const balanceOf = async (account?: VaRef) => {
-      try {
-        return (await provider.getBalance(account)).amountMinor;
-      } catch (err) {
-        logger.warn({ code: (err as ProviderError).code }, 'The provider’s balance was not available');
-        return null;
-      }
-    };
     if (provider.capabilities.perAccountBalance) {
       for (const w of mine) {
         const balance = await balanceOf({ kind: 'va', providerRef: w.provider_ref });

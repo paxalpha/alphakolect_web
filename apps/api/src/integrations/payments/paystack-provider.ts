@@ -10,6 +10,7 @@ import {
   type ProviderTransaction,
   type ProviderTxRef,
   type ProviderTxStatus,
+  type SettlementEvidence,
   type VaOwner,
   type VaRef,
   type VirtualAccountRef,
@@ -56,6 +57,8 @@ export type PaystackConfig = Readonly<{
    * explains. They are switched on when the posting carries both charges (P10, plan §16.5 P9-22).
    */
   payoutsEnabled?: boolean;
+  /** Use settlement evidence when settlements land in the integration balance. */
+  settlementReconciliation?: boolean;
   /** The domain of the email address given to each wallet's customer: ours, so no payer's or owner's mailbox is used. */
   walletEmailDomain: string;
   timeoutMs?: number;
@@ -141,6 +144,7 @@ export class PaystackProvider implements PaymentProvider {
   /** One pooled balance, no transfer between accounts, and no listing built (P9-3, plan §16). */
   readonly capabilities: PaymentProvider['capabilities'];
   readonly requestTimeoutMs: number;
+  readonly getSettlementEvidence?: NonNullable<PaymentProvider['getSettlementEvidence']>;
 
   private readonly fetch: typeof globalThis.fetch;
   private readonly baseUrl: string;
@@ -149,6 +153,7 @@ export class PaystackProvider implements PaymentProvider {
     this.fetch = config.fetch ?? globalThis.fetch;
     this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
     this.requestTimeoutMs = config.timeoutMs ?? 20_000;
+    if (config.settlementReconciliation) this.getSettlementEvidence = this.fetchSettlements.bind(this);
     this.capabilities = {
       listTransactions: false,
       perAccountBalance: false,
@@ -334,6 +339,101 @@ export class PaystackProvider implements PaymentProvider {
     // No naira balance named is no answer, not a balance of nothing.
     if (!naira) throw new ProviderError('UNKNOWN_OUTCOME', 'No naira balance in the answer');
     return ngn(kobo(naira.balance, 'The balance'));
+  }
+
+  /** Read the main account's settlement batches and all their transaction pages. */
+  private async fetchSettlements(
+    since: Date,
+    references: ReadonlySet<string>,
+  ): Promise<Map<string, SettlementEvidence[]>> {
+    const evidence = new Map<string, SettlementEvidence[]>();
+    const deadline = Date.now() + 30_000;
+    let requests = 0;
+    const pages = async (path: string, query: Record<string, string> = {}): Promise<Json[]> => {
+      const rows: Json[] = [];
+      let pageCount = 1;
+      let total: number | undefined;
+      for (let page = 1; page <= pageCount; page++) {
+        if (++requests > 60 || Date.now() >= deadline)
+          throw new ProviderError('UNKNOWN_OUTCOME', 'Settlement scan exceeded its request budget');
+        const params = new URLSearchParams({ ...query, page: String(page), perPage: '50' });
+        const res = await this.call('GET', path + '?' + params.toString());
+        const meta = asJson(res.body.meta);
+        if (
+          res.status !== 200 ||
+          res.body.status !== true ||
+          !Array.isArray(res.body.data) ||
+          meta.page !== page ||
+          typeof meta.pageCount !== 'number' ||
+          !Number.isSafeInteger(meta.pageCount) ||
+          typeof meta.total !== 'number' ||
+          !Number.isSafeInteger(meta.total) ||
+          meta.total < 0 ||
+          (meta.pageCount < page && !(page === 1 && meta.pageCount === 0 && meta.total === 0)) ||
+          (page > 1 && (pageCount !== meta.pageCount || total !== meta.total))
+        )
+          throw new ProviderError('UNKNOWN_OUTCOME', 'Settlement pagination was incomplete or changed');
+        pageCount = meta.pageCount;
+        total = meta.total;
+        rows.push(...(res.body.data as unknown[]).map(asJson));
+      }
+      if (rows.length !== total)
+        throw new ProviderError('UNKNOWN_OUTCOME', 'Settlement pagination did not return every row');
+      return rows;
+    };
+    const batches = await pages('/settlement', { from: since.toISOString(), subaccount: 'none' });
+    const seen = new Set<string>();
+    for (const batch of batches) {
+      const batchId = kobo(batch.id, 'The settlement ID').toString();
+      if (batchId === '0' || seen.has(batchId))
+        throw new ProviderError('UNKNOWN_OUTCOME', 'Missing or duplicate settlement ID');
+      seen.add(batchId);
+      if (batch.currency !== 'NGN') continue;
+      const state = batch.status;
+      if (state !== 'pending' && state !== 'success' && state !== 'failed')
+        throw new ProviderError('UNKNOWN_OUTCOME', 'Unknown settlement status');
+      const transactions = await pages('/settlement/' + batchId + '/transactions');
+      const matched: { reference: string; grossMinor: bigint; feeMinor: bigint; netMinor: bigint }[] = [];
+      const batchReferences = new Set<string>();
+      let grossTotal = 0n;
+      let feeTotal = 0n;
+      for (const row of transactions) {
+        if (
+          typeof row.reference !== 'string' ||
+          !row.reference ||
+          batchReferences.has(row.reference) ||
+          row.currency !== 'NGN' ||
+          row.status !== 'success'
+        )
+          throw new ProviderError('UNKNOWN_OUTCOME', 'Invalid or duplicate settlement transaction');
+        batchReferences.add(row.reference);
+        const grossMinor = kobo(row.amount, 'The settlement transaction amount');
+        const feeMinor = kobo(row.fees, 'The settlement transaction fee');
+        if (feeMinor > grossMinor)
+          throw new ProviderError('UNKNOWN_OUTCOME', 'Settlement fee exceeds the transaction amount');
+        grossTotal += grossMinor;
+        feeTotal += feeMinor;
+        if (references.has(row.reference))
+          matched.push({ reference: row.reference, grossMinor, feeMinor, netMinor: grossMinor - feeMinor });
+      }
+      if (matched.length === 0) continue;
+      const netTotal = grossTotal - feeTotal;
+      if (
+        state !== 'failed' &&
+        (batch.deductions !== null ||
+          kobo(batch.total_processed, 'The settlement gross') !== grossTotal ||
+          kobo(batch.total_fees, 'The settlement fees') !== feeTotal ||
+          kobo(batch.total_amount, 'The settlement net') !== netTotal ||
+          kobo(batch.effective_amount, 'The settlement effective amount') !== netTotal)
+      )
+        throw new ProviderError('UNKNOWN_OUTCOME', 'Settlement batch totals or deductions require review');
+      for (const { reference, ...amounts } of matched) {
+        const entries = evidence.get(reference) ?? [];
+        entries.push({ batchId, state, ...amounts });
+        evidence.set(reference, entries);
+      }
+    }
+    return evidence;
   }
 
   // ── notifications ─────────────────────────────────────────────────────────────────

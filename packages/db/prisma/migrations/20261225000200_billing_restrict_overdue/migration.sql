@@ -102,6 +102,16 @@ BEGIN
           v_outcome := 'bound_reached';
         END IF;
       END IF;
+    WHEN 'support.fan_out_announcements' THEN
+      SELECT r.state INTO v_state FROM jobs.relay_state r WHERE r.id = 1 FOR SHARE;
+      IF v_state <> 'running' THEN
+        v_outcome := 'relay_held';
+      ELSE
+        v_count := support.fan_out_announcements(v_bound);
+        IF v_count >= v_bound THEN
+          v_outcome := 'bound_reached';
+        END IF;
+      END IF;
     WHEN 'notifications.purge_old' THEN
       v_count := notifications.purge_old(v_bound);
       IF v_count >= v_bound THEN

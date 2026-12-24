@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
-import { formatMoney } from '../money';
+import { formatMoney, parseAmount } from '../money';
 import { useCan } from '../session/signed-in';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
 import { Failure, Loading } from '../ui/states';
@@ -12,8 +12,17 @@ import { useChange } from '../ui/use-change';
 import { LOAN_STATUS } from './terms';
 
 type Loan = Schemas['LoanList']['items'][number];
+type Detail = Schemas['LoanDetail'];
+type Repayment = Detail['repayments'][number];
+type Source = Repayment['source'];
 
-/** The loan of an approved application: opening it, handing the money over, and undoing a mistake with two people. */
+const SOURCE: Record<Source, string> = {
+  cash: 'Cash',
+  savings: 'From savings',
+  target_savings: 'From target savings',
+};
+
+/** The loan of an approved application: opening it, handing the money over, repayments, and undoing a mistake. */
 export function LoanPanel({ applicationId }: { applicationId: string }) {
   const mayDisburse = useCan('merchant.loans.disburse');
   const cache = useQueryClient();
@@ -68,11 +77,13 @@ function LoanCard({ loan }: { loan: Loan }) {
   const [handing, setHanding] = useState(false);
   const [cancelling, setCancelling] = useState<string>();
   const { loanId } = loan;
+  const disbursed = loan.status === 'active' || loan.status === 'repaid';
   const detail = useQuery({
     queryKey: ['loans', loan.applicationId, loanId],
     queryFn: () => unwrap(api().GET('/v1/merchant/loans/{loanId}', { params: { path: { loanId } } })),
-    enabled: loan.status === 'active',
+    enabled: disbursed,
   });
+  const newest = detail.data?.repayments.filter((r) => !r.reversedAt).at(-1);
   const reload = () => void cache.invalidateQueries();
 
   function reviewCancellation(event: FormEvent<HTMLFormElement>) {
@@ -96,6 +107,12 @@ function LoanCard({ loan }: { loan: Loan }) {
         ) : null}
         <dt>Charge from savings</dt>
         <dd>{formatMoney(loan.charge)}</dd>
+        {disbursed ? (
+          <>
+            <dt>Still owed</dt>
+            <dd>{formatMoney(owed(loan))}</dd>
+          </>
+        ) : null}
       </dl>
       {loan.status === 'awaiting_disbursement' && mayDisburse ? (
         <>
@@ -155,43 +172,156 @@ function LoanCard({ loan }: { loan: Loan }) {
         </>
       ) : null}
       {detail.isError ? <Failure error={detail.error} retry={() => void detail.refetch()} /> : null}
-      {detail.data && loan.status === 'active' ? (
-        <>
-          <h3>Repayments due</h3>
-          <div className="table">
-            <table>
-              <thead>
-                <tr>
-                  <th>No.</th>
-                  <th>Due</th>
-                  <th>Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.data.schedule.map((i) => (
-                  <tr key={i.number}>
-                    <td>{i.number}</td>
-                    <td>{i.dueOn}</td>
-                    <td>{formatMoney(i.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      ) : null}
-      {loan.status === 'active' ? <Reversal loanId={loanId} /> : null}
+      {detail.data && disbursed ? <Ledger detail={detail.data} /> : null}
+      {detail.data && loan.status === 'active' ? <Repay loan={loan} /> : null}
+      {detail.data && disbursed ? <Reversal loan={loan} newest={newest} /> : null}
     </>
   );
 }
 
-/** Reversing a disbursement takes two people: one asks, another confirms. */
-function Reversal({ loanId }: { loanId: string }) {
+function owed(loan: Loan): Loan['total'] {
+  return {
+    ...loan.total,
+    amountMinor: String(BigInt(loan.total.amountMinor) - BigInt(loan.paid.amountMinor)),
+  };
+}
+
+/** What falls due, and what has been repaid. */
+function Ledger({ detail }: { detail: Detail }) {
+  return (
+    <>
+      <h3>Repayments due</h3>
+      <div className="table">
+        <table aria-label="Repayments due">
+          <thead>
+            <tr>
+              <th>No.</th>
+              <th>Due</th>
+              <th>Amount</th>
+              <th>Paid</th>
+            </tr>
+          </thead>
+          <tbody>
+            {detail.schedule.map((i) => (
+              <tr key={i.number}>
+                <td>{i.number}</td>
+                <td>{i.dueOn}</td>
+                <td>{formatMoney(i.amount)}</td>
+                <td>{formatMoney(i.paid)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <h3>Repayments made</h3>
+      {detail.repayments.length === 0 ? (
+        <p>Nothing has been repaid.</p>
+      ) : (
+        <div className="table">
+          <table aria-label="Repayments made">
+            <thead>
+              <tr>
+                <th>No.</th>
+                <th>Date</th>
+                <th>How</th>
+                <th>Amount</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {detail.repayments.map((r) => (
+                <tr key={r.repaymentId}>
+                  <td>{r.number}</td>
+                  <td>{r.recordedOn}</td>
+                  <td>{SOURCE[r.source]}</td>
+                  <td>{formatMoney(r.amount)}</td>
+                  <td>{r.reversedAt ? 'Reversed' : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Repay({ loan }: { loan: Loan }) {
+  const mayRepay = useCan('merchant.loans.repay');
+  const cache = useQueryClient();
+  const [draft, setDraft] = useState<Schemas['LoanRepaymentRequest']>();
+  const [issue, setIssue] = useState<string>();
+  const { loanId } = loan;
+
+  if (!mayRepay) return null;
+
+  function review(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const amountMinor = parseAmount(String(form.get('amount') ?? ''));
+    if (!amountMinor || amountMinor === '0')
+      return setIssue('Enter an amount, for example 1,500 or 1,500.50.');
+    setIssue(undefined);
+    setDraft({ amountMinor, source: String(form.get('source')) as Source });
+  }
+
+  return (
+    <section aria-label="Record a repayment">
+      <h3>Record a repayment</h3>
+      <form method="post" onSubmit={review} hidden={draft !== undefined}>
+        <fieldset disabled={draft !== undefined}>
+          <legend>Repayment</legend>
+          <label>
+            Amount (NGN)
+            <input name="amount" required inputMode="decimal" />
+          </label>
+          <label>
+            Paid by
+            <select name="source" defaultValue="cash">
+              {(Object.keys(SOURCE) as Source[]).map((source) => (
+                <option key={source} value={source}>
+                  {SOURCE[source]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {issue ? <p role="alert">{issue}</p> : null}
+          <button type="submit">Review repayment</button>
+        </fieldset>
+      </form>
+      {draft ? (
+        <IdempotentConfirmation
+          action="Record the repayment"
+          onEdit={() => setDraft(undefined)}
+          send={async (key) => {
+            await unwrap(
+              api().POST('/v1/merchant/loans/{loanId}/repayments', {
+                params: { path: { loanId }, header: { 'idempotency-key': key } },
+                body: draft,
+              }),
+            );
+            setDraft(undefined);
+            void cache.invalidateQueries();
+          }}
+        >
+          <p>
+            {SOURCE[draft.source]}: {formatMoney({ amountMinor: draft.amountMinor, currency: 'NGN' })} of{' '}
+            {formatMoney(owed(loan))} still owed.
+          </p>
+        </IdempotentConfirmation>
+      ) : null}
+    </section>
+  );
+}
+
+/** A mistake is reversed by two people: the newest repayment first, then, with none left, the disbursement. */
+function Reversal({ loan, newest }: { loan: Loan; newest: Repayment | undefined }) {
   const mayReverse = useCan('merchant.loans.reverse');
   const cache = useQueryClient();
   const change = useChange(['loan-reversals']);
-  const [draft, setDraft] = useState<string>();
+  const [draft, setDraft] = useState<{ reason: string; repayment: Repayment | undefined }>();
   const [confirming, setConfirming] = useState(false);
+  const { loanId } = loan;
   const waiting = useQuery({
     queryKey: ['loan-reversals'],
     queryFn: () => unwrap(api().GET('/v1/merchant/loan-reversal-requests')),
@@ -201,22 +331,28 @@ function Reversal({ loanId }: { loanId: string }) {
 
   if (!mayReverse) return null;
   const request = waiting.data?.items.find((r) => r.loanId === loanId);
+  // What a new request would be about: a repaid loan has repayments to undo, never its disbursement.
+  const what = (request ? request.kind === 'repayment' : newest !== undefined)
+    ? 'Reverse the newest repayment'
+    : 'Reverse the disbursement';
 
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim();
-    if (reason) setDraft(reason);
+    if (reason) setDraft({ reason, repayment: newest });
   }
 
   return (
-    <section aria-label="Reverse the disbursement">
-      <h3>Reverse the disbursement</h3>
+    <section aria-label={what}>
+      <h3>{what}</h3>
       {change.outcome}
       {waiting.isLoading ? <Loading what="the waiting requests" /> : null}
       {waiting.isError ? <Failure error={waiting.error} retry={() => void waiting.refetch()} /> : null}
       {request ? (
         <>
-          <p>A reversal was asked for: {request.reason}</p>
+          <p>
+            A reversal of {formatMoney(request.amount)} was asked for: {request.reason}
+          </p>
           {request.wouldBeAlone ? (
             <p>
               Nobody else in this business can confirm it. If you confirm it yourself, the activity record
@@ -230,16 +366,26 @@ function Reversal({ loanId }: { loanId: string }) {
               action="Confirm reversal"
               onEdit={() => setConfirming(false)}
               send={async (key) => {
+                const params = {
+                  path: { reversalId: request.reversalId },
+                  header: { 'idempotency-key': key },
+                };
                 await unwrap(
-                  api().POST('/v1/merchant/loan-reversal-requests/{reversalId}/confirmation', {
-                    params: { path: { reversalId: request.reversalId }, header: { 'idempotency-key': key } },
-                  }),
+                  request.kind === 'repayment'
+                    ? api().POST('/v1/merchant/loan-repayment-reversal-requests/{reversalId}/confirmation', {
+                        params,
+                      })
+                    : api().POST('/v1/merchant/loan-reversal-requests/{reversalId}/confirmation', { params }),
                 );
                 setConfirming(false);
                 reload();
               }}
             >
-              <p>Every entry of the disbursement is reversed, and the charge goes back to the savings.</p>
+              <p>
+                {request.kind === 'repayment'
+                  ? 'The repayment is undone: the amount is owed again, and savings used for it go back.'
+                  : 'Every entry of the disbursement is reversed, and the charge goes back to the savings.'}
+              </p>
             </IdempotentConfirmation>
           ) : request.mayConfirm ? (
             <button type="button" onClick={() => setConfirming(true)}>
@@ -281,18 +427,28 @@ function Reversal({ loanId }: { loanId: string }) {
               reviewRecord="this application"
               onEdit={() => setDraft(undefined)}
               send={async (key) => {
+                const params = { path: { loanId }, header: { 'idempotency-key': key } };
                 await unwrap(
-                  api().POST('/v1/merchant/loans/{loanId}/disbursement-reversal-requests', {
-                    params: { path: { loanId }, header: { 'idempotency-key': key } },
-                    body: { reason: draft },
-                  }),
+                  draft.repayment
+                    ? api().POST('/v1/merchant/loans/{loanId}/repayment-reversal-requests', {
+                        params,
+                        body: { repaymentId: draft.repayment.repaymentId, reason: draft.reason },
+                      })
+                    : api().POST('/v1/merchant/loans/{loanId}/disbursement-reversal-requests', {
+                        params,
+                        body: { reason: draft.reason },
+                      }),
                 );
                 setDraft(undefined);
                 reload();
               }}
             >
               <p>
-                Ask to reverse: {draft}. Nothing changes until someone confirms. The request lasts 72 hours.
+                Ask to reverse{' '}
+                {draft.repayment
+                  ? `the repayment of ${formatMoney(draft.repayment.amount)}`
+                  : 'the disbursement'}
+                : {draft.reason}. Nothing changes until someone confirms. The request lasts 72 hours.
               </p>
             </IdempotentConfirmation>
           ) : null}

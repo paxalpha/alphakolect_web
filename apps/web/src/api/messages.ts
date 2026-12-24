@@ -54,7 +54,9 @@ const MESSAGES: Record<string, string> = {
   LOAN_ALREADY_OPEN: 'This application already has a loan.',
   LOAN_HAS_REPAYMENTS: 'This loan has repayments. Reverse those first.',
   INSUFFICIENT_CASH: 'The books hold less cash than this loan. Record the cash first.',
-  INSUFFICIENT_SAVINGS: 'The customer’s savings cannot cover the loan’s charge.',
+  INSUFFICIENT_SAVINGS: 'The customer’s savings cannot cover this.',
+  LOAN_OVERPAYMENT: 'That is more than is still owed.',
+  LOAN_NOT_NEWEST_REPAYMENT: 'Only the newest repayment can be reversed.',
   NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',
   ACCOUNT_NOT_POSTABLE:
     'A journal line uses an account that cannot accept postings. Choose an active posting account.',

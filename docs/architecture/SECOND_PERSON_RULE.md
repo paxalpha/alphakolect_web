@@ -4,17 +4,20 @@
 
 ## Which commands [D]
 
+**Every reversal of a loan or investment posting**, so that no one person can undo a record of money, and besides them a write-off and the reopening of a month.
+
 | Command | Who may ask or confirm | Besides the one who asked, may not confirm |
 |---|---|---|
 | Write off a loan | members who may write off, for the loan's branch | |
+| Reverse a loan disbursement, repayment or write-off | members who may reverse it, for the loan's branch | |
 | Reverse an investment's maturity | members holding `merchant.investments.approve` for its branch | the person who funded it; the person who made the standing maturity |
-| Reverse an investment's funding | the same | |
+| Reverse an investment's funding or withdrawal | the same | |
 | Reopen a month | the owner asks; a member the owner has allowed to confirm reopenings confirms (a new permission the owner can give) | |
 
 ## How [D]
 
 1. One person **asks**, with a reason. The request records who, when, the reason and the amounts. It posts nothing and changes no state. One request at most waits for each loan, investment or month; the one who asked, or the owner, can withdraw it.
-2. **Someone else confirms.** The command then checks every condition of its contract again, under the lock, and posts. If the amounts are no longer those of the request, it is refused and must be asked again.
+2. **Someone else confirms.** The command then checks every condition of its contract again, under the lock, and posts. If the amounts are no longer those of the request, it is refused and must be asked again. Interest the daily run has accrued since the request is not such a change: reversing a funding takes every standing accrual.
 
 The request and the confirmation each take their own `Idempotency-Key`. A restricted business is refused both.
 
@@ -42,3 +45,6 @@ The request and the confirmation each write an event in their own transaction, a
 | S-6 | the amounts change between asking and confirming (a repayment before a write-off is confirmed) | refused; nothing posts |
 | S-7 | two confirmations at once | exactly one posts |
 | S-8 | the owner marked a default and nobody else may correct it: the owner, with the second factor | the loan is `active`; the record says there was no second person |
+| S-9 | each reversal (disbursement, repayment, write-off, funding, maturity, withdrawal) tried by one person, where someone else may | refused; nothing posts |
+| S-10 | a repayment is recorded between asking to reverse the newest one and confirming | refused: it is no longer the newest |
+| S-11 | a daily accrual posts between asking to reverse a funding and confirming | posts; that accrual is reversed too |

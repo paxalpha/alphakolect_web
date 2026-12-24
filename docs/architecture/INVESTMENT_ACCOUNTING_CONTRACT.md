@@ -76,9 +76,9 @@ An approved application is **only approved**: it posts nothing and no investment
 | `matured` | reverse the maturity, with a second person [D] | `correction_pending` | the mirror of the maturity move |
 | `correction_pending` | mature again (a person) [D] | `matured` | the move from 2310 to 2120 |
 | `correction_pending` | reverse the funding, with a second person [D] | `reversed` | the mirrors of every standing accrual, newest first, then of the funding |
-| `withdrawn` | reverse the withdrawal | `matured` | the mirror |
+| `withdrawn` | reverse the withdrawal, with a second person | `matured` | the mirror |
 
-**Reversal rules [D].** Every reversal needs a reason. Its entries are dated the day it is made; earlier months are not restated. **A maturity can be reversed only while nothing has been withdrawn.** Reversing a maturity or a funding needs a second person (`SECOND_PERSON_RULE.md`); whoever confirms the reversal of a maturity is neither the person who funded the investment nor the person who made the standing maturity (a scheduled run has no person), except where the owner acts alone because nobody else may. Its accruals stand, since the days did pass. An investment funded by mistake is then put right by reversing its funding, which removes the accruals too. `reversed` is final.
+**Reversal rules [D].** Every reversal needs a reason and a second person (`SECOND_PERSON_RULE.md`). Its entries are dated the day it is made; earlier months are not restated. **A maturity can be reversed only while nothing has been withdrawn.** Whoever confirms the reversal of a maturity is neither the person who funded the investment nor the person who made the standing maturity (a scheduled run has no person), except where the owner acts alone because nobody else may. Its accruals stand, since the days did pass. An investment funded by mistake is then put right by reversing its funding, which removes the accruals too. `reversed` is final.
 
 ## Correction pending: after a maturity is reversed [D]
 

@@ -55,7 +55,7 @@ Amounts are whole kobo. **Rounding:** interest = `floor(principal × rate_bp / 1
 
 **An uneven repayment** of `1,000,000` first: `floor(1,000,000 × 1,000,000 / 11,000,000) = 90,909` is interest and `909,091` principal; the kobo left over is recognised by later repayments, the last completing exactly `1,000,000`.
 
-**Overpayment** (above what is owed) is refused. **Reversal of a repayment** is newest-first only, so the recognised interest returns to its earlier value with no kobo left over. A disbursement with a standing repayment is not reversible.
+**Overpayment** (above what is owed) is refused. Every reversal needs a second person (`SECOND_PERSON_RULE.md`). **Reversal of a repayment** is newest-first only, so the recognised interest returns to its earlier value with no kobo left over. A disbursement with a standing repayment is not reversible.
 
 ## Invariants the money slice must test
 
@@ -66,7 +66,7 @@ Amounts are whole kobo. **Rounding:** interest = `floor(principal × rate_bp / 1
 
 ## Acceptance matrix: repayments on a defaulted loan
 
-The worked loan, marked defaulted with nothing paid. Amounts in kobo; interest earned so far is `floor(paid × 1,000,000 / 11,000,000)`. The money slice must test every row, in this order.
+The worked loan, marked defaulted with nothing paid. Each reversal below is asked by one person and confirmed by another. Amounts in kobo; interest earned so far is `floor(paid × 1,000,000 / 11,000,000)`. The money slice must test every row, in this order.
 
 | # | Command | Paid after | This repayment: interest + principal | Interest earned after | State |
 |---|---|---|---|---|---|
@@ -98,9 +98,9 @@ An approved application (built in the first slice) is **only approved**: it post
 | `active` | mark defaulted (by hand) | `defaulted` | nothing |
 | `defaulted` | correct a default marked by mistake [D] | `active` | nothing |
 | `active`, `defaulted` | write off, with a second person (`SECOND_PERSON_RULE.md`) | `written_off` | the two write-off entries |
-| `active`, `defaulted`, `repaid` | reverse the newest repayment | from `repaid`: `defaulted` if a default mark stands, else `active`; otherwise unchanged [D] | the mirrors |
-| `active` with no standing repayment | reverse the disbursement | `reversed` | the mirrors |
-| `written_off` | reverse the write-off (a mistake) | as before the write-off | the mirrors |
+| `active`, `defaulted`, `repaid` | reverse the newest repayment, with a second person | from `repaid`: `defaulted` if a default mark stands, else `active`; otherwise unchanged [D] | the mirrors |
+| `active` with no standing repayment | reverse the disbursement, with a second person | `reversed` | the mirrors |
+| `written_off` | reverse the write-off (a mistake), with a second person | as before the write-off | the mirrors |
 
 `repaid`, `written_off`, `reversed` and `cancelled` take no new repayment. Overdue is read from the dates, never stored, and posts nothing.
 

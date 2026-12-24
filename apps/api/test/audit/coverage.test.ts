@@ -106,6 +106,12 @@ const paymentIs = async (invoiceId: string, status: string) =>
     status,
   ])) === 1;
 
+const cancellationIs = async (invoiceId: string, status: string) =>
+  (await count(
+    `SELECT count(*)::int AS n FROM billing.invoice_cancellations WHERE invoice_id = $1 AND status = $2`,
+    [invoiceId, status],
+  )) === 1;
+
 /** A person with a password and no membership. */
 async function person(tag: string) {
   const address = uniqueEmail(tag);
@@ -1556,6 +1562,66 @@ const CASES: Case[] = [
           target_id: paymentId,
         },
         changed: () => paymentIs(b.invoiceId, decision),
+      };
+    },
+  })),
+  {
+    pair: 'billing.cancellation_requested/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/invoices/${b.invoiceId}/cancellations`, {
+          reason: 'Issued twice',
+        })
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: () => cancellationIs(b.invoiceId, 'requested'),
+      };
+    },
+  },
+  ...(['confirmed', 'declined'] as const).map((decision) => ({
+    pair:
+      decision === 'confirmed'
+        ? ('billing.invoice_cancelled/success' as const)
+        : ('billing.cancellation_declined/success' as const),
+    status: 204,
+    run: async (rid: string) => {
+      const b = await invoicedBusiness();
+      const second = await fx.platformAdmin();
+      const asked = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/invoices/${b.invoiceId}/cancellations`, {
+          reason: 'Issued twice',
+        })
+        .expect(201);
+      const action = decision === 'confirmed' ? 'confirm' : 'decline';
+      const res = await fx
+        .call(
+          second.token,
+          'post',
+          `/v1/platform/billing/cancellations/${asked.body.cancellationId}/${action}`,
+        )
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: second.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: second.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: () => cancellationIs(b.invoiceId, decision),
       };
     },
   })),

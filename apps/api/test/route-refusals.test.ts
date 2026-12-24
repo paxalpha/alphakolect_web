@@ -1,15 +1,28 @@
 import { AUTH_COOKIES, CSRF_HEADER, endpoints, type EndpointContract } from '@alphakolect/contracts';
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, TEST_WEB_ORIGIN } from './support/app.js';
+import { customerOf } from './support/customers.js';
+import { tenancyFixtures, uniqueEmail } from './support/tenancy.js';
 
 // Who a secured route turns away, for every one of them in the registry. The permission and isolation matrices cover the
 // permission, merchant and agent routes; this covers what they leave out — the customer's routes and the routes any
 // signed-in user has — and all of them at once, so that a new route is covered without being listed here.
 
-const { app } = await createTestApp();
+const { app, auth } = await createTestApp();
+const fx = tenancyFixtures(app, auth);
+const { owner } = fx;
+
+type Audience = 'platform' | 'merchant' | 'agent' | 'customer';
 type Transport = 'cookie' | 'bearer';
+const AUDIENCES: readonly Audience[] = ['platform', 'merchant', 'agent', 'customer'];
+const NATURAL: Record<Audience, Transport> = {
+  platform: 'cookie',
+  merchant: 'cookie',
+  agent: 'bearer',
+  customer: 'bearer',
+};
 const SECURED = (Object.entries(endpoints) as Array<[string, EndpointContract]>).filter(
   ([, e]) => (e.security?.length ?? 0) > 0,
 );
@@ -40,7 +53,32 @@ async function answers(token?: string, transport?: Transport) {
 }
 const all = (status: number, code: string) => SECURED.map(([id]) => `${id} ${status} ${code}`);
 
+/** A live session of each audience, from one business (and the platform). */
+async function sessions() {
+  const b = await fx.business();
+  const agent = await fx.member(b, 'agent');
+  const customerId = await customerOf(owner, b.merchantId, b.branchId);
+  const identityId = (
+    await owner.query(`INSERT INTO identity.identities (email) VALUES ($1) RETURNING id`, [uniqueEmail('cu')])
+  ).rows[0].id as string;
+  await owner.query(`UPDATE customers.customers SET identity_id = $2 WHERE id = $1`, [
+    customerId,
+    identityId,
+  ]);
+  return {
+    platform: await fx.platformAdmin(),
+    merchant: b.owner,
+    agent,
+    customer: await fx.token(identityId, 'customer', customerId),
+  } satisfies Record<Audience, { token: string; sessionId: string }>;
+}
+
 describe('who every secured route turns away', () => {
+  let live: Awaited<ReturnType<typeof sessions>>;
+  beforeAll(async () => {
+    live = await sessions();
+  });
+
   it('there are secured routes to check', () => {
     expect(SECURED.length).toBeGreaterThan(140);
   });
@@ -53,5 +91,10 @@ describe('who every secured route turns away', () => {
     const forged = `not.a.token.${randomBytes(8).toString('hex')}`;
     expect(await answers(forged, 'cookie')).toEqual(all(401, 'UNAUTHENTICATED'));
     expect(await answers(forged, 'bearer')).toEqual(all(401, 'UNAUTHENTICATED'));
+  });
+
+  it.each(AUDIENCES)('a %s session in the other transport: 401 everywhere', async (audience) => {
+    const other: Transport = NATURAL[audience] === 'cookie' ? 'bearer' : 'cookie';
+    expect(await answers(live[audience].token, other)).toEqual(all(401, 'UNAUTHENTICATED'));
   });
 });

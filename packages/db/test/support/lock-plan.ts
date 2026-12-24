@@ -1584,6 +1584,8 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "billing.start_subscription: mm.kind = 'owner'",
   // P10: whom the subscription notice is for, and whether it was shown to them (subject checks, not authority)
   "billing.notice_state: mm.kind = 'owner'",
+  "billing.platform_list_notice_problems: mm.kind = 'owner'",
   "billing.queue_next_notice: mm.kind = 'owner'",
+  "billing.resend_notice: mm.kind = 'owner'",
   "billing.record_notice_shown_locked: mm.kind = 'owner'",
 ];

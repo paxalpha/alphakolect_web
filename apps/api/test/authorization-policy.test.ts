@@ -354,6 +354,7 @@ const PARAMS: Record<string, (w: World) => string> = {
   announcementId: () => '01900000-0000-7000-8000-00000000beef',
   faqId: () => '01900000-0000-7000-8000-00000000beef',
   paymentId: (w) => w.billing.paymentId,
+  eventId: () => '01900000-0000-7000-8000-00000000beef',
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...ledgerBodies,
@@ -389,6 +390,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   assignMember: (w) => ({ roleId: w.roleId, branchId: null }),
   createInvitation: () => ({ email: uniqueEmail('policy'), kind: 'agent' }),
   deactivateMerchant: () => ({ reason: 'policy test' }),
+  requeueDeadEvent: () => ({ reason: 'policy test' }),
   createPlatformStaff: () => ({ email: uniqueEmail('policy-staff'), role: 'support' }),
   setPlatformStaffPermissions: () => ({ permissions: [] }),
   editPlatformStaffPermissions: () => ({ permissions: [], expectedPermissions: [] }),

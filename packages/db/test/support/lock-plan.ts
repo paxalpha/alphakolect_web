@@ -1036,6 +1036,11 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['A1:S'],
     writes: ['audit.audit_events'],
   },
+  // the two records of a restoration, for a caller that holds the subscription
+  'billing.record_restoration_locked': {
+    class: 'locked',
+    writes: ['billing.standing_changes', 'audit.audit_events'],
+  },
   'billing.lock_subscriptions': { class: 'helper' },
   'billing.is_restricted': { class: 'reader' },
 

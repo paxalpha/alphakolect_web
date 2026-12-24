@@ -1128,3 +1128,45 @@ describe('an event with no usable answer (P9-R4): one open finding for the platf
     );
   });
 });
+
+// Money received and its classification are dated by the Lagos day. The clock is set by replacing util.wat_date
+// inside a transaction that is rolled back.
+describe('financial dates are the Lagos day (payments)', () => {
+  it.each([
+    ['00:30 in Lagos on 1 January', '2026-12-31T23:30:00Z', '2027-01-01'],
+    ['23:59 in Lagos on 31 December', '2026-12-31T22:59:00Z', '2026-12-31'],
+  ])('%s', async (_, instant, day) => {
+    const w = await withWallet();
+    const eventId = await storeEvent();
+    const token = await lease('provider_events', eventId);
+    const capital = await accountId(w.b.merchantId, '3000');
+    await owner.query('BEGIN');
+    try {
+      await owner.query(
+        `CREATE OR REPLACE FUNCTION util.wat_date(p_at timestamptz DEFAULT now()) RETURNS date
+         LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp
+         AS $fn$ SELECT (TIMESTAMPTZ '${instant}' AT TIME ZONE 'Africa/Lagos')::date $fn$`,
+      );
+      await owner.query(
+        `SELECT payments.record_event($1, $2, true, $3, $4, 80010, 10, 80000, 'NGN', 'successful', now(), 5)`,
+        [eventId, token, txId(), w.accountNumber],
+      );
+      const receipt = await one(`SELECT id FROM payments.receipts WHERE merchant_id = $1`, [w.b.merchantId]);
+      const classified = await one(`SELECT * FROM payments.classify_receipt($1, $2, $3, 'Owner’s deposit')`, [
+        w.b.session,
+        receipt.id,
+        capital,
+      ]);
+      expect(classified.outcome).toBe('ok');
+      const dates = await owner.query(
+        `SELECT effective_date::text AS day, count(*)::int AS n FROM ledger.journal_entries
+          WHERE merchant_id = $1 AND created_at = now() GROUP BY 1`,
+        [w.b.merchantId],
+      );
+      expect(dates.rows.map((r) => r.day)).toEqual([day]);
+      expect(dates.rows[0].n).toBeGreaterThanOrEqual(2);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+  });
+});

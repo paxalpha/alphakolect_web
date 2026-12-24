@@ -211,6 +211,25 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
     expect(rows.every((r) => r.is_system && r.balance === '0')).toBe(true);
   });
 
+  it('marks the accounts only AlphaKolect posts to, and every ledger has the loan and investment ones', async () => {
+    const marked = await owner.query(
+      `SELECT ledger_kind, code FROM ledger.chart_template WHERE domain_posted ORDER BY 1, 2`,
+    );
+    expect(marked.rows).toEqual(
+      ['1210', '1300', '2120', '2190', '2300', '2310'].map((code) => ({ ledger_kind: 'merchant', code })),
+    );
+    const b = await business();
+    const added = await owner.query(
+      `SELECT code, name, type, non_negative FROM ledger.accounts
+        WHERE ledger_id = $1 AND code IN ('2310', '5400') ORDER BY code`,
+      [b.ledgerId],
+    );
+    expect(added.rows).toEqual([
+      { code: '2310', name: 'Accrued interest on investments', type: 'liability', non_negative: true },
+      { code: '5400', name: 'Bad debts', type: 'expense', non_negative: false },
+    ]);
+  });
+
   it('a business is created only by signup, which opens its ledger', async () => {
     const { rows } = await owner.query(
       `SELECT n.nspname || '.' || p.proname AS fn, p.prosrc ~* 'ledger[.]open_ledger' AS opens
@@ -893,7 +912,7 @@ describe('versioned posting templates (§4, revision 3)', () => {
     const { rows } = await owner.query(
       `SELECT count(*)::int AS n, min(version) AS lo, max(version) AS hi FROM ledger.posting_templates WHERE status = 'active'`,
     );
-    expect(rows[0]).toEqual({ n: 31, lo: 1, hi: 1 });
+    expect(rows[0]).toEqual({ n: 37, lo: 1, hi: 1 });
     const b = await business();
     const r = await template(b.ledgerId, 'directors.funding', 500n, {});
     expect(

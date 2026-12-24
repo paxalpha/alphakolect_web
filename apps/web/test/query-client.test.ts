@@ -124,4 +124,16 @@ describe('what a reload leaves to the library', () => {
     expect(observer.getCurrentResult().data).toBe('after the change');
     client.unmount();
   });
+
+  it('keeps the later answer when the screen closes during the reload', async () => {
+    const { client, asked, stop } = shown();
+    const reloaded = client.invalidateQueries({ queryKey: KEY });
+    stop();
+    asked[1]!.answer('after the change');
+    await reloaded;
+    asked[0]!.answer('before the change');
+    await settled();
+    expect(asked).toHaveLength(2);
+    expect(client.getQueryData(KEY)).toBe('after the change');
+  });
 });

@@ -110,7 +110,7 @@ $function$;
 REVOKE ALL ON FUNCTION investments.create_product(uuid, text, integer, integer, bigint, bigint, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION investments.create_product(uuid, text, integer, integer, bigint, bigint, text, text, text) TO alphakolect_app;
 
--- A product's terms or status. An application already made keeps the terms it was made under. Outcomes: 'ok',
+-- A product's name or status. Its terms never change (P11 plan 4.2): a new rate or term is a new product. An application already made keeps the terms it was made under. Outcomes: 'ok',
 -- 'forbidden', 'not_found', 'invalid', 'name_taken'.
 CREATE FUNCTION investments.update_product(p_session_id uuid, p_product_id uuid, p_change jsonb, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, id uuid, name text, rate_bp integer, term_days integer, min_principal_minor bigint, max_principal_minor bigint, status text, created_at timestamp with time zone, updated_at timestamp with time zone, archived_at timestamp with time zone)
@@ -152,7 +152,7 @@ BEGIN
   IF p_change IS NULL OR jsonb_typeof(p_change) <> 'object'
      OR (SELECT count(*) FROM jsonb_object_keys(p_change)) = 0
      OR EXISTS (SELECT 1 FROM jsonb_each(p_change) e WHERE e.key NOT IN
-          ('name', 'status', 'rateBp', 'termDays', 'minPrincipalMinor', 'maxPrincipalMinor') OR jsonb_typeof(e.value) = 'null') THEN
+          ('name', 'status') OR jsonb_typeof(e.value) = 'null') THEN
     RETURN QUERY SELECT * FROM investments.product_result('invalid', NULL);
     RETURN;
   END IF;
@@ -160,26 +160,18 @@ BEGIN
   BEGIN
     v_next.name := coalesce(btrim(p_change ->> 'name'), v_product.name);
     v_next.status := coalesce(p_change ->> 'status', v_product.status);
-    v_next.rate_bp := coalesce((p_change ->> 'rateBp')::integer, v_product.rate_bp);
-    v_next.term_days := coalesce((p_change ->> 'termDays')::integer, v_product.term_days);
-    v_next.min_principal_minor := coalesce((p_change ->> 'minPrincipalMinor')::bigint, v_product.min_principal_minor);
-    v_next.max_principal_minor := coalesce((p_change ->> 'maxPrincipalMinor')::bigint, v_product.max_principal_minor);
   EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
     RETURN QUERY SELECT * FROM investments.product_result('invalid', NULL);
     RETURN;
   END;
-  IF char_length(v_next.name) NOT BETWEEN 1 AND 80 OR v_next.status NOT IN ('active', 'archived')
-     OR v_next.rate_bp NOT BETWEEN 0 AND 100000 OR v_next.term_days NOT BETWEEN 1 AND 3660
-     OR v_next.min_principal_minor < 1 OR v_next.min_principal_minor > v_next.max_principal_minor
-     OR v_next.max_principal_minor > 10000000000000 THEN
+  IF char_length(v_next.name) NOT BETWEEN 1 AND 80 OR v_next.status NOT IN ('active', 'archived') THEN
     RETURN QUERY SELECT * FROM investments.product_result('invalid', NULL);
     RETURN;
   END IF;
   SELECT coalesce(array_agg(k ORDER BY k), '{}') INTO v_fields FROM jsonb_object_keys(p_change) k;
   BEGIN
     UPDATE investments.products p
-       SET name = v_next.name, status = v_next.status, rate_bp = v_next.rate_bp, term_days = v_next.term_days,
-           min_principal_minor = v_next.min_principal_minor, max_principal_minor = v_next.max_principal_minor,
+       SET name = v_next.name, status = v_next.status,
            archived_at = CASE WHEN v_next.status = 'archived' THEN coalesce(p.archived_at, now()) END,
            updated_at = now()
      WHERE p.id = v_product.id;

@@ -77,6 +77,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   // billing (P10): the app calls the commands and reads, each deciding authority inside; the date rule and the agent
   // count are called by definer functions only, and the invoice trigger by the database
   'billing.active_agents(uuid, date)': OWNER_ONLY,
+  'billing.restrict_overdue(integer)': OWNER_ONLY,
   'billing.add_payment_locked(uuid, uuid, bigint, text, text, text, uuid, text, uuid, text, text, text)':
     OWNER_ONLY,
   'billing.decide_payment(uuid, uuid, text, text, text, text, text)': APP,

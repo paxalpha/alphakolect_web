@@ -88,6 +88,7 @@ const TABLES = [
   'savings.cycles',
   'savings.enrolments',
   'savings.movements',
+  'savings.opening_balances',
   'savings.packages',
   'savings.remittances',
   'savings.target_goals',

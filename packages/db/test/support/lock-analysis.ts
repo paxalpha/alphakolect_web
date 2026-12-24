@@ -72,6 +72,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'savings.collections': 17,
   'savings.remittances': 17,
   'savings.movements': 17,
+  'savings.opening_balances': 17,
   // P11: a business's own loan products and applications, after the customer (16) whose application they are.
   'loans.products': 20,
   'loans.applications': 20,

@@ -93,10 +93,12 @@ import {
   updateRole,
 } from './endpoints/merchant.js';
 import {
+  closeLedgerPeriod,
   createLedgerAccount,
   getAccountStatement,
   getBalanceSheet,
   getJournalEntry,
+  getLedgerPeriods,
   getProfitAndLoss,
   getTrialBalance,
   listLedgerAccounts,
@@ -314,6 +316,8 @@ export const endpoints = {
   getJournalEntry,
   postJournalEntry,
   reverseJournalEntry,
+  getLedgerPeriods,
+  closeLedgerPeriod,
   getTrialBalance,
   getBalanceSheet,
   getProfitAndLoss,

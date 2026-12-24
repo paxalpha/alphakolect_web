@@ -28,6 +28,7 @@ export const PERMISSIONS = [
   'merchant.remittances.approve',
   'merchant.withdrawals.create',
   'merchant.savings.opening',
+  'merchant.periods.close',
   'merchant.loans.read',
   'merchant.loans.manage',
   'merchant.loans.apply',

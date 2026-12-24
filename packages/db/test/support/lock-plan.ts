@@ -1071,6 +1071,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'support.list_announcements': { class: 'reader' },
   'support.list_staff_announcements': { class: 'reader' },
   'support.list_faqs': { class: 'reader' },
+  'support.count_purgeable': { class: 'reader' },
   // P12: support tickets (manifest S-01 to S-08): the actor's rows, the ticket (25), then the event (27)
   'support.open_ticket': {
     class: 'operation',
@@ -1275,6 +1276,8 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
 
 /** Readers with a session that read a tenant table without a session-derived business filter, each with its reason. */
 export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
+  'support.count_purgeable':
+    'a platform read, cross-tenant by design: platform.support.read; two counts that name no business or ticket (P12)',
   'support.list_staff_tickets':
     'a platform read, cross-tenant by design: platform.support.read under the reader’s lock, and recorded (P12)',
   'support.get_staff_ticket':

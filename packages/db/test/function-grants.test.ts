@@ -271,6 +271,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'support.close_resolved(integer)': OWNER_ONLY,
   'support.purge_closed(integer)': OWNER_ONLY,
   'support.list_announcements(uuid)': APP,
+  'support.count_purgeable(uuid)': APP,
   'support.list_faqs(uuid)': APP,
   'support.list_staff_announcements(uuid)': APP,
   'support.publish_announcement(uuid, text, text, uuid[], timestamp with time zone, timestamp with time zone, text, text, text, text)':

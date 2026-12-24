@@ -13,6 +13,7 @@ import { usePlatformPermission } from './platform-session';
 // another confirms. A payment waiting for the invoice is decided first.
 
 const statuses = { requested: 'Waiting', confirmed: 'Cancelled', declined: 'Declined' };
+const invoiceStatuses = { issued: 'To be paid', paid: 'Paid', void: 'Cancelled' };
 const blocked =
   'This invoice cannot be cancelled now. If a payment for it is waiting, decide that first; otherwise reload the page.';
 const keys = ['platform-cancellations', 'platform-invoices', 'platform-subscriptions'];
@@ -100,7 +101,8 @@ export function Cancellations() {
                 <th scope="col">Invoice of</th>
                 <th scope="col">Amount</th>
                 <th scope="col">Why</th>
-                <th scope="col">Status</th>
+                <th scope="col">Invoice now</th>
+                <th scope="col">Request</th>
                 <th scope="col">Decision</th>
               </tr>
             </thead>
@@ -111,13 +113,16 @@ export function Cancellations() {
                   <td>{item.billingOn}</td>
                   <td>{formatMoney(item.amount)}</td>
                   <td>{item.reason}</td>
+                  <td>{invoiceStatuses[item.invoiceStatus]}</td>
                   <td>{statuses[item.status]}</td>
                   <td>
                     {item.status !== 'requested' || !mayVerify ? (
                       '—'
                     ) : (
                       <>
-                        {item.requestedByYou ? (
+                        {item.invoiceStatus === 'paid' ? (
+                          'Paid since it was asked for: it can only be declined.'
+                        ) : item.requestedByYou ? (
                           'Somebody else must confirm'
                         ) : (
                           <button

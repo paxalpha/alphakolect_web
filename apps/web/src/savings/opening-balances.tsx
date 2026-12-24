@@ -11,10 +11,8 @@ import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 
 const WALLETS = { savings: 'Savings', target_savings: 'Target savings' } as const;
-const HELD_IN = { office_cash: 'Office cash', bank: 'Bank' } as const;
 type Intent = {
   wallet: keyof typeof WALLETS;
-  heldIn: keyof typeof HELD_IN;
   amountMinor: string;
   reason: string;
 };
@@ -40,8 +38,8 @@ export function OpeningBalances({ customerId, active }: { customerId: string; ac
   return (
     <>
       <p>
-        Money the customer had already saved with you before you used AlphaKolect. Each wallet takes one
-        opening balance.
+        Money the customer had already saved with you before you used AlphaKolect. A wallet takes one opening
+        balance, and only if nothing has been entered in it before.
       </p>
       {openings.isPending ? (
         <Loading what="opening balances" />
@@ -54,13 +52,14 @@ export function OpeningBalances({ customerId, active }: { customerId: string; ac
           {openings.data.items.map((opening) => (
             <li key={opening.openingBalanceId}>
               <p>
-                {WALLETS[opening.wallet]} · {formatMoney(opening.amount)} · held in{' '}
-                {HELD_IN[opening.heldIn].toLowerCase()} · recorded {opening.recordedAt.slice(0, 10)}
+                {WALLETS[opening.wallet]} · {formatMoney(opening.amount)} · recorded{' '}
+                {opening.recordedAt.slice(0, 10)}
               </p>
-              <p>Reason: {opening.reason}</p>
+              {opening.reason ? <p>Reason: {opening.reason}</p> : null}
               {opening.reversedAt ? (
                 <p>
-                  Reversed {opening.reversedAt.slice(0, 10)}: {opening.reversalReason}
+                  Reversed {opening.reversedAt.slice(0, 10)}
+                  {opening.reversalReason ? `: ${opening.reversalReason}` : ''}
                 </p>
               ) : active ? (
                 <Reversal openingBalanceId={opening.openingBalanceId} changed={changed} />
@@ -69,8 +68,35 @@ export function OpeningBalances({ customerId, active }: { customerId: string; ac
           ))}
         </ul>
       )}
-      {active ? <NewOpeningBalance customerId={customerId} changed={changed} /> : null}
+      {active ? (
+        <>
+          <BalancesNow customerId={customerId} />
+          <NewOpeningBalance customerId={customerId} changed={changed} />
+        </>
+      ) : null}
     </>
+  );
+}
+
+/** What the wallets hold already, seen before an amount is entered. */
+function BalancesNow({ customerId }: { customerId: string }) {
+  const savings = useQuery({
+    queryKey: ['savings', customerId],
+    queryFn: () =>
+      unwrap(api().GET('/v1/merchant/customers/{customerId}/savings', { params: { path: { customerId } } })),
+  });
+
+  if (savings.isPending) return <Loading what="the current balances" />;
+  if (savings.isError) return <Failure error={savings.error} retry={() => void savings.refetch()} />;
+  return (
+    <dl aria-label="Balances now">
+      <dt>Savings now</dt>
+      <dd>{formatMoney(savings.data.savings)}</dd>
+      <dt>Target savings now</dt>
+      <dd>{formatMoney(savings.data.targetSavings)}</dd>
+      <dt>Recorded, awaiting approval</dt>
+      <dd>{formatMoney(savings.data.awaitingConfirmation)}</dd>
+    </dl>
   );
 }
 
@@ -123,7 +149,7 @@ function Reversal({ openingBalanceId, changed }: { openingBalanceId: string; cha
 
 function NewOpeningBalance({ customerId, changed }: { customerId: string; changed: () => void }) {
   const ready = useHydrated();
-  const [draft, setDraft] = useState({ wallet: 'savings', heldIn: 'office_cash', amount: '', reason: '' });
+  const [draft, setDraft] = useState({ wallet: 'savings', amount: '', reason: '' });
   const [intent, setIntent] = useState<Intent>();
   const [invalid, setInvalid] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -136,12 +162,7 @@ function NewOpeningBalance({ customerId, changed }: { customerId: string; change
     setNotice(undefined);
     if (!amountMinor || amountMinor === '0' || !reason) return setInvalid(true);
     setInvalid(false);
-    setIntent({
-      wallet: draft.wallet as Intent['wallet'],
-      heldIn: draft.heldIn as Intent['heldIn'],
-      amountMinor,
-      reason,
-    });
+    setIntent({ wallet: draft.wallet as Intent['wallet'], amountMinor, reason });
   }
 
   async function save(body: Intent, key: string) {
@@ -152,7 +173,7 @@ function NewOpeningBalance({ customerId, changed }: { customerId: string; change
       }),
     );
     setNotice('Opening balance recorded.');
-    setDraft({ wallet: 'savings', heldIn: 'office_cash', amount: '', reason: '' });
+    setDraft({ wallet: 'savings', amount: '', reason: '' });
     setIntent(undefined);
     changed();
   }
@@ -180,16 +201,6 @@ function NewOpeningBalance({ customerId, changed }: { customerId: string; change
             <input value={draft.amount} onChange={set('amount')} inputMode="decimal" required />
           </label>
           <label>
-            Where the money is held
-            <select value={draft.heldIn} onChange={set('heldIn')}>
-              {Object.entries(HELD_IN).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
             Reason (kept in the audit history)
             <input value={draft.reason} onChange={set('reason')} maxLength={300} required />
           </label>
@@ -209,13 +220,12 @@ function NewOpeningBalance({ customerId, changed }: { customerId: string; change
           send={(key) => save(intent, key)}
         >
           <p>
-            {WALLETS[intent.wallet]} · {formatMoney({ amountMinor: intent.amountMinor, currency: 'NGN' })} ·{' '}
-            {HELD_IN[intent.heldIn]}
+            {WALLETS[intent.wallet]} · {formatMoney({ amountMinor: intent.amountMinor, currency: 'NGN' })}
           </p>
           <p>Reason: {intent.reason}</p>
           <p>
-            This adds to the customer&apos;s balance and to the {HELD_IN[intent.heldIn].toLowerCase()}{' '}
-            account.
+            This adds to what you owe the customer, against the Opening balances account. It adds no cash or
+            bank: enter what you actually hold as a journal entry to Opening balances.
           </p>
         </IdempotentConfirmation>
       ) : null}

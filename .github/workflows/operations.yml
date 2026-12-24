@@ -419,7 +419,9 @@ jobs:
           sudo touch /etc/alphakolect-pilot/api.env /etc/alphakolect-pilot/web.env
           sudo systemd-analyze verify infrastructure/server/systemd/alphakolect-pilot-api.service \
             infrastructure/server/systemd/alphakolect-pilot-web.service infrastructure/server/systemd/alphakolect-pilot-backup.service \
-            infrastructure/server/systemd/alphakolect-pilot-backup.timer infrastructure/server/systemd/later/alphakolect-pilot-worker.service
+            infrastructure/server/systemd/alphakolect-pilot-backup.timer infrastructure/server/systemd/later/alphakolect-pilot-worker.service \
+            infrastructure/server/systemd/later/alphakolect-pilot-recovery-backup.service \
+            infrastructure/server/systemd/later/alphakolect-pilot-recovery-backup.timer
 
       - name: Remove everything this job made
         if: always()

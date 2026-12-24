@@ -1879,7 +1879,6 @@ const CASES: Case[] = [
       const res = await asOwner(b, 'post', `/v1/merchant/customers/${customerId}/opening-balances`, rid, {
         wallet: 'savings',
         amountMinor: '1000',
-        heldIn: 'office_cash',
         reason: 'Passbook balance',
       }).set('Idempotency-Key', `cover-${randomBytes(8).toString('hex')}`);
       return {
@@ -1903,10 +1902,11 @@ const CASES: Case[] = [
       const b = await fx.business();
       const customerId = await walletCustomer(b.owner.sessionId, b.branchId);
       const openingId = (
-        await one(
-          `SELECT id FROM savings.record_opening_balance($1, $2, 'savings', 1000, 'bank', 'Passbook', $3)`,
-          [b.owner.sessionId, customerId, `cover-${randomBytes(8).toString('hex')}`],
-        )
+        await one(`SELECT id FROM savings.record_opening_balance($1, $2, 'savings', 1000, 'Passbook', $3)`, [
+          b.owner.sessionId,
+          customerId,
+          `cover-${randomBytes(8).toString('hex')}`,
+        ])
       ).id as string;
       const res = await asOwner(b, 'post', `/v1/merchant/opening-balances/${openingId}/reversal`, rid, {
         reason: 'Recorded by mistake',

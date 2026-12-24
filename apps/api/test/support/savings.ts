@@ -79,10 +79,11 @@ export async function savingsResources(
     ).id as string;
   // A standing opening, for the reversal's parameter (the target wallet, so a new savings one is still possible).
   const openingBalanceId = (
-    await one(
-      `SELECT id FROM savings.record_opening_balance($1, $2, 'target_savings', 500, 'bank', 'Matrix', $3)`,
-      [ownerSessionId, customerId, `matrix-${randomBytes(8).toString('hex')}`],
-    )
+    await one(`SELECT id FROM savings.record_opening_balance($1, $2, 'target_savings', 500, 'Matrix', $3)`, [
+      ownerSessionId,
+      customerId,
+      `matrix-${randomBytes(8).toString('hex')}`,
+    ])
   ).id as string;
   return {
     openingBalanceId,
@@ -116,7 +117,6 @@ export const savingsBodies = {
   createOpeningBalance: () => ({
     wallet: 'savings',
     amountMinor: '1',
-    heldIn: 'office_cash',
     reason: 'Matrix',
   }),
   reverseOpeningBalance: () => ({ reason: 'Matrix' }),

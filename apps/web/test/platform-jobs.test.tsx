@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createApiClient } from '@alphakolect/contracts/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BackgroundWork } from '../src/platform/jobs';
 
@@ -86,7 +86,8 @@ describe('the background work screen', () => {
   it('says when it could not read, and offers to try again', async () => {
     answer = async () => [500, { error: { code: 'INTERNAL_ERROR', message: 'x', requestId: 'req-7' } }];
     show();
-    expect(await screen.findAllByRole('button', { name: 'Try again' })).toHaveLength(2);
+    // the two sections fail on their own: wait for both, not for the first
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(2));
     expect(screen.queryByText('No dead events.')).toBeNull();
   });
 });

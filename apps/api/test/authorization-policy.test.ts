@@ -177,6 +177,7 @@ describe('the middleware (synthetic endpoints)', () => {
     branchStatus: null,
     permissions: ['merchant.branches.read'],
     transport: 'cookie',
+    restricted: false,
   });
 
   function appWith(deps: AuthorizeDeps, auth: AuthContext | null = AUTH) {

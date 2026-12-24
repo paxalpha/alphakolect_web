@@ -223,6 +223,9 @@ export const AUDIT_CATALOG = [
     customerId: uuid,
     wallet: { type: 'string', max: 16 },
     amountMinor: { type: 'string', max: 20 },
+    replacesId: uuid,
+    replacedAmountMinor: { type: 'string', max: 20 },
+    reversalEntryId: uuid,
   }),
   atomicA('savings.opening_balance_reversed', {
     customerId: uuid,

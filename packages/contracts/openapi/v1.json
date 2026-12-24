@@ -17937,6 +17937,17 @@
               "string",
               "null"
             ]
+          },
+          "replacesOpeningBalanceId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reversed opening of the same wallet that this one replaces"
           }
         },
         "required": [
@@ -17948,7 +17959,8 @@
           "entryId",
           "recordedAt",
           "reversedAt",
-          "reversalReason"
+          "reversalReason",
+          "replacesOpeningBalanceId"
         ],
         "additionalProperties": false
       },

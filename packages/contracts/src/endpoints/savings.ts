@@ -625,6 +625,9 @@ export const OpeningBalance = z
     recordedAt: Timestamp,
     reversedAt: Timestamp.nullable(),
     reversalReason: z.string().nullable(),
+    replacesOpeningBalanceId: Id.nullable().meta({
+      description: 'The reversed opening of the same wallet that this one replaces',
+    }),
   })
   .meta({ id: 'OpeningBalance' });
 export type OpeningBalance = z.infer<typeof OpeningBalance>;

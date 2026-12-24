@@ -143,6 +143,7 @@ const toOpening = (r: OpeningFields): OpeningBalance => ({
   recordedAt: iso(r.created_at),
   reversedAt: r.reversed_at ? iso(r.reversed_at) : null,
   reversalReason: r.reversal_reason,
+  replacesOpeningBalanceId: r.replaces_id,
 });
 
 const toSummary = (r: SummaryRow): CustomerSavings => ({

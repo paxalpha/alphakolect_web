@@ -90,7 +90,7 @@ export type RemittanceWrite = {
 } & { [K in keyof RemittanceFields]: RemittanceFields[K] | null };
 
 const OPENING_FIELDS = `id, customer_id, wallet, amount_minor::text AS amount_minor, reason, entry_id,
-  created_at, reversed_at, reversal_reason`;
+  created_at, reversed_at, reversal_reason, replaces_id`;
 export type OpeningFields = {
   id: string;
   customer_id: string;
@@ -101,6 +101,7 @@ export type OpeningFields = {
   created_at: Date;
   reversed_at: Date | null;
   reversal_reason: string | null;
+  replaces_id: string | null;
 };
 /** savings.record_opening_balance and savings.reverse_opening_balance. */
 export type OpeningWrite = {

@@ -1175,7 +1175,7 @@ describe('idempotency records (TA-6)', () => {
       { accountId: await account(b.ledgerId, '1000'), side: 'debit', amountMinor: '1' },
       { accountId: await account(b.ledgerId, '3000'), side: 'credit', amountMinor: '1' },
     ]);
-    expect(r).toEqual({ outcome: 'not_claimed', entry_id: null });
+    expect(r).toEqual({ outcome: 'not_claimed', entry_id: null, refused_account: null });
   });
 });
 
@@ -1220,7 +1220,7 @@ describe('the session commands (§5; P6-3)', () => {
       { accountId: savings, side: 'debit', amountMinor: '1' },
       { accountId: await account(b.ledgerId, '1200'), side: 'credit', amountMinor: '1' },
     ]);
-    expect(r).toEqual({ outcome: 'insufficient_balance', entry_id: null });
+    expect(r).toEqual({ outcome: 'insufficient_balance', entry_id: null, refused_account: null });
     expect((await one(`SELECT state FROM util.idempotency_records WHERE idem_key = $1`, [k])).state).toBe(
       'in_progress',
     );

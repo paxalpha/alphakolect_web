@@ -14,6 +14,8 @@ export type Rule = Readonly<{
   body: (payload: Record<string, unknown>) => string;
   /** The branch the event is about, when it is about one: members limited to another branch are not told. */
   branchId?: (payload: Record<string, unknown>) => string | undefined;
+  /** True when the thing is visible to members of all branches only: nobody limited to a branch is told. */
+  allBranchesOnly?: (payload: Record<string, unknown>) => boolean;
 }>;
 
 /** Keyed `<event name>.v<version>`. */
@@ -22,6 +24,14 @@ export type Rules = Readonly<Record<string, readonly Rule[]>>;
 const fixed = (id: string, permission: Permission, title: string, body: string): readonly Rule[] => [
   { id, permission, title: () => title, body: () => body },
 ];
+
+// A ticket is its opener's branch's, or no branch's: then only members of all branches can open it.
+const ofTicket = (rules: readonly Rule[]): readonly Rule[] =>
+  rules.map((rule) => ({
+    ...rule,
+    branchId: (payload) => payload.branchId as string | undefined,
+    allBranchesOnly: (payload) => payload.branchId === undefined,
+  }));
 
 export const RULES: Rules = {
   'support.ticket.opened.v1': fixed(
@@ -36,16 +46,20 @@ export const RULES: Rules = {
     'A reply on a support ticket',
     'A business has replied. Open Support to read it.',
   ),
-  'support.message.added.v1': fixed(
-    'business',
-    'merchant.support.read',
-    'A support reply is waiting',
-    'AlphaKolect support has replied. Open Support to read it.',
+  'support.message.added.v1': ofTicket(
+    fixed(
+      'business',
+      'merchant.support.read',
+      'A support reply is waiting',
+      'AlphaKolect support has replied. Open Support to read it.',
+    ),
   ),
-  'support.ticket.status_changed.v1': fixed(
-    'business',
-    'merchant.support.read',
-    'A support ticket has changed',
-    'Open Support to see where it stands.',
+  'support.ticket.status_changed.v1': ofTicket(
+    fixed(
+      'business',
+      'merchant.support.read',
+      'A support ticket has changed',
+      'Open Support to see where it stands.',
+    ),
   ),
 };

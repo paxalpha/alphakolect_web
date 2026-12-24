@@ -1154,6 +1154,9 @@ describe('cancelling an invoice issued by mistake takes two people', () => {
     expect(await decideCancel(second, id!, 'confirmed')).toBe('already_paid');
     expect((await askToCancel(second, b.invoiceId)).outcome).toBe('already_paid');
     expect(await invoiceStatus(b.invoiceId)).toBe('paid');
+    // What is left of the request is to decline it.
+    expect(await decideCancel(second, id!, 'declined')).toBe('ok');
+    expect(await invoiceStatus(b.invoiceId)).toBe('paid');
   });
 
   it('needs the grant to record to ask, and the grant to verify to confirm', async () => {

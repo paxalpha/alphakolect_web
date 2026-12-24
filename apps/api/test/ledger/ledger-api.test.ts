@@ -201,6 +201,48 @@ describe('manual journal entries (TA-6)', () => {
     );
   });
 
+  // Domain records must stay equal to these accounts (the loan and investment contracts, and collections), so only
+  // the domain that owns one posts to it. Each line here would raise the account.
+  it.each([
+    ['cash with an agent', '1210', 'agent'],
+    ['a customer’s loan', '1300', 'customer'],
+    ['a customer’s investment', '2120', 'customer'],
+    ['collections awaiting confirmation', '2190', null],
+    ['unearned loan interest', '2300', null],
+    ['accrued investment interest', '2310', null],
+  ] as const)('refuses %s: only its domain posts to it', async (_label, code, subject) => {
+    const bk = await books();
+    let accountId = bk.id(code);
+    if (subject) {
+      const subjectId =
+        subject === 'agent'
+          ? (await member(bk.b, 'agent')).membershipId
+          : (
+              await owner.query(
+                `INSERT INTO customers.customers (merchant_id, branch_id, full_name, phone)
+                 VALUES ($1, $2, 'Domain account', '+2348000000002') RETURNING id`,
+                [bk.b.merchantId, bk.b.branchId],
+              )
+            ).rows[0].id;
+      const opened = await owner.query(
+        `SELECT s.account_id FROM ledger.ledgers l, ledger.open_subaccount(l.id, $2, $3, $4) s
+          WHERE l.merchant_id = $1`,
+        [bk.b.merchantId, code, subject, subjectId],
+      );
+      accountId = opened.rows[0].account_id;
+    }
+    const asset = code.startsWith('1');
+    const lines = entry([
+      [asset ? accountId : bk.id('5100'), 'debit', '100'],
+      [asset ? bk.id('3000') : accountId, 'credit', '100'],
+    ]);
+    expectError(
+      await postWithKey(bk.b.owner.token, '/v1/merchant/ledger/entries', key(), lines),
+      422,
+      'ACCOUNT_NOT_POSTABLE',
+    );
+  });
+
   it('refuses a future date and another business’s account', async () => {
     const bk = await books();
     const other = await books();

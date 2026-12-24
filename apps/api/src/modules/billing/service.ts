@@ -5,6 +5,7 @@ import type {
   MerchantSubscription,
   Money,
   PageQuery,
+  InvoiceCancellationList,
   PaymentClaimRequest,
   PaymentList,
   PlatformPaymentList,
@@ -82,6 +83,40 @@ function claimRefusal(outcome: string): AppError {
   }
 }
 
+function cancellationRefusal(outcome: string): AppError {
+  switch (outcome) {
+    case 'already_requested':
+      return new AppError(409, 'ALREADY_EXISTS', 'A cancellation of this invoice is already waiting');
+    case 'already_decided':
+      return new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This cancellation was already decided');
+    case 'already_paid':
+      return new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'A paid invoice cannot be cancelled');
+    case 'not_payable':
+      return new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This invoice was already cancelled');
+    case 'payment_pending':
+      return new AppError(
+        409,
+        'INVALID_LIFECYCLE_TRANSITION',
+        'Decide the payment waiting for this invoice first',
+      );
+    default:
+      return new AppError(400, 'VALIDATION_ERROR', 'A cancellation needs a reason');
+  }
+}
+
+type CancellationListRow = Positioned & {
+  outcome: string;
+  merchant_id: string;
+  merchant_name: string;
+  invoice_id: string;
+  billing_on: string;
+  amount_minor: string;
+  reason: string;
+  status: 'requested' | 'confirmed' | 'declined';
+  requested_by_you: boolean;
+  created_at: Date;
+};
+
 type SubscriptionListRow = Positioned & {
   outcome: string;
   merchant_id: string;
@@ -114,7 +149,11 @@ type DeniedAction =
   | 'platform.billing_payments_read'
   | 'billing.payment_submitted'
   | 'billing.payment_confirmed'
-  | 'billing.payment_rejected';
+  | 'billing.payment_rejected'
+  | 'billing.cancellation_requested'
+  | 'billing.invoice_cancelled'
+  | 'billing.cancellation_declined'
+  | 'platform.billing_cancellations_read';
 
 /** What a command answers: its outcome, and the id of what it made. */
 type Outcome = { outcome: string; id: string | null };
@@ -526,6 +565,104 @@ export class BillingService {
       merchantId: r.merchant_id,
       merchantName: r.merchant_name,
       submittedByYou: r.submitted_by_you,
+    }));
+  }
+
+  // ── cancelling an invoice issued by mistake ──
+
+  /** The same person asking again with the same reason gets the open request. */
+  async requestCancellation(
+    auth: AuthContext,
+    invoiceId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<{ cancellationId: string }> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<Outcome>(
+        `SELECT outcome, id FROM billing.request_cancellation($1, $2, $3, $4, $5, $6)`,
+        [auth.sessionId, invoiceId, reason, ctx.ip, ctx.userAgent, ctx.requestId],
+      );
+      return row!;
+    });
+    if (r.outcome === 'ok' || r.outcome === 'replayed') return { cancellationId: r.id! };
+    if (r.outcome === 'forbidden')
+      throw await this.refused(auth, 'billing.cancellation_requested', 'platform.billing.record', null, ctx);
+    if (r.outcome === 'not_found') throw new AppError(404, 'NOT_FOUND', 'Invoice not found');
+    throw cancellationRefusal(r.outcome);
+  }
+
+  async decideCancellation(
+    auth: AuthContext,
+    cancellationId: string,
+    decision: 'confirmed' | 'declined',
+    ctx: RequestContext,
+  ): Promise<void> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<{ outcome: string }>(
+        `SELECT outcome FROM billing.decide_cancellation($1, $2, $3, $4, $5, $6)`,
+        [auth.sessionId, cancellationId, decision, ctx.ip, ctx.userAgent, ctx.requestId],
+      );
+      return row!;
+    });
+    const action = decision === 'confirmed' ? 'billing.invoice_cancelled' : 'billing.cancellation_declined';
+    switch (r.outcome) {
+      case 'ok':
+      case 'replayed':
+        return;
+      case 'forbidden':
+        throw await this.refused(auth, action, 'platform.billing.verify', cancellationId, ctx);
+      case 'same_person':
+        await this.refused(auth, action, 'platform.billing.verify', cancellationId, ctx);
+        throw new AppError(403, 'FORBIDDEN', 'Someone else must confirm a cancellation you asked for');
+      case 'not_found':
+        throw new AppError(404, 'NOT_FOUND', 'Cancellation not found');
+      default:
+        throw cancellationRefusal(r.outcome);
+    }
+  }
+
+  async platformCancellations(
+    auth: AuthContext,
+    query: PageQuery,
+    ctx: RequestContext,
+  ): Promise<InvoiceCancellationList> {
+    const scope = 'listInvoiceCancellations';
+    const after = decodeCursor(query.cursor, scope);
+    const rows = await this.deps.db.transaction((tx) =>
+      tx.query<CancellationListRow>(
+        `SELECT outcome, id, merchant_id, merchant_name, invoice_id, billing_on::text AS billing_on, amount_minor,
+                reason, status, requested_by_you, created_at, ${POSITION_AT}
+           FROM billing.platform_list_cancellations($1, $2, $3::timestamptz, $4, $5, $6, $7)`,
+        [
+          auth.sessionId,
+          query.limit,
+          after?.at ?? null,
+          after?.id ?? null,
+          ctx.ip,
+          ctx.userAgent,
+          ctx.requestId,
+        ],
+      ),
+    );
+    if (rows[0]?.outcome === 'forbidden')
+      throw await this.refused(
+        auth,
+        'platform.billing_cancellations_read',
+        'platform.billing.read',
+        null,
+        ctx,
+      );
+    return pageOf(rows, query.limit, scope, (r) => ({
+      cancellationId: r.id,
+      invoiceId: r.invoice_id,
+      merchantId: r.merchant_id,
+      merchantName: r.merchant_name,
+      billingOn: r.billing_on,
+      amount: money(r.amount_minor),
+      reason: r.reason,
+      status: r.status,
+      requestedByYou: r.requested_by_you,
+      requestedAt: r.created_at.toISOString(),
     }));
   }
 

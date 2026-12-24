@@ -1,7 +1,8 @@
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
-import { clearOutbox, resetOutbox } from './support/outbox.js';
+import { claim, clearOutbox, enqueue, resetOutbox, retry } from './support/outbox.js';
+import { FIXTURE } from './support/fixtures.js';
 
 // Background work that failed must be visible to a person: a scheduled task's failures, the events that died, and the
 // two audited reads the platform team has of them.
@@ -66,5 +67,32 @@ describe('a scheduled task that fails', () => {
     await expectSqlState(fail('00000000-0000-0000-0000-000000000001'), NOT_RUNNING);
     await expectSqlState(fail(token, 'mail to a@b.test bounced'), SQLSTATE.checkViolation);
     expect(await schedule()).toMatchObject({ consecutive_failures: 0, last_failure_at: null });
+  });
+});
+
+describe('an event that keeps killing its worker', () => {
+  const report = async (platform: pg.Client) =>
+    (await platform.query(`SELECT * FROM jobs.report_dead_events(100)`)).rows;
+
+  it('is handed to the relay once, and one that failed in the relay is not', async () => {
+    const merchantId = FIXTURE.A.merchantId;
+    const failed = await enqueue(owner, { merchantId, subject: 'failed', key: 'failed' });
+    await owner.query(`UPDATE jobs.outbox_events SET attempts = 5`);
+    const [c] = await claim(owner);
+    expect(await retry(owner, c!, 'render_failed')).toBe('dead');
+    const spent = await enqueue(owner, { merchantId, subject: 'spent', key: 'spent' });
+    await owner.query(`UPDATE jobs.outbox_events SET attempts = 6 WHERE id = $1`, [spent.event_id]);
+    const platform = await connectAs('platform');
+    try {
+      expect(await report(platform)).toEqual([]);
+      await claim(owner);
+      expect(await report(platform)).toEqual([
+        { event_id: spent.event_id, event_name: 'harness.tenant_thing', schema_version: 1 },
+      ]);
+      expect(await report(platform)).toEqual([]);
+      expect(spent.event_id).not.toBe(failed.event_id);
+    } finally {
+      await platform.end();
+    }
   });
 });

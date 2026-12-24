@@ -1,0 +1,56 @@
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
+import { clearOutbox, resetOutbox } from './support/outbox.js';
+
+// Background work that failed must be visible to a person: a scheduled task's failures, the events that died, and the
+// two audited reads the platform team has of them.
+
+const TASK = 'jobs.purge_terminal';
+const NOT_RUNNING = '55000';
+
+let owner: pg.Client;
+let jobs: pg.Client;
+
+const clearSchedules = () =>
+  owner.query(`UPDATE jobs.schedules SET next_run_at = now(), lease_until = NULL, lease_token = NULL,
+                      last_run_at = NULL, last_result = NULL, last_failure_at = NULL, last_error_code = NULL,
+                      consecutive_failures = 0`);
+const schedule = async () =>
+  (await owner.query(`SELECT * FROM jobs.schedules WHERE task = $1`, [TASK])).rows[0];
+/** Push every other task a day away, then claim: the named one is the one held. */
+async function hold(): Promise<string> {
+  await owner.query(`UPDATE jobs.schedules SET next_run_at = now() + interval '1 day' WHERE task <> $1`, [
+    TASK,
+  ]);
+  return (await jobs.query(`SELECT lease_token FROM jobs.claim_schedule(60)`)).rows[0].lease_token as string;
+}
+const fail = (token: string, code = 'sql_42883') =>
+  jobs.query(`SELECT jobs.record_schedule_failure($1, $2, $3)`, [TASK, token, code]);
+
+beforeAll(async () => {
+  [owner, jobs] = await Promise.all([connectAs('migrator'), connectAs('core_jobs')]);
+});
+beforeEach(async () => {
+  await resetOutbox(owner);
+  await clearSchedules();
+});
+afterAll(async () => {
+  await clearSchedules();
+  await clearOutbox(owner);
+  await Promise.all([owner, jobs].map((c) => c.end()));
+});
+
+describe('a scheduled task that fails', () => {
+  it('is recorded and counted, with its lease and its next run left as they were', async () => {
+    const token = await hold();
+    const claimed = await schedule();
+    await fail(token);
+    await fail(token, 'run_failed');
+    const after = await schedule();
+    expect(after).toMatchObject({ last_error_code: 'run_failed', consecutive_failures: 2 });
+    expect(after.last_failure_at).toBeInstanceOf(Date);
+    for (const column of ['lease_token', 'lease_until', 'next_run_at', 'last_run_at', 'last_result'])
+      expect(after[column], column).toEqual(claimed[column]);
+  });
+});

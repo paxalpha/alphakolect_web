@@ -314,7 +314,7 @@ $function$;
 -- ── S-16: tell the owners, a batch of businesses at a time ──
 -- One due announcement per call: the next p_batch active businesses after its place, in id order; each owner (whoever
 -- holds the owner-only permission) gets one notice per business. Returns how many businesses it covered. Another run
--- continues; a run again writes nothing twice.
+-- continues; a run again writes nothing twice. While the relay is held it writes nothing and keeps its place.
 CREATE FUNCTION support.fan_out_announcements(p_batch integer)
  RETURNS integer
  LANGUAGE plpgsql
@@ -327,9 +327,16 @@ DECLARE
   v_after uuid;
   v_merchants uuid[];
   v_count integer;
+  v_state text;
 BEGIN
   IF p_batch IS NULL OR p_batch < 1 OR p_batch > 500 THEN
     RAISE EXCEPTION 'JOBS_TASK_REJECTED: the batch is 1 to 500' USING ERRCODE = 'check_violation';
+  END IF;
+  -- the system-wide hold: shared until this transaction ends, so a hold issued meanwhile waits for the batch and the
+  -- next one writes nothing
+  SELECT r.state INTO v_state FROM jobs.relay_state r WHERE r.id = 1 FOR SHARE;
+  IF v_state <> 'running' THEN
+    RAISE EXCEPTION 'JOBS_RELAY_NOT_RUNNING' USING ERRCODE = 'object_not_in_prerequisite_state';
   END IF;
   SELECT a.id, a.all_businesses, a.fan_out_after INTO v_id, v_all, v_after
     FROM support.announcements a
@@ -438,9 +445,14 @@ BEGIN
         END IF;
       END IF;
     WHEN 'support.fan_out_announcements' THEN
-      v_count := support.fan_out_announcements(v_bound);
-      IF v_count >= v_bound THEN
-        v_outcome := 'bound_reached';
+      SELECT r.state INTO v_state FROM jobs.relay_state r WHERE r.id = 1 FOR SHARE;
+      IF v_state <> 'running' THEN
+        v_outcome := 'relay_held';
+      ELSE
+        v_count := support.fan_out_announcements(v_bound);
+        IF v_count >= v_bound THEN
+          v_outcome := 'bound_reached';
+        END IF;
       END IF;
     WHEN 'notifications.purge_old' THEN
       v_count := notifications.purge_old(v_bound);

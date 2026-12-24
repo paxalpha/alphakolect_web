@@ -51,7 +51,12 @@ export async function runRelayPass(db: Db, rules: Rules, logger: RelayLogger): P
     'SELECT event_id, lease_token, event_name, schema_version, payload FROM jobs.claim_events($1, $2)',
     [BATCH, LEASE_SECONDS],
   );
-  await logExhausted(db, logger);
+  // Only a log line depends on this: what was claimed is dispatched even when it fails, or the claim's attempt is lost.
+  try {
+    await logExhausted(db, logger);
+  } catch (err) {
+    logger.error({ err }, 'Dead events could not be reported');
+  }
   for (const event of claimed) {
     const name = `${event.event_name}.v${event.schema_version}`;
     let code = 'render_failed';

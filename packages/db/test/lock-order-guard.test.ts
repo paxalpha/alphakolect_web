@@ -57,6 +57,7 @@ const SCHEMAS = [
   'billing',
   'jobs',
   'notifications',
+  'support',
 ];
 const fixture = JSON.parse(
   readFileSync(new URL('./fixtures/lock-baseline-5d8904b.json', import.meta.url), 'utf8'),
@@ -264,6 +265,10 @@ describe('enforcing mode (R34): no finding at all', () => {
       'savings.packages(merchant_id, <expr>) partial',
       'savings.target_goals(customer_id)',
       // P5.5 step 4: the branch and role writers insert under the one-active-name rule (merchant_id, lower(name))
+      // P12: an announcement's request key, and its targets
+      'support.announcement_targets(announcement_id, merchant_id)',
+      'support.announcements(created_by, idem_key)',
+      'support.faqs(created_by, idem_key)',
       'tenancy.branches(merchant_id, <expr>) partial',
       'tenancy.invitations(merchant_id, email) partial',
       'tenancy.merchant_memberships(merchant_id) partial',

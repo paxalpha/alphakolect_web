@@ -13,6 +13,8 @@ import { LoansService } from '../../modules/loans/service.js';
 import { InvestmentsService } from '../../modules/investments/service.js';
 import { SavingsService } from '../../modules/savings/service.js';
 import { notificationHandlers } from '../../modules/notifications/routes.js';
+import { supportContentHandlers } from '../../modules/support/content.js';
+import { supportHandlers } from '../../modules/support/routes.js';
 import { loanHandlers } from '../../modules/loans/routes.js';
 import { investmentHandlers } from '../../modules/investments/routes.js';
 import { savingsHandlers } from '../../modules/savings/routes.js';
@@ -195,6 +197,8 @@ export function createApp({
     ...loanHandlers({ loans }),
     ...investmentHandlers({ investments }),
     ...notificationHandlers({ db }),
+    ...supportHandlers({ db }),
+    ...supportContentHandlers({ db }),
     ...paymentRoutes,
     ...billingHandlers({ billing: new BillingService({ db, audit }) }),
     ...ledgerHandlers({ books: new LedgerService({ db, audit, idempotency: new IdempotencyStore(db) }) }),

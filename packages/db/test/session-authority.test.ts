@@ -53,6 +53,8 @@ const MERCHANT = [
   'merchant.savings.read',
   'merchant.subscription.pay',
   'merchant.subscription.read',
+  'merchant.support.create',
+  'merchant.support.read',
   'merchant.wallet.classify',
   'merchant.wallet.read',
   'merchant.withdrawals.create',
@@ -71,6 +73,8 @@ const PLATFORM = [
   'platform.payments.read',
   'platform.payments.resolve',
   'platform.staff.manage',
+  'platform.support.manage',
+  'platform.support.read',
   'platform.wallet.create',
 ];
 const sorted = (xs: readonly string[]) => [...xs].sort();

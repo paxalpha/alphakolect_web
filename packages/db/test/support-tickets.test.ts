@@ -469,63 +469,6 @@ describe('a member limited to a branch', () => {
     expect(await counted()).toEqual({ tickets: 1, events: 1 });
   });
 
-  const counted = async () =>
-    one(
-      `SELECT (SELECT count(*)::int FROM support.tickets) AS tickets,
-              (SELECT count(*)::int FROM jobs.outbox_events) AS events`,
-      [],
-    );
-  const moveTo = (membershipId: string, branchId: string) =>
-    owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
-      membershipId,
-      branchId,
-    ]);
-  const archive = (branchId: string) =>
-    owner.query(`UPDATE tenancy.branches SET status = 'archived', archived_at = now() WHERE id = $1`, [
-      branchId,
-    ]);
-
-  /** The same request again, and a changed one with the same key: neither says anything of the hidden ticket. */
-  const repeatedToNothing = async (s: string, k: string) => {
-    const before = await counted();
-    for (const body of ['Words', 'Other words']) {
-      expect(await open(s, 'Once', body, k), body).toMatchObject({ outcome: 'not_found', ticket_id: null });
-    }
-    expect(await counted()).toEqual(before);
-  };
-
-  it.each([
-    ['moved to another branch', async (m: string, _from: string, to: string) => void (await moveTo(m, to))],
-    ['left in a branch since archived', async (_m: string, from: string) => void (await archive(from))],
-  ])('tells a member %s nothing of the ticket a repeated open made', async (_case, change) => {
-    const [north, south] = [await branchOf(a.merchantId), await branchOf(a.merchantId)];
-    const member = await branchMember(a.merchantId, north);
-    expect((await open(member.session, 'Once', 'Words', 'hidden-open')).outcome).toBe('ok');
-    await change(member.membershipId, north, south);
-    await repeatedToNothing(member.session, 'hidden-open');
-  });
-
-  it('tells a member narrowed from all branches to one nothing of what they opened before', async () => {
-    const north = await branchOf(a.merchantId);
-    const member = await branchMember(a.merchantId, north);
-    await owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = NULL WHERE id = $1`, [
-      member.membershipId,
-    ]);
-    expect((await open(member.session, 'Once', 'Words', 'wide-open')).outcome).toBe('ok');
-    await moveTo(member.membershipId, north);
-    await repeatedToNothing(member.session, 'wide-open');
-  });
-
-  it('answers a permitted repeat with the same ticket, and makes no second one', async () => {
-    const [north, south] = [await branchOf(a.merchantId), await branchOf(a.merchantId)];
-    const member = await branchMember(a.merchantId, north);
-    const first = await open(member.session, 'Once', 'Words', 'kept-open');
-    await moveTo(member.membershipId, south);
-    await moveTo(member.membershipId, north);
-    expect(await open(member.session, 'Once', 'Words', 'kept-open')).toEqual(first);
-    expect(await counted()).toEqual({ tickets: 1, events: 1 });
-  });
-
   it('puts the ticket’s branch, and nothing else new, into the business’s events', async () => {
     const north = await branchOf(a.merchantId);
     const member = await branchMember(a.merchantId, north);

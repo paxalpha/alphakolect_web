@@ -41,8 +41,15 @@ async function setUp(name: string) {
     kind: 'agent',
   });
   expect(invited.status).toBe(201);
+  const ticket = await call(b.owner.token, 'post', '/v1/merchant/support/tickets', {
+    category: 'other',
+    subject: 'Matrix ticket',
+    message: 'A question',
+  }).set('Idempotency-Key', `matrix-${randomBytes(8).toString('hex')}`);
+  expect(ticket.status).toBe(201);
   return {
     ...b,
+    ticketId: ticket.body.id as string,
     staff,
     agent,
     target,
@@ -75,6 +82,7 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   receiptId: (t) => t.payments.receiptId,
   transactionId: (t) => t.payments.transactionId,
   findingId: (t) => t.payments.findingId,
+  ticketId: (t) => t.ticketId,
 };
 
 /** A valid request body for each tenant endpoint that takes one (`t` is the CALLER's tenant). */
@@ -95,6 +103,8 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
   setRolePermissions: () => ({ permissions: [] }),
   assignMember: (t) => ({ roleId: t.roleId, branchId: null }),
   createInvitation: () => ({ email: uniqueEmail('matrix'), kind: 'agent' }),
+  openSupportTicket: () => ({ category: 'other', subject: 'Matrix', message: 'A question' }),
+  replySupportTicket: () => ({ message: 'More' }),
   // The caller's own password (merchant second factor, docs/mvp/MERCHANT_MFA.md).
   beginTotpEnrollmentWithPassword: () => ({ password: TEST_PASSWORD }),
 };
@@ -221,10 +231,15 @@ describe('another tenant’s resources are not found (T15)', () => {
     },
   );
 
-  it.each(withParams)('%s: control — the same call on A’s own resource is not a 404', async (id, e) => {
-    const own = await send(id, e, callerFor(e, A), (p) => RESOLVERS[p]!(A), A);
-    expect(own.status, JSON.stringify(own.body)).not.toBe(404);
-  });
+  it.each(withParams)(
+    '%s: control — the same call on A’s own resource is not a 404 or a 5xx',
+    async (id, e) => {
+      const own = await send(id, e, callerFor(e, A), (p) => RESOLVERS[p]!(A), A);
+      const detail = `${id}: ${own.status} ${JSON.stringify(own.body)}`;
+      expect(own.status, detail).not.toBe(404);
+      expect(own.status, detail).toBeLessThan(500);
+    },
+  );
 });
 
 // The invoice travels in the body, not the path, so the cases above never address another business's.

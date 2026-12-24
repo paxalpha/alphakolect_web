@@ -20,6 +20,12 @@ export const OPERATIONS = [
   ['post', '/v1/auth/mfa/totp/enrollment/password', 'beginTotpEnrollmentWithPassword'],
   ['post', '/v1/auth/mfa/totp/confirm', 'confirmTotpEnrollment'],
   ['get', '/v1/merchant/membership', 'getCurrentMembership'],
+  ['get', '/v1/merchant/support/announcements', 'listAnnouncements'],
+  ['get', '/v1/merchant/support/faqs', 'listFaqs'],
+  ['get', '/v1/merchant/support/tickets', 'listSupportTickets'],
+  ['post', '/v1/merchant/support/tickets', 'openSupportTicket'],
+  ['get', '/v1/merchant/support/tickets/{ticketId}', 'getSupportTicket'],
+  ['post', '/v1/merchant/support/tickets/{ticketId}/messages', 'replySupportTicket'],
   ['get', '/v1/merchant/subscription', 'getMerchantSubscription'],
   ['get', '/v1/merchant/subscription/invoices', 'listMerchantInvoices'],
   ['get', '/v1/merchant/subscription/payments', 'listMerchantPayments'],
@@ -144,6 +150,15 @@ export const PLATFORM_OPERATIONS = [
   ['post', '/v1/platform/staff', 'createPlatformStaff'],
   ['post', '/v1/platform/staff/{platformMembershipId}/deactivate', 'deactivatePlatformStaff'],
   ['post', '/v1/platform/staff/{platformMembershipId}/reactivate', 'reactivatePlatformStaff'],
+  ['get', '/v1/platform/support/announcements', 'listPlatformAnnouncements'],
+  ['post', '/v1/platform/support/announcements', 'publishAnnouncement'],
+  ['get', '/v1/platform/support/faqs', 'listPlatformFaqs'],
+  ['post', '/v1/platform/support/faqs', 'createFaq'],
+  ['put', '/v1/platform/support/faqs/{faqId}', 'updateFaq'],
+  ['get', '/v1/platform/support/tickets', 'listPlatformSupportTickets'],
+  ['get', '/v1/platform/support/tickets/{ticketId}', 'getPlatformSupportTicket'],
+  ['post', '/v1/platform/support/tickets/{ticketId}/messages', 'replyPlatformSupportTicket'],
+  ['post', '/v1/platform/support/tickets/{ticketId}/status', 'setPlatformSupportTicketStatus'],
 ] as const;
 
 /** Never in this app: other audiences, provider webhooks, and every capability P9 keeps switched off. */

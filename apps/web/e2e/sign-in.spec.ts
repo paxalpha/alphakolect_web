@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { call, enterSignIn, heading, signIn } from './support/browser';
+import { seed } from './support/demo';
 import { mailedToken, newBusiness } from './support/synthetic';
 
 test('an owner signs in, sees only their business, keeps no token, renews and signs out', async ({
@@ -62,6 +63,7 @@ test('a person with two businesses chooses one before any session exists', async
   browser,
   request,
 }) => {
+  test.setTimeout(90_000);
   const first = await newBusiness(request, 'first');
   const second = await newBusiness(request, 'second');
 
@@ -77,7 +79,29 @@ test('a person with two businesses chooses one before any session exists', async
     roleId: role.body.roleId,
   });
   expect(invited.status).toBe(201);
+  // An agent of another business is invited here too, so that agent now works for two.
+  const { agent, business } = seed();
+  const asAgent = await call(inviter, 'POST', '/v1/merchant/invitations', {
+    email: agent.email,
+    kind: 'agent',
+  });
+  expect(asAgent.status).toBe(201);
   await other.close();
+
+  await page.goto(`/accept-invitation#token=${await mailedToken(request, agent.email, 'accept-invitation')}`);
+  await page.getByLabel('Your email address').fill(agent.email);
+  await page.getByLabel('Your password').fill(agent.password);
+  await page.getByRole('button', { name: 'Join the business' }).click();
+  await expect(page.getByRole('status')).toContainText('You have joined the business');
+  await page.goto('/agent');
+  await page.getByLabel('Email').fill(agent.email);
+  await page.getByLabel('Password').fill(agent.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('button', { name: business })).toBeVisible();
+  await page.getByRole('button', { name: second.business }).click();
+  await expect(page.getByRole('banner')).toContainText(second.business);
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+
   const token = await mailedToken(request, first.email, 'accept-invitation');
   await page.goto(`/accept-invitation#token=${token}`);
   await page.getByLabel('Your email address').fill(first.email);

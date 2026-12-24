@@ -1,8 +1,8 @@
 # Loan accounting contract
 
-**Not approved.** The reviewer approved the application slice and held this contract. Merging the slice does not approve it.
+**Not approved.** The reviewer approved the application slice and held this contract. Merging the slice does not approve it. No loan money code is written until the reviewer accepts this. The slice itself posts nothing.
 
-**For the independent reviewer. No money code is written until this is accepted.** The first loan slice (products and applications) posts nothing.
+Marked **[D]** below: chosen under the owner's delegation; **no accountant has confirmed it**. The rest is the owner's answer or the ledger as it is.
 
 Sources: the owner's answers of 29 and 30 November 2026 (flat interest; the loan charge taken from the customer's Collection wallet; interest counted as income as it is repaid; early settlement owes all the interest; an overpayment is refused; write-off allowed, with its own permission and a "Bad debts" account), the ledger on `main`, and `docs/business/BUSINESS_RULES.md` 8.1 to 8.3 and 11.1. Wallet and bank payouts, and repayment from a customer's Live wallet, are paused and out of this contract.
 
@@ -10,13 +10,25 @@ Sources: the owner's answers of 29 and 30 November 2026 (flat interest; the loan
 
 | Code | Account | Kind | Never below zero | Per customer |
 |---|---|---|---|---|
+| 1000 | Cash at bank | asset | yes | no |
 | 1200 | Cash at office | asset | yes | no |
 | 1300 | Customer loans (the Loan wallet: what is still owed) | asset | yes | yes |
 | 2100 / 2110 | Customer savings / target savings | liability | yes | yes |
 | 2300 | Unearned loan interest | liability | yes | no |
 | 4200 | Loan interest income | revenue | no | no |
 | 4300 | Loan application charges | revenue | no | no |
-| 5400 | **Bad debts (new)** | expense | no | no |
+| 5400 | **Bad debts (new)** [D] | expense | no | no |
+
+New templates, all [D]:
+
+| Template | Debit | Credit |
+|---|---|---|
+| `charge.loan_disbursement`: the loan charge, taken at disbursement | 2100 | 4300 |
+| `loan.written_off_interest` | 2300 | 1300 |
+| `loan.written_off_principal` | 5400 | 1300 |
+| `cash.drawn_from_bank`: bank cash brought to the office, so there is cash to lend | 1200 | 1000 |
+
+`charge.loan_application` stays for a charge taken when an application is made. Loans do not use it.
 
 Every posting uses a versioned template through `ledger.post_template_locked`, in the command's own transaction, after all the accounts it touches are locked in one sorted call. Entry keys come from the loan (`loan:{id}:…`), so a retry returns the first entry. A posting that would take a never-below-zero account below zero is refused and nothing is written. Entries are never edited or deleted: a correction is `ledger.post_reversal_locked`, which mirrors an entry once. Narratives carry the loan number and date, never a name.
 
@@ -30,7 +42,7 @@ Amounts are whole kobo. **Rounding:** interest = `floor(principal × rate_bp / 1
 |---|---|---|---|---|---|
 | **Disbursement**: when the cash is handed over and recorded (not at approval) | 1300 | 1200 | 10,000,000 | `loan.disbursed_cash` | mirror; only while no repayment stands |
 | **Interest**: charged at disbursement, not yet earned | 1300 | 2300 | 1,000,000 | `loan.interest_charged` | with the disbursement |
-| **Fee (loan charge)**: at disbursement, from the customer's savings; refused if the savings cannot cover it, and then nothing is disbursed | 2100 | 4300 | 200,000 | `charge.loan_application` | with the disbursement (returns it to savings) |
+| **Fee (loan charge)**: at disbursement, from the customer's savings; refused if the savings cannot cover it, and then nothing is disbursed | 2100 | 4300 | 200,000 | `charge.loan_disbursement` (new) | with the disbursement (returns it to savings) |
 | **Repayment in cash**: when the cash is received | 1200 | 1300 | 2,750,000 | `loan.repaid_cash` | mirror, newest repayment first |
 | …from savings or target savings instead (no cash moves) | 2100 or 2110 | 1300 | 2,750,000 | `withdrawal.savings_to_loan` / `withdrawal.target_to_loan` | mirror, newest first |
 | **Its split**: interest earned by this repayment, `floor(2,750,000 × 1,000,000 / 11,000,000)`; principal is the rest (`2,500,000`) | 2300 | 4200 | 250,000 | `loan.interest_earned` | with its repayment |
@@ -99,14 +111,16 @@ All the entries of one command, the loan's row changes and its audit event commi
 | R-4, per loan | `paid` | standing repayments, their entries, and the instalments' paid amounts |
 | R-5, per entry | every entry the loans posted has its loan record, and every standing loan record its entry | entries by source and key |
 
-`ledger.verify_projections()` separately checks each balance against its lines. Manual journal entries on a customer's `1300` or `2100` would break R-1; from reading its function (not from a test), the ledger's manual entry accepts any active account that is not a control account, so **the ledger's owner is asked to refuse manual entries on accounts a domain posts to**.
+`ledger.verify_projections()` separately checks each balance against its lines. Manual journal entries on a customer's `1300` or `2100` would break R-1; from reading its function (not from a test), the ledger's manual entry accepts any active account that is not a control account, so the ledger controls change refuses manual entries on accounts a domain posts to.
 
 ## What is audited
 
 Every command writes one event in the same transaction: who (the member), when, the action, the loan and the amounts. Decisions also carry their reason: approval, rejection and withdrawal (built), and cancellation, default, write-off and every reversal (money slice). A refusal the database alone makes is recorded best effort. Names and contact details are never written into events or narratives; a reason is free text typed by a member, so the screens ask for no personal details in it, and the activity record's two-year retention applies.
 
-## What does not exist yet, and needs its owner
+## For the reviewer: this differs from investments
 
-- `5400` and the two write-off templates: the ledger's (a forward migration adding them to the chart and to existing ledgers); the account's wording also needs the accountant.
-- Cash at office (`1200`) is fed only by approved remittances: a business that lends from its bank cash has no template from `1000` to `1200` yet (`cash.drawn_from_bank`, proposed, the ledger's to add).
-- The ledger's owner is asked to confirm that `charge.loan_application` (Dr 2100 / Cr 4300), worded for an application charge, is right for a charge taken at disbursement.
+Loan interest is income **only as it is repaid**, because the owner answered so. Investment interest is an expense **as time passes**, accrued daily (`INVESTMENT_ACCOUNTING_CONTRACT.md`). The two sides of the books are on different bases, which an accountant should confirm.
+
+## What does not exist yet
+
+Account `5400` and the four new templates. A separate ledger controls change adds them to the chart and to existing ledgers and refuses manual entries on accounts a domain posts to. Nothing uses them until this contract is accepted.

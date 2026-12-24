@@ -1258,7 +1258,11 @@ describe('the session commands (§5; P6-3)', () => {
         { accountId: cash, side: 'debit', amountMinor: '100' },
         { accountId: wallet, side: 'credit', amountMinor: '100' },
       ]);
-      expect(r).toEqual({ outcome: 'domain_account', entry_id: null, refused_account: wallet });
+      expect(r).toEqual({
+        outcome: 'domain_account',
+        entry_id: null,
+        refused_account: expect.stringMatching(new RegExp(`^${code} `)),
+      });
       expect(await balance(wallet)).toBe(0n);
     }
     expect(await balance(cash)).toBe(0n);

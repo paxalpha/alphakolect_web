@@ -925,3 +925,57 @@ describe('only confirmed payment of everything owed restores it (BR-10.5, Q5)', 
     expect(await changesOf(b.merchantId)).toHaveLength(1);
   });
 });
+
+describe('the restriction’s activity event', () => {
+  const events = (merchantId: string) =>
+    owner.query(
+      `SELECT actor_identity_id, actor_audience, actor_membership_id, target_type, target_id, outcome, summary
+         FROM audit.audit_events WHERE merchant_id = $1 AND action = 'billing.restricted'`,
+      [merchantId],
+    );
+
+  it('[coverage billing.restricted/success] one row, naming no person and the invoice, commits with the change', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    expect((await events(b.merchantId)).rows).toEqual([
+      {
+        actor_identity_id: null,
+        actor_audience: null,
+        actor_membership_id: null,
+        target_type: 'billing_invoice',
+        target_id: late,
+        outcome: 'success',
+        summary: { billingOn: await plus(-8) },
+      },
+    ]);
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+  });
+
+  it("[coverage billing.restricted/success] with that pair's insert failing, nothing is restricted", async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 8);
+    await owner.query('BEGIN');
+    try {
+      // A test-only trigger, created and dropped inside this transaction.
+      await owner.query(
+        `CREATE FUNCTION audit.test_fail_restriction() RETURNS trigger LANGUAGE plpgsql AS $fn$
+         BEGIN
+           IF NEW.action = 'billing.restricted' THEN
+             RAISE EXCEPTION 'injected audit storage failure' USING ERRCODE = 'XX000';
+           END IF;
+           RETURN NEW;
+         END $fn$`,
+      );
+      await owner.query(
+        `CREATE TRIGGER test_fail_restriction BEFORE INSERT ON audit.audit_events
+           FOR EACH ROW EXECUTE FUNCTION audit.test_fail_restriction()`,
+      );
+      await expectSqlState(owner.query(`SELECT billing.restrict_overdue(5000)`), 'XX000');
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect(await changesOf(b.merchantId)).toEqual([]);
+  });
+});

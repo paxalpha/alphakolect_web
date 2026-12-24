@@ -97,7 +97,10 @@ export function merchantHandlers({
   const invitationId = (req: Request) => String(req.params.invitationId);
 
   const getCurrentMembership: RequestHandler = async (req, res) => {
-    const body: CurrentMembership = await settings.currentMembership(tenant(req));
+    const body: CurrentMembership = await settings.currentMembership(
+      tenant(req),
+      req.auth?.restricted === true,
+    );
     res.json(body);
   };
 

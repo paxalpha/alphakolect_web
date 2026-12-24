@@ -69,6 +69,17 @@ describe('a ticket', () => {
     expectError(await call(a.owner.token, 'get', PLATFORM), 403, 'WRONG_AUDIENCE');
   });
 
+  it('gives the platform team two counts of what the purge would delete, and nobody else', async () => {
+    const a = await business('Support A');
+    const admin = await platformAdmin();
+    const path = '/v1/platform/support/retention';
+    const seen = await call(admin.token, 'get', path);
+    expect(seen.status, JSON.stringify(seen.body)).toBe(200);
+    expect(seen.body).toEqual({ tickets: 0, messages: 0 });
+    expectError(await call(a.owner.token, 'get', path), 403, 'WRONG_AUDIENCE');
+    expectError(await call((await platformAdmin('support')).token, 'get', path), 403, 'FORBIDDEN');
+  });
+
   it('refuses text that is not plain, and a move that is not allowed', async () => {
     const a = await business('Support A');
     const admin = await platformAdmin();

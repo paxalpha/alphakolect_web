@@ -35,6 +35,10 @@ const MESSAGES: Record<string, string> = {
   INVALID_AMOUNT: 'The amount is not acceptable.',
   CODE_TAKEN: 'An account already uses this code.',
   SYSTEM_ACCOUNT: 'The system manages this account.',
+  OPENING_BALANCE_EXISTS:
+    'This wallet already has an opening balance. Reverse that one first if it is wrong.',
+  WALLET_HAS_HISTORY:
+    'This wallet already has entries, so an opening balance cannot be added to it. Nothing was recorded.',
   UNBALANCED_ENTRY: 'The journal entry must have equal debits and credits.',
   ALREADY_REVERSED: 'This entry was already reversed. Reload it to view the reversal.',
   NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',

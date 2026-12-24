@@ -1700,6 +1700,39 @@ const CASES: Case[] = [
     },
   })),
   {
+    pair: 'billing.notice_resent/success',
+    status: 204,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      await owner.query(
+        `INSERT INTO billing.queued_notices (merchant_id, kind, subject_id) VALUES ($1, 'invoice_issued', $2)`,
+        [b.merchantId, b.invoiceId],
+      );
+      await owner.query(
+        `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome) VALUES ($1, $2, 'failed')`,
+        [b.merchantId, b.invoiceId],
+      );
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/invoices/${b.invoiceId}/notice-resends`)
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM billing.notice_resends WHERE invoice_id = $1`, [
+            b.invoiceId,
+          ])) === 1,
+      };
+    },
+  },
+  {
     pair: 'billing.cancellation_requested/success',
     status: 201,
     run: async (rid) => {

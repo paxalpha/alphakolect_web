@@ -383,6 +383,7 @@ const INVENTORY: Record<
     pattern: 'A',
     writer: 'billing.decide_cancellation',
   },
+  'billing.notice_resent/success': { class: 'atomic', pattern: 'A', writer: 'billing.resend_notice' },
   'billing.restricted/success': { class: 'atomic', pattern: 'A', writer: 'billing.restrict_overdue' },
   'billing.restored/success': {
     class: 'atomic',
@@ -514,6 +515,8 @@ const INVENTORY: Record<
         'billing.invoice_cancelled',
         'billing.cancellation_declined',
         'platform.billing_cancellations_read',
+        'billing.notice_resent',
+        'platform.billing_notices_read',
       ].map((i) => `${i}/denied`),
       // P5.4: the policy middleware's refusal
       'authz.denied/denied',

@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
 import { FIXTURE } from './support/fixtures.js';
-import { clearOutbox, enqueue, resetOutbox } from './support/outbox.js';
+import { claim, clearOutbox, enqueue, resetOutbox, retry } from './support/outbox.js';
 import { claimSchedule, holdSchedule, recordRun, resetSchedules, runTask } from './support/schedules.js';
 
 // How the scheduler and the outbox behave when something goes wrong, for the cases no other jobs suite covers
@@ -59,5 +59,20 @@ describe('a task disabled while a scheduler holds it', () => {
     } finally {
       await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [PURGE]);
     }
+  });
+});
+
+describe('a failure reported twice', () => {
+  const row = async () =>
+    (await owner.query(`SELECT state, attempts, due_at, error_code FROM jobs.outbox_events`)).rows[0];
+
+  it('counts once: the second report is stale and changes nothing', async () => {
+    await enqueue(owner, { merchantId: FIXTURE.A.merchantId });
+    const [c] = await claim(owner);
+    expect(await retry(owner, c!, 'render_failed')).toBe('retry');
+    const after = await row();
+    expect(after).toMatchObject({ state: 'pending', attempts: 1, error_code: 'render_failed' });
+    expect(await retry(owner, c!, 'dispatch_failed')).toBe('stale');
+    expect(await row()).toEqual(after);
   });
 });

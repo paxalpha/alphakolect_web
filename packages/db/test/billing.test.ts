@@ -309,6 +309,26 @@ describe('prices (BR-12.2)', () => {
     (await call(`SELECT outcome FROM billing.create_price($1, 1, 3, 600000, $2)`, [s, from]))
       .outcome as string;
 
+  it('an invoice takes the price in force on its billing date, not the first one and not a coming one (BR-10.2)', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, 1);
+    expect(await start(admin, b.merchantId)).toBe('ok');
+    // A price can only be set 30 days ahead, so the ones already in force and coming are written and rolled back.
+    await owner.query('BEGIN');
+    try {
+      await owner.query(
+        `INSERT INTO billing.plans (min_agents, max_agents, price_minor, effective_from)
+         VALUES (1, 3, 600000, util.wat_date()), (1, 3, 700000, util.wat_date() + 1)`,
+      );
+      const run = await owner.query(`SELECT outcome FROM billing.issue_invoices($1)`, [admin]);
+      expect(run.rows[0].outcome).toBe('ok');
+      expect(await invoicesOf(b.merchantId)).toEqual([expect.objectContaining({ amount: '600000' })]);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+  });
+
   it('a price starts at least 30 days ahead, and one band has one price a date', async () => {
     const admin = await platformMember('super_admin');
     expect(await price(admin, await plus(29))).toBe('invalid');

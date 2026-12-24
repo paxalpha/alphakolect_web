@@ -928,7 +928,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // P12: announcements and FAQs
   'support.publish_announcement': {
     class: 'operation',
-    planned: ['A1:S', '+26', '+26'],
+    planned: ['A1:S', '+26'],
     writes: ['support.announcements', 'support.announcement_targets', 'audit.audit_events'],
   },
   'support.update_announcement': {
@@ -1043,7 +1043,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'jobs.run_scheduled_task': {
     class: 'operation',
-    planned: ['26:NKU', '26:S', '26:S', '26:S'],
+    planned: ['26:NKU', '26:S', '26:S', '26:S', '+28'],
     writes: [
       'jobs.outbox_events',
       'jobs.dedupe_keys',
@@ -1141,8 +1141,6 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
 
 /** Readers with a session that read a tenant table without a session-derived business filter, each with its reason. */
 export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
-  'support.list_staff_announcements':
-    'a platform read of every announcement: platform.support.read in the session, no business of its own (P12)',
   'support.list_staff_tickets':
     'a platform read, cross-tenant by design: platform.support.read under the reader’s lock, and recorded (P12)',
   'support.get_staff_ticket':

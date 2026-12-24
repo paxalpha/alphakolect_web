@@ -403,6 +403,15 @@ jobs:
           test "$(curl -sSk --resolve other.test:443:127.0.0.1 https://other.test/)" = "legacy-ok"
           test "$(curl -sSk https://127.0.0.1/)" = "legacy-ok"
 
+      - name: The proxy's log holds no address, user agent or query string
+        run: |
+          curl -sS -o /dev/null --cacert /etc/alphakolect-pilot/tls/fullchain.pem --resolve pilot.test:443:127.0.0.1 \
+            -A agent-zzplanted -e 'https://zzplanted.test/' 'https://pilot.test/v1/health?q=zzplanted'
+          sudo cp /var/log/nginx/alphakolect-pilot.access.log "$RUNNER_TEMP/access.log"
+          sudo chown "$USER" "$RUNNER_TEMP/access.log"
+          grep -qE '^[0-9T:+-]+ GET /v1/health 200 ' "$RUNNER_TEMP/access.log"
+          if grep -qE 'zzplanted|127\.0\.0\.1' "$RUNNER_TEMP/access.log"; then echo "::error::the log says who called"; exit 1; fi
+
       - name: Only the proxy can reach the pilot's own ports
         run: node infrastructure/ops/check-loopback.mjs --ports $WEBP,14000,15436 --require $WEBP,14000,15436
 

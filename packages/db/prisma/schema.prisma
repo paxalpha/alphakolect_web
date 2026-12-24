@@ -1631,6 +1631,7 @@ model Schedule {
   lastFailureAt DateTime? @map("last_failure_at") @db.Timestamptz(6)
   lastErrorCode String?   @map("last_error_code")
   consecutiveFailures Int @default(0) @map("consecutive_failures")
+  failedLeaseToken    String? @map("failed_lease_token") @db.Uuid
 
   catalog TaskCatalog @relation(fields: [task], references: [task], onDelete: Restrict, onUpdate: Restrict, map: "schedules_task_fkey")
 

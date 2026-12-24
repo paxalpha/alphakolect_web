@@ -853,6 +853,7 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     entry_id: string | null;
     amount_minor: string | null;
     reversed_at: Date | null;
+    replaces_id: string | null;
   };
   const open = (
     s: string,
@@ -1149,6 +1150,50 @@ describe('opening balances: what a customer had saved before (owner only; ledger
     } finally {
       await owner.query('ROLLBACK');
     }
+  });
+
+  it('a replacement links to the reversed one, under its own key, and the activity record holds the chain', async () => {
+    const { b, c } = await held();
+    const k = key();
+    const first = await open(b.session, c, { k });
+    expect(first).toMatchObject({ outcome: 'ok', replaces_id: null });
+    expect((await reverse(b.session, first.id!)).outcome).toBe('ok');
+    // The first request's key answers for the first request only.
+    expect(await open(b.session, c, { k })).toMatchObject({ outcome: 'replayed', id: first.id });
+    expect((await open(b.session, c, { k, amount: 90_000 })).outcome).toBe('key_reused');
+    expect((await open(b.session, c, { amount: 90_000, reason: null })).outcome).toBe('invalid');
+    const second = await open(b.session, c, { amount: 90_000, reason: 'Counted again' });
+    expect(second).toMatchObject({ outcome: 'ok', replaces_id: first.id });
+    // The other wallet has a chain of its own.
+    expect(await open(b.session, c, { wallet: 'target_savings' })).toMatchObject({ replaces_id: null });
+    expect((await reverse(b.session, second.id!)).outcome).toBe('ok');
+    const third = await open(b.session, c, { amount: 80_000 });
+    expect(third).toMatchObject({ outcome: 'ok', replaces_id: second.id });
+
+    const summary = async (id: string) =>
+      (
+        await one(
+          `SELECT summary FROM audit.audit_events
+            WHERE merchant_id = $1 AND action = 'savings.opening_balance_recorded' AND target_id = $2`,
+          [b.merchantId, id],
+        )
+      ).summary;
+    const reversal = (
+      await one(`SELECT reversal_entry_id FROM savings.opening_balances WHERE id = $1`, [first.id])
+    ).reversal_entry_id as string;
+    expect(await summary(first.id!)).toEqual({ customerId: c, wallet: 'savings', amountMinor: '250000' });
+    expect(await summary(second.id!)).toEqual({
+      customerId: c,
+      wallet: 'savings',
+      amountMinor: '90000',
+      replacesId: first.id,
+      replacedAmountMinor: '250000',
+      reversalEntryId: reversal,
+    });
+    expect(
+      (await list(b.session, c)).filter((o) => o.wallet === 'savings').map((o) => o.replaces_id),
+    ).toEqual([null, first.id, second.id]);
+    expect(await balance(c, '2100')).toBe(80_000);
   });
 
   it('leaves nothing behind when the posting fails', async () => {

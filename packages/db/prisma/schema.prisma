@@ -1056,6 +1056,8 @@ model SavingsOpeningBalance {
   reversedByMembershipId String?   @map("reversed_by_membership_id") @db.Uuid
   reversalReason         String?   @map("reversal_reason")
   reversalEntryId        String?   @map("reversal_entry_id") @db.Uuid
+  /// The reversed opening of the same wallet that this one replaces.
+  replacesId             String?   @map("replaces_id") @db.Uuid
 
   merchant      Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "opening_balances_merchant_fkey")
   customer      Customer            @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "opening_balances_customer_fkey")
@@ -1064,7 +1066,11 @@ model SavingsOpeningBalance {
   entry         JournalEntry        @relation("OpeningEntry", fields: [merchantId, entryId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "opening_balances_entry_fkey")
   reversalEntry JournalEntry?       @relation("OpeningReversalEntry", fields: [merchantId, reversalEntryId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "opening_balances_reversal_entry_fkey")
 
+  replaces      SavingsOpeningBalance?  @relation("OpeningReplacement", fields: [merchantId, replacesId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "opening_balances_replaces_fkey")
+  replacedBy    SavingsOpeningBalance[] @relation("OpeningReplacement")
+
   @@unique([merchantId, id], map: "opening_balances_merchant_id_id_key")
+  @@unique([replacesId], map: "opening_balances_replaces_key")
   @@unique([merchantId, recordedByMembershipId, idemKey], map: "opening_balances_actor_key")
   @@index([customerId, createdAt, id], map: "opening_balances_customer_idx")
   @@map("opening_balances")

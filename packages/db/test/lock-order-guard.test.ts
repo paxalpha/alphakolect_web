@@ -259,6 +259,7 @@ describe('enforcing mode (R34): no finding at all', () => {
       // the owner's opening balances: one standing per wallet, and the request's key
       'savings.opening_balances(customer_id, wallet) partial',
       'savings.opening_balances(merchant_id, recorded_by_membership_id, idem_key)',
+      'savings.opening_balances(replaces_id)',
       'savings.packages(merchant_id, <expr>) partial',
       'savings.target_goals(customer_id)',
       // P5.5 step 4: the branch and role writers insert under the one-active-name rule (merchant_id, lower(name))

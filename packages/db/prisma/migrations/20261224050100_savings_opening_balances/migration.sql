@@ -1,7 +1,9 @@
 -- The savings a customer already had when the business started using AlphaKolect: recorded by the owner, with a
 -- reason. Dr 3200 Opening balances / Cr the customer's 2100 or 2110: it records what is owed and claims no cash.
 -- One standing opening per customer and wallet; a mistake is reversed, with a reason, and may then be recorded again.
--- A first opening only on a wallet with no history, so that nothing already entered is counted twice.
+-- A first opening only on a wallet with no history, so that nothing already entered is counted twice. A later one
+-- replaces the last, reversed, and says so: original, reversal and replacement stay readable as one chain. The database
+-- cannot judge whether the new amount is right.
 -- Forward-only.
 
 INSERT INTO identity.permission_catalog (identifier, scope, grantable, description) VALUES
@@ -10,7 +12,7 @@ INSERT INTO identity.permission_catalog (identifier, scope, grantable, descripti
 
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('savings.opening_balance_recorded', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "wallet": {"type": "string", "max": 16}, "amountMinor": {"type": "string", "max": 20}}'),
+   '{"customerId": {"type": "string", "max": 36}, "wallet": {"type": "string", "max": 16}, "amountMinor": {"type": "string", "max": 20}, "replacesId": {"type": "string", "max": 36}, "replacedAmountMinor": {"type": "string", "max": 20}, "reversalEntryId": {"type": "string", "max": 36}}'),
   ('savings.opening_balance_reversed', 'success', 'atomic', 'A',
    '{"customerId": {"type": "string", "max": 36}, "wallet": {"type": "string", "max": 16}, "amountMinor": {"type": "string", "max": 20}}'),
   ('savings.opening_balance_recorded', 'denied', 'best_effort', NULL,
@@ -53,6 +55,8 @@ CREATE TABLE savings.opening_balances (
   reversed_by_membership_id uuid,
   reversal_reason           text,
   reversal_entry_id         uuid,
+  -- The reversed opening of the same wallet that this one replaces.
+  replaces_id               uuid,
   CONSTRAINT opening_balances_pkey PRIMARY KEY (id),
   CONSTRAINT opening_balances_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT opening_balances_actor_key UNIQUE (merchant_id, recorded_by_membership_id, idem_key),
@@ -68,6 +72,9 @@ CREATE TABLE savings.opening_balances (
     REFERENCES ledger.journal_entries (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT opening_balances_reversal_entry_fkey FOREIGN KEY (merchant_id, reversal_entry_id)
     REFERENCES ledger.journal_entries (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT opening_balances_replaces_fkey FOREIGN KEY (merchant_id, replaces_id)
+    REFERENCES savings.opening_balances (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT opening_balances_replaces_other CHECK (replaces_id <> id),
   CONSTRAINT opening_balances_wallet_valid CHECK (wallet IN ('savings', 'target_savings')),
   CONSTRAINT opening_balances_amount_valid CHECK (amount_minor BETWEEN 1 AND 10000000000000),
   CONSTRAINT opening_balances_reason_valid CHECK (char_length(btrim(reason)) BETWEEN 1 AND 300),
@@ -83,6 +90,8 @@ CREATE INDEX opening_balances_customer_idx ON savings.opening_balances (customer
 -- No duplicate opening: at most one that has not been reversed.
 CREATE UNIQUE INDEX opening_balances_standing_key ON savings.opening_balances (customer_id, wallet)
   WHERE reversed_at IS NULL;
+-- One chain per wallet: an opening is replaced once.
+CREATE UNIQUE INDEX opening_balances_replaces_key ON savings.opening_balances (replaces_id);
 
 ALTER TABLE savings.opening_balances ENABLE ROW LEVEL SECURITY;
 CREATE POLICY opening_balances_app_own_tenant ON savings.opening_balances TO alphakolect_app
@@ -91,20 +100,20 @@ CREATE POLICY opening_balances_readonly_all ON savings.opening_balances FOR SELE
 REVOKE ALL ON savings.opening_balances FROM alphakolect_app;
 -- The reasons are the owner's words about a customer: reporting does not read them.
 GRANT SELECT (id, merchant_id, customer_id, wallet, amount_minor, entry_id, recorded_by_membership_id, idem_key,
-              created_at, reversed_at, reversed_by_membership_id, reversal_entry_id)
+              created_at, reversed_at, reversed_by_membership_id, reversal_entry_id, replaces_id)
   ON savings.opening_balances TO alphakolect_readonly;
 
 -- A command's answer: the row it wrote, or none with a refusal.
 CREATE FUNCTION savings.opening_balance_result(p_outcome text, p_id uuid)
  RETURNS TABLE(outcome text, id uuid, customer_id uuid, wallet text, amount_minor bigint, reason text,
                entry_id uuid, created_at timestamp with time zone, reversed_at timestamp with time zone,
-               reversal_reason text)
+               reversal_reason text, replaces_id uuid)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
   SELECT p_outcome, o.id, o.customer_id, o.wallet, o.amount_minor, o.reason, o.entry_id, o.created_at,
-         o.reversed_at, o.reversal_reason
+         o.reversed_at, o.reversal_reason, o.replaces_id
     FROM (SELECT 1) one LEFT JOIN savings.opening_balances o ON o.id = p_id;
 $function$;
 
@@ -114,7 +123,7 @@ $function$;
 CREATE FUNCTION savings.record_opening_balance(p_session_id uuid, p_customer_id uuid, p_wallet text, p_amount_minor bigint, p_reason text, p_idem_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, id uuid, customer_id uuid, wallet text, amount_minor bigint, reason text,
                entry_id uuid, created_at timestamp with time zone, reversed_at timestamp with time zone,
-               reversal_reason text)
+               reversal_reason text, replaces_id uuid)
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
@@ -127,6 +136,7 @@ DECLARE
   v_ledger uuid;
   v_customer customers.customers%ROWTYPE;
   v_existing savings.opening_balances%ROWTYPE;
+  v_replaced savings.opening_balances%ROWTYPE;
   v_savings uuid;
   v_against uuid;
   v_id uuid;
@@ -197,6 +207,10 @@ BEGIN
     RETURN QUERY SELECT * FROM savings.opening_balance_result('wallet_in_use', NULL);
     RETURN;
   END IF;
+  -- The end of this wallet's chain, if it has one: reversed, as none is standing.
+  SELECT * INTO v_replaced FROM savings.opening_balances o
+   WHERE o.customer_id = v_customer.id AND o.wallet = p_wallet
+     AND NOT EXISTS (SELECT 1 FROM savings.opening_balances n WHERE n.replaces_id = o.id);
   v_id := util.uuid_v7();
   -- The posting and the record together: a key taken meanwhile for another customer undoes both.
   BEGIN
@@ -216,9 +230,10 @@ BEGIN
       RAISE EXCEPTION 'savings: opening balance % was not posted (%)', v_id, v_post.outcome;
     END IF;
     INSERT INTO savings.opening_balances
-      (id, merchant_id, customer_id, wallet, amount_minor, reason, entry_id, recorded_by_membership_id, idem_key)
+      (id, merchant_id, customer_id, wallet, amount_minor, reason, entry_id, recorded_by_membership_id, idem_key,
+       replaces_id)
     VALUES (v_id, v_merchant, v_customer.id, p_wallet, p_amount_minor, btrim(p_reason), v_post.entry_id, v_actor,
-            p_idem_key);
+            p_idem_key, v_replaced.id);
     v_outcome := 'ok';
   EXCEPTION WHEN unique_violation THEN
     v_outcome := 'key_reused';
@@ -233,7 +248,12 @@ BEGIN
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'savings.opening_balance_recorded',
           'savings_opening_balance', v_id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
           jsonb_build_object('customerId', v_customer.id::text, 'wallet', p_wallet,
-                             'amountMinor', p_amount_minor::text));
+                             'amountMinor', p_amount_minor::text)
+          -- A replacement records the chain: what it replaces, that one's amount and its reversal's entry.
+          || CASE WHEN v_replaced.id IS NULL THEN '{}'::jsonb
+                  ELSE jsonb_build_object('replacesId', v_replaced.id::text,
+                                          'replacedAmountMinor', v_replaced.amount_minor::text,
+                                          'reversalEntryId', v_replaced.reversal_entry_id::text) END);
   RETURN QUERY SELECT * FROM savings.opening_balance_result('ok', v_id);
 END
 $function$;
@@ -244,7 +264,7 @@ $function$;
 CREATE FUNCTION savings.reverse_opening_balance(p_session_id uuid, p_opening_balance_id uuid, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, id uuid, customer_id uuid, wallet text, amount_minor bigint, reason text,
                entry_id uuid, created_at timestamp with time zone, reversed_at timestamp with time zone,
-               reversal_reason text)
+               reversal_reason text, replaces_id uuid)
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
@@ -328,13 +348,14 @@ $function$;
 -- A customer's openings, oldest first, the reversed ones included.
 CREATE FUNCTION savings.list_opening_balances(p_session_id uuid, p_customer_id uuid)
  RETURNS TABLE(id uuid, customer_id uuid, wallet text, amount_minor bigint, reason text, entry_id uuid,
-               created_at timestamp with time zone, reversed_at timestamp with time zone, reversal_reason text)
+               created_at timestamp with time zone, reversed_at timestamp with time zone, reversal_reason text,
+               replaces_id uuid)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
   SELECT o.id, o.customer_id, o.wallet, o.amount_minor, o.reason, o.entry_id, o.created_at, o.reversed_at,
-         o.reversal_reason
+         o.reversal_reason, o.replaces_id
     FROM identity.session_authority(p_session_id) s
     JOIN savings.opening_balances o ON o.merchant_id = s.merchant_id AND o.customer_id = p_customer_id
    WHERE s.audience = 'merchant' AND 'merchant.savings.opening' = ANY (s.permissions)

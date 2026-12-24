@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { call, section, setUpFactor, signIn, type Factor } from './support/browser';
-import { billOverdue, endTrial } from './support/clock';
+import { billOverdue, billUnwarned, endTrial } from './support/clock';
 import { releaseRelay, sql, startRelay, startScheduler } from './support/database';
 import { API, mailedToken, newBusiness, person } from './support/synthetic';
 
@@ -483,6 +483,30 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(overtaken.getByRole('button', { name: 'Confirm the cancellation' })).toHaveCount(0);
   await overtaken.getByRole('button', { name: 'Withdraw' }).click();
   await expect(overtaken).toContainText('Declined');
+
+  // A notice that failed is listed for the team, sent again, and only then starts a last day to pay.
+  billUnwarned(tenant.email, 20);
+  await tenantPage.reload();
+  await expect(mine).toContainText('Not set yet');
+  await page.reload();
+  const problem = page
+    .getByRole('table', { name: 'Platform notice problems' })
+    .getByRole('row')
+    .filter({ hasText: tenant.business });
+  await expect(problem).toContainText('The notice failed');
+  await problem.getByRole('button', { name: 'Send again' }).click();
+  await expect(problem).toHaveCount(0);
+  releaseRelay();
+  const relay = startRelay();
+  try {
+    await expect(async () => {
+      await tenantPage.reload();
+      await expect(mine).not.toContainText('Not set yet', { timeout: 3_000 });
+    }).toPass({ timeout: 60_000 });
+  } finally {
+    relay();
+    sql(`SELECT jobs.relay_hold('browser journey finished');`);
+  }
 
   await clerkContext.close();
   await otherContext.close();

@@ -16,7 +16,9 @@ const TASKS = [
   'jobs.purge_reminder_state',
   PURGE,
   'notifications.purge_old',
+  'support.close_resolved',
   'support.fan_out_announcements',
+  'support.purge_closed',
 ];
 
 let owner: pg.Client;
@@ -86,20 +88,15 @@ describe('the schedule', () => {
   it('gives each due task to one claimer, and a disabled or waiting one to none', async () => {
     await owner.query(`UPDATE jobs.task_catalog SET enabled = false WHERE task = $1`, [PURGE]);
     try {
-      const claimed = [
-        await claimSchedule(),
-        await claimSchedule(),
-        await claimSchedule(),
-        await claimSchedule(),
-        await claimSchedule(),
-      ];
+      const claimed = [];
+      for (let i = 0; i < TASKS.length; i++) claimed.push(await claimSchedule());
       expect(
         claimed
-          .slice(0, 4)
+          .slice(0, -1)
           .map((c) => c?.task)
           .sort(),
       ).toEqual(TASKS.filter((t) => t !== PURGE));
-      expect(claimed[4]).toBeUndefined();
+      expect(claimed.at(-1)).toBeUndefined();
     } finally {
       await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [PURGE]);
     }

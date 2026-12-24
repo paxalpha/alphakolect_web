@@ -761,6 +761,15 @@ test('loans and investments are applied for by one person and approved by anothe
   await openings.getByRole('button', { name: 'Confirm reversal' }).click();
   await expect(openings.getByText(/^Reversed .*Entered on the wrong customer$/)).toBeVisible();
   expect((await savingsOf(borrower.customerId)).savings).toBe('0');
+  // A replacement says what it replaces before and after it is recorded.
+  await openings.getByLabel('Opening amount (NGN)').fill('900');
+  await openings.getByLabel(/^Reason \(/).fill('Counted again');
+  await openings.getByRole('button', { name: 'Review opening balance' }).click();
+  await expect(openings.getByText(/^This replaces the .*2,500.* cannot tell whether/)).toBeVisible();
+  await openings.getByRole('button', { name: 'Record opening balance' }).click();
+  await expect(openings.getByText(/^Replaces .*2,500.* and reversed /)).toBeVisible();
+  await expect(openings.getByText(/^Replaced by .*900/)).toBeVisible();
+  expect((await savingsOf(borrower.customerId)).savings).toBe('90000');
 
   // Another branch: the clerk, moved to a second branch, sees nothing of this customer's.
   const second = await call(owner, 'POST', '/v1/merchant/branches', { name: 'Loans second branch' });

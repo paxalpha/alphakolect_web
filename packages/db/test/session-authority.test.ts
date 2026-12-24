@@ -68,6 +68,7 @@ const PLATFORM = [
   'platform.billing.record',
   'platform.billing.verify',
   'platform.jobs.read',
+  'platform.jobs.requeue',
   'platform.merchants.lifecycle',
   'platform.merchants.read',
   'platform.merchants.transfer_ownership',

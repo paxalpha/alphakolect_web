@@ -44,8 +44,8 @@ afterAll(async () => {
 async function spent(attempts: number) {
   sequence += 1;
   const { rows } = await owner.query(
-    `SELECT event_id FROM jobs.enqueue_event('harness.tenant_thing', 1, $1, 'thing:1', $2, $3, '2026-12-23', '{"note":"x"}')`,
-    [merchantId, sequence, `key-${sequence}`],
+    `SELECT event_id FROM jobs.enqueue_event('harness.tenant_thing', 1, $1, $2, 1, $3, '2026-12-23', '{"note":"x"}')`,
+    [merchantId, `thing:${sequence}`, `key-${sequence}`],
   );
   const id = rows[0].event_id as string;
   await owner.query(`UPDATE jobs.outbox_events SET attempts = $2 WHERE id = $1`, [id, attempts]);

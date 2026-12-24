@@ -38,6 +38,7 @@ const toInvoice = (r: InvoiceFields) => ({
   amount: money(r.amount_minor),
   status: r.status,
   issuedAt: r.created_at.toISOString(),
+  lastPayOn: r.last_pay_on,
 });
 
 const toPayment = (r: PaymentFields) => ({
@@ -129,7 +130,12 @@ type SubscriptionListRow = Positioned & {
   created_at: Date;
 };
 type InvoiceListRow = Positioned &
-  InvoiceFields & { outcome: string; merchant_id: string; merchant_name: string };
+  InvoiceFields & {
+    outcome: string;
+    merchant_id: string;
+    merchant_name: string;
+    warning: 'waiting' | 'delivered' | 'nobody' | null;
+  };
 type UnbilledRow = Positioned & {
   outcome: string;
   merchant_id: string;
@@ -415,7 +421,8 @@ export class BillingService {
     const rows = await this.deps.db.transaction((tx) =>
       tx.query<InvoiceListRow>(
         `SELECT outcome, id, merchant_id, merchant_name, billing_on::text AS billing_on,
-                period_end::text AS period_end, agents_counted, amount_minor, status, created_at, ${POSITION_AT}
+                period_end::text AS period_end, agents_counted, amount_minor, status, created_at,
+                last_pay_on::text AS last_pay_on, warning, ${POSITION_AT}
            FROM billing.platform_list_invoices($1, $2, $3::timestamptz, $4, $5, $6, $7)`,
         [
           auth.sessionId,
@@ -434,6 +441,7 @@ export class BillingService {
       ...toInvoice(r),
       merchantId: r.merchant_id,
       merchantName: r.merchant_name,
+      ownerNotice: r.warning,
     }));
   }
 

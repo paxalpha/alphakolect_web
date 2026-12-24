@@ -39,6 +39,8 @@ const invoiceFields = {
   amount: Money,
   status: InvoiceStatus,
   issuedAt: Timestamp,
+  /** While it is to be paid: the last day to pay it. Null until the notice of it has reached an owner. */
+  lastPayOn: LedgerDate.nullable(),
 };
 
 export const Invoice = z.object(invoiceFields).meta({ id: 'Invoice', description: 'A subscription invoice' });
@@ -49,7 +51,13 @@ export const InvoiceList = z
 export type InvoiceList = z.infer<typeof InvoiceList>;
 
 export const PlatformInvoice = z
-  .object({ ...invoiceFields, merchantId: Id, merchantName: z.string() })
+  .object({
+    ...invoiceFields,
+    merchantId: Id,
+    merchantName: z.string(),
+    /** While it is to be paid: what became of its notice. The business is restricted only once one is delivered. */
+    ownerNotice: z.enum(['waiting', 'delivered', 'nobody']).nullable(),
+  })
   .meta({ id: 'PlatformInvoice' });
 export const PlatformInvoiceList = z
   .object({ items: z.array(PlatformInvoice), nextCursor: z.string().nullable() })

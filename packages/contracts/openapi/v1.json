@@ -14955,11 +14955,36 @@
           "issuedAt": {
             "$ref": "#/components/schemas/Timestamp"
           },
+          "lastPayOn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "merchantId": {
             "$ref": "#/components/schemas/Id"
           },
           "merchantName": {
             "type": "string"
+          },
+          "ownerNotice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "delivered",
+                  "nobody"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -14970,8 +14995,10 @@
           "amount",
           "status",
           "issuedAt",
+          "lastPayOn",
           "merchantId",
-          "merchantName"
+          "merchantName",
+          "ownerNotice"
         ],
         "additionalProperties": false
       },
@@ -15182,6 +15209,16 @@
           },
           "issuedAt": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "lastPayOn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -15191,7 +15228,8 @@
           "agentsCounted",
           "amount",
           "status",
-          "issuedAt"
+          "issuedAt",
+          "lastPayOn"
         ],
         "additionalProperties": false,
         "description": "A subscription invoice"

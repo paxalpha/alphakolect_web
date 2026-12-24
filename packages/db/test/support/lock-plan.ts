@@ -185,6 +185,43 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['2:S', 'A3:NKU', '7:S', '13:NKU', '14:NKU'],
     writes: ['ledger.ledgers', 'audit.audit_events'],
   },
+  // reopening a month: the request is the command's own record, held with its claim (12), before the ledger
+  'ledger.request_period_reopen': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '12:NKU', '+12'],
+    writes: ['util.idempotency_records', 'tenancy.confirmation_requests', 'audit.audit_events'],
+  },
+  'ledger.confirm_period_reopen': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '12:NKU', '13:NKU'],
+    writes: [
+      'util.idempotency_records',
+      'tenancy.confirmation_requests',
+      'ledger.ledgers',
+      'audit.audit_events',
+    ],
+  },
+  'tenancy.withdraw_confirmation': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU'],
+    writes: ['tenancy.confirmation_requests', 'audit.audit_events'],
+  },
+  // the shared second-person steps, called by the commands above
+  'tenancy.open_confirmation': {
+    class: 'identity',
+    writes: ['tenancy.confirmation_requests', 'audit.audit_events'],
+  },
+  'tenancy.take_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
+  'tenancy.set_aside_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
+  'tenancy.complete_confirmation': {
+    class: 'identity',
+    writes: ['tenancy.confirmation_requests', 'audit.audit_events'],
+  },
+  'tenancy.confirmation_permissions': { class: 'reader' },
+  'tenancy.is_owner': { class: 'reader' },
+  'tenancy.member_permissions': { class: 'reader' },
+  'tenancy.two_people_exist': { class: 'reader' },
+  'tenancy.list_confirmations': { class: 'reader' },
   'ledger.reverse_entry': {
     class: 'operation',
     planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '14:NKU', '+15'],
@@ -1290,6 +1327,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'identity.session_authority',
   'ledger.account_movements',
   'ledger.read_periods',
+  'tenancy.list_confirmations',
   'ledger.list_accounts',
   'ledger.read_account',
   'ledger.read_entry',
@@ -1374,6 +1412,12 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'whether a membership must sign in with a second factor; called by the session and sign-in definer functions with a membership they already hold',
   'ledger.first_open_month':
     'the month to close next, of a ledger ledger.read_periods or ledger.close_period took from the session’s business',
+  'tenancy.is_owner':
+    'whether a membership a command already holds or a confirmation names is the owner’s: by membership id',
+  'tenancy.member_permissions':
+    'the permissions of a membership of the business a second-person command took from the session or its request',
+  'tenancy.two_people_exist':
+    'whether the business a second-person command took from the session has two people who may ask and confirm',
   'ledger.verify_projections':
     'the operator’s nightly check of every projection against its lines (§3.4, P12): all businesses by design',
   'customers.customer_result':
@@ -1492,6 +1536,8 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "identity.verify_email: mm.kind = 'owner'",
   // the business's owner, whose verification decides where a reactivation lands (BR-2.2)
   "tenancy.set_merchant_status: mm.kind = 'owner'",
+  // the owner may confirm their own request when nobody else can (SECOND_PERSON_RULE.md)
+  "tenancy.is_owner: mm.kind = 'owner'",
   // the one-owner invariant
   "tenancy.merchant_keeps_one_owner: kind = 'owner'",
   // the invited kind

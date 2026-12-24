@@ -49,6 +49,7 @@ const CATALOG: ReadonlyArray<readonly [string, 'merchant' | 'platform', boolean]
   ['merchant.savings.read', 'merchant', true],
   ['merchant.savings.opening', 'merchant', false],
   ['merchant.periods.close', 'merchant', false],
+  ['merchant.periods.reopen.confirm', 'merchant', true],
   ['merchant.packages.manage', 'merchant', true],
   ['merchant.remittances.approve', 'merchant', true],
   ['merchant.withdrawals.create', 'merchant', true],

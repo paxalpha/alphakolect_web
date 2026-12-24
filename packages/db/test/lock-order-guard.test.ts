@@ -274,6 +274,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'support.announcements(created_by, idem_key)',
       'support.faqs(created_by, idem_key)',
       'tenancy.branches(merchant_id, <expr>) partial',
+      // one request waiting for a second person per thing asked about
+      'tenancy.confirmation_requests(merchant_id, subject_type, subject_id) partial',
       'tenancy.invitations(merchant_id, email) partial',
       'tenancy.merchant_memberships(merchant_id) partial',
       'tenancy.merchant_memberships(merchant_id, identity_id)',

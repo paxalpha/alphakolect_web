@@ -100,6 +100,7 @@ const TABLES = [
   'support.messages',
   'support.tickets',
   'tenancy.branches',
+  'tenancy.confirmation_requests',
   'tenancy.invitations',
   'tenancy.merchant_memberships',
   'tenancy.merchants',

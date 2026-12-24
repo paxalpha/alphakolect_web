@@ -308,6 +308,8 @@ export const AUDIT_CATALOG = [
   }),
   atomicA('billing.payment_confirmed', { amountMinor: { type: 'string', max: 20 } }),
   atomicA('billing.payment_rejected', { reason: { type: 'string', max: 200 } }),
+  atomicA('billing.restricted', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.restored', { billingOn: { type: 'string', max: 10 } }),
   sensitiveRead('platform.billing_payments_read', { limit: { type: 'integer' }, continued: flag }),
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.merchant_list_read', { limit: { type: 'integer' }, continued: flag }),

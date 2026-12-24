@@ -472,7 +472,7 @@ describe('denial responses: the owner’s wording (R1–R4), each recorded as au
       const world = e.audience === 'platform' ? elsewhere : W;
       const res = await send(id, e, caller.token, world, markerRequestId('policy-allowed'));
       expect(res.status, `${id}: ${JSON.stringify(res.body)}`).not.toBe(403);
-      expect(res.status, id).toBeLessThan(500);
+      expect(res.status, `${id}: ${JSON.stringify(res.body)}`).toBeLessThan(500);
     }
   });
 

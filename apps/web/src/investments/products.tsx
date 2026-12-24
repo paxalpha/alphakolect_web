@@ -35,7 +35,7 @@ export function InvestmentProducts() {
     mutationFn: (p: { productId: string; status: 'active' | 'archived' }) =>
       unwrap(
         api().PATCH('/v1/merchant/investment-products/{investmentProductId}', {
-          params: { path: { productId: p.productId } },
+          params: { path: { investmentProductId: p.productId } },
           body: { status: p.status },
         }),
       ),

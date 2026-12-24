@@ -71,7 +71,9 @@ function NewTicket() {
   return (
     <section aria-label="New ticket">
       <h2>Ask AlphaKolect</h2>
-      <p>Do not send identity documents, passwords or codes. We will never ask for them here.</p>
+      <p>
+        Do not send passwords, PINs, card details, codes or identity documents. We will never ask for them.
+      </p>
       <form method="post" onSubmit={(event) => void submit(event)}>
         <label>
           About

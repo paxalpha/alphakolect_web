@@ -819,12 +819,14 @@ const CASES: Case[] = [
                 body: 'Words',
                 expiresAt: null,
               })
-            : fx.call(admin.token, 'post', '/v1/platform/support/faqs', {
-                question: title,
-                answer: 'Yes.',
-                position: 1,
-                published: true,
-              }),
+            : fx
+                .call(admin.token, 'post', '/v1/platform/support/faqs', {
+                  question: title,
+                  answer: 'Yes.',
+                  position: 1,
+                  published: true,
+                })
+                .set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`),
         rid,
       );
       return {

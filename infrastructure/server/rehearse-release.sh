@@ -95,10 +95,10 @@ sudo install -d -m 750 -o root -g akpilot "$etc"
 sudo install -m 640 -o root -g akpilot "$work/api.env" "$etc/api.env"
 sudo install -m 640 -o root -g akpilot "$here/web.env.example" "$etc/web.env"
 compose up -d --wait
-set -a
+# Read, not exported: Docker Compose ranks an exported variable above its --env-file, so staging would have been made
+# with production's port and passwords.
 # shellcheck source=/dev/null
 . "$work/database.env"
-set +a
 
 # A changed archive is refused.
 cp "$next" "$work/changed.tar.gz"
@@ -155,10 +155,8 @@ ALPHAKOLECT_HOME="$work/staging/home" bash "$here/releases.sh" install "$next"
 ALPHAKOLECT_HOME="$work/staging/home" ALPHAKOLECT_ETC="$work/staging" bash "$here/releases.sh" activate "$new"
 staged=$work/staging/home/current
 (
-  set -a
   # shellcheck source=/dev/null
   . "$work/staging/database.env"
-  set +a
   migrate "$staged"
 )
 (cd "$staged/apps/api" && exec node --env-file="$work/staging/api.env" dist/server.js >"$work/staging/api.log" 2>&1) &
@@ -171,7 +169,12 @@ sum() { (cd "$1" && find apps/api/dist apps/web/.next/server packages/db/prisma/
 # Its own database: none of production's records.
 [ "$(sql_in alphakolect-staging-postgres 'SELECT count(*) FROM customers.customers')" = 0 ] || fail "staging holds production's records"
 [ "$(records)" = "$before" ] || fail "installing staging changed production's records"
-# Its own credentials: production's password opens nothing in staging.
+# Its own credentials: staging's password opens staging, and production's opens nothing there.
+(
+  # shellcheck source=/dev/null
+  . "$work/staging/database.env"
+  PGPASSWORD=$DB_APP_PASSWORD psql -h 127.0.0.1 -p 15437 -U alphakolect_app -d alphakolect -c 'SELECT 1' >/dev/null
+) || fail "staging's own database password does not work"
 if PGPASSWORD=$DB_APP_PASSWORD psql -h 127.0.0.1 -p 15437 -U alphakolect_app -d alphakolect -c 'SELECT 1' >/dev/null 2>&1; then
   fail "production's database password works on staging"
 fi

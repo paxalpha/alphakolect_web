@@ -1109,6 +1109,11 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'jobs.outbox_events',
     ],
   },
+  'support.set_hold': {
+    class: 'operation',
+    planned: ['A1:S', '25:NKU'],
+    writes: ['support.tickets', 'audit.audit_events'],
+  },
   'support.set_status': {
     class: 'operation',
     planned: ['A1:S', '25:NKU', '27:NKU', '+27'],
@@ -1277,7 +1282,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
 /** Readers with a session that read a tenant table without a session-derived business filter, each with its reason. */
 export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
   'support.count_purgeable':
-    'a platform read, cross-tenant by design: platform.support.read; two counts that name no business or ticket (P12)',
+    'a platform read, cross-tenant by design: platform.support.read; counts that name no business or ticket (P12)',
   'support.list_staff_tickets':
     'a platform read, cross-tenant by design: platform.support.read under the reader’s lock, and recorded (P12)',
   'support.get_staff_ticket':

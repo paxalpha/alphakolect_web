@@ -10,3 +10,12 @@ UPDATE identity.permission_catalog SET kept_when_restricted = true
    'merchant.invitations.read', 'merchant.audit.read', 'merchant.ledger.read', 'merchant.customers.read',
    'merchant.savings.read', 'merchant.loans.read', 'merchant.investments.read', 'merchant.wallet.read',
    'merchant.subscription.read', 'merchant.subscription.pay');
+
+-- Whether the business is restricted now. Inner: the resolver, the re-check and the agents' commands ask it.
+CREATE FUNCTION billing.is_restricted(p_merchant_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
+AS $fn$
+  SELECT EXISTS (SELECT 1 FROM billing.subscriptions s
+                  WHERE s.merchant_id = p_merchant_id AND s.status = 'suspended');
+$fn$;
+REVOKE ALL ON FUNCTION billing.is_restricted(uuid) FROM PUBLIC;

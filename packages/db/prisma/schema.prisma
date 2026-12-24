@@ -1644,6 +1644,7 @@ model SupportTicket {
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   resolvedAt       DateTime? @map("resolved_at") @db.Timestamptz(6)
+  closedAt         DateTime? @map("closed_at") @db.Timestamptz(6)
 
   merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_merchant_fkey")
   opener   Identity         @relation(fields: [openedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_opened_by_fkey")

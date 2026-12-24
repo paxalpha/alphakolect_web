@@ -23,7 +23,35 @@ export type InvoiceFields = {
 };
 export type InvoiceRow = InvoiceFields & Positioned;
 
+export type PaymentFields = {
+  id: string;
+  invoice_id: string;
+  billing_on: string;
+  amount_minor: string;
+  method: 'bank_transfer' | 'cash';
+  reference: string;
+  status: 'pending' | 'confirmed' | 'rejected';
+  rejection_reason: string | null;
+  created_at: Date;
+};
+export type PaymentRow = PaymentFields & Positioned;
+
 export const billingRepository = {
+  /** billing.merchant_payments: a page, newest first. */
+  async payments(
+    tx: TenantTx,
+    limit: number,
+    after: { at: string; id: string } | null,
+  ): Promise<PaymentRow[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<PaymentRow>(
+      `SELECT id, invoice_id, billing_on::text AS billing_on, amount_minor, method, reference, status,
+              rejection_reason, created_at, ${POSITION_AT}
+         FROM billing.merchant_payments($1, $2, $3::timestamptz, $4)`,
+      [sessionId, limit, after?.at ?? null, after?.id ?? null],
+    );
+  },
+
   /** billing.merchant_subscription: null before the subscription is started. */
   async subscription(tx: TenantTx): Promise<SubscriptionRow | null> {
     const { sessionId } = scopeOf(tx);

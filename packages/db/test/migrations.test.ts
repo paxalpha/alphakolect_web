@@ -39,6 +39,7 @@ const TABLES = [
   'billing.custom_prices',
   'billing.invoices',
   'billing.lifecycle_history',
+  'billing.payments',
   'billing.periods',
   'billing.plans',
   'billing.subscriptions',

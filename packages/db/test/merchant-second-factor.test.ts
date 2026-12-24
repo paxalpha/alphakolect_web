@@ -264,6 +264,8 @@ const DOES_NOT_FORCE = [
   'merchant.loans.approve',
   'merchant.loans.manage',
   'merchant.loans.read',
+  // reporting a payment changes nothing until a different person confirms it (P10)
+  'merchant.subscription.pay',
   'merchant.subscription.read',
   'merchant.wallet.read',
 ];

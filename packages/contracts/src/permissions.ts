@@ -51,6 +51,9 @@ export const PERMISSIONS = [
   'platform.billing.prices',
   'platform.billing.custom_price',
   'platform.billing.manage',
+  'merchant.subscription.pay',
+  'platform.billing.record',
+  'platform.billing.verify',
 ] as const;
 
 /** A catalog permission identifier. */

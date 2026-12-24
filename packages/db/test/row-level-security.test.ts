@@ -60,6 +60,7 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'billing.custom_prices',
   'billing.invoices',
   'billing.periods',
+  'billing.payments',
   'billing.lifecycle_history',
   'audit.audit_events',
   'tenancy.role_permissions',

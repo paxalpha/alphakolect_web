@@ -52,13 +52,20 @@ describe('the operations the web may call', () => {
     ).toEqual([]);
   });
 
-  it('limits the platform console to exact, approved non-payment routes', () => {
+  it('limits the platform console to exact, approved routes, and no payment route but the four manual billing ones', () => {
     for (const [, source] of sources) {
       for (const [, path] of source.matchAll(/['"`](\/v1\/platform\/[^'"`\s]+)['"`]/g)) {
         expect(platformPaths.has(path!)).toBe(true);
       }
     }
-    expect([...platformPaths].filter((path) => /\/(wallet|payments)(\/|$)/.test(path))).toEqual([]);
+    // Provider and wallet routes stay out of the console. These four are records of payments made outside the app,
+    // decided by people: they move no money. Exactly these, so a fifth, a changed or a missing one fails here.
+    expect(PLATFORM_OPERATIONS.filter(([, path]) => /\/(wallet|payments)(\/|$)/.test(path))).toEqual([
+      ['get', '/v1/platform/billing/payments', 'listBillingPayments'],
+      ['post', '/v1/platform/billing/payments', 'recordBillingPayment'],
+      ['post', '/v1/platform/billing/payments/{paymentId}/confirm', 'confirmBillingPayment'],
+      ['post', '/v1/platform/billing/payments/{paymentId}/reject', 'rejectBillingPayment'],
+    ]);
   });
 });
 

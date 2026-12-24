@@ -70,6 +70,8 @@ const APPROVED: Record<string, string> = {
     "See the business's Live wallet: its account number, balance and the money received.",
   'merchant.wallet.classify': 'Record what money received in the Live wallet was for.',
   // P10: the owner approved this wording on 2026-11-11 (docs/business/P10_OWNER_BILLING.md on the P10 branch)
+  // P10 slice 2: proposed wording, not yet approved by the owner
+  'merchant.subscription.pay': 'Report a payment made to AlphaKolect for an invoice',
   'merchant.subscription.read':
     'See the subscription: price, trial, billing date, invoices and the amount owed',
 };
@@ -124,6 +126,14 @@ describe('the merchant permission descriptions (O13)', () => {
         identifier: 'platform.billing.read',
         description:
           "See every business's billing: state, invoices, amount owed, and what billing would charge",
+      },
+      {
+        identifier: 'platform.billing.record',
+        description: 'Record a payment a business made outside the app',
+      },
+      {
+        identifier: 'platform.billing.verify',
+        description: 'Confirm or reject a payment somebody else reported or recorded',
       },
       {
         identifier: 'platform.merchants.read',

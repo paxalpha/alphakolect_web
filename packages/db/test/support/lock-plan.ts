@@ -999,6 +999,30 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['A1:S'],
     writes: ['audit.audit_events'],
   },
+  // payments: every command of a business queues on its subscription (19)
+  'billing.submit_payment': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '19:NKU', '+19'],
+    writes: ['billing.payments', 'audit.audit_events'],
+  },
+  'billing.record_payment': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '19:NKU', '+19'],
+    writes: ['billing.payments', 'audit.audit_events'],
+  },
+  'billing.add_payment_locked': { class: 'locked', writes: ['billing.payments', 'audit.audit_events'] },
+  'billing.decide_payment': {
+    class: 'operation',
+    // the payment and its invoice are updated under the subscription every payment command queues on
+    planned: ['A1:S', '2:S', '19:NKU', '19:W', '19:W'],
+    writes: ['billing.payments', 'billing.invoices', 'audit.audit_events'],
+  },
+  'billing.platform_list_payments': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'billing.merchant_payments': { class: 'reader' },
   'billing.platform_list_plans': { class: 'reader' },
   'billing.merchant_subscription': { class: 'reader' },
   'billing.merchant_invoices': { class: 'reader' },
@@ -1009,6 +1033,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // ── trigger functions (L4) ──
   'billing.protect_history': { class: 'trigger' },
   'billing.protect_invoice': { class: 'trigger' },
+  'billing.protect_invoice_status': { class: 'trigger' },
+  'billing.protect_payment': { class: 'trigger' },
   'audit.protect_event_catalog': { class: 'trigger' },
   'audit.validate_event': { class: 'trigger' },
   'identity.check_grantable_permission': { class: 'trigger' },
@@ -1154,6 +1180,7 @@ export const BASELINE: readonly string[] = [
 export const MERCHANT_SCOPED_READS: readonly string[] = [
   'audit.read_merchant_events',
   'billing.merchant_invoices',
+  'billing.merchant_payments',
   'billing.merchant_subscription',
   'customers.agent_customers',
   'customers.branch_of',
@@ -1201,6 +1228,8 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
   'billing.platform_list_invoices':
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'billing.platform_list_unbilled':
+    'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
+  'billing.platform_list_payments':
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'notifications.list_notifications':
     'a person’s own notices: joined to the session’s identity, audience and business (none for platform staff, so IS NOT DISTINCT FROM); notification-reads.test.ts shows another business’s session sees none',
@@ -1288,6 +1317,7 @@ export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.billing_subscriptions_read/success': 'billing.platform_list_subscriptions',
   'platform.billing_invoices_read/success': 'billing.platform_list_invoices',
   'platform.billing_unbilled_read/success': 'billing.platform_list_unbilled',
+  'platform.billing_payments_read/success': 'billing.platform_list_payments',
 };
 
 /**

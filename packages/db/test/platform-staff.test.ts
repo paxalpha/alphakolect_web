@@ -37,6 +37,8 @@ const ALL_PLATFORM = [
   'platform.billing.manage',
   'platform.billing.prices',
   'platform.billing.read',
+  'platform.billing.record',
+  'platform.billing.verify',
   'platform.merchants.lifecycle',
   'platform.merchants.read',
   'platform.merchants.transfer_ownership',
@@ -583,6 +585,8 @@ describe('the scoped grant editor', () => {
         'platform.billing.manage',
         'platform.billing.prices',
         'platform.billing.read',
+        'platform.billing.record',
+        'platform.billing.verify',
         'platform.merchants.read',
       ]);
       const result = await owner.query(write, [

@@ -110,7 +110,7 @@ describe('a pass', () => {
     try {
       await owner.query(`UPDATE jobs.schedules SET last_result = NULL`);
       const { lines, logger } = recorder();
-      expect(await runDueTasks(db, logger)).toBe(3);
+      expect(await runDueTasks(db, logger)).toBe(4);
       expect(lines.filter((l) => l.level === 'error').map((l) => l.obj.task)).toEqual([
         'jobs.purge_terminal',
       ]);

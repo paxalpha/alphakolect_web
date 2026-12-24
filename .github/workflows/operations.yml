@@ -179,6 +179,28 @@ jobs:
           Stop-Process -Id $closed.Id, $open.Id
           exit 0
 
+  recovery:
+    name: Continuous recovery, restore from an off-machine store (RPO 5 min, RTO 1 h)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: The shell scripts are well formed
+        run: shellcheck -S warning infrastructure/server/recovery.sh infrastructure/server/rehearse-recovery.sh
+
+      - name: Build the API the rehearsal brings back
+        run: pnpm --filter '@alphakolect/api...' build
+
+      - name: Destroy the database and restore it, to the latest point and to a chosen time
+        run: bash infrastructure/server/rehearse-recovery.sh
+
   services:
     name: Scheduler, relay and worker under systemd, each with its own database role
     runs-on: ubuntu-latest
@@ -405,8 +427,12 @@ jobs:
             grep -q 'port 14000: IN USE' "$RUNNER_TEMP/$f.txt"
             grep -q 'alphakolect-pilot-postgres' "$RUNNER_TEMP/$f.txt"
           done
-          # /opt/hca is GitHub's own runner agent, which writes to its log at any moment. Everything else counts.
-          CHANGED=$(sudo find /etc/nginx /etc/alphakolect-pilot /opt /var/backups -path /opt/hca -prune -o -newer /tmp/inspect-marker -print 2>/dev/null | head -n 5)
+          # /opt/hca/logs is where GitHub's own runner agent writes at any moment. Everything else counts.
+          if ! sudo find /etc/nginx /etc/alphakolect-pilot /opt /var/backups -path /opt/hca/logs -prune -o \
+            -newer /tmp/inspect-marker -print > "$RUNNER_TEMP/changed.txt"; then
+            echo "::error::the search for changed files failed"; exit 1
+          fi
+          CHANGED=$(head -n 5 "$RUNNER_TEMP/changed.txt")
           test -z "$CHANGED" || { echo "::error::files changed: $CHANGED"; exit 1; }
           docker rm -f legacy-decoy > /dev/null
           cat "$RUNNER_TEMP/inspection.txt" | head -n 60
@@ -419,7 +445,9 @@ jobs:
           sudo touch /etc/alphakolect-pilot/api.env /etc/alphakolect-pilot/web.env
           sudo systemd-analyze verify infrastructure/server/systemd/alphakolect-pilot-api.service \
             infrastructure/server/systemd/alphakolect-pilot-web.service infrastructure/server/systemd/alphakolect-pilot-backup.service \
-            infrastructure/server/systemd/alphakolect-pilot-backup.timer infrastructure/server/systemd/later/alphakolect-pilot-worker.service
+            infrastructure/server/systemd/alphakolect-pilot-backup.timer infrastructure/server/systemd/later/alphakolect-pilot-worker.service \
+            infrastructure/server/systemd/later/alphakolect-pilot-recovery-backup.service \
+            infrastructure/server/systemd/later/alphakolect-pilot-recovery-backup.timer
 
       - name: Remove everything this job made
         if: always()

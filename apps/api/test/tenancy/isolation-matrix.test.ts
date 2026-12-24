@@ -9,6 +9,7 @@ import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } f
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from '../support/customers.js';
 import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from '../support/savings.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from '../support/payments.js';
+import { billingBodies, billingResources } from '../support/billing.js';
 
 // The tenant-isolation matrix (P4 exit criterion; ADR-15 T3, T9, T14, T15), driven by the contract registry: every
 // merchant- and agent-audience endpoint, as it is registered — not a hand-picked list. A new tenant endpoint is in
@@ -48,6 +49,7 @@ async function setUp(name: string) {
     customerId: await customerOf(owner, b.merchantId, b.branchId),
     savings: await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId, agent),
     payments: await paymentResources(owner, b.merchantId),
+    billing: await billingResources(owner, b.merchantId),
   };
 }
 
@@ -74,6 +76,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
   ...customerBodies,
   ...savingsBodies,
   ...paymentBodies,
+  ...billingBodies,
   updateMerchantProfile: () => ({ name: `Matrix ${randomBytes(3).toString('hex')}` }),
   createBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
   updateBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),

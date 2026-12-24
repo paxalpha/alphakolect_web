@@ -2041,6 +2041,8 @@ const DATABASE_COVERED = [
   'payments.money_received/success',
   'payments.finding_recorded/success',
   'payments.platform_wallet_requested/success',
+  // P12: written by the scheduled close of resolved tickets, without a request (support-retention.test.ts, db)
+  'support.ticket_closed/success',
   // P6: written by the posting function for any posting, the session's or a domain's (ledger.test.ts, db)
   'ledger.capital_debited/success',
   'ledger.income_debited/success',

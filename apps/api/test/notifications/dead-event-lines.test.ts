@@ -71,4 +71,17 @@ describe('an event that is dead', () => {
       },
     ]);
   });
+
+  it('after killing its worker every time: one line names it, once', async () => {
+    const id = await spent(6);
+    const { errors, logger } = recorder();
+    await runRelayPass(db, {}, logger);
+    await runRelayPass(db, {}, logger);
+    expect(errors).toEqual([
+      {
+        msg: 'An event is dead',
+        obj: { eventId: id, event: 'harness.tenant_thing.v1', code: 'attempts_exhausted' },
+      },
+    ]);
+  });
 });

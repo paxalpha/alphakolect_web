@@ -1033,11 +1033,12 @@ describe('what a restricted business may still do (BR-10.4)', () => {
     (await one(`SELECT tenancy.assert_authority($1, $2) AS outcome`, [session, permission]))
       .outcome as string;
 
-  it('keeps every merchant read and reporting a payment, and nothing that changes the business', async () => {
+  it('keeps every merchant read, reporting a payment and contacting support, and no other change', async () => {
     const { rows } = await owner.query(
       `SELECT identifier FROM identity.permission_catalog
         WHERE scope = 'merchant' AND status = 'active'
-          AND kept_when_restricted IS DISTINCT FROM (identifier LIKE '%.read' OR identifier = 'merchant.subscription.pay')`,
+          AND kept_when_restricted IS DISTINCT FROM
+              (identifier LIKE '%.read' OR identifier IN ('merchant.subscription.pay', 'merchant.support.create'))`,
     );
     expect(rows).toEqual([]);
   });
@@ -1052,13 +1053,65 @@ describe('what a restricted business may still do (BR-10.4)', () => {
     expect(after.restricted).toBe(true);
     expect(after.permissions).toEqual(
       (before.permissions as string[]).filter(
-        (p) => p.endsWith('.read') || p === 'merchant.subscription.pay',
+        (p) => p.endsWith('.read') || p === 'merchant.subscription.pay' || p === 'merchant.support.create',
       ),
     );
     expect(await may(b.session, 'merchant.subscription.pay')).toBe('ok');
     expect(await may(b.session, 'merchant.customers.read')).toBe('ok');
     expect(await may(b.session, 'merchant.customers.manage')).toBe('forbidden');
     expect(await may(b.session, 'merchant.roles.manage')).toBe('forbidden');
+  });
+
+  it('lets its owner and staff reach support as their roles allow, and its agents not at all', async () => {
+    const b = await invoiced();
+    const writer = await member(b, 'staff', ['merchant.support.read', 'merchant.support.create']);
+    const reader = await member(b, 'staff', ['merchant.support.read']);
+    const none = await member(b, 'staff');
+    const agent = await member(b, 'agent');
+    const open = async (session: string) =>
+      (await one(`SELECT outcome, ticket_id FROM support.open_ticket($1, 'other', 'Words', 'More', $2)`, [
+        session,
+        hash(),
+      ])) as { outcome: string; ticket_id: string | null };
+    const reply = async (session: string, ticketId: string) =>
+      (await one(`SELECT outcome FROM support.add_message($1, $2, 'Again', $3)`, [session, ticketId, hash()]))
+        .outcome as string;
+    const count = async (from: string, session: string) =>
+      (await one(`SELECT count(*)::int AS n FROM ${from}`, [session])).n as number;
+    const tickets = (session: string) => count(`support.list_tickets($1, NULL, NULL, 50)`, session);
+    await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+
+    // all on the owner connection and rolled back: announcements and FAQs are shared with other suites
+    await owner.query('BEGIN');
+    try {
+      await owner.query(
+        `SELECT support.publish_announcement($1, 'Words', 'More', ARRAY[$2::uuid], NULL, NULL, $3)`,
+        [b.admin, b.merchantId, hash()],
+      );
+      await owner.query(`SELECT support.set_faq($1, NULL, 'Why?', 'So.', 1, true, $2)`, [b.admin, hash()]);
+      for (const session of [b.session, writer.session]) {
+        const ticket = await open(session);
+        expect(ticket.outcome).toBe('ok');
+        expect(await reply(session, ticket.ticket_id!)).toBe('ok');
+      }
+      expect((await open(reader.session)).outcome).toBe('forbidden');
+      expect((await open(none.session)).outcome).toBe('forbidden');
+      expect((await open(agent.session)).outcome).toBe('forbidden');
+      for (const session of [b.session, writer.session, reader.session]) {
+        expect(await tickets(session)).toBeGreaterThan(0);
+        expect(await count(`support.list_announcements($1)`, session)).toBe(1);
+        expect(await count(`support.list_faqs($1)`, session)).toBeGreaterThan(0);
+      }
+      for (const session of [none.session, agent.session]) {
+        expect(await tickets(session)).toBe(0);
+        expect(await count(`support.list_announcements($1)`, session)).toBe(0);
+        expect(await count(`support.list_faqs($1)`, session)).toBe(0);
+      }
+    } finally {
+      await owner.query('ROLLBACK');
+    }
   });
 
   it('still requires the owner’s second factor', async () => {

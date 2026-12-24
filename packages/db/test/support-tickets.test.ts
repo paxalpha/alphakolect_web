@@ -295,7 +295,12 @@ describe('a repeated request (the same key)', () => {
     const first = await open(a.session, 'Once', 'Words', 'shared-by-two');
     expect(await staffReply(first.ticket_id, 'Words', 'shared-by-two')).toBe('ok');
     const before = await written();
-    expect(await open(a.session, 'Once', 'Words', 'shared-by-two')).toEqual(first);
+    // the answer is the ticket as it is stored, which the reply has since touched
+    const stored = await one(`SELECT updated_at FROM support.tickets WHERE id = $1`, [first.ticket_id]);
+    expect(await open(a.session, 'Once', 'Words', 'shared-by-two')).toEqual({
+      ...first,
+      ticket_updated_at: stored.updated_at,
+    });
     expect(await written()).toEqual(before);
   });
 

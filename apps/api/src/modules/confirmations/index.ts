@@ -25,7 +25,10 @@ export type ConfirmationOutcome =
   | 'invalid_status'
   | 'has_repayments'
   /** Withdrawing: another member's request. */
-  | 'not_yours';
+  | 'not_yours'
+  /** Repayment reversals: only the newest repayment, and the cash it brought must still be there. */
+  | 'not_newest'
+  | 'insufficient_cash';
 
 export type ConfirmationResult = { outcome: ConfirmationOutcome; confirmation_id: string | null };
 
@@ -55,6 +58,10 @@ export function confirmationRefusal(outcome: Refused): AppError {
       return new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'The status does not allow this');
     case 'has_repayments':
       return new AppError(409, 'LOAN_HAS_REPAYMENTS', 'The loan has repayments: reverse those first');
+    case 'not_newest':
+      return new AppError(409, 'LOAN_NOT_NEWEST_REPAYMENT', 'Only the newest repayment can be reversed');
+    case 'insufficient_cash':
+      return new AppError(409, 'INSUFFICIENT_CASH', 'The books hold less cash than the repayment');
     case 'not_yours':
       return new AppError(
         409,

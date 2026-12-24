@@ -19,7 +19,10 @@ export type IdempotentOperation =
   | 'loans.loan_cancel'
   | 'loans.disbursement'
   | 'loans.disbursement_reversal_request'
-  | 'loans.disbursement_reversal_confirm';
+  | 'loans.disbursement_reversal_confirm'
+  | 'loans.repayment'
+  | 'loans.repayment_reversal_request'
+  | 'loans.repayment_reversal_confirm';
 
 export type Claim = { key: string; fingerprint: string; operation: IdempotentOperation };
 

@@ -97,4 +97,22 @@ describe('who every secured route turns away', () => {
     const other: Transport = NATURAL[audience] === 'cookie' ? 'bearer' : 'cookie';
     expect(await answers(live[audience].token, other)).toEqual(all(401, 'UNAUTHENTICATED'));
   });
+
+  it.each(AUDIENCES)('a %s session reaches no route of another audience', async (audience) => {
+    const transport = NATURAL[audience];
+    const scheme = transport === 'cookie' ? 'cookieSession' : 'bearer';
+    const others = SECURED.filter(([, e]) => e.audience !== audience && e.audience !== 'authenticated');
+    expect(others.length).toBeGreaterThan(0);
+    const got: string[] = [];
+    for (const [id, e] of others) {
+      const res = await send(e, live[audience].token, transport);
+      got.push(`${id} ${res.status} ${res.body?.error?.code ?? ''}`);
+    }
+    // A route that does not take this kind of credential at all does not get as far as the audience.
+    expect(got).toEqual(
+      others.map(([id, e]) =>
+        e.security!.includes(scheme) ? `${id} 403 WRONG_AUDIENCE` : `${id} 401 UNAUTHENTICATED`,
+      ),
+    );
+  });
 });

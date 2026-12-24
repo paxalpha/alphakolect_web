@@ -3,8 +3,8 @@ import { cursorPage, ErrorResponse, Id, PageQuery } from '../primitives.js';
 import { defineEndpoint } from '../registry.js';
 import { Timestamp } from './merchant.js';
 
-// Background work that failed (P12 §4.1, §4.7), for the platform team. Read-only, and each look is recorded. Nothing of
-// an event's content is returned: not its payload, subject or key.
+// Background work that failed (P12 §4.1, §4.7), for the platform team. Each look is recorded, and so is putting a dead
+// event back. Nothing of an event's content is returned: not its payload, subject or key.
 
 const error = (description: string) => ({ description, schema: ErrorResponse });
 const platformRead = {
@@ -76,5 +76,27 @@ export const listScheduledTasks = defineEndpoint({
   responses: {
     200: { description: 'Every scheduled task', schema: ScheduledTaskList },
     ...forbidden,
+  },
+});
+
+export const RequeueDeadEventRequest = z
+  .object({ reason: z.string().trim().min(1).max(200) })
+  .meta({ id: 'RequeueDeadEventRequest' });
+export type RequeueDeadEventRequest = z.infer<typeof RequeueDeadEventRequest>;
+
+export const requeueDeadEvent = defineEndpoint({
+  id: 'requeueDeadEvent',
+  method: 'post',
+  path: '/v1/platform/jobs/dead-events/{eventId}/requeue',
+  ...platformRead,
+  authorization: { class: 'permission', permission: 'platform.jobs.requeue', branchScope: 'merchant_wide' },
+  summary: 'Put a dead event back in the queue, with the reason; the business’s activity record shows both',
+  request: { params: z.object({ eventId: Id }), body: RequeueDeadEventRequest },
+  responses: {
+    204: { description: 'Waiting to be delivered again' },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden,
+    404: error('NOT_FOUND'),
+    409: error('INVALID_LIFECYCLE_TRANSITION — not dead, or it cannot go back now'),
   },
 });

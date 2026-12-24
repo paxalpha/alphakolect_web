@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { ApiError, unwrap } from '../api/errors';
+import { RestrictedNotice } from '../subscription/restricted-notice';
 import { NotificationsLink } from '../ui/notifications';
 import { Failure, Loading } from '../ui/states';
 
@@ -133,7 +134,10 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
           not leave the machine until the sign-in page appears.
         </p>
       ) : null}
-      <main>{children}</main>
+      <main>
+        {membership.data.restricted ? <RestrictedNotice /> : null}
+        {children}
+      </main>
     </MembershipContext.Provider>
   );
 }

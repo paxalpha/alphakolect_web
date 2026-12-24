@@ -1069,7 +1069,7 @@ describe('what a restricted business may still do (BR-10.4)', () => {
 });
 
 const askToCancel = async (session: string, invoiceId: string, reason = 'Issued in error') =>
-  (await one(`SELECT outcome, cancellation_id AS id FROM billing.request_cancellation($1, $2, $3)`, [
+  (await one(`SELECT outcome, id FROM billing.request_cancellation($1, $2, $3)`, [
     session,
     invoiceId,
     reason,

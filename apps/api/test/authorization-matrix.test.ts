@@ -13,7 +13,7 @@ import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from './support/loans.j
 import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from './support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from './support/payments.js';
 import { BRANCH_RESOLVED_ENDPOINTS } from '../src/platform/http/routes.js';
-import { BILLING_SNAPSHOT_SQL, withIssuing } from './support/billing.js';
+import { BILLING_SNAPSHOT_SQL, billingBodies, billingResources, withIssuing } from './support/billing.js';
 
 // The authorization matrix (P5.9; P5 plan §10 P5.9, §13 exit criterion 2): every permission endpoint of the registry,
 // called by every kind of actor, the expected answer computed from the endpoint's declaration — its class, audience and
@@ -189,6 +189,7 @@ async function setUp() {
     investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
     ticketId: ticket.body.id as string,
+    billing: await billingResources(owner, b.merchantId),
   };
 }
 
@@ -215,6 +216,7 @@ const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
   transactionId: (w) => w.payments.transactionId,
   findingId: (w) => w.payments.findingId,
   ticketId: (w) => w.ticketId,
+  paymentId: (w) => w.billing.paymentId,
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...ledgerBodies,
@@ -228,6 +230,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   replySupportTicket: () => ({ message: 'More' }),
   replyPlatformSupportTicket: () => ({ message: 'Looking' }),
   setPlatformSupportTicketStatus: () => ({ status: 'in_progress' }),
+  ...billingBodies,
   createBillingPrice: () => ({
     minAgents: 1,
     maxAgents: 3,

@@ -40,6 +40,7 @@ const TABLES = [
   'billing.invoice_cancellations',
   'billing.invoices',
   'billing.lifecycle_history',
+  'billing.notice_deliveries',
   'billing.payments',
   'billing.periods',
   'billing.plans',

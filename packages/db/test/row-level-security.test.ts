@@ -64,6 +64,7 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'billing.standing_changes',
   'billing.invoice_cancellations',
   'billing.queued_notices',
+  'billing.notice_deliveries',
   'audit.audit_events',
   'tenancy.role_permissions',
   'tenancy.merchants',

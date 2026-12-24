@@ -148,6 +148,7 @@ describe('an agent of a restricted business', () => {
     expectError(await as('/v1/agent/membership'), 403, 'MERCHANT_SUSPENDED');
     expectError(await as('/v1/agent/customers'), 403, 'MERCHANT_SUSPENDED');
     expectError(await as('/v1/agent/collections'), 403, 'MERCHANT_SUSPENDED');
-    expectError(await as(TICKETS), 403, 'WRONG_AUDIENCE');
+    // Support is the web app's, which takes its cookie only: an agent's token signs nobody in there.
+    expectError(await as(TICKETS), 401, 'UNAUTHENTICATED');
   });
 });

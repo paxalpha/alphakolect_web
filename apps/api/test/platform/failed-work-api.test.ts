@@ -17,7 +17,7 @@ async function deadEvent(merchantId: string) {
   } = await owner.query(
     `INSERT INTO jobs.outbox_events (event_name, schema_version, merchant_id, subject_ref, sequence, dedupe_key,
                                      occurred_on, payload, state, attempts, error_code, terminal_at, created_epoch)
-     SELECT name, schema_version, $1, 'private-subject', 1, 'private-key-' || $1, '2026-12-23',
+     SELECT name, schema_version, $1::uuid, 'private-subject', 1, 'private-key-' || $1::text, '2026-12-23',
             '{"note": "private-words"}', 'dead', 6, 'render_failed', now(), 1
        FROM jobs.event_types WHERE scope = 'tenant' ORDER BY name LIMIT 1
      RETURNING id, event_name`,

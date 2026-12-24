@@ -1539,6 +1539,52 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
     expect(await deliveryOf(b.late)).toEqual([{ outcome: 'failed', shown_at: null }]);
   });
 
+  it('tells of a cancellation however late the invoice notice is, or if it never arrives', async () => {
+    const second = await platformMember('super_admin');
+    const [waiting, never] = [await untold(30), await untold(30)];
+    await queueNotices();
+    await failNotice(never.late);
+    for (const b of [waiting, never]) {
+      const { id } = await askToCancel(b.admin, b.late);
+      expect(await decideCancel(second, id!, 'confirmed')).toBe('ok');
+    }
+    await queueNotices();
+    // queued at once, though one invoice notice has not gone out and the other never will
+    for (const b of [waiting, never])
+      expect(await queuedFor(b.merchantId)).toEqual(
+        expect.arrayContaining(['billing.invoice.cancelled', 'billing.invoice.issued']),
+      );
+    // the waiting one now arrives, after its invoice was cancelled
+    await relayQueued();
+    await queueNotices();
+    const shownTo = async (merchantId: string) =>
+      (
+        await owner.query(
+          `SELECT type FROM notifications.notifications WHERE merchant_id = $1 ORDER BY type`,
+          [merchantId],
+        )
+      ).rows.map((r) => r.type as string);
+    expect(await shownTo(waiting.merchantId)).toEqual([
+      'billing.invoice.cancelled',
+      'billing.invoice.issued',
+    ]);
+    expect(await shownTo(never.merchantId)).toEqual(['billing.invoice.cancelled']);
+    await restrictOverdue();
+    for (const b of [waiting, never]) {
+      expect(await statusOf(b.merchantId)).toBe('active');
+      expect(await listed(b.admin, b.late)).toMatchObject({ warning: null, last_pay_on: null });
+    }
+  });
+
+  it('a cancelled invoice never counts towards a restriction', async () => {
+    const b = await untold(30);
+    await shownAt(b.merchantId, b.late, `util.wat_midnight(util.wat_date() - 20)`);
+    const { id } = await askToCancel(b.admin, b.late);
+    expect(await decideCancel(await platformMember('super_admin'), id!, 'confirmed')).toBe('ok');
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+  });
+
   it('the reminder is timed from the real last day, not the billing date', async () => {
     const notYet = await invoiced();
     const due = await invoiced();

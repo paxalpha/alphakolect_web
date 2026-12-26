@@ -4,6 +4,7 @@ import type { Schemas } from '../src/api/client';
 import { call, heading, section, signIn } from './support/browser';
 import { enrolledCustomer, listed, setUp } from './support/business';
 import { agentSession, seed } from './support/demo';
+import { lagosDay } from './support/date';
 
 type Collection = {
   collectionId: string;
@@ -39,10 +40,8 @@ test('agents safely retry recording and merchants filter and cancel the resultin
     listed<Collection>(page, `/v1/merchant/collections?customerId=${customerId}`);
 
   const accounts = await listed<Schemas['LedgerAccount']>(page, '/v1/merchant/ledger/accounts');
-  const day = 86_400_000;
-  const now = Date.now();
-  const from = new Date(now - day).toISOString().slice(0, 10);
-  const to = new Date(now + day).toISOString().slice(0, 10);
+  const from = lagosDay(-1);
+  const to = lagosDay(1);
   const statement = async (code: string) => {
     const account = accounts.find((item) => item.code === code && item.subject === null);
     expect(account, `ledger control account ${code}`).toBeDefined();

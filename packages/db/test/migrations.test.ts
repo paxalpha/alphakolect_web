@@ -158,6 +158,23 @@ describe('migrations from zero (P1 exit criterion)', () => {
     CLI_TIMEOUT_MS,
   );
 
+  it('takes no financial date from the server clock: every one is util.wat_date(), the Lagos day', async () => {
+    // For the hour after midnight in Lagos the server is still on the day before. This also fails when a later
+    // migration replaces a function from an older copy.
+    const server = String.raw`\m(current_date|localtimestamp)\M|(now\(\)|current_timestamp)::date`;
+    const functions = await owner.query(
+      `SELECT n.nspname || '.' || p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = ANY($1) AND p.prosrc ~* $2 ORDER BY 1`,
+      [MODULE_SCHEMAS, server],
+    );
+    const defaults = await owner.query(
+      `SELECT table_schema || '.' || table_name || '.' || column_name AS name FROM information_schema.columns
+        WHERE table_schema = ANY($1) AND column_default ~* $2 ORDER BY 1`,
+      [MODULE_SCHEMAS, server],
+    );
+    expect([...functions.rows, ...defaults.rows]).toEqual([]);
+  });
+
   it('created one schema per module (TARGET_ARCHITECTURE §19)', async () => {
     const { rows } = await owner.query(
       `SELECT nspname FROM pg_namespace WHERE nspname = ANY($1) ORDER BY nspname`,

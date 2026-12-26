@@ -400,6 +400,12 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   }),
   startBillingSubscription: (w) => ({ merchantId: w.merchantId }),
   setBillingCustomPrice: () => ({ priceMinor: '9000000' }),
+  setBillingPaymentAccount: () => ({
+    accountName: 'Synthetic AlphaKolect',
+    bankName: 'Synthetic Bank',
+    accountNumber: '0123456789',
+    instructions: '',
+  }),
   updateMerchantProfile: () => ({ name: `Policy ${randomBytes(3).toString('hex')}` }),
   createBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
   updateBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),

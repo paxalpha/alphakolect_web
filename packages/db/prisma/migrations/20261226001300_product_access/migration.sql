@@ -1,20 +1,28 @@
 -- Loans and investments each sit behind a switch that the platform controls, off by default, so that an unfinished
 -- product is never exposed. The switch is per business [D]: it is set by an operator (never by the API or by the
 -- business), recorded with its reason, and it gates the product's permissions, so that every endpoint, database command
--- and screen that asks for one refuses a business whose switch is off, its owner included. Forward-only.
+-- and screen that asks for one refuses a business without it, its owner included.
+--
+-- [D] A business never switched on holds nothing of the product. One switched off again takes on nothing new (products,
+-- applications, approvals, disbursements, investments), and keeps what it needs to see through what already exists:
+-- reading, repayments and settlement, withdrawals due, and corrections with a second person. Scheduled accrual and
+-- maturity ask for no permission and never ask the switch. Forward-only.
 
 CREATE TABLE tenancy.product_access (
   id          uuid NOT NULL DEFAULT util.uuid_v7(),
   merchant_id uuid NOT NULL,
   product     text NOT NULL,
   enabled     boolean NOT NULL,
+  -- When it was first switched on: what was taken on then has to be seen through after a switch off.
+  first_enabled_at timestamptz(6),
   updated_at  timestamptz(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT product_access_pkey PRIMARY KEY (id),
   CONSTRAINT product_access_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT product_access_one_per_product UNIQUE (merchant_id, product),
   CONSTRAINT product_access_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT product_access_product_known CHECK (product IN ('loans', 'investments'))
+  CONSTRAINT product_access_product_known CHECK (product IN ('loans', 'investments')),
+  CONSTRAINT product_access_on_was_first_enabled CHECK (NOT enabled OR first_enabled_at IS NOT NULL)
 );
 
 ALTER TABLE tenancy.product_access ENABLE ROW LEVEL SECURITY;
@@ -48,9 +56,12 @@ BEGIN
     RETURN QUERY SELECT 'not_found';
     RETURN;
   END IF;
-  INSERT INTO tenancy.product_access (merchant_id, product, enabled)
-  VALUES (p_merchant_id, p_product, p_enabled)
-  ON CONFLICT (merchant_id, product) DO UPDATE SET enabled = excluded.enabled, updated_at = now();
+  INSERT INTO tenancy.product_access (merchant_id, product, enabled, first_enabled_at)
+  VALUES (p_merchant_id, p_product, p_enabled, CASE WHEN p_enabled THEN now() END)
+  ON CONFLICT (merchant_id, product) DO UPDATE
+    SET enabled = excluded.enabled,
+        first_enabled_at = coalesce(product_access.first_enabled_at, excluded.first_enabled_at),
+        updated_at = now();
   INSERT INTO audit.audit_events (actor_identity_id, actor_audience, action, target_type, target_id, outcome, summary)
   VALUES (NULL, NULL, 'platform.product_access_set', 'merchant', p_merchant_id::text, 'success',
           jsonb_build_object('merchantId', p_merchant_id::text, 'product', p_product, 'enabled', p_enabled,
@@ -61,8 +72,8 @@ $function$;
 REVOKE ALL ON FUNCTION tenancy.set_product_access(uuid, text, boolean, text) FROM PUBLIC;
 
 -- The resolver, as of 20261014000200_containment with 20261224030500's jit setting kept, and the switch: a permission
--- of a switched product (merchant.loans.*, merchant.investments.*) is held by nobody while the business's switch for it
--- is off or has never been set.
+-- of a switched product (merchant.loans.*, merchant.investments.*) is held while the business's switch for it is on; after
+-- a switch off, only the permissions named here are, so that a new one is withheld until somebody decides otherwise.
 CREATE OR REPLACE FUNCTION identity.permissions_of(
   p_audience text, p_scope text, p_kind text, p_membership_id uuid, p_merchant_id uuid, p_role_id uuid
 )
@@ -94,6 +105,9 @@ AS $fn$
        AND (split_part(c."identifier", '.', 2) NOT IN ('loans', 'investments') OR EXISTS (
               SELECT 1 FROM tenancy.product_access pa
                WHERE pa."merchant_id" = p_merchant_id AND pa."product" = split_part(c."identifier", '.', 2)
-                 AND pa."enabled")))
+                 AND (pa."enabled"
+                      OR (pa."first_enabled_at" IS NOT NULL
+                          AND split_part(c."identifier", '.', 3) IN ('read', 'repay', 'reverse', 'default', 'write_off',
+                                                                     'withdraw'))))))
      );
 $fn$;

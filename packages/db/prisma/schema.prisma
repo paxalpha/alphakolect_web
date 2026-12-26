@@ -2019,6 +2019,7 @@ model ProductAccess {
   merchantId String   @map("merchant_id") @db.Uuid
   product    String
   enabled    Boolean
+  firstEnabledAt DateTime? @map("first_enabled_at") @db.Timestamptz(6)
   updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "product_access_merchant_fkey")

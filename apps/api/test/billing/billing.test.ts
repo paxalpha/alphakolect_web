@@ -332,6 +332,42 @@ describe('a dead invoice notice', () => {
   });
 });
 
+describe('where businesses pay', () => {
+  const MINE = '/v1/merchant/subscription/payment-account';
+  const TEAM = '/v1/platform/billing/payment-account';
+  const account = {
+    accountName: 'Synthetic AlphaKolect',
+    bankName: 'Synthetic Bank',
+    accountNumber: '0123456789',
+    instructions: 'Quote your business name.',
+  };
+
+  it('is set by the team and read by every business that may see its subscription', async () => {
+    const admin = await fx.platformAdmin();
+    const one = await fx.business('Billing Pay To One');
+    const two = await fx.business('Billing Pay To Two');
+    await fx.call(admin.token, 'put', TEAM, account).expect(204);
+    for (const b of [one, two])
+      expect((await fx.call(b.owner.token, 'get', MINE).expect(200)).body).toEqual({ account });
+    expect((await fx.call(admin.token, 'get', TEAM).expect(200)).body).toEqual({ account });
+  });
+
+  it('refuses the wrong role, the wrong side and a number that is not an account’s', async () => {
+    const admin = await fx.platformAdmin();
+    const support = await fx.platformAdmin('support');
+    const b = await fx.business('Billing Pay To Refused');
+    const colleague = await fx.member(b, 'staff');
+    expectError(await fx.call(colleague.token, 'get', MINE), 403, 'FORBIDDEN');
+    expectError(await fx.call(support.token, 'put', TEAM, account), 403, 'FORBIDDEN');
+    expectError(await fx.call(b.owner.token, 'put', TEAM, account), 403, 'WRONG_AUDIENCE');
+    expectError(
+      await fx.call(admin.token, 'put', TEAM, { ...account, accountNumber: '12345' }),
+      400,
+      'VALIDATION_ERROR',
+    );
+  });
+});
+
 describe('a business restricted for an overdue invoice (BR-10.4)', () => {
   it('reads and reports a payment, is refused everything else, and is restored by the confirmation', async () => {
     const admin = await fx.platformAdmin();

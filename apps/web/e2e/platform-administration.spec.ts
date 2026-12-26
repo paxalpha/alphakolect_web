@@ -247,12 +247,30 @@ test('platform admins manage businesses and audit history while read grants and 
   await tenantContext.close();
 });
 
+/** Run the scheduler and relay until this person has a notice with this title, then hold the relay again. */
+async function noticeArrives(page: Page, path: string, title: string) {
+  releaseRelay();
+  const workers = [startRelay(), startScheduler()];
+  try {
+    await expect(async () => {
+      sql(`UPDATE jobs.schedules SET next_run_at = now() WHERE task = 'billing.queue_notices';`);
+      await page.goto(path);
+      await expect(page.getByRole('heading', { level: 2, name: title }).first()).toBeVisible({
+        timeout: 3_000,
+      });
+    }).toPass({ timeout: 60_000 });
+  } finally {
+    workers.forEach((stop) => stop());
+    sql(`SELECT jobs.relay_hold('browser journey finished');`);
+  }
+}
+
 test('billing: an invoice is paid by hand and confirmed; an overdue one restricts until it is', async ({
   page,
   request,
   browser,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const tenant = await newBusiness(request, 'billing-tenant');
   const other = await newBusiness(request, 'billing-other');
   // Its free 90 days are over (the only way a browser test can reach a billing date).
@@ -378,6 +396,10 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   );
   await expect(reported).toContainText('Waiting for AlphaKolect’s team to confirm');
   await expect(mine).toContainText('To be paid');
+  // The business sees what its next bill would be, and the team is told a payment is waiting.
+  await expect(section(tenantPage, 'What you will be charged')).toContainText('NGN 5,000.00');
+  await noticeArrives(page, '/platform/notifications', 'A payment is waiting');
+  await page.goto('/platform/billing');
   await page.reload();
   const claim = page
     .getByRole('table', { name: 'Platform payments' })
@@ -390,6 +412,8 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(mine).toContainText('Paid');
   await expect(reported).toContainText('Confirmed');
   await expect(summary).toContainText('NGN 0.00');
+  await noticeArrives(tenantPage, '/notifications', 'Your payment was confirmed');
+  await tenantPage.goto('/subscription');
 
   // An invoice left unpaid past its due date restricts the business: signing in lands on what it owes.
   billOverdue(tenant.email);

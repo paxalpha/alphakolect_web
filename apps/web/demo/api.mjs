@@ -7,8 +7,8 @@ import { totpCode } from './totp.mjs';
 
 export const API = 'http://127.0.0.1:4000';
 const MAIL = 'http://127.0.0.1:8025';
-/** Must be one of the API's WEB_ORIGINS. */
-const ORIGIN = 'http://localhost:3000';
+/** Must be one of the API's WEB_ORIGINS; the private preview passes its forwarded address. */
+const ORIGIN = process.env.PREVIEW_ORIGIN ?? 'http://localhost:3000';
 
 export const synthetic = () => randomBytes(5).toString('hex');
 export const syntheticPassword = () => `synthetic ${randomBytes(12).toString('hex')}`;
@@ -54,18 +54,34 @@ function browserHeaders(response) {
   return { Origin: ORIGIN, Cookie: jar.join('; '), 'X-CSRF-Token': csrf };
 }
 
+/** A signed-in web session: the calls a browser holding these cookies could make. */
+function webSession(response, factor) {
+  const headers = browserHeaders(response);
+  const send = (method, path, body, expect, extra = {}) =>
+    call(method, path, { body, headers: { ...headers, ...extra }, expect }).then((r) => r.answer);
+  return {
+    factor,
+    get: (path, expect = 200) => send('GET', path, undefined, expect),
+    post: (path, body, expect = 201, extra) => send('POST', path, body, expect, extra),
+    put: (path, body, expect = 200) => send('PUT', path, body, expect),
+    end: () => call('POST', '/v1/auth/logout', { headers, expect: 204 }),
+  };
+}
+
 /**
- * A new business owner signing in for the first time, as a browser would. An owner must set up a second factor before
- * the session can do anything; the key and the recovery codes are returned so that the next sign-in is possible.
+ * Someone signing in to the web app for the first time, as a browser would. Where a second factor is required (business
+ * owners, platform staff) it is set up, and the key and the recovery codes are returned so that the next sign-in is
+ * possible.
  */
-export async function newOwnerSession(email, password) {
+export async function firstSignIn(audience, email, password) {
   const signedIn = await call('POST', '/v1/auth/login', {
-    body: { audience: 'merchant', email, password },
+    body: { audience, email, password },
     headers: { Origin: ORIGIN },
     expect: 200,
   });
+  if (signedIn.answer.status === 'authenticated') return webSession(signedIn.response);
   if (signedIn.answer.status !== 'mfa_enrollment_required')
-    throw new Error(`a new owner was expected to set up a second factor, not ${signedIn.answer.status}`);
+    throw new Error(`a first sign-in was not expected to answer ${signedIn.answer.status}`);
   const enrolling = browserHeaders(signedIn.response);
   const started = await call('POST', '/v1/auth/mfa/totp/enrollment', { headers: enrolling, expect: 200 });
   const { secret } = started.answer;
@@ -74,11 +90,12 @@ export async function newOwnerSession(email, password) {
     headers: enrolling,
     expect: 200,
   });
-  const headers = browserHeaders(confirmed.response);
-  return {
-    factor: { secret, recoveryCodes: confirmed.answer.recoveryCodes },
-    post: (path, body, expect = 201) => call('POST', path, { body, headers, expect }).then((r) => r.answer),
-    put: (path, body, expect = 200) => call('PUT', path, { body, headers, expect }).then((r) => r.answer),
-    end: () => call('POST', '/v1/auth/logout', { headers, expect: 204 }),
-  };
+  return webSession(confirmed.response, { secret, recoveryCodes: confirmed.answer.recoveryCodes });
+}
+
+/** A new business owner, who must set up a second factor before the session can do anything. */
+export async function newOwnerSession(email, password) {
+  const session = await firstSignIn('merchant', email, password);
+  if (!session.factor) throw new Error('a new owner was expected to set up a second factor');
+  return session;
 }

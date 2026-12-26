@@ -5,6 +5,7 @@ import { RULES } from './modules/notifications/rules.js';
 import { sleepUnlessAborted } from './modules/payments/worker-loop.js';
 import { createDb } from './platform/db.js';
 import { createLogger } from './platform/logger.js';
+import { createSupervisor } from './platform/supervision.js';
 
 // The relay's process (P12 plan §20.6, "platform"): apart from the API, the payments worker and the scheduler,
 // connecting as alphakolect_platform. It runs with payments disabled. Claims are leases, so several may run.
@@ -44,11 +45,13 @@ const stop = (signal: NodeJS.Signals) => {
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 
+const supervisor = createSupervisor({ env: process.env, sleep: sleepUnlessAborted });
 logger.info({}, 'Relay running');
+supervisor.ready();
 const said = { held: false };
 while (!stopping.signal.aborted) {
   await relayTick(db, RULES, logger, said);
-  await sleepUnlessAborted(config.passMs, stopping.signal);
+  await supervisor.wait(config.passMs, stopping.signal);
 }
 await db.close();
 logger.info({}, 'Relay stopped: its database connections are closed');

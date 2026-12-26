@@ -4,7 +4,7 @@
 -- that uses it; the loan and investment reversals add their kinds here. Forward-only.
 --
 -- [D] choices (no accountant has confirmed them): a request expires 72 hours after it is made; the one who asked must
--- still be allowed to ask when it is confirmed; "nobody else" counts every active member who holds the permission,
+-- still be allowed to ask, for the same branch, when it is confirmed; "nobody else" counts every active member who holds the permission,
 -- whether or not they have set up their second factor yet.
 
 INSERT INTO identity.permission_catalog (identifier, scope, grantable, description) VALUES
@@ -130,22 +130,53 @@ AS $function$
     '{}'::text[]);
 $function$;
 
--- Can two different people be found, one to ask and one to confirm? p_branch_id limits both to members who may act for
--- that branch; p_excluded names those the kind's rule keeps from confirming.
+-- The one reach rule. A member restricted to no branch reaches everything; one restricted to a branch reaches that
+-- branch alone, and only while it is active. p_branch_id is NULL for something that belongs to no branch.
+CREATE FUNCTION tenancy.reaches_branch(p_member_branch_id uuid, p_branch_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT p_branch_id IS NULL
+      OR p_member_branch_id IS NULL
+      OR (p_member_branch_id = p_branch_id
+          AND EXISTS (SELECT 1 FROM tenancy.branches b WHERE b.id = p_member_branch_id AND b.status = 'active'));
+$function$;
+
+-- May this member do this, to something of this branch? The rule for the one who asks, the one who confirms and
+-- anybody counted as a possible second person.
+CREATE FUNCTION tenancy.member_may(p_membership_id uuid, p_permission text, p_branch_id uuid DEFAULT NULL::uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT coalesce(
+    (SELECT p_permission = ANY (tenancy.member_permissions(mm.id))
+            AND tenancy.reaches_branch(mm.branch_id, p_branch_id)
+       FROM tenancy.merchant_memberships mm
+      WHERE mm.id = p_membership_id),
+    false);
+$function$;
+
+-- Can two different people be found, one to ask and one to confirm, for something of p_branch_id? p_excluded names
+-- those the kind's rule keeps from confirming.
 CREATE FUNCTION tenancy.two_people_exist(p_merchant_id uuid, p_ask text, p_confirm text, p_branch_id uuid DEFAULT NULL::uuid, p_excluded uuid[] DEFAULT '{}'::uuid[])
  RETURNS boolean
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
-  WITH able AS (
-    SELECT mm.id, tenancy.member_permissions(mm.id) AS held
+  WITH able AS MATERIALIZED (
+    SELECT mm.id,
+           tenancy.member_may(mm.id, p_ask, p_branch_id) AS may_ask,
+           tenancy.member_may(mm.id, p_confirm, p_branch_id) AS may_confirm
       FROM tenancy.merchant_memberships mm
      WHERE mm.merchant_id = p_merchant_id
-       AND (p_branch_id IS NULL OR mm.branch_id IS NULL OR mm.branch_id = p_branch_id)
   )
   SELECT EXISTS (SELECT 1 FROM able a JOIN able c ON c.id <> a.id
-                  WHERE p_ask = ANY (a.held) AND p_confirm = ANY (c.held) AND c.id <> ALL (p_excluded));
+                  WHERE a.may_ask AND c.may_confirm AND c.id <> ALL (p_excluded));
 $function$;
 
 -- Record a request. The caller has checked its own conditions and holds the asker's authority. A request that has
@@ -194,54 +225,82 @@ BEGIN
 END
 $function$;
 
--- Hold a waiting request for the member confirming it, who already holds the kind's confirm permission. Outcomes: 'ok',
--- 'not_found', 'decided', 'expired', 'changed' (the one who asked may no longer ask), 'second_person_needed' (the
--- asker, while someone else may confirm; or an asker who is not the owner). The owner who asked may confirm only when
--- no two different people can be found: second_person is then false.
-CREATE FUNCTION tenancy.take_confirmation(p_merchant_id uuid, p_actor_membership_id uuid, p_request_id uuid, p_kind text, p_branch_id uuid DEFAULT NULL::uuid, p_excluded uuid[] DEFAULT '{}'::uuid[])
- RETURNS TABLE(outcome text, subject_id text, facts jsonb, second_person boolean)
+-- A command confirming a request takes two steps. It holds the request first, in the lock order; then, with every lock
+-- it takes on the thing asked about, it judges who asked and who confirms. Outcomes: 'ok', 'not_found', 'decided',
+-- 'expired'.
+CREATE FUNCTION tenancy.take_confirmation(p_merchant_id uuid, p_request_id uuid, p_kind text)
+ RETURNS TABLE(outcome text, subject_id text, facts jsonb)
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
 DECLARE
   v_request tenancy.confirmation_requests%ROWTYPE;
-  v_ask text;
-  v_confirm text;
-  v_second boolean;
 BEGIN
   PERFORM 1 FROM tenancy.confirmation_requests r
     WHERE r.id = p_request_id AND r.merchant_id = p_merchant_id FOR NO KEY UPDATE;
   SELECT * INTO v_request FROM tenancy.confirmation_requests r
    WHERE r.id = p_request_id AND r.merchant_id = p_merchant_id AND r.kind = p_kind;
   IF v_request.id IS NULL THEN
-    RETURN QUERY SELECT 'not_found', NULL::text, NULL::jsonb, NULL::boolean;
+    RETURN QUERY SELECT 'not_found', NULL::text, NULL::jsonb;
     RETURN;
   END IF;
   IF v_request.status <> 'waiting' THEN
     RETURN QUERY SELECT CASE WHEN v_request.status = 'expired' THEN 'expired' ELSE 'decided' END,
-                        v_request.subject_id, NULL::jsonb, NULL::boolean;
+                        v_request.subject_id, NULL::jsonb;
     RETURN;
   END IF;
   IF v_request.expires_at <= now() THEN
     UPDATE tenancy.confirmation_requests r SET status = 'expired', decided_at = now() WHERE r.id = p_request_id;
-    RETURN QUERY SELECT 'expired', v_request.subject_id, NULL::jsonb, NULL::boolean;
+    RETURN QUERY SELECT 'expired', v_request.subject_id, NULL::jsonb;
     RETURN;
   END IF;
-  SELECT k.ask, k.confirm INTO v_ask, v_confirm FROM tenancy.confirmation_permissions(p_kind) k;
-  IF NOT v_ask = ANY (tenancy.member_permissions(v_request.requested_by_membership_id)) THEN
+  RETURN QUERY SELECT 'ok', v_request.subject_id, v_request.facts;
+END
+$function$;
+
+-- Judge a held request. The caller holds the confirmer's authority, the asker's membership and role, and the thing
+-- asked about, whose branch it passes. Outcomes: 'ok', 'changed' (the one who asked may no longer ask: the request is
+-- set aside), 'not_found' (the branch is not the confirmer's), 'second_person_needed' (the asker, while someone else
+-- may confirm; or an asker who is not the owner). The owner who asked may confirm only when no two different people can
+-- be found: second_person is then false.
+CREATE FUNCTION tenancy.judge_confirmation(p_merchant_id uuid, p_actor_membership_id uuid, p_request_id uuid, p_branch_id uuid DEFAULT NULL::uuid, p_excluded uuid[] DEFAULT '{}'::uuid[])
+ RETURNS TABLE(outcome text, second_person boolean)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_asker uuid;
+  v_ask text;
+  v_confirm text;
+  v_second boolean;
+BEGIN
+  SELECT r.requested_by_membership_id, k.ask, k.confirm INTO v_asker, v_ask, v_confirm
+    FROM tenancy.confirmation_requests r
+   CROSS JOIN LATERAL tenancy.confirmation_permissions(r.kind) k
+   WHERE r.id = p_request_id AND r.merchant_id = p_merchant_id AND r.status = 'waiting';
+  IF v_asker IS NULL THEN
+    RETURN QUERY SELECT 'not_found', NULL::boolean;
+    RETURN;
+  END IF;
+  IF NOT tenancy.member_may(v_asker, v_ask, p_branch_id) THEN
     UPDATE tenancy.confirmation_requests r SET status = 'stale', decided_at = now() WHERE r.id = p_request_id;
-    RETURN QUERY SELECT 'changed', v_request.subject_id, NULL::jsonb, NULL::boolean;
+    RETURN QUERY SELECT 'changed', NULL::boolean;
     RETURN;
   END IF;
-  v_second := v_request.requested_by_membership_id <> p_actor_membership_id;
+  v_second := v_asker <> p_actor_membership_id;
+  IF v_second AND NOT tenancy.member_may(p_actor_membership_id, v_confirm, p_branch_id) THEN
+    RETURN QUERY SELECT 'not_found', NULL::boolean;
+    RETURN;
+  END IF;
   IF v_second AND p_actor_membership_id = ANY (p_excluded)
      OR NOT v_second AND (NOT tenancy.is_owner(p_actor_membership_id)
                           OR tenancy.two_people_exist(p_merchant_id, v_ask, v_confirm, p_branch_id, p_excluded)) THEN
-    RETURN QUERY SELECT 'second_person_needed', v_request.subject_id, NULL::jsonb, NULL::boolean;
+    RETURN QUERY SELECT 'second_person_needed', NULL::boolean;
     RETURN;
   END IF;
-  RETURN QUERY SELECT 'ok', v_request.subject_id, v_request.facts, v_second;
+  RETURN QUERY SELECT 'ok', v_second;
 END
 $function$;
 
@@ -451,7 +510,10 @@ DECLARE
   v_actor_identity uuid;
   v_actor_role uuid;
   v_claim uuid;
+  v_asker uuid;
+  v_asker_role uuid;
   v_taken record;
+  v_judged record;
   v_ledger uuid;
   v_closed date;
   v_month date;
@@ -466,9 +528,14 @@ BEGIN
   SELECT r.id INTO v_claim FROM util.idempotency_records r
    WHERE r.merchant_id = v_merchant AND r.identity_id = v_actor_identity
      AND r.operation = 'ledger.period_reopen_confirm' AND r.idem_key = p_idempotency_key;
+  SELECT q.requested_by_membership_id INTO v_asker FROM tenancy.confirmation_requests q
+   WHERE q.id = p_confirmation_id AND q.merchant_id = v_merchant;
   PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
-  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
-  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  -- The asker is held too: what they may do is judged below and must not change before this commits.
+  PERFORM tenancy.lock_memberships(ARRAY[v_asker], ARRAY[v_actor]);
+  SELECT mm.role_id INTO v_asker_role FROM tenancy.merchant_memberships mm
+   WHERE mm.id = v_asker AND mm.merchant_id = v_merchant;
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role, v_asker_role], NULL);
   IF tenancy.assert_authority(p_session_id, 'merchant.periods.reopen.confirm') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden';
     RETURN;
@@ -479,10 +546,14 @@ BEGIN
     RETURN QUERY SELECT 'not_claimed';
     RETURN;
   END IF;
-  SELECT * INTO v_taken
-    FROM tenancy.take_confirmation(v_merchant, v_actor, p_confirmation_id, 'ledger.period_reopen');
+  SELECT * INTO v_taken FROM tenancy.take_confirmation(v_merchant, p_confirmation_id, 'ledger.period_reopen');
   IF v_taken.outcome <> 'ok' THEN
     RETURN QUERY SELECT v_taken.outcome::text;
+    RETURN;
+  END IF;
+  SELECT * INTO v_judged FROM tenancy.judge_confirmation(v_merchant, v_actor, p_confirmation_id);
+  IF v_judged.outcome <> 'ok' THEN
+    RETURN QUERY SELECT v_judged.outcome::text;
     RETURN;
   END IF;
   SELECT l.id INTO v_ledger FROM ledger.ledgers l WHERE l.merchant_id = v_merchant;
@@ -502,7 +573,7 @@ BEGIN
      ip, user_agent, request_id, summary)
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'ledger.period_reopened', 'ledger', v_ledger::text,
           'success', p_ip, left(p_user_agent, 512), p_request_id,
-          jsonb_build_object('month', v_taken.subject_id, 'secondPerson', v_taken.second_person));
+          jsonb_build_object('month', v_taken.subject_id, 'secondPerson', v_judged.second_person));
   UPDATE util.idempotency_records r
      SET state = 'completed', completed_at = now(), response = jsonb_build_object('confirmationId', p_confirmation_id::text)
    WHERE r.id = v_claim;
@@ -513,9 +584,12 @@ $function$;
 REVOKE ALL ON FUNCTION tenancy.confirmation_permissions(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.is_owner(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.member_permissions(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION tenancy.reaches_branch(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION tenancy.member_may(uuid, text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.two_people_exist(uuid, text, text, uuid, uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.open_confirmation(uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION tenancy.take_confirmation(uuid, uuid, uuid, text, uuid, uuid[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION tenancy.take_confirmation(uuid, uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION tenancy.judge_confirmation(uuid, uuid, uuid, uuid, uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.set_aside_confirmation(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.complete_confirmation(uuid, uuid, uuid, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.withdraw_confirmation(uuid, uuid, text, text, text) FROM PUBLIC;

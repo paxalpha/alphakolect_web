@@ -4,6 +4,7 @@ import { runDueTasks } from './modules/jobs/scheduler.js';
 import { sleepUnlessAborted } from './modules/payments/worker-loop.js';
 import { createDb } from './platform/db.js';
 import { createLogger } from './platform/logger.js';
+import { createSupervisor } from './platform/supervision.js';
 
 // The scheduler's process (P12 plan §20.6, "core jobs"): a third entry point, apart from the API and from the payments
 // worker, connecting as alphakolect_core_jobs. It runs with payments disabled; it needs no provider, mail or storage.
@@ -44,7 +45,9 @@ const stop = (signal: NodeJS.Signals) => {
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 
+const supervisor = createSupervisor({ env: process.env, sleep: sleepUnlessAborted });
 logger.info({}, 'Scheduler running');
+supervisor.ready();
 let pass = 0;
 while (!stopping.signal.aborted) {
   pass += 1;
@@ -54,7 +57,7 @@ while (!stopping.signal.aborted) {
   } catch (err) {
     logger.error({ err, pass }, 'A scheduler pass failed');
   }
-  await sleepUnlessAborted(config.passMs, stopping.signal);
+  await supervisor.wait(config.passMs, stopping.signal);
 }
 await db.close();
 logger.info({}, 'Scheduler stopped: its database connections are closed');

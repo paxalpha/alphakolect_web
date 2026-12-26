@@ -1612,11 +1612,13 @@ model OutboxEvent {
   terminalAt    DateTime? @map("terminal_at") @db.Timestamptz(6)
   /// set by recovery after a restore: the row is never claimed while set
   quarantinedAt DateTime? @map("quarantined_at") @db.Timestamptz(6)
+  /// when the relay logged an event that died by exhausting its attempts
+  deadReportedAt DateTime? @map("dead_reported_at") @db.Timestamptz(6)
 
   type     EventType @relation(fields: [eventName, schemaVersion], references: [name, schemaVersion], onDelete: Restrict, onUpdate: Restrict, map: "outbox_events_type_fkey")
   merchant Merchant? @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "outbox_events_merchant_fkey")
 
-  /// The due index and the terminal index are partial, which this schema does not express
+  /// The due, terminal and unreported-dead indexes are partial, which this schema does not express
   @@map("outbox_events")
   @@schema("jobs")
 }
@@ -1671,6 +1673,9 @@ model Schedule {
   leaseToken   String?   @map("lease_token") @db.Uuid
   lastRunAt    DateTime? @map("last_run_at") @db.Timestamptz(6)
   lastResult   Json?     @map("last_result")
+  lastFailureAt DateTime? @map("last_failure_at") @db.Timestamptz(6)
+  lastErrorCode String?   @map("last_error_code")
+  consecutiveFailures Int @default(0) @map("consecutive_failures")
 
   catalog TaskCatalog @relation(fields: [task], references: [task], onDelete: Restrict, onUpdate: Restrict, map: "schedules_task_fkey")
 

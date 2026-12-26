@@ -2,12 +2,14 @@ import type {
   AccountStatement,
   AsOfQuery,
   BalanceSheet,
+  ClosePeriodRequest,
   CreateLedgerAccountRequest,
   JournalEntry,
   JournalEntryPosted,
   LedgerAccount,
   LedgerAccountList,
   LedgerAccountsQuery,
+  LedgerPeriods,
   PeriodQuery,
   PostJournalEntryRequest,
   ProfitAndLoss,
@@ -99,6 +101,17 @@ export function ledgerHandlers({ books }: { books: LedgerService }) {
     res.status(201).json(body);
   };
 
+  const getLedgerPeriods: RequestHandler = async (req, res) => {
+    const body: LedgerPeriods = await books.periods(tenant(req));
+    res.json(body);
+  };
+
+  const closeLedgerPeriod: RequestHandler = async (req, res) => {
+    const { month } = req.body as ClosePeriodRequest;
+    const body: LedgerPeriods = await books.closePeriod(tenant(req), month, contextOf(req));
+    res.json(body);
+  };
+
   const getTrialBalance: RequestHandler = async (req, res) => {
     const { asOf } = req.query as unknown as AsOfQuery;
     const body: TrialBalance = await books.trialBalance(tenant(req), asOf);
@@ -125,6 +138,8 @@ export function ledgerHandlers({ books }: { books: LedgerService }) {
     getJournalEntry,
     postJournalEntry,
     reverseJournalEntry,
+    getLedgerPeriods,
+    closeLedgerPeriod,
     getTrialBalance,
     getBalanceSheet,
     getProfitAndLoss,

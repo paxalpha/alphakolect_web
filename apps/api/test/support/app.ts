@@ -25,7 +25,12 @@ export const TEST_MFA_KEY = { kid: 'test-mfa', key: randomBytes(32) };
 export async function createTestApp({
   serverRequestIds = false,
   ...options
-}: Partial<Pick<AppDeps, 'trustProxy' | 'signupGuard' | 'email' | 'logger' | 'paymentProvider'>> & {
+}: Partial<
+  Pick<
+    AppDeps,
+    'trustProxy' | 'signupGuard' | 'email' | 'logger' | 'paymentProvider' | 'customerApp' | 'auth'
+  >
+> & {
   serverRequestIds?: boolean;
 } = {}) {
   const db = createDb(inject('apiDatabaseUrl'));
@@ -47,6 +52,8 @@ export async function createTestApp({
     email,
     webAppUrl: TEST_WEB_APP_URL,
     paymentProvider: new FakeProvider(),
+    // Every endpoint reachable, so the matrices cover it; the server leaves this off.
+    customerApp: true,
     mfaEncryption: { current: TEST_MFA_KEY },
     ...(serverRequestIds ? {} : { requestId: honourRequestId }),
     ...options,

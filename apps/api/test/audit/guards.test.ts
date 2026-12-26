@@ -202,6 +202,7 @@ const INVENTORY: Record<
   'ledger.account_updated/success': { class: 'atomic', pattern: 'A', writer: 'ledger.update_account' },
   'ledger.manual_entry_posted/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_manual_entry' },
   'ledger.entry_reversed/success': { class: 'atomic', pattern: 'A', writer: 'ledger.reverse_entry' },
+  'ledger.period_closed/success': { class: 'atomic', pattern: 'A', writer: 'ledger.close_period' },
   // (P8 review, R2: the posting core's writes moved to ledger.post_entry_locked, which ledger.post_entry calls)
   'ledger.capital_debited/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_entry_locked' },
   'ledger.income_debited/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_entry_locked' },
@@ -262,6 +263,16 @@ const INVENTORY: Record<
     writer: 'support.set_status',
   },
   'savings.target_goal_set/success': { class: 'atomic', pattern: 'A', writer: 'savings.set_target_goal' },
+  'savings.opening_balance_recorded/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'savings.record_opening_balance',
+  },
+  'savings.opening_balance_reversed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'savings.reverse_opening_balance',
+  },
   // P11: the loan commands (pattern A, each its own definer function); one decision function writes both outcomes
   'loans.product_created/success': { class: 'atomic', pattern: 'A', writer: 'loans.create_product' },
   'loans.product_updated/success': { class: 'atomic', pattern: 'A', writer: 'loans.update_product' },
@@ -481,6 +492,7 @@ const INVENTORY: Record<
       'ledger.account_updated/denied',
       'ledger.manual_entry_posted/denied',
       'ledger.entry_reversed/denied',
+      'ledger.period_closed/denied',
       // P7: a customer command refused by the database, and a failed acceptance of the app link
       ...[
         'created',
@@ -501,6 +513,8 @@ const INVENTORY: Record<
         'remittance_approved',
         'money_moved',
         'target_goal_set',
+        'opening_balance_recorded',
+        'opening_balance_reversed',
       ].map((i) => `savings.${i}/denied`),
       // P11: a loan command refused by the database
       ...[

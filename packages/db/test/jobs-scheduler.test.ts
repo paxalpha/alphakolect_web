@@ -347,6 +347,7 @@ describe('who may call what (§20.6)', () => {
     );
     expect(rows.map((r) => r.fn)).toEqual([
       'jobs.claim_schedule',
+      'jobs.record_schedule_failure',
       'jobs.record_schedule_run',
       'jobs.run_notice_task',
       'jobs.run_scheduled_task',

@@ -122,7 +122,18 @@ export function billingHandlers({ billing: service }: { billing: BillingService 
   const confirmInvoiceCancellation = decided('confirmed');
   const declineInvoiceCancellation = decided('declined');
 
+  const listBillingNoticeProblems: RequestHandler = async (req, res) => {
+    res.json(await service.platformNoticeProblems(req.auth!, page(req), contextOf(req)));
+  };
+
+  const resendBillingNotice: RequestHandler = async (req, res) => {
+    await service.resendNotice(req.auth!, String(req.params.invoiceId), contextOf(req));
+    res.status(204).end();
+  };
+
   return {
+    listBillingNoticeProblems,
+    resendBillingNotice,
     requestInvoiceCancellation,
     listInvoiceCancellations,
     confirmInvoiceCancellation,

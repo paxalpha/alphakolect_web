@@ -250,7 +250,7 @@ describe('no role but the owner (O-5, §12.1.2 R6)', () => {
     expect(rows).toEqual([]);
   });
 
-  it('only the scheduler’s and the relay’s entry points have a grantee besides the owner', async () => {
+  it('only the scheduler’s, the relay’s and the platform’s two reads and requeue have a grantee besides the owner', async () => {
     const { rows } = await owner.query(
       `SELECT p.proname, pg_get_userbyid(a.grantee) AS grantee
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace,
@@ -261,8 +261,13 @@ describe('no role but the owner (O-5, §12.1.2 R6)', () => {
     expect(rows.map((r) => `${r.proname}:${r.grantee}`)).toEqual([
       'claim_events:alphakolect_platform',
       'claim_schedule:alphakolect_core_jobs',
+      'list_dead_events:alphakolect_app',
+      'list_scheduled_tasks:alphakolect_app',
       'record_event_dispatched:alphakolect_platform',
+      'record_schedule_failure:alphakolect_core_jobs',
       'record_schedule_run:alphakolect_core_jobs',
+      'report_dead_events:alphakolect_platform',
+      'requeue_dead_event:alphakolect_app',
       'retry_event:alphakolect_platform',
       'run_notice_task:alphakolect_core_jobs',
       'run_scheduled_task:alphakolect_core_jobs',

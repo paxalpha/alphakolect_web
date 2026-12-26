@@ -1700,6 +1700,39 @@ const CASES: Case[] = [
     },
   })),
   {
+    pair: 'billing.notice_resent/success',
+    status: 204,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      await owner.query(
+        `INSERT INTO billing.queued_notices (merchant_id, kind, subject_id) VALUES ($1, 'invoice_issued', $2)`,
+        [b.merchantId, b.invoiceId],
+      );
+      await owner.query(
+        `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome) VALUES ($1, $2, 'failed')`,
+        [b.merchantId, b.invoiceId],
+      );
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/invoices/${b.invoiceId}/notice-resends`)
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM billing.notice_resends WHERE invoice_id = $1`, [
+            b.invoiceId,
+          ])) === 1,
+      };
+    },
+  },
+  {
     pair: 'billing.cancellation_requested/success',
     status: 201,
     run: async (rid) => {
@@ -1793,6 +1826,49 @@ const CASES: Case[] = [
         changed: async () =>
           (await one(`SELECT status FROM billing.subscriptions WHERE merchant_id = $1`, [b.merchantId]))
             .status === 'active',
+      };
+    },
+  },
+  {
+    pair: 'platform.dead_event_requeued/success',
+    status: 204,
+    run: async (rid: string) => {
+      const b = await invoicedBusiness();
+      // a dead event of this business, as the relay would have left it
+      const { id } = await one(
+        `INSERT INTO jobs.outbox_events (event_name, schema_version, merchant_id, subject_ref, sequence, dedupe_key,
+                                         occurred_on, payload, state, attempts, error_code, terminal_at, created_epoch)
+         SELECT name, schema_version, $1::uuid, 'coverage-subject', 1, 'coverage-' || $2::text, '2026-12-23', '{}',
+                'dead', 6, 'render_failed', now(), 1
+           FROM jobs.event_types WHERE scope = 'tenant' ORDER BY name LIMIT 1
+         RETURNING id`,
+        [b.merchantId, rid],
+      );
+      await owner.query(`SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state))`);
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/jobs/dead-events/${id}/requeue`)
+        .set('X-Request-ID', rid)
+        .send({ reason: 'The rule is fixed' });
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'outbox_event',
+          target_id: id,
+        },
+        changed: async () => {
+          const done =
+            (await count(
+              `SELECT count(*)::int AS n FROM jobs.outbox_events WHERE id = $1 AND state = 'pending'`,
+              [id],
+            )) === 1;
+          // the database is shared with other suites: leave no event behind
+          await owner.query(`DELETE FROM jobs.outbox_events WHERE id = $1`, [id]);
+          return done;
+        },
       };
     },
   },

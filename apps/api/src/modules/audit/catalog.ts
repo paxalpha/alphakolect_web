@@ -327,10 +327,18 @@ export const AUDIT_CATALOG = [
   atomicA('billing.invoice_cancelled', { billingOn: { type: 'string', max: 10 } }),
   atomicA('billing.cancellation_declined', { billingOn: { type: 'string', max: 10 } }),
   sensitiveRead('platform.billing_cancellations_read', { limit: { type: 'integer' }, continued: flag }),
+  atomicA('billing.notice_resent', { billingOn: { type: 'string', max: 10 }, attempt: { type: 'integer' } }),
+  sensitiveRead('platform.billing_notices_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.billing_payments_read', { limit: { type: 'integer' }, continued: flag }),
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.support_queue_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.support_ticket_read', {}),
+  sensitiveRead('platform.dead_events_read', { limit: { type: 'integer' }, continued: flag }),
+  sensitiveRead('platform.scheduled_tasks_read', {}),
+  atomicA('platform.dead_event_requeued', {
+    reason: { type: 'string', max: 200 },
+    errorCode: { type: 'string', max: 64 },
+  }),
   sensitiveRead('platform.merchant_list_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.merchant_members_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.grant_catalogue_read', {}),
@@ -445,6 +453,9 @@ export const AUDIT_CATALOG = [
   bestEffort('billing.invoice_cancelled', 'denied', { reason }),
   bestEffort('billing.cancellation_declined', 'denied', { reason }),
   bestEffort('platform.billing_cancellations_read', 'denied', { reason }),
+  bestEffort('billing.notice_resent', 'denied', { reason }),
+  bestEffort('platform.billing_notices_read', 'denied', { reason }),
+  bestEffort('platform.dead_event_requeued', 'denied', { reason }),
   ...(
     [
       'savings.package_created',

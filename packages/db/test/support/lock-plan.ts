@@ -1047,6 +1047,23 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.record_failure_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
   'billing.last_day_to_pay': { class: 'reader' },
   'billing.notice_state': { class: 'reader' },
+  'billing.platform_list_notice_problems': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  // the subscription every payment command queues on, then the event it adds
+  'billing.resend_notice': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '19:NKU', '27:NKU', '+27', '+19'],
+    writes: [
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'billing.notice_resends',
+      'audit.audit_events',
+    ],
+  },
   'billing.platform_list_cancellations': {
     class: 'operation',
     planned: ['A1:S'],
@@ -1266,6 +1283,34 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['jobs.schedules'],
   },
   'jobs.purge_reminder_state': { class: 'reader' },
+  // failed work made visible: the failure is written like a success; the report skips locked rows
+  'jobs.record_schedule_failure': {
+    class: 'operation',
+    planned: ['26:NKU'],
+    writes: ['jobs.schedules'],
+  },
+  'jobs.report_dead_events': {
+    class: 'operation',
+    planned: [],
+    writes: ['jobs.outbox_events'],
+  },
+  // a dead event back in the queue: the reader's membership, the event's business, the relay's state, then the event
+  'jobs.requeue_dead_event': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '26:S', '27:NKU'],
+    writes: ['jobs.outbox_events', 'audit.audit_events'],
+  },
+  // the platform team's reads, each recorded under the reader's membership lock
+  'jobs.list_dead_events': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'jobs.list_scheduled_tasks': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
 };
 
 /**
@@ -1362,6 +1407,8 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
 export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
   'support.list_staff_tickets':
     'a platform read, cross-tenant by design: platform.support.read under the reader’s lock, and recorded (P12)',
+  'jobs.list_dead_events':
+    'a platform read, cross-tenant by design: platform.jobs.read under the reader’s lock, and recorded (P12)',
   'support.get_staff_ticket':
     'a platform read of one ticket of any business: platform.support.read under the reader’s lock, and recorded (P12)',
   'billing.platform_list_subscriptions':
@@ -1373,6 +1420,8 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
   'billing.platform_list_payments':
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'billing.platform_list_cancellations':
+    'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
+  'billing.platform_list_notice_problems':
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'notifications.list_notifications':
     'a person’s own notices: joined to the session’s identity, audience and business (none for platform staff, so IS NOT DISTINCT FROM); notification-reads.test.ts shows another business’s session sees none',
@@ -1452,6 +1501,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
  */
 export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.support_queue_read/success': 'support.list_staff_tickets',
+  'platform.dead_events_read/success': 'jobs.list_dead_events',
+  'platform.scheduled_tasks_read/success': 'jobs.list_scheduled_tasks',
   'platform.support_ticket_read/success': 'support.get_staff_ticket',
   'platform.grant_catalogue_read/success': 'identity.read_platform_grant_catalogue',
   'platform.merchant_list_read/success': 'tenancy.platform_list_merchants',
@@ -1466,6 +1517,7 @@ export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.billing_unbilled_read/success': 'billing.platform_list_unbilled',
   'platform.billing_payments_read/success': 'billing.platform_list_payments',
   'platform.billing_cancellations_read/success': 'billing.platform_list_cancellations',
+  'platform.billing_notices_read/success': 'billing.platform_list_notice_problems',
 };
 
 /**
@@ -1564,6 +1616,8 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "billing.start_subscription: mm.kind = 'owner'",
   // P10: whom the subscription notice is for, and whether it was shown to them (subject checks, not authority)
   "billing.notice_state: mm.kind = 'owner'",
+  "billing.platform_list_notice_problems: mm.kind = 'owner'",
   "billing.queue_next_notice: mm.kind = 'owner'",
+  "billing.resend_notice: mm.kind = 'owner'",
   "billing.record_notice_shown_locked: mm.kind = 'owner'",
 ];

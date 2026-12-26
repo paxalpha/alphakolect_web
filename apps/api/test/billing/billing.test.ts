@@ -30,6 +30,20 @@ async function pastTrial(name: string): Promise<Business> {
   return b;
 }
 
+/** A business with one issued invoice of NGN 5,000. */
+async function invoiced(name: string) {
+  const admin = await fx.platformAdmin();
+  const b = await pastTrial(name);
+  await withIssuing(owner, async () => {
+    await fx
+      .call(admin.token, 'post', '/v1/platform/billing/subscriptions', { merchantId: b.merchantId })
+      .expect(201);
+    await fx.call(admin.token, 'post', '/v1/platform/billing/invoices/issue').expect(200);
+  });
+  const invoices = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription/invoices').expect(200);
+  return { ...b, admin, invoiceId: invoices.body.items[0].invoiceId as string };
+}
+
 describe('the journey: enrolled, invoiced, read by the business', () => {
   it('shows the business its own invoice and amount owed, and nothing of another business', async () => {
     const admin = await fx.platformAdmin();
@@ -104,19 +118,6 @@ describe('the wrong role is refused', () => {
 });
 
 describe('a payment made outside the app', () => {
-  /** A business with one issued invoice of NGN 5,000. */
-  async function invoiced(name: string) {
-    const admin = await fx.platformAdmin();
-    const b = await pastTrial(name);
-    await withIssuing(owner, async () => {
-      await fx
-        .call(admin.token, 'post', '/v1/platform/billing/subscriptions', { merchantId: b.merchantId })
-        .expect(201);
-      await fx.call(admin.token, 'post', '/v1/platform/billing/invoices/issue').expect(200);
-    });
-    const invoices = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription/invoices').expect(200);
-    return { ...b, admin, invoiceId: invoices.body.items[0].invoiceId as string };
-  }
   const claim = (invoiceId: string, reference: string) => ({
     invoiceId,
     amountMinor: '500000',
@@ -263,6 +264,71 @@ describe('a payment made outside the app', () => {
     const sub = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription').expect(200);
     expect(sub.body.subscription).toMatchObject({ owed: { amountMinor: '0', currency: 'NGN' } });
     expectError(await ask(b.admin.token), 409, 'INVALID_LIFECYCLE_TRANSITION');
+  });
+});
+
+describe('an invoice notice that failed', () => {
+  it('is listed for the team, sent again once, and refused to anyone else', async () => {
+    const b = await invoiced('Billing Notice Failed');
+    // as the sweep leaves a notice the relay gave up on: the database tests stage that path
+    await owner.query(
+      `INSERT INTO billing.queued_notices (merchant_id, kind, subject_id) VALUES ($1, 'invoice_issued', $2)`,
+      [b.merchantId, b.invoiceId],
+    );
+    await owner.query(
+      `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome) VALUES ($1, $2, 'failed')`,
+      [b.merchantId, b.invoiceId],
+    );
+    const list = '/v1/platform/billing/notice-problems';
+    const resend = `/v1/platform/billing/invoices/${b.invoiceId}/notice-resends`;
+    const mine = async () =>
+      (
+        (await fx.call(b.admin.token, 'get', `${list}?limit=100`).expect(200)).body.items as {
+          invoiceId: string;
+        }[]
+      ).find((i) => i.invoiceId === b.invoiceId);
+    expect(await mine()).toMatchObject({
+      merchantId: b.merchantId,
+      problem: 'failed',
+      attempts: 1,
+      hasOwner: true,
+    });
+
+    const support = await fx.platformAdmin('support');
+    expectError(await fx.call(support.token, 'get', list), 403, 'FORBIDDEN');
+    expectError(await fx.call(support.token, 'post', resend), 403, 'FORBIDDEN');
+    expectError(await fx.call(b.owner.token, 'post', resend), 403, 'WRONG_AUDIENCE');
+
+    await fx.call(b.admin.token, 'post', resend).expect(204);
+    expect(await mine()).toBeUndefined();
+    expectError(await fx.call(b.admin.token, 'post', resend), 409, 'INVALID_LIFECYCLE_TRANSITION');
+  });
+});
+
+describe('a dead invoice notice', () => {
+  it('is not put back from the background work screen, which says where to send it again', async () => {
+    const b = await invoiced('Billing Notice Dead');
+    // as the relay leaves one it gave up on
+    const {
+      rows: [dead],
+    } = await owner.query(
+      `INSERT INTO jobs.outbox_events (event_name, schema_version, merchant_id, subject_ref, sequence, dedupe_key,
+                                       occurred_on, payload, state, attempts, error_code, terminal_at, created_epoch)
+       VALUES ('billing.invoice.issued', 1, $1::uuid, 'billing-dead:' || $1::text, 1, 'billing-dead:' || $1::text,
+               '2026-12-24', '{}', 'dead', 6, 'render_failed', now(), 1)
+       RETURNING id`,
+      [b.merchantId],
+    );
+    try {
+      const res = await fx.call(b.admin.token, 'post', `/v1/platform/jobs/dead-events/${dead.id}/requeue`, {
+        reason: 'The rule is fixed',
+      });
+      expectError(res, 409, 'INVALID_LIFECYCLE_TRANSITION');
+      expect(res.body.error.message).toBe('This is an invoice notice: send it again from the Billing screen');
+    } finally {
+      // the database is shared with other suites: leave no event behind
+      await owner.query(`DELETE FROM jobs.outbox_events WHERE id = $1`, [dead.id]);
+    }
   });
 });
 

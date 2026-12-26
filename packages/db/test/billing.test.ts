@@ -853,6 +853,8 @@ const changesOf = async (merchantId: string) =>
       [merchantId],
     )
   ).rows;
+const recordedReads = async (action: string) =>
+  (await one(`SELECT count(*)::int AS n FROM audit.audit_events WHERE action = $1`, [action])).n as number;
 const recordedEvents = async (merchantId: string, action: string) =>
   (
     await one(`SELECT count(*)::int AS n FROM audit.audit_events WHERE merchant_id = $1 AND action = $2`, [
@@ -1639,6 +1641,213 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
     expect(await decideCancel(await platformMember('super_admin'), id!, 'confirmed')).toBe('ok');
     await restrictOverdue();
     expect(await statusOf(b.merchantId)).toBe('active');
+  });
+
+  const resend = async (session: string, invoiceId: string) =>
+    (await one(`SELECT outcome FROM billing.resend_notice($1, $2)`, [session, invoiceId])).outcome as string;
+  const problemOf = async (session: string, invoiceId: string) =>
+    (await owner.query(`SELECT * FROM billing.platform_list_notice_problems($1, 100)`, [session])).rows.find(
+      (r) => r.id === invoiceId,
+    );
+  /** The relay gives up on whatever of this invoice's notice is still waiting. */
+  const giveUp = (invoiceId: string) =>
+    owner.query(
+      `UPDATE jobs.outbox_events SET state = 'dead', error_code = 'attempts_exhausted', terminal_at = now()
+        WHERE state = 'pending' AND id IN (
+          SELECT event_id FROM billing.queued_notices WHERE kind = 'invoice_issued' AND subject_id = $1
+          UNION ALL SELECT event_id FROM billing.notice_resends WHERE invoice_id = $1)`,
+      [invoiceId],
+    );
+  /** A business with an old invoice whose notice failed for good. */
+  async function failed() {
+    const b = await untold(30);
+    await queueNotices();
+    await giveUp(b.late);
+    await queueNotices();
+    return b;
+  }
+  const attemptsOf = async (invoiceId: string) =>
+    (
+      await owner.query(
+        `SELECT attempt, outcome FROM billing.notice_deliveries WHERE invoice_id = $1 ORDER BY attempt`,
+        [invoiceId],
+      )
+    ).rows;
+
+  it('[coverage billing.notice_resent/success] a failed notice is sent again, and the seven days run from the new one', async () => {
+    const b = await failed();
+    expect(await problemOf(b.admin, b.late)).toMatchObject({
+      problem: 'failed',
+      attempts: 1,
+      has_owner: true,
+    });
+    expect(await resend(b.admin, b.late)).toBe('ok');
+    expect(await recordedEvents(b.merchantId, 'billing.notice_resent')).toBe(1);
+    expect(await problemOf(b.admin, b.late)).toBeUndefined();
+    expect(await listed(b.admin, b.late)).toMatchObject({ warning: 'waiting', last_pay_on: null });
+    // one is on its way: a second press sends nothing
+    expect(await resend(b.admin, b.late)).toBe('not_failed');
+    await relayQueued();
+    expect(await daysLeft(b.late)).toBe(7);
+    expect(await resend(b.admin, b.late)).toBe('not_failed');
+    expect(await attemptsOf(b.late)).toEqual([
+      { attempt: 1, outcome: 'failed' },
+      { attempt: 2, outcome: 'shown' },
+    ]);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+  });
+
+  it('a notice that fails again is listed again, and can be sent again', async () => {
+    const b = await failed();
+    expect(await resend(b.admin, b.late)).toBe('ok');
+    await giveUp(b.late);
+    await queueNotices();
+    expect(await problemOf(b.admin, b.late)).toMatchObject({ problem: 'failed', attempts: 2 });
+    expect(await resend(b.admin, b.late)).toBe('ok');
+    await relayQueued();
+    expect(await attemptsOf(b.late)).toEqual([
+      { attempt: 1, outcome: 'failed' },
+      { attempt: 2, outcome: 'failed' },
+      { attempt: 3, outcome: 'shown' },
+    ]);
+  });
+
+  it('a notice nobody could be given is sent once there is an owner', async () => {
+    const b = await untold(30);
+    await queueNotices();
+    await setOwner(b.merchantId, 'deactivated');
+    await relayQueued();
+    expect(await problemOf(b.admin, b.late)).toMatchObject({ problem: 'nobody', has_owner: false });
+    expect(await resend(b.admin, b.late)).toBe('no_owner');
+    await setOwner(b.merchantId, 'active');
+    expect(await problemOf(b.admin, b.late)).toMatchObject({ problem: 'nobody', has_owner: true });
+    expect(await resend(b.admin, b.late)).toBe('ok');
+    await relayQueued();
+    expect(await daysLeft(b.late)).toBe(7);
+  });
+
+  /** Put the dead notice of this invoice back, as the background work screen asks for it. */
+  const putBack = async (session: string, invoiceId: string) =>
+    (await one(
+      `SELECT r.outcome, q.event_id FROM billing.queued_notices q
+          CROSS JOIN LATERAL jobs.requeue_dead_event($1, q.event_id, 'the rule is fixed') r
+          WHERE q.kind = 'invoice_issued' AND q.subject_id = $2`,
+      [session, invoiceId],
+    )) as { outcome: string; event_id: string };
+  const stateOfEvent = async (eventId: string) =>
+    (await one(`SELECT state FROM jobs.outbox_events WHERE id = $1`, [eventId])).state as string;
+  /** Sent again from billing, it reaches the owner and the seven days start. */
+  async function sendsAgain(b: { admin: string; late: string }) {
+    expect(await resend(b.admin, b.late)).toBe('ok');
+    await relayQueued();
+    expect(await daysLeft(b.late)).toBe(7);
+  }
+
+  it('a dead invoice notice is not put back once its failure is recorded', async () => {
+    const b = await failed();
+    const refused = await putBack(b.admin, b.late);
+    expect(refused.outcome).toBe('send_again');
+    expect(await stateOfEvent(refused.event_id)).toBe('dead');
+    await sendsAgain(b);
+  });
+
+  it('nor before the sweep has recorded it', async () => {
+    const b = await untold(30);
+    await queueNotices();
+    await giveUp(b.late);
+    const refused = await putBack(b.admin, b.late);
+    expect(refused.outcome).toBe('send_again');
+    expect(await stateOfEvent(refused.event_id)).toBe('dead');
+    expect(await attemptsOf(b.late)).toEqual([]);
+    await queueNotices();
+    expect(await problemOf(b.admin, b.late)).toMatchObject({ problem: 'failed' });
+    await sendsAgain(b);
+  });
+
+  it('nor once it has been sent again, neither the first sending nor the new one', async () => {
+    const b = await failed();
+    expect(await resend(b.admin, b.late)).toBe('ok');
+    const first = await putBack(b.admin, b.late);
+    expect(first.outcome).toBe('send_again');
+    expect(await stateOfEvent(first.event_id)).toBe('dead');
+    // the new sending dies too
+    await giveUp(b.late);
+    const { event_id } = await one(`SELECT event_id FROM billing.notice_resends WHERE invoice_id = $1`, [
+      b.late,
+    ]);
+    expect(
+      (
+        await one(`SELECT outcome FROM jobs.requeue_dead_event($1, $2, 'the rule is fixed')`, [
+          b.admin,
+          event_id,
+        ])
+      ).outcome,
+    ).toBe('send_again');
+    expect(await stateOfEvent(event_id)).toBe('dead');
+    await queueNotices();
+    expect(await attemptsOf(b.late)).toEqual([
+      { attempt: 1, outcome: 'failed' },
+      { attempt: 2, outcome: 'failed' },
+    ]);
+  });
+
+  it('another billing notice that died is put back as any event is', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 30, { told: 5 });
+    await queueNotices();
+    const { id } = await one(
+      `UPDATE jobs.outbox_events SET state = 'dead', error_code = 'attempts_exhausted', terminal_at = now()
+        WHERE merchant_id = $1 AND event_name = 'billing.invoice.due_soon' RETURNING id`,
+      [b.merchantId],
+    );
+    expect(
+      (await one(`SELECT outcome FROM jobs.requeue_dead_event($1, $2, 'the rule is fixed')`, [b.admin, id]))
+        .outcome,
+    ).toBe('ok');
+  });
+
+  it('[coverage platform.billing_notices_read/success] only the team reads the list or sends again', async () => {
+    const b = await failed();
+    const support = await platformMember('support');
+    for (const session of [support, b.session]) {
+      expect(await resend(session, b.late)).toBe('forbidden');
+      const { rows } = await owner.query(
+        `SELECT outcome FROM billing.platform_list_notice_problems($1, 100)`,
+        [session],
+      );
+      expect(rows).toEqual([{ outcome: 'forbidden' }]);
+    }
+    const before = await recordedReads('platform.billing_notices_read');
+    await problemOf(b.admin, b.late);
+    expect(await recordedReads('platform.billing_notices_read')).toBe(before + 1);
+    expect(await resend(b.admin, randomUUID())).toBe('not_found');
+    expect(await resend(b.admin, b.invoiceId)).toBe('not_payable');
+  });
+
+  it("[coverage billing.notice_resent/success] with that pair's insert failing, nothing is sent", async () => {
+    const b = await failed();
+    await owner.query('BEGIN');
+    try {
+      // A test-only trigger, created and dropped inside this transaction.
+      await owner.query(
+        `CREATE FUNCTION audit.test_fail_resend() RETURNS trigger LANGUAGE plpgsql AS $fn$
+         BEGIN
+           IF NEW.action = 'billing.notice_resent' THEN
+             RAISE EXCEPTION 'injected audit storage failure' USING ERRCODE = 'XX000';
+           END IF;
+           RETURN NEW;
+         END $fn$`,
+      );
+      await owner.query(
+        `CREATE TRIGGER test_fail_resend BEFORE INSERT ON audit.audit_events
+           FOR EACH ROW EXECUTE FUNCTION audit.test_fail_resend()`,
+      );
+      await expectSqlState(resend(b.admin, b.late), 'XX000');
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    expect(await problemOf(b.admin, b.late)).toMatchObject({ problem: 'failed', attempts: 1 });
   });
 
   it('the reminder is timed from the real last day, not the billing date', async () => {

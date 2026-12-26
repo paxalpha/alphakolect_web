@@ -176,6 +176,25 @@ export const PlatformPaymentList = z
   .meta({ id: 'PlatformPaymentList', description: 'Newest first' });
 export type PlatformPaymentList = z.infer<typeof PlatformPaymentList>;
 
+export const BillingNoticeProblem = z
+  .object({
+    invoiceId: Id,
+    merchantId: Id,
+    merchantName: z.string(),
+    billingOn: LedgerDate,
+    amount: Money,
+    problem: z.enum(['failed', 'nobody']),
+    /** How many times the notice has been sent. */
+    attempts: z.number().int(),
+    /** It cannot be sent again until the business has an active owner. */
+    hasOwner: z.boolean(),
+  })
+  .meta({ id: 'BillingNoticeProblem', description: 'An unpaid invoice whose owner has not been told of it' });
+export const BillingNoticeProblemList = z
+  .object({ items: z.array(BillingNoticeProblem), nextCursor: z.string().nullable() })
+  .meta({ id: 'BillingNoticeProblemList', description: 'Newest first' });
+export type BillingNoticeProblemList = z.infer<typeof BillingNoticeProblemList>;
+
 export const InvoiceCancellationStatus = z.enum(['requested', 'confirmed', 'declined']);
 export const InvoiceCancellation = z
   .object({
@@ -576,4 +595,40 @@ export const declineInvoiceCancellation = defineEndpoint({
   summary: 'Decline a cancellation: the invoice stays owed',
   request: { params: cancellationParams },
   responses: { 204: { description: 'Declined' }, ...cancellationRefused },
+});
+
+export const listBillingNoticeProblems = defineEndpoint({
+  id: 'listBillingNoticeProblems',
+  method: 'get',
+  path: '/v1/platform/billing/notice-problems',
+  authorization: platform('platform.billing.read'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary:
+    'Unpaid invoices whose notice failed or had nobody to go to, newest first (each page is recorded in the activity record)',
+  request: { query: PageQuery },
+  responses: {
+    200: { description: 'One page', schema: BillingNoticeProblemList },
+    ...pageRefused('platform.billing.read'),
+  },
+});
+
+export const resendBillingNotice = defineEndpoint({
+  id: 'resendBillingNotice',
+  method: 'post',
+  path: '/v1/platform/billing/invoices/{invoiceId}/notice-resends',
+  authorization: platform('platform.billing.manage'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Send an invoice’s notice again after it failed; the seven days run from the new one',
+  request: { params: z.object({ invoiceId: Id }) },
+  responses: {
+    204: { description: 'Sent again' },
+    ...forbidden('platform.billing.manage'),
+    404: error('NOT_FOUND — no such invoice'),
+    409: error(
+      'INVALID_LIFECYCLE_TRANSITION — the notice has not failed, the invoice is not to be paid, or there is no ' +
+        'active owner',
+    ),
+  },
 });

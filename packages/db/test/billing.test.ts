@@ -2453,7 +2453,7 @@ describe('the notice sweep at size', () => {
       await app.query(
         `SELECT s.merchant_id FROM generate_series(1, 1000) AS i
           CROSS JOIN LATERAL identity.signup_merchant_owner($1 || i || '@example.test', $2, 'Sweep ' || i) AS s`,
-        [`sweep-${hash().toString('hex').slice(0, 12)}-`, ARGON],
+        [`sweep-${hash().slice(0, 12)}-`, ARGON],
       )
     ).rows.map((r) => r.merchant_id as string);
     await owner.query(

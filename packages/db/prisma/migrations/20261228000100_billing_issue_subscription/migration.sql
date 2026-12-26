@@ -2,15 +2,23 @@
 -- for a price is billed once one is set: its history stays as it was, and the invoice is the record that it was billed.
 -- Forward-only.
 
--- Whether a subscription has a waiting date that could now be priced.
+-- Whether a subscription has a waiting date that can now be priced: for the agents it had that day, a custom price with
+-- 21 or more, and otherwise a band's price in force on the date. A date that still cannot be priced makes nothing due,
+-- so it holds no other business back from the scheduled run.
 CREATE FUNCTION billing.has_waiting_price(p_subscription_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
 AS $fn$
-  SELECT EXISTS (SELECT 1 FROM billing.periods d
-                  WHERE d.subscription_id = p_subscription_id AND d.outcome = 'unbilled' AND d.reason = 'awaiting_price'
-                    AND NOT EXISTS (SELECT 1 FROM billing.invoices i
-                                     WHERE i.subscription_id = d.subscription_id AND i.billing_on = d.billing_on))
-     AND EXISTS (SELECT 1 FROM billing.custom_prices c WHERE c.subscription_id = p_subscription_id);
+  SELECT EXISTS (
+    SELECT 1 FROM billing.periods d
+     CROSS JOIN LATERAL (SELECT billing.active_agents(d.merchant_id, d.billing_on) AS agents) a
+     WHERE d.subscription_id = p_subscription_id AND d.outcome = 'unbilled' AND d.reason = 'awaiting_price'
+       AND NOT EXISTS (SELECT 1 FROM billing.invoices i
+                        WHERE i.subscription_id = d.subscription_id AND i.billing_on = d.billing_on)
+       AND CASE WHEN a.agents >= 21
+                THEN EXISTS (SELECT 1 FROM billing.custom_prices c WHERE c.subscription_id = d.subscription_id)
+                ELSE EXISTS (SELECT 1 FROM billing.plans p
+                              WHERE p.min_agents <= greatest(a.agents, 1) AND p.max_agents >= greatest(a.agents, 1)
+                                AND p.effective_from <= d.billing_on) END);
 $fn$;
 REVOKE ALL ON FUNCTION billing.has_waiting_price(uuid) FROM PUBLIC;
 

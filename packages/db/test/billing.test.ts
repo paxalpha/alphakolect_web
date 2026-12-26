@@ -2231,6 +2231,31 @@ describe('issuing by itself', () => {
     expect(await billedOf(b.merchantId)).toHaveLength(1);
   });
 
+  it('lets no date that cannot be priced hold the others back, even one business a run', async () => {
+    const admin = await platformMember('super_admin');
+    expect(await automatic(admin, true)).toBe('ok');
+    await runTask(ISSUE); // whatever earlier tests left due
+    // made first, so first by id: a custom price, and a waiting date no price covers for its agents
+    const stuck = await business(100);
+    expect(await start(admin, stuck.merchantId)).toBe('ok');
+    await owner.query(
+      `UPDATE billing.subscriptions SET next_invoice_on = '2099-01-01' WHERE merchant_id = $1`,
+      [stuck.merchantId],
+    );
+    expect(await setPrice(admin, stuck.merchantId, 9000000)).toBe('ok');
+    await owner.query(
+      `INSERT INTO billing.periods (merchant_id, subscription_id, billing_on, outcome, reason, decided_as_of)
+       SELECT merchant_id, id, '2025-01-01', 'unbilled', 'awaiting_price', now()
+         FROM billing.subscriptions WHERE merchant_id = $1`,
+      [stuck.merchantId],
+    );
+    const next = await business(100);
+    await overdue(admin, next.merchantId, 5);
+    expect((await one(`SELECT billing.issue_due(1) AS n`)).n).toBe(1);
+    expect(await billedOf(next.merchantId)).toHaveLength(1);
+    expect(await billedOf(stuck.merchantId)).toEqual([]);
+  });
+
   it('is switched only by those who may issue', async () => {
     const b = await due();
     const reader = await platformMember('support', ['platform.billing.read']);
@@ -2375,6 +2400,32 @@ describe('what the business and the team are told about money and price', () => 
     }
   });
 
+  it('a band’s price only to the businesses that have that many agents today', async () => {
+    const inside = await invoiced();
+    await activeAgents(inside, 5);
+    const outside = await invoiced();
+    const plan = (
+      await one(`SELECT id FROM billing.create_price($1, 5, 6, 600000, $2)`, [inside.admin, await plus(4000)])
+    ).id as string;
+    const toldOf = async (merchantId: string) => {
+      const { id } = await one(`SELECT id FROM billing.subscriptions WHERE merchant_id = $1`, [merchantId]);
+      return eventsOf('price_changed', await nameUuid(`${plan}:${id as string}`));
+    };
+    try {
+      await queueNotices();
+      expect(await toldOf(inside.merchantId)).toHaveLength(1);
+      expect(await toldOf(outside.merchantId)).toEqual([]);
+      // a business that grows into the band later is not told of an old change as if it were new
+      await activeAgents(outside, 5);
+      await queueNotices();
+      expect(await toldOf(outside.merchantId)).toEqual([]);
+    } finally {
+      await owner.query(`ALTER TABLE billing.plans DISABLE TRIGGER ALL`);
+      await owner.query(`DELETE FROM billing.plans WHERE id = $1`, [plan]);
+      await owner.query(`ALTER TABLE billing.plans ENABLE TRIGGER ALL`);
+    }
+  });
+
   it('what will be charged, shown to those who see the subscription', async () => {
     const b = await invoiced();
     const none = await member(b, 'staff');
@@ -2482,15 +2533,21 @@ describe('invoice numbers and the document a business prints', () => {
   });
 });
 
-// Last in the file: it leaves 1,000 invoices behind, which would crowd the first page of every list above.
+// Last in the file: it leaves 1,000 businesses behind, which would crowd the first page of every list above.
 describe('the notice sweep at size', () => {
   beforeAll(() => resetOutbox(owner));
   afterAll(() => clearOutbox(owner));
 
-  it('queues the notices of 1,000 invoices across 100 businesses, and says how long it took', async () => {
-    const ids: string[] = [];
-    for (let i = 0; i < 100; i++) ids.push((await business()).merchantId as string);
+  it('queues the notices of 1,000 businesses with an invoice each, and says how long it took', async () => {
+    const admin = await platformMember('super_admin');
     await queueNotices(); // whatever earlier suites left
+    const ids = (
+      await app.query(
+        `SELECT s.merchant_id FROM generate_series(1, 1000) AS i
+          CROSS JOIN LATERAL identity.signup_merchant_owner($1 || i || '@example.test', $2, 'Sweep ' || i) AS s`,
+        [`sweep-${hash().slice(0, 12)}-`, ARGON],
+      )
+    ).rows.map((r) => r.merchant_id as string);
     await owner.query(
       `INSERT INTO billing.subscriptions (merchant_id, status, trial_ends_on, anchor_day, next_invoice_on)
        SELECT id, 'active', '2026-01-01', 1, '2099-01-01' FROM unnest($1::uuid[]) AS id`,
@@ -2499,20 +2556,45 @@ describe('the notice sweep at size', () => {
     await owner.query(
       `INSERT INTO billing.invoices
          (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
-       SELECT s.merchant_id, s.id, util.wat_date() - d, util.wat_date() - d + 27, 0, 500000
-         FROM billing.subscriptions s CROSS JOIN generate_series(1, 10) AS d
-        WHERE s.merchant_id = ANY ($1::uuid[])`,
+       SELECT s.merchant_id, s.id, util.wat_date() - 1, util.wat_date() + 26, 0, 500000
+         FROM billing.subscriptions s WHERE s.merchant_id = ANY ($1::uuid[])`,
       [ids],
     );
-    // one call a transaction, as the jobs worker makes them
-    const started = Date.now();
-    let queued = 0;
-    while (((await one(`SELECT billing.queue_next_notice() AS n`)).n as number) > 0) queued += 1;
-    const took = Date.now() - started;
-    // into the run's log, where the figure is read from
-    process.stdout.write(
-      `NOTICE SWEEP: ${queued} notices for 1,000 invoices in ${took} ms (${(took / queued).toFixed(1)} ms each)\n`,
-    );
-    expect(queued).toBeGreaterThanOrEqual(1000);
-  }, 900_000);
+    // all four bands repriced after they subscribed: the sweep reads every price against every subscription
+    const plans: string[] = [];
+    const priced = Date.now();
+    for (const [min, max] of [
+      [1, 5],
+      [6, 10],
+      [11, 15],
+      [16, 20],
+    ]) {
+      const { id } = await one(`SELECT id FROM billing.create_price($1, $2, $3, 600000, $4)`, [
+        admin,
+        min,
+        max,
+        await plus(5000),
+      ]);
+      plans.push(id as string);
+    }
+    const pricing = Date.now() - priced;
+    try {
+      // one call a transaction, as the jobs worker makes them
+      const started = Date.now();
+      let queued = 0;
+      while (((await one(`SELECT billing.queue_next_notice() AS n`)).n as number) > 0) queued += 1;
+      const took = Date.now() - started;
+      // into the run's log, where the figure is read from
+      process.stdout.write(
+        `NOTICE SWEEP: 1,000 businesses, 1,000 invoices: ${queued} notices in ${took} ms (${(took / queued).toFixed(1)} ms each); setting four prices took ${pricing} ms\n`,
+      );
+      // an invoice and a price change each, and nothing for the bands they are not in
+      expect(queued).toBeGreaterThanOrEqual(2000);
+      expect(queued).toBeLessThan(3000);
+    } finally {
+      await owner.query(`ALTER TABLE billing.plans DISABLE TRIGGER ALL`);
+      await owner.query(`DELETE FROM billing.plans WHERE id = ANY ($1)`, [plans]);
+      await owner.query(`ALTER TABLE billing.plans ENABLE TRIGGER ALL`);
+    }
+  }, 1_800_000);
 });

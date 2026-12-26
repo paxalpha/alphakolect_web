@@ -119,6 +119,7 @@ export const AUDIT_CATALOG = [
   atomicA('merchant.member_assigned', member),
   atomicA('merchant.member_deactivated', member),
   atomicA('merchant.member_reactivated', member),
+  atomicA('merchant.member_renamed', {}),
   atomicA('merchant.invitation_issued', {
     kind,
     roleId: nullableUuid,
@@ -138,6 +139,7 @@ export const AUDIT_CATALOG = [
     sessionsRevoked: { type: 'integer' },
   }),
   atomicA('platform.staff_reactivated', {}),
+  atomicA('platform.staff_renamed', {}),
   atomicA('platform.grants_set', { before: permissionList, after: permissionList }),
   atomicA('platform.grants_edited', { before: permissionList, after: permissionList }),
   // retention and report handover (P5.8, Part 2)
@@ -420,6 +422,10 @@ export const AUDIT_CATALOG = [
   bestEffort('platform.staff_deactivated', 'failure', { reason }),
   bestEffort('platform.staff_reactivated', 'denied', { reason }),
   bestEffort('platform.staff_reactivated', 'failure', { reason }),
+  bestEffort('platform.staff_renamed', 'denied', { reason }),
+  bestEffort('platform.staff_renamed', 'failure', { reason }),
+  bestEffort('merchant.member_renamed', 'denied', { reason }),
+  bestEffort('merchant.member_renamed', 'failure', { reason }),
   bestEffort('platform.grants_set', 'denied', { reason }),
   bestEffort('platform.grants_set', 'failure', { reason }),
   bestEffort('platform.grants_edited', 'denied', { reason }),

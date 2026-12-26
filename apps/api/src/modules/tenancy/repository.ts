@@ -58,6 +58,7 @@ export type MemberRow = {
   role_id: string | null;
   branch_id: string | null;
   email: string;
+  display_name?: string | null;
   created_at: Date;
   deactivated_at: Date | null;
 };
@@ -70,6 +71,7 @@ export type Page = { limit: number; after: Position | null };
 export type InvitationRow = {
   id: string;
   email: string;
+  display_name?: string | null;
   kind: 'staff' | 'agent';
   role_id: string | null;
   branch_id: string | null;
@@ -272,12 +274,18 @@ export const tenancyRepository = {
   ): Promise<(MemberRow & Positioned)[]> {
     const { sessionId } = scopeOf(tx);
     // With a page, one row more than the page when another follows (P5.8, O9); without, every member.
-    return tx.query<MemberRow & Positioned>(
+    const rows = await tx.query<MemberRow & Positioned>(
       `SELECT membership_id AS id, membership_id, kind, status, role_id, branch_id, email, created_at, deactivated_at,
               ${POSITION_AT}
          FROM tenancy.list_members($1, $2, $3, $4::timestamptz, $5)`,
       [sessionId, membershipId, page?.limit ?? null, page?.after?.at ?? null, page?.after?.id ?? null],
     );
+    const names = await tx.query<{ membership_id: string; display_name: string }>(
+      'SELECT membership_id, display_name FROM tenancy.member_names($1, $2)',
+      [sessionId, rows.map((row) => row.membership_id)],
+    );
+    const named = new Map(names.map((name) => [name.membership_id, name.display_name]));
+    return rows.map((row) => ({ ...row, display_name: named.get(row.membership_id) ?? null }));
   },
 
   /**
@@ -308,6 +316,26 @@ export const tenancyRepository = {
     return row!;
   },
 
+  /** tenancy.name_member: authority and the owner's protection are decided in the database, which records it. */
+  async nameMember(
+    tx: TenantTx,
+    membershipId: string,
+    displayName: string | null,
+    ctx: RequestContext,
+  ): Promise<'ok' | 'forbidden' | 'not_found' | 'owner_protected'> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ outcome: 'ok' | 'forbidden' | 'not_found' | 'owner_protected' }>(
+      'SELECT tenancy.name_member($1, $2, $3, $4, $5, $6) AS outcome',
+      [sessionId, membershipId, displayName, ctx.ip, ctx.userAgent, ctx.requestId],
+    );
+    return row!.outcome;
+  },
+
+  /** The name of the invitation this transaction is about to issue, taken as the row is written. */
+  async nameNewInvitation(tx: TenantTx, displayName: string): Promise<void> {
+    await tx.query(`SELECT set_config('alphakolect.new_display_name', $1, true)`, [displayName]);
+  },
+
   /**
    * tenancy.list_invitations: the business's invitations, newest first; empty unless the session holds
    * merchant.invitations.read. The token hash is never returned.
@@ -319,7 +347,7 @@ export const tenancyRepository = {
   ): Promise<(InvitationRow & Positioned)[]> {
     const { sessionId } = scopeOf(tx);
     // With a filter, one page of the open or all invitations (P5.8, O9); without, every invitation (or the one asked).
-    return tx.query<InvitationRow & Positioned>(
+    const rows = await tx.query<InvitationRow & Positioned>(
       `SELECT id, email, kind, role_id, branch_id, expires_at, accepted_at, revoked_at, created_at, ${POSITION_AT}
          FROM tenancy.list_invitations($1, $2, $3, $4, $5::timestamptz, $6)`,
       [
@@ -331,6 +359,12 @@ export const tenancyRepository = {
         filter?.page.after?.id ?? null,
       ],
     );
+    const names = await tx.query<{ invitation_id: string; display_name: string }>(
+      'SELECT invitation_id, display_name FROM tenancy.invitation_names($1, $2)',
+      [sessionId, rows.map((row) => row.id)],
+    );
+    const named = new Map(names.map((name) => [name.invitation_id, name.display_name]));
+    return rows.map((row) => ({ ...row, display_name: named.get(row.id) ?? null }));
   },
 
   /**

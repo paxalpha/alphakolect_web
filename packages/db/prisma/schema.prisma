@@ -77,6 +77,7 @@ model Merchant {
   loanInstallments       LoanApplicationInstallment[]
   investmentProducts     InvestmentProduct[]
   investmentApplications InvestmentApplication[]
+  billingQueuedNotices BillingQueuedNotice[]
   openingBalances        SavingsOpeningBalance[]
 
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
@@ -89,11 +90,13 @@ model Merchant {
 /// A business's books (one per business), or the platform's (TA-1: owner_kind 'platform', no business; one
 /// platform ledger, a partial unique index). Reached only through definer functions (TA-3).
 model Ledger {
-  id         String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
-  merchantId String?  @unique @map("merchant_id") @db.Uuid
-  ownerKind  String   @default("merchant") @map("owner_kind")
-  currency   String   @default("NGN") @db.Char(3)
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id            String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId    String?   @unique @map("merchant_id") @db.Uuid
+  ownerKind     String    @default("merchant") @map("owner_kind")
+  currency      String    @default("NGN") @db.Char(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// The last day of the last closed month: nothing is dated on or before it.
+  closedThrough DateTime? @map("closed_through") @db.Date
 
   merchant       Merchant?      @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   accounts       Account[]
@@ -544,6 +547,8 @@ model Permission {
   grantable   Boolean
   /// What the permission allows, in the owner-approved wording (P5.6, O13); required for merchant permissions (CHECK)
   description String?
+  /// Whether a business restricted for an overdue invoice still holds it (BR-10.4)
+  keptWhenRestricted Boolean @default(false) @map("kept_when_restricted")
   /// active | retired
   status      String   @default("active")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1434,6 +1439,7 @@ model BillingSubscription {
   invoices     BillingInvoice[]
   customPrices BillingCustomPrice[]
   periods      BillingPeriod[]
+  standingChanges BillingStandingChange[]
 
   @@unique([merchantId, id], map: "subscriptions_merchant_id_id_key")
   @@index([nextInvoiceOn], map: "subscriptions_due_idx")
@@ -1510,6 +1516,10 @@ model BillingInvoice {
   subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "invoices_subscription_fkey")
   periods      BillingPeriod[]
   payments     BillingPayment[]
+  standingChanges BillingStandingChange[]
+  cancellations   BillingInvoiceCancellation[]
+  deliveries      BillingNoticeDelivery[]
+  resends         BillingNoticeResend[]
 
   @@unique([merchantId, id], map: "invoices_merchant_id_id_key")
   @@unique([subscriptionId, billingOn], map: "invoices_date_key")
@@ -1544,6 +1554,104 @@ model BillingPayment {
   @@index([submittedAt, id], map: "payments_created_idx")
   @@index([merchantId, submittedAt, id], map: "payments_merchant_created_idx")
   @@map("payments")
+  @@schema("billing")
+}
+
+/// P10: every restriction and restoration of a business, with what or who made it.
+model BillingStandingChange {
+  id             String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId     String   @map("merchant_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  restricted     Boolean
+  invoiceId      String   @map("invoice_id") @db.Uuid
+  madeBy         String   @map("made_by")
+  identityId     String?  @map("identity_id") @db.Uuid
+  changedAt      DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  subscription BillingSubscription @relation(fields: [merchantId, subscriptionId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "standing_changes_subscription_fkey")
+  invoice      BillingInvoice      @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "standing_changes_invoice_fkey")
+
+  @@unique([merchantId, id], map: "standing_changes_merchant_id_id_key")
+  @@index([merchantId, changedAt], map: "standing_changes_merchant_idx")
+  @@map("standing_changes")
+  @@schema("billing")
+}
+
+/// P10: a request to cancel an invoice issued by mistake, and its decision by a second person.
+model BillingInvoiceCancellation {
+  id                    String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId            String    @map("merchant_id") @db.Uuid
+  invoiceId             String    @map("invoice_id") @db.Uuid
+  reason                String
+  status                String    @default("requested")
+  requestedByIdentityId String    @map("requested_by_identity_id") @db.Uuid
+  requestedAt           DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  decidedByIdentityId   String?   @map("decided_by_identity_id") @db.Uuid
+  decidedAt             DateTime? @map("decided_at") @db.Timestamptz(6)
+
+  invoice BillingInvoice @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "invoice_cancellations_invoice_fkey")
+
+  @@unique([merchantId, id], map: "invoice_cancellations_merchant_id_id_key")
+  @@index([requestedAt, id], map: "invoice_cancellations_requested_idx")
+  @@index([merchantId, requestedAt, id], map: "invoice_cancellations_merchant_idx")
+  @@map("invoice_cancellations")
+  @@schema("billing")
+}
+
+/// P10: what the relay did with the notice of an invoice — delivered to an owner, and when, or to nobody. One row for
+/// an invoice, never changed.
+model BillingNoticeDelivery {
+  id          String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId  String    @map("merchant_id") @db.Uuid
+  invoiceId   String    @map("invoice_id") @db.Uuid
+  outcome     String
+  shownAt     DateTime? @map("shown_at") @db.Timestamptz(6)
+  attempt     Int       @default(1)
+  recordedAt  DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  invoice BillingInvoice @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "notice_deliveries_invoice_fkey")
+
+  @@unique([merchantId, id], map: "notice_deliveries_merchant_id_id_key")
+  @@unique([invoiceId, attempt], map: "notice_deliveries_attempt_key")
+  @@map("notice_deliveries")
+  @@schema("billing")
+}
+
+/// P10: a later attempt to give an invoice's notice; the first is the queued notice.
+model BillingNoticeResend {
+  id                    String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId            String   @map("merchant_id") @db.Uuid
+  invoiceId             String   @map("invoice_id") @db.Uuid
+  attempt               Int
+  eventId               String   @map("event_id") @db.Uuid
+  requestedByIdentityId String   @map("requested_by_identity_id") @db.Uuid
+  requestedAt           DateTime @default(now()) @map("requested_at") @db.Timestamptz(6)
+
+  invoice BillingInvoice @relation(fields: [merchantId, invoiceId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "notice_resends_invoice_fkey")
+
+  @@unique([merchantId, id], map: "notice_resends_merchant_id_id_key")
+  @@unique([invoiceId, attempt], map: "notice_resends_attempt_key")
+  @@index([eventId], map: "notice_resends_event_idx")
+  @@map("notice_resends")
+  @@schema("billing")
+}
+
+/// P10: notices queued for the owner about the subscription, so that nothing is queued twice. Not proof of delivery.
+model BillingQueuedNotice {
+  id         String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId String   @map("merchant_id") @db.Uuid
+  kind       String
+  subjectId  String   @map("subject_id") @db.Uuid
+  queuedAt   DateTime @default(now()) @map("queued_at") @db.Timestamptz(6)
+  eventId    String?  @map("event_id") @db.Uuid
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "queued_notices_merchant_fkey")
+
+  @@unique([merchantId, id], map: "queued_notices_merchant_id_id_key")
+  @@unique([kind, subjectId], map: "queued_notices_once_key")
+  @@index([merchantId, queuedAt], map: "queued_notices_merchant_idx")
+  @@index([eventId], map: "queued_notices_event_idx")
+  @@map("queued_notices")
   @@schema("billing")
 }
 

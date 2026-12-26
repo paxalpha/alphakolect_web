@@ -111,9 +111,13 @@ service alphakolect-pilot-jobs "$(command -v node)" --env-file="$work/jobs.env" 
 service alphakolect-pilot-relay "$(command -v node)" --env-file="$work/relay.env" dist/relay-worker.js
 wait_for "the API" answers 14000 /v1/health
 wait_for "the web stand-in" answers 13000 /
-# The scheduler runs every task once at its first start; what they found is cleared so that the day of the month does
+# The scheduler runs every task that is switched on once at its first start; what they found is cleared so that the day
+# of the month does
 # not decide this rehearsal.
-tasks_ran() { [ "$(sql "SELECT count(*) FROM jobs.schedules WHERE last_run_at IS NULL")" = 0 ]; }
+tasks_ran() {
+  [ "$(sql "SELECT count(*) FROM jobs.schedules s JOIN jobs.task_catalog c ON c.task = s.task
+    WHERE c.enabled AND s.last_run_at IS NULL")" = 0 ]
+}
 wait_for "the scheduler's first run" tasks_ran
 sql "UPDATE jobs.schedules SET last_result = NULL" >/dev/null
 sql "SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state WHERE id = 1))" >/dev/null
@@ -140,6 +144,11 @@ sudo systemd-analyze verify "/etc/systemd/system/$monitor.service" "/etc/systemd
 sudo systemctl daemon-reload
 
 echo "── healthy ──"
+# A task that is switched off has been due since the day it was made: that is not a scheduler that has stopped.
+off=$(sql "WITH due AS (UPDATE jobs.schedules s SET next_run_at = now() - interval '2 days'
+                         FROM jobs.task_catalog c WHERE c.task = s.task AND NOT c.enabled RETURNING s.task)
+           SELECT count(*) FROM due")
+[ "$off" -ge 1 ] || fail "no task is switched off, so nothing shows that one raises no alarm"
 look
 quiet
 [ -s "$work/sink/beat.txt" ] || fail "no heartbeat was sent"

@@ -166,6 +166,7 @@ describe('the businesses (#35)', () => {
       branchStatus: null,
       permissions: ['platform.merchants.read'],
       transport: 'cookie',
+      restricted: false,
     };
     const rid = markerRequestId('db-refused');
     const ctx = { ip: '198.51.100.9', userAgent: 'lists', requestId: rid };

@@ -1,0 +1,44 @@
+# The private preview (.devcontainer, docs/PREVIEW.md): the dev container a codespace would make is made here with the
+# same setup and start scripts, as if it were a codespace, and every kind of user signs in. No secret is printed: the
+# accounts and their passwords exist only inside the container.
+name: Private preview
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: The preview starts in its dev container and everyone signs in
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEVCONTAINER: npx --yes @devcontainers/cli@0.93.0
+      # What a codespace tells the container about itself.
+      PLACE: >-
+        --workspace-folder . --remote-env CODESPACE_NAME=ci-preview --remote-env
+        GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN=app.github.dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make the dev container, which runs the preview's setup and start
+        run: $DEVCONTAINER up $PLACE
+
+      - name: Every kind of user signs in
+        run: $DEVCONTAINER exec $PLACE node apps/web/demo/preview-check.mjs
+
+      - name: The accounts show in the workspace's terminal, not in this log
+        run: $DEVCONTAINER exec $PLACE bash .devcontainer/show.sh > /dev/null
+
+      - name: A second start keeps the data and everyone still signs in
+        run: |
+          $DEVCONTAINER exec $PLACE bash .devcontainer/start.sh
+          $DEVCONTAINER exec $PLACE node apps/web/demo/preview-check.mjs
+
+      - name: Service logs
+        if: failure()
+        run: $DEVCONTAINER exec $PLACE sh -c 'tail -n 80 .devcontainer/.preview/logs/*.log'

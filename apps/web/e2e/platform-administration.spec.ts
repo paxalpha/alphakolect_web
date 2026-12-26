@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { call, section, setUpFactor, signIn, type Factor } from './support/browser';
-import { endTrial } from './support/clock';
+import { billOverdue, billUnwarned, endTrial } from './support/clock';
+import { releaseRelay, sql, startRelay, startScheduler } from './support/database';
 import { API, mailedToken, newBusiness, person } from './support/synthetic';
 
 async function setPassword(request: APIRequestContext, identity: { email: string; password: string }) {
@@ -246,12 +247,12 @@ test('platform admins manage businesses and audit history while read grants and 
   await tenantContext.close();
 });
 
-test('billing: a subscription is started and invoiced, and only its business and the billing team see it', async ({
+test('billing: an invoice is paid by hand and confirmed; an overdue one restricts until it is', async ({
   page,
   request,
   browser,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const tenant = await newBusiness(request, 'billing-tenant');
   const other = await newBusiness(request, 'billing-other');
   // Its free 90 days are over (the only way a browser test can reach a billing date).
@@ -311,6 +312,27 @@ test('billing: a subscription is started and invoiced, and only its business and
   const mine = tenantPage.getByRole('table', { name: 'Your invoices' });
   await expect(mine.getByRole('row')).toHaveCount(2);
   await expect(mine).toContainText('To be paid');
+  // There is no last day to pay until the owner has been told, so no restriction can follow.
+  await expect(mine).toContainText('Not set yet');
+  await expect(invoiceRow).toContainText('Not set: not yet shown to the owner');
+  // The scheduler queues the notice and the relay delivers it; the sweep then keeps that it was shown.
+  releaseRelay();
+  const workers = [startRelay(), startScheduler()];
+  try {
+    await expect(async () => {
+      sql(`UPDATE jobs.schedules SET next_run_at = now() WHERE task = 'billing.queue_notices';`);
+      await tenantPage.reload();
+      await expect(mine).not.toContainText('Not set yet', { timeout: 3_000 });
+    }).toPass({ timeout: 60_000 });
+  } finally {
+    workers.forEach((stop) => stop());
+    sql(`SELECT jobs.relay_hold('browser journey finished');`);
+  }
+  await page.reload();
+  await expect(invoiceRow).not.toContainText('Not set');
+  await tenantPage.goto('/notifications');
+  await expect(tenantPage.getByText('A subscription invoice is due')).toBeVisible();
+  await tenantPage.getByRole('link', { name: 'Subscription' }).click();
   // The business cannot reach the team's billing.
   expect((await call(tenantPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
   expect((await call(tenantPage, 'POST', '/v1/platform/billing/invoices/issue')).status).toBe(403);
@@ -364,6 +386,59 @@ test('billing: a subscription is started and invoiced, and only its business and
     page.getByRole('table', { name: 'Monthly prices' }).getByRole('row').filter({ hasText: later }),
   ).toContainText('NGN 6,000.00');
 
+  // An invoice left unpaid past its due date restricts the business: signing in lands on what it owes.
+  billOverdue(tenant.email);
+  await tenantPage.goto('/dashboard');
+  await expect(tenantPage).toHaveURL(/\/subscription$/);
+  const notice = tenantPage.getByRole('region', { name: 'Payment overdue' });
+  await expect(notice).toContainText('You owe NGN 5,000.00');
+  await expect(summary).toContainText('Suspended');
+  // Its records are still read; a change is refused.
+  expect((await call(tenantPage, 'GET', '/v1/merchant/customers')).status).toBe(200);
+  const refused = await call(tenantPage, 'POST', '/v1/merchant/branches', { name: 'Second branch' });
+  expect(refused.status).toBe(402);
+  expect(refused.body.error.code).toBe('SUBSCRIPTION_SUSPENDED');
+
+  // It can still reach AlphaKolect: a ticket is opened, read and replied to.
+  await tenantPage
+    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('link', { name: 'Support', exact: true })
+    .click();
+  await tenantPage.getByLabel('Subject').fill('Restricted and asking');
+  await tenantPage.getByLabel('Message').fill('Synthetic words.');
+  await tenantPage.getByRole('button', { name: 'Send ticket' }).click();
+  await expect(tenantPage.getByRole('status').filter({ hasText: 'Your ticket was sent.' })).toBeVisible();
+  await tenantPage.getByRole('link', { name: 'Restricted and asking' }).click();
+  await tenantPage.getByLabel('Your reply').fill('A second synthetic reply.');
+  await tenantPage.getByRole('button', { name: 'Send reply' }).click();
+  await expect(tenantPage.getByText('A second synthetic reply.')).toBeVisible();
+  await tenantPage
+    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('link', { name: 'Subscription' })
+    .click();
+
+  // Reporting the payment restores nothing; confirming it does.
+  const reference = `E2E-OVERDUE-${Date.now()}`;
+  const overdue = tenantPage.getByRole('form', { name: /^Payment for / });
+  await overdue.getByLabel('Bank reference or receipt number').fill(reference);
+  await overdue.getByRole('button', { name: 'Report this payment' }).click();
+  await expect(reported).toContainText(reference);
+  await tenantPage.reload();
+  await expect(notice).toBeVisible();
+  await page.reload();
+  const overduePayment = page
+    .getByRole('table', { name: 'Platform payments' })
+    .getByRole('row')
+    .filter({ hasText: reference });
+  await overduePayment.getByRole('button', { name: 'Confirm' }).click();
+  await expect(overduePayment).toContainText('Confirmed');
+  await tenantPage.reload();
+  await expect(summary).toContainText('Active');
+  await expect(notice).toHaveCount(0);
+  expect((await call(tenantPage, 'POST', '/v1/merchant/branches', { name: 'Second branch' })).status).toBe(
+    201,
+  );
+
   // Another business sees only its own, which is nothing.
   const otherContext = await browser.newContext();
   const otherPage = await otherContext.newPage();
@@ -375,9 +450,8 @@ test('billing: a subscription is started and invoiced, and only its business and
 
   // A platform member without the billing grant sees none of it.
   const clerk = person('billing-clerk');
-  expect(
-    (await call(page, 'POST', '/v1/platform/staff', { email: clerk.email, role: 'support' })).status,
-  ).toBe(201);
+  const hired = await call(page, 'POST', '/v1/platform/staff', { email: clerk.email, role: 'support' });
+  expect(hired.status).toBe(201);
   await setPassword(request, clerk);
   const clerkContext = await browser.newContext();
   const clerkPage = await clerkContext.newPage();
@@ -387,6 +461,92 @@ test('billing: a subscription is started and invoiced, and only its business and
   await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot view billing');
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/subscriptions')).status).toBe(403);
+  expect((await call(clerkPage, 'GET', '/v1/platform/billing/cancellations')).status).toBe(403);
+
+  // An invoice issued by mistake is cancelled: one person asks, with a reason, and another confirms.
+  billOverdue(tenant.email, 9);
+  await tenantPage.reload();
+  await expect(notice).toBeVisible();
+  await page.reload();
+  const ask = page.getByRole('form', { name: new RegExp(`^Cancel the invoice of ${tenant.business}`) });
+  await ask.getByLabel('Why cancel').fill('Issued by mistake');
+  await ask.getByRole('button', { name: 'Ask to cancel' }).click();
+  const cancellation = (p: Page) =>
+    p
+      .getByRole('table', { name: 'Platform cancellations' })
+      .getByRole('row')
+      .filter({ hasText: tenant.business });
+  await expect(cancellation(page)).toContainText('Somebody else must confirm');
+  await expect(cancellation(page).getByRole('button', { name: 'Confirm the cancellation' })).toHaveCount(0);
+  await expect(notice).toBeVisible();
+
+  // The same person as before, now allowed to read billing and to verify, is the second one.
+  const granted = await call(
+    page,
+    'PUT',
+    `/v1/platform/staff/${(hired.body as { platformMembershipId: string }).platformMembershipId}/permissions`,
+    { permissions: ['platform.billing.read', 'platform.billing.verify'] },
+  );
+  expect(granted.status).toBe(200);
+  await clerkPage.goto('/platform/billing');
+  await cancellation(clerkPage).getByRole('button', { name: 'Confirm the cancellation' }).click();
+  await expect(cancellation(clerkPage)).toContainText('Cancelled');
+  await tenantPage.reload();
+  await expect(summary).toContainText('Active');
+  await expect(notice).toHaveCount(0);
+  await expect(mine).toContainText('Cancelled');
+  await expect(summary).toContainText('NGN 0.00');
+
+  // A request that a payment overtakes can only be declined.
+  billOverdue(tenant.email, 10);
+  await page.reload();
+  await ask.getByLabel('Why cancel').fill('Asked before it was paid');
+  await ask.getByRole('button', { name: 'Ask to cancel' }).click();
+  await tenantPage.reload();
+  const overtaking = `E2E-OVERTAKEN-${Date.now()}`;
+  await overdue.getByLabel('Bank reference or receipt number').fill(overtaking);
+  await overdue.getByRole('button', { name: 'Report this payment' }).click();
+  await expect(reported).toContainText(overtaking);
+  await page.reload();
+  const third = page
+    .getByRole('table', { name: 'Platform payments' })
+    .getByRole('row')
+    .filter({ hasText: overtaking });
+  await third.getByRole('button', { name: 'Confirm' }).click();
+  await expect(third).toContainText('Confirmed');
+  await page.reload();
+  const overtaken = page
+    .getByRole('table', { name: 'Platform cancellations' })
+    .getByRole('row')
+    .filter({ hasText: 'Asked before it was paid' });
+  await expect(overtaken).toContainText('Paid since it was asked for: it can only be declined.');
+  await expect(overtaken.getByRole('button', { name: 'Confirm the cancellation' })).toHaveCount(0);
+  await overtaken.getByRole('button', { name: 'Withdraw' }).click();
+  await expect(overtaken).toContainText('Declined');
+
+  // A notice that failed is listed for the team, sent again, and only then starts a last day to pay.
+  billUnwarned(tenant.email, 20);
+  await tenantPage.reload();
+  await expect(mine).toContainText('Not set yet');
+  await page.reload();
+  const problem = page
+    .getByRole('table', { name: 'Platform notice problems' })
+    .getByRole('row')
+    .filter({ hasText: tenant.business });
+  await expect(problem).toContainText('The notice failed');
+  await problem.getByRole('button', { name: 'Send again' }).click();
+  await expect(problem).toHaveCount(0);
+  releaseRelay();
+  const relay = startRelay();
+  try {
+    await expect(async () => {
+      await tenantPage.reload();
+      await expect(mine).not.toContainText('Not set yet', { timeout: 3_000 });
+    }).toPass({ timeout: 60_000 });
+  } finally {
+    relay();
+    sql(`SELECT jobs.relay_hold('browser journey finished');`);
+  }
 
   // Background work: the administrator sees each scheduled task and what has died; the clerk is not offered it.
   await page.getByRole('link', { name: 'Background work' }).click();

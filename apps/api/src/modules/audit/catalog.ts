@@ -193,6 +193,7 @@ export const AUDIT_CATALOG = [
     effectiveDate: { type: 'string', max: 10 },
   }),
   atomicA('ledger.entry_reversed', { entryId: uuid, reversalId: uuid }),
+  atomicA('ledger.period_closed', { month: { type: 'string', max: 7 } }),
   atomicA('ledger.capital_debited', ledgerDebit),
   atomicA('ledger.income_debited', ledgerDebit),
   // customers (P7): identifiers, statuses and field names only — never a customer's personal details (TA-14)
@@ -210,6 +211,8 @@ export const AUDIT_CATALOG = [
   atomicA('customer.app_invited', { delivery: status16 }),
   atomicA('customer.app_access_accepted', { path: status16 }),
   atomicA('customer.anonymised', {}),
+  // written only by customers.repeat_anonymisation, after a restore
+  atomicA('customer.anonymisation_repeated', {}),
   // savings (P8): identifiers, kinds and amounts only — never a customer's personal details (TA-14)
   atomicA('savings.package_created', { kind: status16, feeRule: { type: 'string', max: 32 } }),
   atomicA('savings.package_updated', {
@@ -331,6 +334,17 @@ export const AUDIT_CATALOG = [
   }),
   atomicA('billing.payment_confirmed', { amountMinor: { type: 'string', max: 20 } }),
   atomicA('billing.payment_rejected', { reason: { type: 'string', max: 200 } }),
+  atomicA('billing.restricted', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.restored', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.cancellation_requested', {
+    billingOn: { type: 'string', max: 10 },
+    reason: { type: 'string', max: 200 },
+  }),
+  atomicA('billing.invoice_cancelled', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.cancellation_declined', { billingOn: { type: 'string', max: 10 } }),
+  sensitiveRead('platform.billing_cancellations_read', { limit: { type: 'integer' }, continued: flag }),
+  atomicA('billing.notice_resent', { billingOn: { type: 'string', max: 10 }, attempt: { type: 'integer' } }),
+  sensitiveRead('platform.billing_notices_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.billing_payments_read', { limit: { type: 'integer' }, continued: flag }),
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.support_queue_read', { limit: { type: 'integer' }, continued: flag }),
@@ -421,6 +435,7 @@ export const AUDIT_CATALOG = [
   bestEffort('ledger.account_updated', 'denied', denial),
   bestEffort('ledger.manual_entry_posted', 'denied', denial),
   bestEffort('ledger.entry_reversed', 'denied', denial),
+  bestEffort('ledger.period_closed', 'denied', denial),
   ...(
     [
       'customer.created',
@@ -451,6 +466,12 @@ export const AUDIT_CATALOG = [
   bestEffort('billing.payment_confirmed', 'denied', { reason }),
   bestEffort('billing.payment_rejected', 'denied', { reason }),
   bestEffort('platform.billing_payments_read', 'denied', { reason }),
+  bestEffort('billing.cancellation_requested', 'denied', { reason }),
+  bestEffort('billing.invoice_cancelled', 'denied', { reason }),
+  bestEffort('billing.cancellation_declined', 'denied', { reason }),
+  bestEffort('platform.billing_cancellations_read', 'denied', { reason }),
+  bestEffort('billing.notice_resent', 'denied', { reason }),
+  bestEffort('platform.billing_notices_read', 'denied', { reason }),
   bestEffort('platform.dead_event_requeued', 'denied', { reason }),
   ...(
     [

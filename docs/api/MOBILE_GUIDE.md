@@ -177,7 +177,8 @@ HTTP/1.1 200
   "roleId": null,
   "branchId": null,
   "merchant": { "merchantId": "01900000-0000-7000-8000-000000000003", "name": "Adaeze Thrift", "status": "active" },
-  "permissions": []
+  "permissions": [],
+  "restricted": false
 }
 ```
 
@@ -248,6 +249,8 @@ HTTP/1.1 401
 ```
 
 A business switching an agent off takes effect on the next call.
+
+**A business that has not paid AlphaKolect** may be restricted. Its agents can still sign in, but every agent call then answers `403 MERCHANT_SUSPENDED`, and `restricted` in 1.3 is never seen as `true` by an agent. Show the message; do not sign the agent out. Keep every unsent collection with its key and send it again later: this refusal does not say whether an earlier send of it was recorded (1.7). Customers are not affected.
 
 ### 1.5 Sign out
 
@@ -669,6 +672,7 @@ A `400 VALIDATION_ERROR` names each field in `details.issues` as `{ "path", "mes
 | `INVALID_CREDENTIALS` | 401 | Let the person try again |
 | `EMAIL_VERIFICATION_REQUIRED` | 403 | The person opens the link emailed to them |
 | `WRONG_AUDIENCE` | 403 | A fault in the app: an agent token on a customer path, or the reverse |
+| `MERCHANT_SUSPENDED` | 403 | Show the message; keep unsent collections and try later (1.4) |
 | `NOT_FOUND` | 404 | Not there, or not this person's |
 | `PHONE_TAKEN` | 409 | Find the existing customer |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | A fault in the app (1.7) |
@@ -700,6 +704,7 @@ Sign-in and password calls are limited per network address and per email (or per
 | Contract | Date | What changed |
 |---|---|---|
 | `362aa4772d22` | 2026-12-26 | First version of this guide |
+| `3722c22e9e77` | 2026-12-26 | `restricted` on the agent's membership; a restricted business's agents are refused with `403 MERCHANT_SUSPENDED` |
 
 ## 4. What you can rely on
 

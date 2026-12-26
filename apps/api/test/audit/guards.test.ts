@@ -202,6 +202,7 @@ const INVENTORY: Record<
   'ledger.account_updated/success': { class: 'atomic', pattern: 'A', writer: 'ledger.update_account' },
   'ledger.manual_entry_posted/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_manual_entry' },
   'ledger.entry_reversed/success': { class: 'atomic', pattern: 'A', writer: 'ledger.reverse_entry' },
+  'ledger.period_closed/success': { class: 'atomic', pattern: 'A', writer: 'ledger.close_period' },
   // (P8 review, R2: the posting core's writes moved to ledger.post_entry_locked, which ledger.post_entry calls)
   'ledger.capital_debited/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_entry_locked' },
   'ledger.income_debited/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_entry_locked' },
@@ -218,6 +219,11 @@ const INVENTORY: Record<
     writer: 'customers.accept_app_invitation',
   },
   'customer.anonymised/success': { class: 'atomic', pattern: 'A', writer: 'customers.anonymise_customer' },
+  'customer.anonymisation_repeated/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'customers.repeat_anonymisation',
+  },
   // P8: the savings commands (pattern A, each its own definer function)
   'savings.package_created/success': { class: 'atomic', pattern: 'A', writer: 'savings.create_package' },
   'savings.package_updated/success': { class: 'atomic', pattern: 'A', writer: 'savings.update_package' },
@@ -378,6 +384,28 @@ const INVENTORY: Record<
   },
   'billing.payment_confirmed/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
   'billing.payment_rejected/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
+  'billing.cancellation_requested/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.request_cancellation',
+  },
+  'billing.invoice_cancelled/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.decide_cancellation',
+  },
+  'billing.cancellation_declined/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.decide_cancellation',
+  },
+  'billing.notice_resent/success': { class: 'atomic', pattern: 'A', writer: 'billing.resend_notice' },
+  'billing.restricted/success': { class: 'atomic', pattern: 'A', writer: 'billing.restrict_overdue' },
+  'billing.restored/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.record_restoration_locked',
+  },
   'platform.dead_event_requeued/success': {
     class: 'atomic',
     pattern: 'A',
@@ -445,6 +473,7 @@ const INVENTORY: Record<
       'ledger.account_updated/denied',
       'ledger.manual_entry_posted/denied',
       'ledger.entry_reversed/denied',
+      'ledger.period_closed/denied',
       // P7: a customer command refused by the database, and a failed acceptance of the app link
       ...[
         'created',
@@ -506,6 +535,12 @@ const INVENTORY: Record<
         'billing.payment_confirmed',
         'billing.payment_rejected',
         'platform.billing_payments_read',
+        'billing.cancellation_requested',
+        'billing.invoice_cancelled',
+        'billing.cancellation_declined',
+        'platform.billing_cancellations_read',
+        'billing.notice_resent',
+        'platform.billing_notices_read',
         'platform.dead_event_requeued',
       ].map((i) => `${i}/denied`),
       // P5.4: the policy middleware's refusal

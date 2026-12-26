@@ -4,6 +4,7 @@ import { call, enterSignIn, heading, section, setUpFactor, signIn } from './supp
 import { enrolledCustomer, listed, setUp } from './support/business';
 import { agentSession, seed, type Seeded } from './support/demo';
 import { API, mailedToken, person } from './support/synthetic';
+import { lagosDay } from './support/date';
 
 // What must not happen, on the built web app and API with synthetic data: a balance on screen that differs from the
 // server's, money counted twice, a staff member doing what they may not, one business reaching another's records, and
@@ -448,7 +449,7 @@ test('composes the ledger read, manage, and post permissions in the browser', as
     'POST',
     '/v1/merchant/ledger/entries',
     {
-      effectiveDate: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+      effectiveDate: lagosDay(-1),
       narrative: 'Synthetic permission fixture',
       lines: [
         { accountId: cash.accountId, side: 'debit', amountMinor: '100' },

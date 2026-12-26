@@ -5,6 +5,7 @@ import type {
   JournalEntry,
   JournalEntryPosted,
   LedgerAccount,
+  LedgerPeriods,
   PostJournalEntryRequest,
   ProfitAndLoss,
   TrialBalance,
@@ -104,6 +105,8 @@ function refusal(outcome: Exclude<PostingOutcome, 'ok' | 'forbidden'>, account?:
         'ACCOUNT_NOT_POSTABLE',
         'Each line must name an active account of this business that is not a control account',
       );
+    case 'period_closed':
+      return new AppError(422, 'PERIOD_CLOSED', 'The month of that date is closed: date the entry later');
     case 'already_reversed':
       return new AppError(409, 'ALREADY_REVERSED', 'This entry has already been reversed');
     case 'not_reversible':
@@ -261,8 +264,41 @@ export class LedgerService {
     };
   }
 
+  async periods(tenant: TenantContext): Promise<LedgerPeriods> {
+    const row = await withTenant(this.deps.db, tenant, (tx) => repo.periods(tx));
+    if (!row) throw new AppError(403, 'FORBIDDEN', refusalMessage('merchant.ledger.read'));
+    return {
+      closedThrough: row.closed_through,
+      nextMonth: row.next_month,
+      nextMonthHasEnded: row.next_has_ended,
+    };
+  }
+
+  /** A month closed (PERIOD_CLOSE_CONTRACT.md). Closing a closed month again answers as the first time. */
+  async closePeriod(tenant: TenantContext, month: string, ctx: RequestContext): Promise<LedgerPeriods> {
+    const { outcome } = await withTenant(this.deps.db, tenant, (tx) => repo.closePeriod(tx, month, ctx));
+    switch (outcome) {
+      case 'ok':
+      case 'replayed':
+        return this.periods(tenant);
+      case 'not_ended':
+        throw new AppError(409, 'PERIOD_NOT_ENDED', 'That month has not ended yet');
+      case 'out_of_order':
+        throw new AppError(409, 'PERIOD_OUT_OF_ORDER', 'Close the earlier months first, oldest first');
+      case 'invalid':
+        throw new AppError(400, 'VALIDATION_ERROR', 'That is not a month');
+      case 'forbidden':
+        await this.denied(tenant, 'ledger.period_closed', 'ledger', null, ctx);
+        throw new AppError(403, 'FORBIDDEN', refusalMessage('merchant.periods.close'));
+    }
+  }
+
   async entry(tenant: TenantContext, entryId: string): Promise<JournalEntry> {
-    const rows = await withTenant(this.deps.db, tenant, (tx) => repo.entry(tx, entryId));
+    const { rows, reversed } = await withTenant(this.deps.db, tenant, async (tx) => {
+      const rows = await repo.entry(tx, entryId);
+      const original = rows[0]?.reverses_entry_id;
+      return { rows, reversed: original ? (await repo.entry(tx, original))[0] : undefined };
+    });
     const first = rows[0];
     if (!first) throw new AppError(404, 'NOT_FOUND', 'Journal entry not found');
     return {
@@ -274,6 +310,7 @@ export class LedgerService {
       source: first.source_type && first.source_id ? { type: first.source_type, id: first.source_id } : null,
       reversesEntryId: first.reverses_entry_id,
       reversedByEntryId: first.reversed_by_entry_id,
+      belongsToMonth: reversed ? reversed.effective_date.slice(0, 7) : null,
       createdBy: first.created_by,
       createdAt: first.created_at.toISOString(),
       lines: rows.map((r) => ({
@@ -404,7 +441,8 @@ export class LedgerService {
       | 'ledger.account_created'
       | 'ledger.account_updated'
       | 'ledger.manual_entry_posted'
-      | 'ledger.entry_reversed',
+      | 'ledger.entry_reversed'
+      | 'ledger.period_closed',
     targetType: string,
     targetId: string | null,
     ctx: RequestContext,

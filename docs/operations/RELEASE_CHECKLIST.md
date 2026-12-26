@@ -33,6 +33,7 @@ This checklist does not change the gate.
 | **G7** Tests pass on the exact commit | **CI**, **Web end to end**, **Operations**, **Releases** and **Upgrade rehearsal** all green on this commit. Cancelled or skipped is not a pass. Building a tag runs no tests, so check the commit's own runs. Rows marked "Missing" in `docs/release/ACCEPTANCE.md` are not covered | GitHub, Actions, filtered by the commit. Write the five run numbers here | Lead | |
 | **G8** Independent review of the code that runs | The reviewer's verdict naming this commit, or the reviewed heads it contains and everything that changed since | The pull request comments; quote the verdict and commit here | Reviewer | |
 | Staging used this release | Upgrade over data, rollback and forward again (`STAGING_INSTALL.md` step 20), then the journeys walked through | This record | Operator, Lead | |
+| Migrations can be lived with | What `releases.sh install` said about the release before; an `unsafe` line means there is no way back but a newer release or a restore | This record | Lead | |
 | What runs is what was reviewed | `releases.sh list` marks this version as current, with the same commit | Output copied here | Operator | |
 | **G6** No money moves | `grep '^PAYMENT_PROVIDER=' /etc/alphakolect-pilot/api.env` shows `disabled`; `systemctl list-unit-files 'alphakolect*'` shows no payments worker; no payment key on the server | Output copied here | Operator, Lead | |
 | Authority to install it | A written go-ahead for **this** release on **this** server | This record | Owner or Lead | |
@@ -58,7 +59,7 @@ Recheck any line when the server, the database or the people change.
 | A standby takes over by itself | The database shows a standby; a takeover was forced and timed | This record | Operator, Owner | |
 | At most 5 minutes lost | A restore to a chosen time was made on the real service; the newest restorable time was no more than 5 minutes old | This record | Operator, Owner | |
 | Back within 1 hour | Timed: database restore, and a new application server from the release archive | This record | Operator, Owner | |
-| Removals survive a restore (rule 11.3) | A restore rehearsal listed the removed personal details that came back, and they were removed again (`CONTINUOUS_RECOVERY.md` section 5). On a managed database that list needs its own tool | This record | Operator, Lead | |
+| Removals survive a restore (rule 11.3) | A restore rehearsal listed the removed personal details that came back, and `recovery.sh complete` removed them again before the application could start (`CONTINUOUS_RECOVERY.md` section 5). On a managed database that list needs its own tool | This record | Operator, Lead | |
 | — or a written waiver | The owner waives the standby for a stated time, knowing a failed server then needs a person | The owner's signed text, with its end date | Owner | |
 
 ### Alerts, logs and keys

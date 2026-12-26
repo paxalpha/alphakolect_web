@@ -521,3 +521,61 @@ describe('P14 proof: the only other reverser belongs to an archived branch', () 
     expect(res.status, JSON.stringify(res.body)).toBe(200);
   });
 });
+
+const switchOff = async (b: Business) => {
+  const { rows } = await owner.query(
+    `SELECT outcome FROM tenancy.set_product_access($1, 'loans', false, 'Paused')`,
+    [b.merchantId],
+  );
+  expect(rows[0].outcome).toBe('ok');
+};
+
+describe('the switch goes off while a loan is open', () => {
+  it('nothing new is taken on; the loan is still read, and reversed by two people', async () => {
+    const { b, loanId } = await disbursed();
+    const toDisburse = await approved(b, '3000');
+    const opened = await open(b.owner.token, toDisburse.applicationId);
+    const waitingId = LoanAccepted.parse(opened.body).loanId;
+    const toOpen = await approved(b, '3000');
+    await switchOff(b);
+
+    expectError(await disburse(b.owner.token, waitingId), 403, 'FORBIDDEN');
+    expectError(await open(b.owner.token, toOpen.applicationId), 403, 'FORBIDDEN');
+    const clerk = await staffWith(b, ['merchant.loans.apply']);
+    const submitted = await keyed(
+      clerk.token,
+      `/v1/merchant/customers/${toOpen.customerId}/loan-applications`,
+      { productId: '00000000-0000-7000-8000-000000000000', principalMinor: '100000' },
+    );
+    expectError(submitted, 403, 'FORBIDDEN');
+
+    expect((await loanOf(b, loanId)).status).toBe('active');
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    const res = await confirm(second.token, confirmationId);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect((await loanOf(b, loanId)).status).toBe('reversed');
+    expect((await balances(b.merchantId))['1200']).toBe('500000');
+  });
+});
+
+describe('a removed customer', () => {
+  it('leaves no words of a reversal request behind', async () => {
+    const b = await business();
+    await putCash(b, '500000');
+    const a = await approved(b, '0', { chargeMinor: '0' });
+    const { loanId } = LoanAccepted.parse((await open(b.owner.token, a.applicationId)).body);
+    expect((await disburse(b.owner.token, loanId)).status).toBe(200);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    expect((await confirm(b.owner.token, confirmationId)).status).toBe(200);
+    const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${a.customerId}/anonymisation`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    const { rows } = await owner.query(
+      `SELECT reason, status, about_customer_id FROM tenancy.confirmation_requests WHERE id = $1`,
+      [confirmationId],
+    );
+    expect(rows).toEqual([
+      { reason: "Removed with the customer's details", status: 'confirmed', about_customer_id: a.customerId },
+    ]);
+  });
+});

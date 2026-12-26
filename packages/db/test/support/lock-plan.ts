@@ -19,6 +19,16 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['2:S', 'A3:NKU', '7:S', '8:S', '10:W'],
     writes: ['tenancy.merchant_memberships', 'identity.sessions', 'audit.audit_events'],
   },
+  'tenancy.name_member': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU'],
+    writes: ['tenancy.merchant_memberships', 'audit.audit_events'],
+  },
+  'identity.name_platform_staff': {
+    class: 'operation',
+    planned: ['A1:S+NKU'],
+    writes: ['identity.platform_memberships', 'audit.audit_events'],
+  },
   'tenancy.issue_invitation': {
     class: 'operation',
     planned: ['2:S', 'A3:NKU', '4:NKU', '5:NKU', '6:S', '7:S', '8:S', '+6', '+4'],
@@ -858,6 +868,9 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'identity.session_limits': { class: 'reader' },
   'identity.validate_session': { class: 'reader' },
   'tenancy.list_members': { class: 'reader' },
+  'tenancy.member_names': { class: 'reader' },
+  'tenancy.invitation_names': { class: 'reader' },
+  'identity.platform_staff_names': { class: 'reader' },
   // the B1 read functions (P5.5 step 4)
   'tenancy.list_branches': { class: 'reader' },
   'tenancy.list_invitations': { class: 'reader' },
@@ -1122,6 +1135,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'identity.check_grantable_permission': { class: 'trigger' },
   'identity.protect_permission_catalog': { class: 'trigger' },
   'tenancy.merchant_keeps_one_owner': { class: 'trigger' },
+  'tenancy.name_new_row': { class: 'trigger' },
+  'tenancy.carry_invited_name': { class: 'trigger' },
   'util.reject_modification': { class: 'trigger' },
   // the ledger's P1 invariants: the commit-time balance check, lock-free
   'ledger.check_entry_balanced_trigger': { class: 'trigger' },
@@ -1434,6 +1449,8 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'tenancy.list_branches',
   'tenancy.list_invitations',
   'tenancy.list_members',
+  'tenancy.member_names',
+  'tenancy.invitation_names',
   'tenancy.list_roles',
   'tenancy.read_own_membership',
   'tenancy.read_profile',
@@ -1615,6 +1632,8 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "identity.set_platform_grants: v_target.role = 'super_admin'",
   "identity.edit_platform_grants: v_target.role = 'super_admin'",
   "identity.list_platform_staff: pm.role <> 'super_admin'",
+  "identity.platform_staff_names: pm.role <> 'super_admin'",
+  "identity.name_platform_staff: pm.role <> 'super_admin'",
   // the platform's record (#34, P5.8): the address and device shown to the super admin only (D9, F3) — after
   // tenancy.assert_authority has granted platform.audit.read
   "audit.read_platform_events: pm.role = 'super_admin'",
@@ -1634,6 +1653,7 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "tenancy.issue_invitation: p_kind not in ('staff', 'agent')",
   "tenancy.admit_invitation_locked: v_inv.kind = 'staff'",
   // owner protection, and assignment only to staff
+  "tenancy.name_member: v_kind = 'owner'",
   "tenancy.update_membership: v_target.kind = 'owner'",
   "tenancy.update_membership: v_target.kind <> 'staff'",
   // transfer's demotion and promotion: the former owner, the new owner (a staff member), and the two updates

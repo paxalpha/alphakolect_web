@@ -97,6 +97,8 @@ const INVENTORY: Record<
     pattern: 'A',
     writer: 'identity.set_platform_staff_status',
   },
+  'platform.staff_renamed/success': { class: 'atomic', pattern: 'A', writer: 'identity.name_platform_staff' },
+  'merchant.member_renamed/success': { class: 'atomic', pattern: 'A', writer: 'tenancy.name_member' },
   'platform.grants_set/success': { class: 'atomic', pattern: 'A', writer: 'identity.set_platform_grants' },
   'platform.grants_edited/success': {
     class: 'atomic',

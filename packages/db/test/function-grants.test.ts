@@ -310,6 +310,14 @@ const EXPECTED: Record<string, Grantee[]> = {
     APP,
   'support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text, text)': APP,
   'support.update_announcement(uuid, uuid, text, text, timestamp with time zone, text, text, text)': APP,
+  // member names (P14 walk, finding 15): reads and writes beside the lists; the triggers name new rows
+  'tenancy.member_names(uuid, uuid[])': APP,
+  'tenancy.invitation_names(uuid, uuid[])': APP,
+  'identity.platform_staff_names(uuid, uuid[])': APP,
+  'tenancy.name_member(uuid, uuid, text, text, text, text)': APP,
+  'identity.name_platform_staff(uuid, uuid, text, text, text, text)': APP,
+  'tenancy.name_new_row()': OWNER_ONLY,
+  'tenancy.carry_invited_name()': OWNER_ONLY,
   'tenancy.accept_invitation(text, uuid, text, text, text)': APP,
   'tenancy.issue_invitation(uuid, text, text, uuid, uuid, text, text, integer, text, text, text)': APP,
   'tenancy.list_members(uuid, uuid, integer, timestamp with time zone, uuid)': APP, // P5.8: paginated (O9)

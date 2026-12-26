@@ -316,13 +316,39 @@ test('billing: a subscription is started and invoiced, and only its business and
     .getByRole('table', { name: 'Platform payments' })
     .getByRole('row')
     .filter({ hasText: tenant.business });
-  await claim.getByRole('button', { name: 'Confirm' }).click();
-  await expect(claim).toContainText('Confirmed');
+  // The team refuses it, saying why; the business reads why and reports again.
+  await claim.getByLabel('Why not').fill('Synthetic: no such receipt');
+  await claim.getByRole('button', { name: 'Reject' }).click();
+  await expect(claim).toContainText('Rejected: Synthetic: no such receipt');
+  await expect(invoiceRow).toContainText('To be paid');
+  await tenantPage.reload();
+  await expect(reported).toContainText('Rejected: Synthetic: no such receipt');
+  await expect(mine).toContainText('To be paid');
+  await report.getByLabel('Bank reference or receipt number').fill(`E2E-again-${Date.now()}`);
+  await report.getByRole('button', { name: 'Report this payment' }).click();
+  await expect(reported).toContainText('Waiting for AlphaKolect’s team to confirm');
+  await page.reload();
+  const second = claim.filter({ has: page.getByRole('button', { name: 'Confirm' }) });
+  await second.getByRole('button', { name: 'Confirm' }).click();
+  await expect(claim.filter({ hasText: 'Confirmed' })).toHaveCount(1);
   await expect(invoiceRow).toContainText('Paid');
   await tenantPage.reload();
   await expect(mine).toContainText('Paid');
   await expect(reported).toContainText('Confirmed');
   await expect(summary).toContainText('NGN 0.00');
+
+  // A price that starts later is listed with its date; what is owed today does not change.
+  const later = new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10);
+  const price = page.getByRole('form', { name: 'Set a new price' });
+  await price.getByLabel('Fewest agents').fill('1');
+  await price.getByLabel('Most agents').fill('20');
+  await price.getByLabel('Monthly price (NGN)').fill('6,000');
+  await price.getByLabel(/Starts on/).fill(later);
+  await price.getByRole('button', { name: 'Set new price' }).click();
+  await expect(price.getByRole('status')).toHaveText('The new price was set.');
+  await expect(
+    page.getByRole('table', { name: 'Monthly prices' }).getByRole('row').filter({ hasText: later }),
+  ).toContainText('NGN 6,000.00');
 
   // Another business sees only its own, which is nothing.
   const otherContext = await browser.newContext();

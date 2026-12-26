@@ -131,7 +131,8 @@ test('an announcement reaches the business it is for, and only that one', async 
   });
   expect(joined.status()).toBe(204);
   await team.goto('/platform');
-  await team.getByRole('list', { name: 'What you can do' }).getByRole('link', { name: 'Businesses' }).click();
+  await expect(team.getByRole('list', { name: 'What you can do' })).toContainText('Businesses');
+  await team.getByRole('link', { name: 'Businesses' }).click();
   await team.getByRole('button', { name: `View ${b.business}` }).click();
   const ownership = team.getByRole('region', { name: 'Ownership', exact: true });
   await ownership.getByLabel('New owner').selectOption({ label: heir.email });

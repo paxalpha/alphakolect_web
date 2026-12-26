@@ -325,13 +325,14 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // BR-11.3 after a restore, by the operator only: the same rows in the same order, with no actor to hold
   'customers.repeat_anonymisation': {
     class: 'operation',
-    planned: ['12:NKU', '12:NKU', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
+    planned: ['12:NKU', '12:NKU', '14:S', '16:NKU', '16:W', '16:W', '17:W', '20:NKU', '20:NKU'],
     writes: [
       'customers.customers',
       'customers.assignments',
       'customers.app_invitations',
       'savings.opening_balances',
       'tenancy.confirmation_requests',
+      'loans.loans',
       'audit.audit_events',
     ],
   },

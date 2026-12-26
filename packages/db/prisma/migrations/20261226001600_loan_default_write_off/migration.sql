@@ -336,6 +336,7 @@ BEGIN
     RETURN QUERY SELECT 'not_claimed', NULL::uuid;
     RETURN;
   END IF;
+  PERFORM tenancy.hold_waiting_confirmation(v_merchant, 'loan', v_loan.id::text);
   -- Reach is decided after the lock: a move to another branch waits, or has happened.
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
@@ -575,6 +576,7 @@ BEGIN
     RETURN QUERY SELECT 'not_claimed', NULL::uuid;
     RETURN;
   END IF;
+  PERFORM tenancy.hold_waiting_confirmation(v_merchant, 'loan', v_loan.id::text);
   -- Reach is decided after the lock: a move to another branch waits, or has happened.
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
@@ -1037,6 +1039,7 @@ BEGIN
     RETURN QUERY SELECT 'not_claimed', NULL::uuid;
     RETURN;
   END IF;
+  PERFORM tenancy.hold_waiting_confirmation(v_merchant, 'loan', v_loan.id::text);
   -- Reach is decided after the lock: a move to another branch waits, or has happened.
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;

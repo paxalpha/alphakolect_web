@@ -605,3 +605,18 @@ describe('repaying a loan', () => {
     expect((await confirmUndo(second.token, confirmationId)).status).toBe(200);
   });
 });
+
+/** What the customer's page lists under withdrawals and moves. */
+const historyAmounts = async (b: Business, customerId: string) => {
+  const res = await call(b.owner.token, 'get', `/v1/merchant/customers/${customerId}/savings/movements`);
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  return (res.body.items as { amount: { amountMinor: string } }[]).map((m) => m.amount.amountMinor);
+};
+
+describe('P14 proof: savings used for a loan show in the customer’s savings history', () => {
+  it('a repayment from savings is listed there', async () => {
+    const { b, loanId, customerId } = await disbursed('13000');
+    await repaid(b, loanId, '10000', 'savings');
+    expect(await historyAmounts(b, customerId)).toContain('10000');
+  });
+});

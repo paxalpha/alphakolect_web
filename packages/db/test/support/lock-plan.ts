@@ -881,6 +881,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'identity.validate_session': { class: 'reader' },
   'tenancy.list_members': { class: 'reader' },
   'tenancy.member_names': { class: 'reader' },
+  'savings.read_my_branch': { class: 'reader' },
   'tenancy.invitation_names': { class: 'reader' },
   'identity.platform_staff_names': { class: 'reader' },
   // the B1 read functions (P5.5 step 4)
@@ -1463,6 +1464,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'tenancy.list_members',
   'tenancy.member_names',
   'tenancy.invitation_names',
+  'savings.read_my_branch',
   'tenancy.list_roles',
   'tenancy.read_own_membership',
   'tenancy.read_profile',

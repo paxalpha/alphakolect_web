@@ -126,6 +126,24 @@ describe('customers', () => {
     });
   });
 
+  it('sends the email and nickname when given', async () => {
+    show(<CustomerCreate go={vi.fn()} />, { ...branches, 'POST /v1/merchant/customers': ok(customer, 201) });
+    await fill();
+    type('Email (optional)', 'ada@example.test');
+    type('Nickname (optional)', 'Ada');
+    press('Save customer');
+    await vi.waitFor(() => expect(calls('POST /v1/merchant/customers')).toHaveLength(1));
+    expect(calls('POST /v1/merchant/customers')[0]!.body).toMatchObject({
+      email: 'ada@example.test',
+      nickname: 'Ada',
+    });
+  });
+
+  it('says what to ask for when the branches are refused', async () => {
+    show(<CustomerCreate go={vi.fn()} />, { 'GET /v1/merchant/branches': refuse(403, 'FORBIDDEN') });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/branch read permission/);
+  });
+
   it('sends nothing while a required field is empty', async () => {
     show(<CustomerCreate go={vi.fn()} />, branches);
     await screen.findByLabelText('Full name');

@@ -360,7 +360,8 @@ describe('an invoice to print', () => {
       .expect(204);
     expect((await fx.call(b.owner.token, 'get', path).expect(200)).body.receipt).toMatchObject({
       method: 'bank_transfer',
-      reference: `PRINT-${b.merchantId.slice(-12)}`,
+      // kept in capitals, as every payment reference is
+      reference: `PRINT-${b.merchantId.slice(-12)}`.toUpperCase(),
     });
     expectError(await fx.call(other.owner.token, 'get', path), 404, 'NOT_FOUND');
     expectError(await fx.call(colleague.token, 'get', path), 403, 'FORBIDDEN');

@@ -754,6 +754,36 @@ test('loans and investments are applied for by one person and approved by anothe
   await undo.getByRole('button', { name: 'Confirm reversal' }).click();
   await expect(loan.getByText('NGN 110,000.00', { exact: true })).toBeVisible();
 
+  // In default, then written off; the write-off and the default are both undone.
+  const marking = section(owner, 'Mark as defaulted');
+  await marking.getByLabel('Why it is in default').fill('No payment since it was due');
+  await marking.getByRole('button', { name: 'Review default' }).click();
+  await marking.getByRole('button', { name: 'Mark the loan as defaulted' }).click();
+  await expect(loan.getByText('Defaulted', { exact: true })).toBeVisible();
+
+  const writeOff = section(owner, 'Write off');
+  await writeOff.getByLabel('Why it will not be repaid').fill('The borrower cannot be found');
+  await writeOff.getByRole('button', { name: 'Review request' }).click();
+  await writeOff.getByRole('button', { name: 'Ask to write off' }).click();
+  await writeOff.getByRole('button', { name: 'Review write-off' }).click();
+  await writeOff.getByRole('button', { name: 'Confirm write-off' }).click();
+  await expect(loan.getByText('Written off', { exact: true })).toBeVisible();
+  await expect(loan.getByRole('table', { name: 'Write-offs' })).toContainText('NGN 100,000.00');
+
+  const writeOffUndo = section(owner, 'Reverse the write-off');
+  await writeOffUndo.getByLabel('Why it must be reversed').fill('Found again');
+  await writeOffUndo.getByRole('button', { name: 'Review request' }).click();
+  await writeOffUndo.getByRole('button', { name: 'Ask to reverse' }).click();
+  await writeOffUndo.getByRole('button', { name: 'Review reversal' }).click();
+  await writeOffUndo.getByRole('button', { name: 'Confirm reversal' }).click();
+  await expect(loan.getByText('Defaulted', { exact: true })).toBeVisible();
+
+  const correction = section(owner, 'Correct the default');
+  await correction.getByLabel('Why it was a mistake').fill('Payment was arranged');
+  await correction.getByRole('button', { name: 'Review correction' }).click();
+  await correction.getByRole('button', { name: 'Remove the default' }).click();
+  await expect(loan.getByText('Money handed over', { exact: true })).toBeVisible();
+
   // It was a mistake. With nobody else who may reverse, the owner confirms alone and is told what is recorded.
   const reversal = section(owner, 'Reverse the disbursement');
   await reversal.getByLabel('Why it must be reversed').fill('The cash was never handed over');

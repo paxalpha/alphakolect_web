@@ -222,7 +222,10 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     minAgents: 1,
     maxAgents: 10,
     priceMinor: '1500000',
-    effectiveFrom: today(),
+    // A new price starts at least thirty days out, counted in Lagos.
+    effectiveFrom: new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(
+      new Date(Date.now() + 31 * 86_400_000),
+    ),
   });
   endTrial(owner.email);
   await attempt(p, 'POST', '/v1/platform/billing/subscriptions', { merchantId });

@@ -87,6 +87,11 @@ BEGIN
     RETURN QUERY SELECT 'forbidden';
     RETURN;
   END IF;
+  IF NOT tenancy.member_may(v_actor, v_ask,
+                            tenancy.confirmation_branch(v_merchant, v_request.subject_type, v_request.subject_id)) THEN
+    RETURN QUERY SELECT 'not_found';
+    RETURN;
+  END IF;
   IF v_request.requested_by_membership_id <> v_actor AND NOT tenancy.is_owner(v_actor) THEN
     RETURN QUERY SELECT 'not_yours';
     RETURN;
@@ -189,6 +194,7 @@ CREATE TABLE loans.installments (
   amount_minor    bigint NOT NULL,
   CONSTRAINT installments_pkey PRIMARY KEY (merchant_id, loan_id, number),
   CONSTRAINT installments_id_key UNIQUE (id),
+  CONSTRAINT installments_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT installments_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT installments_loan_fkey FOREIGN KEY (merchant_id, loan_id)
@@ -260,6 +266,19 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
    '{"reason": {"type": "string", "max": 64}, "kind": {"type": "string", "max": 16}}'),
   ('loans.loan_disbursed', 'denied', 'best_effort', NULL,
    '{"reason": {"type": "string", "max": 64}, "kind": {"type": "string", "max": 16}}');
+
+-- A request about a loan is about the branch its customer is in now.
+CREATE OR REPLACE FUNCTION tenancy.confirmation_branch(p_merchant_id uuid, p_subject_type text, p_subject_id text)
+ RETURNS uuid
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT (SELECT c.branch_id
+            FROM loans.loans l
+            JOIN customers.customers c ON c.merchant_id = l.merchant_id AND c.id = l.customer_id
+           WHERE p_subject_type = 'loan' AND l.merchant_id = p_merchant_id AND l.id::text = p_subject_id);
+$function$;
 
 -- A member restricted to a branch reaches only its customers, and only while it is active. Read under the caller's
 -- locks.
@@ -638,6 +657,7 @@ BEGIN
     RETURN QUERY SELECT 'not_claimed', NULL::uuid;
     RETURN;
   END IF;
+  PERFORM tenancy.hold_waiting_confirmation(v_merchant, 'loan', v_loan.id::text);
   -- Reach is decided after the lock: a move to another branch waits, or has happened.
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;

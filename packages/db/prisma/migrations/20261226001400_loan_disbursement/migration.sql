@@ -9,12 +9,6 @@
 -- eight characters of its id; a disbursement needs the cash in the books (1200) and, for the charge, in the customer's
 -- savings (2100).
 
--- The activity record bounds the lists of a role's permissions before and after a change. These permissions take the
--- grantable ones past the old bound of 32, at which a role holding them all could not be recorded, so setting it failed.
-UPDATE audit.event_catalog
-   SET summary_allowlist = '{"before": {"type": "string_list", "maxItems": 64, "max": 100}, "after": {"type": "string_list", "maxItems": 64, "max": 100}}'
- WHERE identifier = 'merchant.role_permissions_set' AND outcome = 'success';
-
 INSERT INTO identity.permission_catalog (identifier, scope, grantable, description) VALUES
   ('merchant.loans.disburse', 'merchant', true,
    'Open an approved loan, record its money as handed over, or cancel it before that.'),
@@ -234,10 +228,7 @@ AS $function$
   SELECT EXISTS (
     SELECT 1 FROM customers.customers c
      WHERE c.merchant_id = p_merchant_id AND c.id = p_customer_id
-       AND (p_actor_branch_id IS NULL
-            OR (c.branch_id = p_actor_branch_id
-                AND EXISTS (SELECT 1 FROM tenancy.branches b
-                             WHERE b.id = p_actor_branch_id AND b.status = 'active'))));
+       AND tenancy.reaches_branch(p_actor_branch_id, c.branch_id));
 $function$;
 
 -- Open the loan of an approved application: nothing is posted. Outcomes: 'ok', 'forbidden', 'not_claimed', 'not_found',
@@ -599,6 +590,8 @@ BEGIN
     RETURN QUERY SELECT 'not_claimed', NULL::uuid;
     RETURN;
   END IF;
+  -- Reach is decided after the lock: a move to another branch waits, or has happened.
+  PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   IF v_loan.id IS NULL OR NOT loans.reaches_customer(v_merchant, v_actor_branch, v_loan.customer_id) THEN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
@@ -621,7 +614,7 @@ BEGIN
                                    v_loan.id::text, p_reason,
                                    jsonb_build_object('principalMinor', v_loan.principal_minor::text,
                                                       'paidMinor', v_loan.paid_minor::text),
-                                   p_ip, p_user_agent, p_request_id) o;
+                                   p_ip, p_user_agent, p_request_id, v_loan.customer_id) o;
   IF v_outcome <> 'ok' THEN
     RETURN QUERY SELECT v_outcome, v_id;
     RETURN;
@@ -652,7 +645,11 @@ DECLARE
   v_claim uuid;
   v_loan loans.loans%ROWTYPE;
   v_branch uuid;
+  v_asker uuid;
+  v_asker_role uuid;
+  v_asker_branch uuid;
   v_taken record;
+  v_judged record;
   v_ledger uuid;
   v_accounts uuid[];
   v_entry uuid;
@@ -672,15 +669,19 @@ BEGIN
     FROM tenancy.confirmation_requests q
     JOIN loans.loans l ON l.merchant_id = q.merchant_id AND l.id::text = q.subject_id
    WHERE q.id = p_confirmation_id AND q.merchant_id = v_merchant AND q.kind = 'loans.disbursement_reversal';
-  SELECT c.branch_id INTO v_branch FROM customers.customers c WHERE c.id = v_loan.customer_id;
+  SELECT q.requested_by_membership_id INTO v_asker FROM tenancy.confirmation_requests q
+   WHERE q.id = p_confirmation_id AND q.merchant_id = v_merchant;
   SELECT g.id INTO v_ledger FROM ledger.ledgers g WHERE g.merchant_id = v_merchant;
   SELECT array_agg(DISTINCT j.account_id) INTO v_accounts
     FROM ledger.journal_lines j
    WHERE j.entry_id IN (v_loan.principal_entry_id, v_loan.interest_entry_id, v_loan.charge_entry_id);
   PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
-  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
-  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
-  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
+  -- The asker is held too: what they may do, and where, is judged below and must not change before this commits.
+  PERFORM tenancy.lock_memberships(ARRAY[v_asker], ARRAY[v_actor]);
+  SELECT mm.role_id, mm.branch_id INTO v_asker_role, v_asker_branch FROM tenancy.merchant_memberships mm
+   WHERE mm.id = v_asker AND mm.merchant_id = v_merchant;
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role, v_asker_role], NULL);
+  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch, v_asker_branch], NULL);
   IF tenancy.assert_authority(p_session_id, 'merchant.loans.reverse') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden';
     RETURN;
@@ -697,7 +698,7 @@ BEGIN
     RETURN;
   END IF;
   SELECT * INTO v_taken
-    FROM tenancy.take_confirmation(v_merchant, v_actor, p_confirmation_id, 'loans.disbursement_reversal', v_branch);
+    FROM tenancy.take_confirmation(v_merchant, p_confirmation_id, 'loans.disbursement_reversal');
   IF v_taken.outcome <> 'ok' THEN
     RETURN QUERY SELECT v_taken.outcome::text;
     RETURN;
@@ -706,8 +707,18 @@ BEGIN
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   PERFORM 1 FROM loans.loans l WHERE l.id = v_loan.id FOR NO KEY UPDATE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
-  IF v_loan.id IS NULL OR v_loan.status <> 'active'
-     OR v_loan.paid_minor::text IS DISTINCT FROM (v_taken.facts ->> 'paidMinor') THEN
+  -- Again, now that the customer is held: the branch may have changed while this waited.
+  SELECT c.branch_id INTO v_branch FROM customers.customers c WHERE c.id = v_loan.customer_id;
+  IF v_loan.id IS NULL OR NOT loans.reaches_customer(v_merchant, v_actor_branch, v_loan.customer_id) THEN
+    RETURN QUERY SELECT 'not_found';
+    RETURN;
+  END IF;
+  SELECT * INTO v_judged FROM tenancy.judge_confirmation(v_merchant, v_actor, p_confirmation_id, v_branch);
+  IF v_judged.outcome <> 'ok' THEN
+    RETURN QUERY SELECT v_judged.outcome::text;
+    RETURN;
+  END IF;
+  IF v_loan.status <> 'active' OR v_loan.paid_minor::text IS DISTINCT FROM (v_taken.facts ->> 'paidMinor') THEN
     PERFORM tenancy.set_aside_confirmation(p_confirmation_id);
     RETURN QUERY SELECT 'changed';
     RETURN;
@@ -736,7 +747,7 @@ BEGIN
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.disbursement_reversed', 'loan', v_loan.id::text,
           'success', p_ip, left(p_user_agent, 512), p_request_id,
           jsonb_build_object('customerId', v_loan.customer_id::text, 'principalMinor', v_loan.principal_minor::text,
-                             'secondPerson', v_taken.second_person));
+                             'secondPerson', v_judged.second_person));
   UPDATE util.idempotency_records r
      SET state = 'completed', completed_at = now(), response = jsonb_build_object('confirmationId', p_confirmation_id::text)
    WHERE r.id = v_claim;

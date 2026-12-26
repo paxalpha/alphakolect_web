@@ -221,6 +221,20 @@ describe('identity.permission_catalog', () => {
   });
 });
 
+describe('the record of a change to a role’s permissions', () => {
+  it('holds every permission a role can be given', async () => {
+    const { rows } = await owner.query(
+      `SELECT (SELECT count(*)::int FROM identity.permission_catalog
+                WHERE scope = 'merchant' AND grantable AND status = 'active') AS grantable,
+              (summary_allowlist -> 'before' ->> 'maxItems')::int AS before,
+              (summary_allowlist -> 'after' ->> 'maxItems')::int AS after
+         FROM audit.event_catalog WHERE identifier = 'merchant.role_permissions_set' AND outcome = 'success'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(Math.min(rows[0].before, rows[0].after)).toBeGreaterThanOrEqual(rows[0].grantable);
+  });
+});
+
 describe('tenancy.role_permissions', () => {
   const insert = (db: pg.Client, merchantId: string, roleId: string, permission: string) =>
     db.query(`INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission) VALUES ($1, $2, $3)`, [

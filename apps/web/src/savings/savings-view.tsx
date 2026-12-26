@@ -96,7 +96,11 @@ export function Movements({ customerId }: { customerId: string }) {
             {items.map((movement) => (
               <tr key={movement.movementId}>
                 <td>{movement.createdAt.slice(0, 10)}</td>
-                <td>{MOVEMENTS[movement.kind]}</td>
+                <td>
+                  {MOVEMENTS[movement.kind]}
+                  {movement.loanId ? ', taken for a loan' : null}
+                  {movement.reversedAt ? ` (returned ${movement.reversedAt.slice(0, 10)})` : null}
+                </td>
                 <td>{formatMoney(movement.amount)}</td>
               </tr>
             ))}

@@ -7,6 +7,7 @@ import {
   LoanProduct,
   LoanRepaymentAccepted,
   LoanReversalList,
+  SavingsMovementList,
 } from '@alphakolect/contracts';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
@@ -746,5 +747,20 @@ describe('a removed customer', () => {
     expect(rows).toEqual([
       { reason: "Removed with the customer's details", status: 'confirmed', about_customer_id: a.customerId },
     ]);
+  });
+});
+
+describe('the savings history', () => {
+  const history = async (b: Business, customerId: string) =>
+    SavingsMovementList.parse(
+      (await call(b.owner.token, 'get', `/v1/merchant/customers/${customerId}/savings/movements`)).body,
+    ).items.map((m) => [m.kind, m.amount.amountMinor, m.loanId, m.reversedAt !== null]);
+
+  it('shows the charge a loan took from savings, and that a reversal gave it back', async () => {
+    const { b, loanId, customerId } = await disbursed();
+    expect(await history(b, customerId)).toEqual([['savings_withdrawal', '2000', loanId, false]]);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    expect((await confirm(b.owner.token, confirmationId)).status).toBe(200);
+    expect(await history(b, customerId)).toEqual([['savings_withdrawal', '2000', loanId, true]]);
   });
 });

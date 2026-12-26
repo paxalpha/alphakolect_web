@@ -23314,6 +23314,26 @@
           },
           "createdAt": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "loanId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -23322,7 +23342,9 @@
           "kind",
           "amount",
           "entryId",
-          "createdAt"
+          "createdAt",
+          "loanId",
+          "reversedAt"
         ],
         "additionalProperties": false
       },

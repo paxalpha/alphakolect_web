@@ -201,6 +201,47 @@ CREATE POLICY installments_readonly_all ON loans.installments FOR SELECT TO alph
 REVOKE ALL ON loans.installments FROM alphakolect_app;
 GRANT SELECT ON loans.installments TO alphakolect_readonly;
 
+-- Money a loan takes from savings leaves a line in the customer's savings history, as any withdrawal does: the kind
+-- says which wallet, loan_id that it went to a loan, and reversed_at that a reversal gave it back.
+ALTER TABLE savings.movements
+  ADD COLUMN loan_id     uuid,
+  ADD COLUMN reversed_at timestamptz(6),
+  ADD CONSTRAINT movements_loan_fkey FOREIGN KEY (merchant_id, loan_id) REFERENCES loans.loans (merchant_id, id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  ADD CONSTRAINT movements_only_a_loan_gives_back CHECK (reversed_at IS NULL OR loan_id IS NOT NULL);
+CREATE INDEX movements_loan_idx ON savings.movements (loan_id);
+
+-- savings.list_movements, as of 20261027000200, saying which loan and whether it was given back.
+DROP FUNCTION savings.list_movements(uuid, uuid, integer, timestamp with time zone, uuid);
+CREATE FUNCTION savings.list_movements(p_session_id uuid, p_customer_id uuid, p_limit integer DEFAULT NULL::integer, p_after_created_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_after_id uuid DEFAULT NULL::uuid)
+ RETURNS TABLE(id uuid, customer_id uuid, kind text, amount_minor bigint, entry_id uuid, made_by_membership_id uuid, created_at timestamp with time zone, loan_id uuid, reversed_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+BEGIN
+  IF p_limit IS NOT NULL AND (p_limit < 1 OR p_limit > 100) THEN
+    RAISE EXCEPTION 'page size out of range' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF (p_after_created_at IS NULL) <> (p_after_id IS NULL) THEN
+    RAISE EXCEPTION 'a cursor position has both its timestamp and its id' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  RETURN QUERY
+  SELECT x.id, x.customer_id, x.kind, x.amount_minor, x.entry_id, x.made_by_membership_id, x.created_at, x.loan_id, x.reversed_at
+    FROM identity.session_authority(p_session_id) s
+    JOIN customers.customers c ON c.merchant_id = s.merchant_id AND c.id = p_customer_id
+    JOIN savings.movements x ON x.merchant_id = s.merchant_id AND x.customer_id = c.id
+   WHERE s.audience = 'merchant' AND 'merchant.savings.read' = ANY (s.permissions)
+     AND (s.branch_id IS NULL OR (c.branch_id = s.branch_id AND s.branch_status = 'active'))
+     AND (p_after_id IS NULL OR (x.created_at, x.id) > (p_after_created_at, p_after_id))
+   ORDER BY x.created_at, x.id
+   LIMIT p_limit + 1;
+END
+$function$;
+REVOKE ALL ON FUNCTION savings.list_movements(uuid, uuid, integer, timestamp with time zone, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION savings.list_movements(uuid, uuid, integer, timestamp with time zone, uuid)
+  TO alphakolect_app;
+
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('loans.loan_opened', 'success', 'atomic', 'A',
    '{"applicationId": {"type": "string", "max": 36}, "customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}}'),
@@ -514,6 +555,10 @@ BEGIN
       RAISE EXCEPTION 'loans: charge of % was not posted (%)', v_loan.id, v_charge.outcome;
     END IF;
     v_charge_entry := v_charge.entry_id;
+    INSERT INTO savings.movements
+      (merchant_id, customer_id, kind, amount_minor, entry_id, made_by_membership_id, idem_key, loan_id)
+    VALUES (v_merchant, v_loan.customer_id, 'savings_withdrawal', v_loan.charge_minor, v_charge.entry_id, v_actor,
+            'loan:' || v_loan.id::text || ':charge', v_loan.id);
   END IF;
   INSERT INTO loans.installments (merchant_id, loan_id, number, due_on, principal_minor, interest_minor, amount_minor)
   SELECT v_merchant, v_loan.id, i.number,
@@ -705,6 +750,8 @@ BEGIN
   END IF;
   PERFORM ledger.lock_projections(NULL, v_accounts);
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
+  PERFORM 1 FROM savings.movements m
+    WHERE m.merchant_id = v_merchant AND m.loan_id = v_loan.id ORDER BY m.id FOR NO KEY UPDATE;
   PERFORM 1 FROM loans.loans l WHERE l.id = v_loan.id FOR NO KEY UPDATE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   -- Again, now that the customer is held: the branch may have changed while this waited.
@@ -737,6 +784,8 @@ BEGIN
       RAISE EXCEPTION 'loans: entry % of loan % was not reversed (%)', v_entry, v_loan.id, v_post.outcome;
     END IF;
   END LOOP;
+  UPDATE savings.movements m SET reversed_at = now()
+   WHERE m.merchant_id = v_merchant AND m.entry_id = v_loan.charge_entry_id;
   UPDATE loans.loans l SET status = 'reversed', closed_at = now(), closed_by_membership_id = v_actor
    WHERE l.id = v_loan.id;
   PERFORM tenancy.complete_confirmation(p_confirmation_id, v_actor, v_actor_identity, p_ip, p_user_agent,

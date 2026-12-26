@@ -1116,7 +1116,10 @@ model SavingsMovement {
   madeByMembershipId String   @map("made_by_membership_id") @db.Uuid
   idemKey            String   @map("idem_key")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  loanId             String?   @map("loan_id") @db.Uuid
+  reversedAt         DateTime? @map("reversed_at") @db.Timestamptz(6)
 
+  loan     Loan?              @relation(fields: [merchantId, loanId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "movements_loan_fkey")
   merchant Merchant           @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "movements_merchant_fkey")
   customer Customer           @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "movements_customer_fkey")
   madeBy   MerchantMembership @relation(fields: [merchantId, madeByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "movements_made_by_fkey")
@@ -1125,6 +1128,7 @@ model SavingsMovement {
   @@unique([merchantId, id], map: "movements_merchant_id_id_key")
   @@unique([merchantId, madeByMembershipId, idemKey], map: "movements_actor_key")
   @@index([customerId, createdAt, id], map: "movements_customer_idx")
+  @@index([loanId], map: "movements_loan_idx")
   @@map("movements")
   @@schema("savings")
 }
@@ -2079,6 +2083,7 @@ model Loan {
   closedBy    MerchantMembership? @relation("loanClosedBy", fields: [merchantId, closedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_closed_by_fkey")
   schedule    LoanInstallment[]
   repayments  LoanRepayment[]
+  savingsMovements SavingsMovement[]
 
   @@unique([merchantId, id], map: "loans_merchant_id_id_key")
   @@unique([merchantId, reference], map: "loans_reference_key")

@@ -16,6 +16,15 @@ const MAX_TASKS = 20;
 /** The catalog's own bound applies when it is smaller. */
 const BATCH = 5000;
 
+const RUN = 'SELECT outcome, processed FROM jobs.run_scheduled_task($1, $2, $3)';
+// The notice sweep adds outbox events, which the lock order keeps apart from tasks that write notices themselves.
+const RUN_NOTICES = 'SELECT outcome, processed FROM jobs.run_notice_task($1, $2, $3)';
+const OWN_ENTRY: Readonly<Record<string, string>> = { 'billing.queue_notices': RUN_NOTICES };
+
+/** Tasks that do one item a run: run again while they say there is more, up to the bound. */
+const ONE_AT_A_TIME = new Set(['billing.queue_notices']);
+const DRAIN_LIMIT = 500;
+
 /** Outcomes a person has to act on (the audit purge is an operator command, never run here). */
 const NEEDS_ATTENTION = new Set(['purge_due', 'copy_awaited', 'copy_waiting', 'relay_held']);
 
@@ -36,11 +45,21 @@ export async function runDueTasks(db: Db, logger: SchedulerLogger): Promise<numb
     if (!claim) break;
     const { task, lease_token: token } = claim;
     try {
-      const [run] = await db.query<{ outcome: string; processed: number }>(
-        'SELECT outcome, processed FROM jobs.run_scheduled_task($1, $2, $3)',
-        [task, token, BATCH],
-      );
-      const { outcome, processed } = run!;
+      // Each run is a transaction of its own.
+      const runOnce = async () => {
+        const [run] = await db.query<{ outcome: string; processed: number }>(OWN_ENTRY[task] ?? RUN, [
+          task,
+          token,
+          BATCH,
+        ]);
+        return run!;
+      };
+      let { outcome, processed } = await runOnce();
+      for (let n = 1; ONE_AT_A_TIME.has(task) && outcome === 'bound_reached' && n < DRAIN_LIMIT; n++) {
+        const next = await runOnce();
+        outcome = next.outcome;
+        processed += next.processed;
+      }
       if (outcome === 'stale') {
         logger.warn({ task }, 'A scheduled task lost its lease');
         continue;

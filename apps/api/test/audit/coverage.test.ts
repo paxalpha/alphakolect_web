@@ -126,6 +126,12 @@ const paymentIs = async (invoiceId: string, status: string) =>
     status,
   ])) === 1;
 
+const cancellationIs = async (invoiceId: string, status: string) =>
+  (await count(
+    `SELECT count(*)::int AS n FROM billing.invoice_cancellations WHERE invoice_id = $1 AND status = $2`,
+    [invoiceId, status],
+  )) === 1;
+
 /** A person with a password and no membership. */
 async function person(tag: string) {
   const address = uniqueEmail(tag);
@@ -1703,6 +1709,136 @@ const CASES: Case[] = [
     },
   })),
   {
+    pair: 'billing.notice_resent/success',
+    status: 204,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      await owner.query(
+        `INSERT INTO billing.queued_notices (merchant_id, kind, subject_id) VALUES ($1, 'invoice_issued', $2)`,
+        [b.merchantId, b.invoiceId],
+      );
+      await owner.query(
+        `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome) VALUES ($1, $2, 'failed')`,
+        [b.merchantId, b.invoiceId],
+      );
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/invoices/${b.invoiceId}/notice-resends`)
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM billing.notice_resends WHERE invoice_id = $1`, [
+            b.invoiceId,
+          ])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'billing.cancellation_requested/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/invoices/${b.invoiceId}/cancellations`, {
+          reason: 'Issued twice',
+        })
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: () => cancellationIs(b.invoiceId, 'requested'),
+      };
+    },
+  },
+  ...(['confirmed', 'declined'] as const).map((decision) => ({
+    pair:
+      decision === 'confirmed'
+        ? ('billing.invoice_cancelled/success' as const)
+        : ('billing.cancellation_declined/success' as const),
+    status: 204,
+    run: async (rid: string) => {
+      const b = await invoicedBusiness();
+      const second = await fx.platformAdmin();
+      const asked = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/invoices/${b.invoiceId}/cancellations`, {
+          reason: 'Issued twice',
+        })
+        .expect(201);
+      const action = decision === 'confirmed' ? 'confirm' : 'decline';
+      const res = await fx
+        .call(
+          second.token,
+          'post',
+          `/v1/platform/billing/cancellations/${asked.body.cancellationId}/${action}`,
+        )
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: second.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: second.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: () => cancellationIs(b.invoiceId, decision),
+      };
+    },
+  })),
+  {
+    pair: 'billing.restored/success',
+    status: 204,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      const claimed = await asOwner(
+        b,
+        'post',
+        '/v1/merchant/subscription/payments',
+        `${rid}-claim`,
+        claimOf(b),
+      )
+        .set('Idempotency-Key', `${rid}-claim`)
+        .expect(201);
+      // Restricted, as the scheduler leaves a business whose invoice is overdue.
+      await owner.query(`UPDATE billing.subscriptions SET status = 'suspended' WHERE merchant_id = $1`, [
+        b.merchantId,
+      ]);
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/payments/${claimed.body.paymentId}/confirm`)
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: async () =>
+          (await one(`SELECT status FROM billing.subscriptions WHERE merchant_id = $1`, [b.merchantId]))
+            .status === 'active',
+      };
+    },
+  },
+  {
     pair: 'platform.dead_event_requeued/success',
     status: 204,
     run: async (rid: string) => {
@@ -1742,43 +1878,6 @@ const CASES: Case[] = [
           await owner.query(`DELETE FROM jobs.outbox_events WHERE id = $1`, [id]);
           return done;
         },
-      };
-    },
-  },
-  {
-    pair: 'billing.restored/success',
-    status: 204,
-    run: async (rid) => {
-      const b = await invoicedBusiness();
-      const claimed = await asOwner(
-        b,
-        'post',
-        '/v1/merchant/subscription/payments',
-        `${rid}-claim`,
-        claimOf(b),
-      )
-        .set('Idempotency-Key', `${rid}-claim`)
-        .expect(201);
-      // Restricted, as the scheduler leaves a business whose invoice is overdue.
-      await owner.query(`UPDATE billing.subscriptions SET status = 'suspended' WHERE merchant_id = $1`, [
-        b.merchantId,
-      ]);
-      const res = await fx
-        .call(b.admin.token, 'post', `/v1/platform/billing/payments/${claimed.body.paymentId}/confirm`)
-        .set('X-Request-ID', rid);
-      return {
-        res,
-        expected: {
-          merchant_id: b.merchantId,
-          actor_identity_id: b.admin.identityId,
-          actor_audience: 'platform',
-          actor_membership_id: b.admin.membershipId,
-          target_type: 'billing_invoice',
-          target_id: b.invoiceId,
-        },
-        changed: async () =>
-          (await one(`SELECT status FROM billing.subscriptions WHERE merchant_id = $1`, [b.merchantId]))
-            .status === 'active',
       };
     },
   },

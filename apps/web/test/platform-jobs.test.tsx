@@ -109,4 +109,17 @@ describe('putting a dead event back', () => {
     expect(await screen.findByText('The event is waiting to be delivered again.')).toBeTruthy();
     expect(posted).toEqual([`/v1/platform/jobs/dead-events/${event.id}/requeue`]);
   });
+
+  it('sends an invoice notice to Billing instead', async () => {
+    answer = async (path) => [
+      200,
+      path.endsWith('/dead-events')
+        ? { items: [{ ...event, eventName: 'billing.invoice.issued' }], nextCursor: null }
+        : { items: [task] },
+    ];
+    show();
+    const link = await screen.findByRole('link', { name: 'Send the notice again from Billing' });
+    expect(link.getAttribute('href')).toBe('/platform/billing');
+    expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();
+  });
 });

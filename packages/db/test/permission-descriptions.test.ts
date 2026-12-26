@@ -136,6 +136,10 @@ describe('the merchant permission descriptions (O13)', () => {
         description: 'Confirm or reject a payment somebody else reported or recorded',
       },
       {
+        identifier: 'platform.jobs.read',
+        description: 'See background work that failed: dead events and scheduled tasks.',
+      },
+      {
         identifier: 'platform.merchants.read',
         description: 'View the businesses on AlphaKolect and their members.',
       },

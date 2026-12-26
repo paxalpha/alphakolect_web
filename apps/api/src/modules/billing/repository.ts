@@ -12,6 +12,13 @@ export type SubscriptionRow = {
   owed_minor: string;
 };
 
+export type PaymentAccountRow = {
+  account_name: string | null;
+  bank_name: string | null;
+  account_number: string | null;
+  instructions: string;
+};
+
 export type InvoiceFields = {
   id: string;
   billing_on: string;
@@ -59,6 +66,16 @@ export const billingRepository = {
     const [row] = await tx.query<SubscriptionRow>(
       `SELECT status, trial_ends_on::text AS trial_ends_on, next_invoice_on::text AS next_invoice_on, owed_minor
          FROM billing.merchant_subscription($1)`,
+      [sessionId],
+    );
+    return row ?? null;
+  },
+
+  /** billing.current_payment_account: where to pay; its columns are null until the team sets one. */
+  async paymentAccount(tx: TenantTx): Promise<PaymentAccountRow | null> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<PaymentAccountRow>(
+      `SELECT account_name, bank_name, account_number, instructions FROM billing.current_payment_account($1)`,
       [sessionId],
     );
     return row ?? null;

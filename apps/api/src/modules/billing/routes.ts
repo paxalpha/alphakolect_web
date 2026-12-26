@@ -6,6 +6,7 @@ import type {
   PaymentClaimRequest,
   RejectPaymentRequest,
   StartSubscriptionRequest,
+  type SetPaymentAccountRequest,
 } from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
 import type { RequestContext } from '../../platform/request-context.js';
@@ -131,7 +132,23 @@ export function billingHandlers({ billing: service }: { billing: BillingService 
     res.status(204).end();
   };
 
+  const getSubscriptionPaymentAccount: RequestHandler = async (req, res) => {
+    res.json(await service.paymentAccount(tenant(req)));
+  };
+
+  const getBillingPaymentAccount: RequestHandler = async (req, res) => {
+    res.json(await service.platformPaymentAccount(req.auth!));
+  };
+
+  const setBillingPaymentAccount: RequestHandler = async (req, res) => {
+    await service.setPaymentAccount(req.auth!, req.body as SetPaymentAccountRequest, contextOf(req));
+    res.status(204).end();
+  };
+
   return {
+    getSubscriptionPaymentAccount,
+    getBillingPaymentAccount,
+    setBillingPaymentAccount,
     listBillingNoticeProblems,
     resendBillingNotice,
     requestInvoiceCancellation,

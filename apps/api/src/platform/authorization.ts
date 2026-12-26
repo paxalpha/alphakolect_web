@@ -131,6 +131,7 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   'platform.billing.manage': ASK_A_SUPER_ADMIN,
   'merchant.subscription.pay': ASK_THE_OWNER,
   'platform.billing.record': ASK_A_SUPER_ADMIN,
+  'platform.billing.account': ASK_A_SUPER_ADMIN,
   'platform.billing.verify': ASK_A_SUPER_ADMIN,
   'platform.merchants.read': ASK_A_SUPER_ADMIN,
   'platform.audit.read': ASK_A_SUPER_ADMIN,

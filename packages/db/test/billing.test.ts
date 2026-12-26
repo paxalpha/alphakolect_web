@@ -2481,3 +2481,37 @@ describe('invoice numbers and the document a business prints', () => {
     expect(await document(none.session, b.invoiceId)).toEqual([]);
   });
 });
+
+// Last in the file: it leaves 1,000 invoices behind, which would crowd the first page of every list above.
+describe('the notice sweep at size', () => {
+  beforeAll(() => resetOutbox(owner));
+  afterAll(() => clearOutbox(owner));
+
+  it('queues the notices of 1,000 invoices across 100 businesses, and says how long it took', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 100; i++) ids.push((await business()).merchantId as string);
+    await queueNotices(); // whatever earlier suites left
+    await owner.query(
+      `INSERT INTO billing.subscriptions (merchant_id, status, trial_ends_on, anchor_day, next_invoice_on)
+       SELECT id, 'active', '2026-01-01', 1, '2099-01-01' FROM unnest($1::uuid[]) AS id`,
+      [ids],
+    );
+    await owner.query(
+      `INSERT INTO billing.invoices
+         (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
+       SELECT s.merchant_id, s.id, util.wat_date() - d, util.wat_date() - d + 27, 0, 500000
+         FROM billing.subscriptions s CROSS JOIN generate_series(1, 10) AS d
+        WHERE s.merchant_id = ANY ($1::uuid[])`,
+      [ids],
+    );
+    // one call a transaction, as the jobs worker makes them
+    const started = Date.now();
+    let queued = 0;
+    while (((await one(`SELECT billing.queue_next_notice() AS n`)).n as number) > 0) queued += 1;
+    const took = Date.now() - started;
+    console.info(
+      `NOTICE SWEEP: ${queued} notices for 1,000 invoices in ${took} ms (${(took / queued).toFixed(1)} ms each)`,
+    );
+    expect(queued).toBeGreaterThanOrEqual(1000);
+  }, 900_000);
+});

@@ -290,13 +290,38 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await payee.getByLabel('Bank').fill('Synthetic Bank');
   await payee.getByLabel('Account number').fill('0123456789');
   await payee.getByLabel('Instructions (optional)').fill('Quote your business name.');
-  await payee.getByRole('button', { name: 'Save the account' }).click();
-  await expect(section(page, 'Where businesses pay').getByRole('status')).toHaveText(
-    'Saved. Businesses see this account now.',
+  await payee.getByRole('button', { name: 'Propose this account' }).click();
+  const settings = section(page, 'Where businesses pay');
+  await expect(settings.getByRole('status')).toHaveText('Proposed. Somebody else must confirm it.');
+  // One person alone changes nothing: the business still sees no account.
+  await expect(settings).toContainText('You proposed it: somebody else must confirm it.');
+  await tenantPage.reload();
+  await expect(whereToPay).toContainText('AlphaKolect has not set a payment account yet.');
+  const clerk = person('billing-clerk');
+  const hired = await call(page, 'POST', '/v1/platform/staff', { email: clerk.email, role: 'support' });
+  expect(hired.status).toBe(201);
+  const clerkGrants = `/v1/platform/staff/${(hired.body as { platformMembershipId: string }).platformMembershipId}/permissions`;
+  await setPassword(request, clerk);
+  const granted = await call(page, 'PUT', clerkGrants, {
+    permissions: ['platform.billing.read', 'platform.billing.account'],
+  });
+  expect(granted.status).toBe(200);
+  const clerkContext = await browser.newContext();
+  const clerkPage = await clerkContext.newPage();
+  await signInToPlatform(clerkPage, clerk);
+  await clerkPage.goto('/platform/billing');
+  await section(clerkPage, 'Where businesses pay')
+    .getByRole('button', { name: 'Confirm this account' })
+    .click();
+  await expect(section(clerkPage, 'Where businesses pay').getByRole('status')).toHaveText(
+    'Confirmed. Businesses see this account now.',
   );
   await tenantPage.reload();
   await expect(whereToPay).toContainText('0123456789');
   await expect(whereToPay).toContainText('Quote your business name.');
+  // The clerk loses the grant again, for what follows.
+  expect((await call(page, 'PUT', clerkGrants, { permissions: [] })).status).toBe(200);
+  await page.reload();
   // Only the team, with its own permission, says where to pay.
   expect(
     (
@@ -436,13 +461,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   expect((await call(otherPage, 'GET', '/v1/merchant/subscription/invoices')).body.items).toEqual([]);
 
   // A platform member without the billing grant sees none of it.
-  const clerk = person('billing-clerk');
-  const hired = await call(page, 'POST', '/v1/platform/staff', { email: clerk.email, role: 'support' });
-  expect(hired.status).toBe(201);
-  await setPassword(request, clerk);
-  const clerkContext = await browser.newContext();
-  const clerkPage = await clerkContext.newPage();
-  await signInToPlatform(clerkPage, clerk);
+  await clerkPage.goto('/platform');
   await expect(clerkPage.getByRole('link', { name: 'Billing' })).toHaveCount(0);
   await clerkPage.goto('/platform/billing');
   await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot view billing');
@@ -544,6 +563,12 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
     relay();
     sql(`SELECT jobs.relay_hold('browser journey finished');`);
   }
+
+  // One person is enough to hide the account, and the business is told why it is gone.
+  await page.goto('/platform/billing');
+  await section(page, 'Where businesses pay').getByRole('button', { name: 'Hide the account now' }).click();
+  await tenantPage.goto('/subscription');
+  await expect(whereToPay).toContainText('AlphaKolect is updating its payment details.');
 
   await clerkContext.close();
   await otherContext.close();

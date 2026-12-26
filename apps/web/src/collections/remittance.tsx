@@ -25,7 +25,7 @@ type Intent = Schemas['CreateRemittanceRequest'];
 const HAND_IN_LIMIT = 200;
 
 /** Everything awaiting approval, of one agent or of all: never a first page, which would leave cash out. */
-function useWaiting(agentMembershipId: string | undefined, enabled = true) {
+export function useWaiting(agentMembershipId: string | undefined, enabled = true) {
   return useQuery({
     queryKey: ['collections', 'waiting', agentMembershipId ?? 'every agent'],
     enabled,

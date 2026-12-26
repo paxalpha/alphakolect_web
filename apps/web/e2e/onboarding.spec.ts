@@ -236,7 +236,9 @@ test('a new business sets itself up on its own pages, and its agent records a co
   await expect(page.getByRole('status').filter({ hasText: 'Approved: 1 collection' })).toContainText(
     'cash NGN 1,000.00, fees NGN 10.00',
   );
-  await page.getByRole('link', { name: 'Customers' }).click();
+  await page.getByRole('link', { name: 'Dashboard' }).click();
+  await expect(section(page, 'Today')).toContainText('Awaiting approval: 0');
+  await page.getByRole('link', { name: 'Find a customer' }).click();
   await page.getByRole('link', { name: name }).click();
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 990.00');
   await section(page, 'Savings')

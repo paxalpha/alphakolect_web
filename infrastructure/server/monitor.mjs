@@ -216,7 +216,9 @@ SELECT json_build_object(
   'archive_mode', current_setting('archive_mode'),
   'archive_age', extract(epoch FROM now() - a.last_archived_time),
   'archive_failing', coalesce(a.last_failed_time > coalesce(a.last_archived_time, '-infinity'), false),
-  'overdue', (SELECT coalesce(max(extract(epoch FROM now() - next_run_at)), 0) FROM jobs.schedules),
+  -- A task that is switched off is never run, so it is never late.
+  'overdue', (SELECT coalesce(max(extract(epoch FROM now() - s.next_run_at)), 0)
+                FROM jobs.schedules s JOIN jobs.task_catalog c ON c.task = s.task WHERE c.enabled),
   'attention', (SELECT coalesce(json_agg(task ORDER BY task), '[]') FROM jobs.schedules
                  WHERE last_result ->> 'outcome' IN ('purge_due', 'copy_awaited', 'copy_waiting')),
   'dead_events', (SELECT count(*) FROM jobs.outbox_events WHERE state = 'dead'),

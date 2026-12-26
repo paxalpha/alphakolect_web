@@ -48,6 +48,10 @@ Write your name and the date beside each step as you finish it.
 
 ### 1. Build the release
 
+Without the GitHub command line, use the browser: [STAGING_GOOGLE_CLOUD.md](STAGING_GOOGLE_CLOUD.md) step 6 gives the
+clicks, and the file downloaded there is the same. To build a commit other than the latest, add
+`-f commit=FULL_NUMBER` to the first command.
+
 ```powershell
 gh workflow run releases.yml --ref main
 ```

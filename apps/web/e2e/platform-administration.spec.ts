@@ -439,6 +439,13 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(summary).toContainText('NGN 0.00');
   await noticeArrives(tenantPage, '/notifications', 'Your payment was confirmed');
   await tenantPage.goto('/subscription');
+  // The invoice has a number, shows its state, and opens as a document with its receipt.
+  await mine.getByRole('link', { name: /^\d{6,}$/ }).click();
+  await expect(tenantPage.getByRole('heading', { level: 1, name: /^Invoice \d{6,}$/ })).toBeVisible();
+  await expect(tenantPage.getByRole('main')).toContainText('Paid');
+  await expect(tenantPage.getByRole('region', { name: 'Receipt' })).toBeVisible();
+  const printed = new URL(tenantPage.url()).pathname.split('/').at(-1)!;
+  await tenantPage.goto('/subscription');
 
   // An invoice left unpaid past its due date restricts the business: signing in lands on what it owes.
   billOverdue(tenant.email);
@@ -501,6 +508,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(otherPage.getByText('Your subscription has not been started yet.')).toBeVisible();
   await expect(otherPage.getByText('No invoices yet.')).toBeVisible();
   expect((await call(otherPage, 'GET', '/v1/merchant/subscription/invoices')).body.items).toEqual([]);
+  expect((await call(otherPage, 'GET', `/v1/merchant/subscription/invoices/${printed}`)).status).toBe(404);
 
   // A platform member without the billing grant sees none of it.
   await clerkPage.goto('/platform');

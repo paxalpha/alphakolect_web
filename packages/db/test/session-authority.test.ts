@@ -61,12 +61,12 @@ const MERCHANT = [
 ];
 const PLATFORM = [
   'platform.audit.read',
+  'platform.billing.account',
   'platform.billing.custom_price',
   'platform.billing.manage',
   'platform.billing.prices',
   'platform.billing.read',
   'platform.billing.record',
-  'platform.billing.account',
   'platform.billing.verify',
   'platform.jobs.read',
   'platform.jobs.requeue',

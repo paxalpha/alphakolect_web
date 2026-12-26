@@ -298,7 +298,16 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(whereToPay).toContainText('0123456789');
   await expect(whereToPay).toContainText('Quote your business name.');
   // Only the team, with its own permission, says where to pay.
-  expect((await call(tenantPage, 'PUT', '/v1/platform/billing/payment-account', {})).status).toBe(403);
+  expect(
+    (
+      await call(tenantPage, 'PUT', '/v1/platform/billing/payment-account', {
+        accountName: 'Someone else',
+        bankName: 'Synthetic Bank',
+        accountNumber: '1111111111',
+        instructions: '',
+      })
+    ).status,
+  ).toBe(403);
   await section(page, 'Issue invoices').getByRole('button', { name: 'Issue invoices due' }).click();
   await expect(section(page, 'Issue invoices').getByRole('status')).toContainText('Invoices issued:');
   const invoiceRow = page
@@ -438,7 +447,16 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await clerkPage.goto('/platform/billing');
   await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot view billing');
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
-  expect((await call(clerkPage, 'PUT', '/v1/platform/billing/payment-account', {})).status).toBe(403);
+  expect(
+    (
+      await call(clerkPage, 'PUT', '/v1/platform/billing/payment-account', {
+        accountName: 'Someone else',
+        bankName: 'Synthetic Bank',
+        accountNumber: '1111111111',
+        instructions: '',
+      })
+    ).status,
+  ).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/subscriptions')).status).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/cancellations')).status).toBe(403);
 

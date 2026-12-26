@@ -790,6 +790,64 @@ test('loans and investments are applied for by one person and approved by anothe
   await theirs.close();
 });
 
+test('every screen of the first release fits a phone', async () => {
+  test.setTimeout(150_000);
+  const desktop = owner.viewportSize()!;
+  await owner.setViewportSize({ width: 360, height: 800 });
+  const tooWide: string[] = [];
+
+  const visit = async (path: string) => {
+    await owner.goto(path);
+    await expect(owner.getByRole('heading', { level: 1 }), path).toBeVisible();
+    await expect(owner.getByRole('status').filter({ hasText: /^Loading/ }), path).toHaveCount(0);
+    // A wide table scrolls inside its own box; the page itself must not scroll sideways.
+    const width = await owner.evaluate(() => document.documentElement.scrollWidth);
+    if (width > 360) {
+      // Name what sticks out, so a failure says what to fix.
+      const culprits = await owner.evaluate(() =>
+        [...document.querySelectorAll('main *, header *')]
+          .filter((el) => !el.closest('.table') && el.getBoundingClientRect().right > 360)
+          .slice(0, 5)
+          .map((el) => `${el.tagName} ${(el.textContent ?? '').slice(0, 40)}`),
+      );
+      tooWide.push(`${path}: ${width}px ${culprits.join(' | ')}`);
+    }
+  };
+
+  for (const path of [
+    '/dashboard',
+    '/notifications',
+    '/audit',
+    '/customers',
+    '/customers/new',
+    `/customers/${saver.customerId}`,
+    '/collections',
+    '/remittances',
+    '/branches',
+    `/branches/${ids.branchId}`,
+    '/staff',
+    '/setup',
+    '/subscription',
+    '/settings',
+    '/support',
+    '/ledger',
+    '/ledger/reports',
+    '/ledger/entries/new',
+    '/login/enrol',
+  ])
+    await visit(path);
+
+  // The agent and role pages, reached as a person reaches them: from their lists.
+  for (const list of ['agents', 'roles']) {
+    await visit(`/${list}`);
+    const first = owner.getByRole('main').locator(`a[href^="/${list}/"]`).first();
+    await visit((await first.getAttribute('href'))!);
+  }
+
+  expect(tooWide).toEqual([]);
+  await owner.setViewportSize(desktop);
+});
+
 test('after a session has ended nothing is shown and nothing is done', async ({ browser }) => {
   test.setTimeout(90_000);
   const [waiting] = (await collectionsOf(saver.customerId)).filter((item) => item.status === 'recorded');

@@ -27,6 +27,7 @@ used:
 | Let the start-up and release checks accept the database's own address, over verified TLS (`check-env.mjs`)       | Today they refuse any address but this machine, so the API will not start |
 | Keep refusing connection poolers: **do not use RDS Proxy**                                                       | Tenant isolation is proven on direct connections only (P-24)        |
 | Point monitoring and the backup scripts at the database instead of at a container (`monitor.mjs`, `infrastructure/ops/`) | They use `docker exec`                                          |
+| After a restore, list the removed personal details that came back (rule 11.3) | `recovery.sh` does it for a database on the server. A managed restore makes a new database beside the old one, so the list can be read from the old one; that tool is not written |
 | Rehearse a restore and a takeover on the real service, and time both                                             | CI cannot rehearse it; it needs the account                         |
 
 So there are two ways to a first day with real records:

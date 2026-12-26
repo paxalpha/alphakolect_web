@@ -385,7 +385,12 @@ docker exec -i alphakolect-pilot-postgres psql -U alphakolect -d alphakolect -Xq
 systemctl start alphakolect-pilot-api alphakolect-pilot-web alphakolect-pilot-jobs alphakolect-pilot-relay
 ```
 
-You are signed out, and the customer is there. Write down the two times. Proves: the database can be rebuilt from the
+You are signed out, and the customer is there. Write down the two times.
+
+Then see that a restore lists what it brings back. Note the time (`date -u "+%F %T+00"`), wait a minute, remove the
+details of a customer with no savings (Customers, the customer, Remove personal details), wait two minutes, and repeat
+the block above with `bash $S/recovery.sh restore --target "THE TIME"` as the second line. It must say
+`REDO: 1 removal(s) came back`; remove that customer's details again. Proves: the database can be rebuilt from the
 second company, and how long it takes **with this little data**.
 
 ### 20. Upgrade and roll back (with the next release)

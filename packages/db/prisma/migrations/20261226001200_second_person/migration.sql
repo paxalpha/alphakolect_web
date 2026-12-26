@@ -288,8 +288,9 @@ AS $function$
   SELECT '{}'::uuid[];
 $function$;
 
--- Holds the request already waiting about a subject. A command that opens a request and locks a customer calls this
--- first: requests come before customers in the lock order, as removing a customer's details takes them.
+-- Holds the request already waiting about a subject. Every command that opens a request calls this first, before it
+-- locks anything that comes after requests in the lock order (a customer, as removing details takes them);
+-- open_confirmation takes no lock of its own.
 CREATE FUNCTION tenancy.hold_waiting_confirmation(p_merchant_id uuid, p_subject_type text, p_subject_id text)
  RETURNS void
  LANGUAGE plpgsql
@@ -325,7 +326,6 @@ BEGIN
    WHERE r.merchant_id = p_merchant_id AND r.subject_type = p_subject_type AND r.subject_id = p_subject_id
      AND r.status = 'waiting';
   IF v_old IS NOT NULL THEN
-    PERFORM 1 FROM tenancy.confirmation_requests r WHERE r.id = v_old FOR NO KEY UPDATE;
     UPDATE tenancy.confirmation_requests r SET status = 'expired', decided_at = now()
      WHERE r.id = v_old AND r.status = 'waiting' AND r.expires_at <= now();
     SELECT r.id INTO v_id FROM tenancy.confirmation_requests r WHERE r.id = v_old AND r.status = 'waiting';
@@ -620,6 +620,7 @@ BEGIN
     RETURN QUERY SELECT 'not_latest', NULL::uuid;
     RETURN;
   END IF;
+  PERFORM tenancy.hold_waiting_confirmation(v_merchant, 'ledger_month', to_char(p_month, 'YYYY-MM'));
   SELECT o.outcome, o.id INTO v_outcome, v_id
     FROM tenancy.open_confirmation(v_merchant, v_actor, v_actor_identity, 'ledger.period_reopen', 'ledger_month',
                                    to_char(p_month, 'YYYY-MM'), p_reason,

@@ -4,6 +4,8 @@
 Description=AlphaKolect pilot API
 After=network-online.target docker.service
 Wants=network-online.target
+# Not while a database recovery is open (docs/operations/CONTINUOUS_RECOVERY.md section 5).
+AssertPathExists=!/var/lib/alphakolect-recovery/open
 
 [Service]
 Type=simple

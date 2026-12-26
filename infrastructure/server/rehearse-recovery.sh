@@ -39,8 +39,51 @@ cleanup() {
     cat "$work/api.log" 2>/dev/null | tail -n 20 || true
   fi
   compose down -v >/dev/null 2>&1 || true
+  for unit in $units; do sudo systemctl stop "alphakolect-pilot-$unit.service" >/dev/null 2>&1 || true; done
 }
 trap cleanup EXIT
+
+# The real unit files, with what they run replaced by a sleep: only whether they may start is rehearsed here.
+units="api web jobs relay worker backup recovery-backup"
+state=/var/lib/alphakolect-recovery
+stand_in_units() {
+  local unit file
+  sudo install -d -o "$(id -un)" -m 755 "$state"
+  for unit in $units; do
+    file=$here/systemd/alphakolect-pilot-$unit.service
+    [ -f "$file" ] || file=$here/systemd/later/alphakolect-pilot-$unit.service
+    sudo install -D -m 644 "$file" "/etc/systemd/system/alphakolect-pilot-$unit.service"
+    printf '%s\n' '[Service]' 'Type=simple' 'User=root' 'Group=root' 'WorkingDirectory=/' 'EnvironmentFile=' \
+      'ExecStartPre=' 'ExecStart=' 'ExecStart=/bin/sleep 600' |
+      sudo install -D -m 644 /dev/stdin "/etc/systemd/system/alphakolect-pilot-$unit.service.d/rehearsal.conf"
+  done
+  sudo systemctl daemon-reload
+}
+# expect_refusal <words in the message> <arguments to recovery.sh>
+expect_refusal() {
+  local words=$1
+  shift
+  if recovery "$@" >"$work/refused" 2>&1; then echo "::error::recovery.sh $* was not refused"; exit 1; fi
+  grep -q "$words" "$work/refused" || { cat "$work/refused"; echo "::error::refused, but not for: $words"; exit 1; }
+  echo "refused, as it should be: $words"
+}
+units_cannot_start() {
+  local unit
+  for unit in $units; do
+    if sudo systemctl start "alphakolect-pilot-$unit.service" 2>/dev/null; then
+      echo "::error::alphakolect-pilot-$unit started while a recovery is open"
+      exit 1
+    fi
+  done
+}
+units_can_start() {
+  local unit
+  for unit in $units; do
+    sudo systemctl start "alphakolect-pilot-$unit.service"
+    sudo systemctl stop "alphakolect-pilot-$unit.service"
+  done
+}
+stand_in_units
 
 # The API, as its unit runs it, and one request that has to reach the database: an unknown account is refused (401).
 start_api() {
@@ -121,11 +164,22 @@ docker volume rm alphakolect-pilot_pilot-postgres16-data >/dev/null
 echo "the database container and its data volume are destroyed"
 
 echo "── restore to the latest point, and bring the API back ──"
-recovery restore | tee "$work/first-restore"
+# The database cannot be inspected: it is gone. That takes the emergency option, which says what is not proved.
+expect_refusal 'cannot be inspected' restore
+test ! -e "$state/open"
+recovery restore --emergency | tee "$work/first-restore"
+grep -q 'NOT PROVED' "$work/first-restore"
+# With the data gone there is nothing to list removals from: the restore says so, and the application stays closed until
+# somebody says what was checked.
+grep -q 'NOT LISTED' "$work/first-restore"
+units_cannot_start
+expect_refusal 'no backup is taken' backup full
+expect_refusal 'a recovery is open' restore
+expect_refusal 'nothing shows whose details came back' complete
+recovery complete --none-found 'rehearsal: no removal was made before the disk was lost'
+units_can_start
 start_api
 back_at=$(now)
-# With the data gone there is nothing to list removals from, and the restore says so.
-grep -q 'NOT LISTED' "$work/first-restore"
 
 acked=$(wc -l <"$work/acked")
 last_acked=$(tail -n 1 "$work/acked" | cut -d'|' -f2)
@@ -172,20 +226,27 @@ remove_details "$removed_after"
 sql "DELETE FROM support.tickets WHERE id = '$ticket'" >/dev/null
 recovery init >/dev/null # its check sends the segment that holds the mistake, and proves it arrived
 
-# It refuses while the application is connected.
 stop_api
+# It refuses while a unit of the application runs, while another recovery.sh runs, and while anything is connected.
+sudo systemctl start alphakolect-pilot-worker.service
+expect_refusal 'stop these first: alphakolect-pilot-worker' restore --target "$target"
+sudo systemctl stop alphakolect-pilot-worker.service
+flock "$state/running.lock" sleep 15 &
+holder=$!
+sleep 2
+expect_refusal 'another recovery.sh is running' restore --target "$target"
+wait "$holder"
 PGPASSWORD=$DB_APP_PASSWORD psql -q -h 127.0.0.1 -p "$PILOT_DB_PORT" -U alphakolect_app -d alphakolect \
   -c 'SELECT pg_sleep(20)' >/dev/null 2>&1 &
 client=$!
 sleep 3
-if recovery restore --target "$target" >"$work/refused" 2>&1; then echo "::error::restored over a connected application"; exit 1; fi
-grep -q 'application connections are open' "$work/refused"
+expect_refusal 'application connections are open' restore --target "$target"
 wait "$client" || true
+test ! -e "$state/open"
 
 damaged_at=$(now)
 recovery restore --target "$target" | tee "$work/second-restore"
-start_api
-took=$(seconds "$damaged_at" "$(now)")
+units_cannot_start
 # What came back is listed, by id: the later removal and the deleted ticket, and not the removal the restore kept.
 grep -q 'REDO: 2 removal' "$work/second-restore"
 redo=$(cat "$ALPHAKOLECT_REMOVALS_DIR"/redo-*.txt)
@@ -194,12 +255,19 @@ grep -q "^ticket [0-9a-f-]* $ticket " <<<"$redo"
 if grep -q "$removed_before" <<<"$redo"; then echo "::error::a removal that was kept is listed to redo"; exit 1; fi
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_before'")" = anonymised
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" != anonymised
-# The same from the command, against the running database; and done again, the customer leaves the list.
+# Completing removes the details again, before anything of the application can start, and records it.
+recovery complete | tee "$work/completed"
+grep -q 'removed again 1,' "$work/completed"
+test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" = anonymised
+test "$(sql "SELECT count(*) FROM audit.audit_events WHERE action = 'customer.anonymisation_repeated'
+  AND target_id = '$removed_after'")" = 1
 list=$(ls "$ALPHAKOLECT_REMOVALS_DIR"/before-*.txt | tail -n 1)
-test "$(recovery removals "$list" | wc -l)" = 2
-remove_details "$removed_after"
-test "$(recovery removals "$list" | grep -c '^customer ')" = 0
-echo "RESULT removals: what came back was listed by id, and nothing that stayed removed"
+test "$(recovery removals "$list" | grep -c '^customer ' || true)" = 0
+test ! -e "$state/open"
+units_can_start
+start_api
+took=$(seconds "$damaged_at" "$(now)")
+echo "RESULT removals: listed by id, removed again before the application could start, and recorded"
 test "$(sql "SELECT max(n) FROM drill.probe")" = "$keep"
 test "$(sql "SELECT to_regclass('drill.after_the_mistake') IS NULL")" = t
 echo "RESULT point in time: restored to $target, nothing before it lost, the later change gone; ${took} s"

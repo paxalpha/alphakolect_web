@@ -5,12 +5,21 @@
 #   recovery.sh init                create the store's stanza and prove that a WAL segment reaches it
 #   recovery.sh backup [full|diff]  take a base backup (default: full on Sunday, otherwise diff)
 #   recovery.sh info                what the store holds
-#   recovery.sh restore [--target "YYYY-MM-DD HH:MM:SS+00"]
-#                                   replace the data directory from the store: the latest point, or a chosen time
+#   recovery.sh restore [--target "YYYY-MM-DD HH:MM:SS+00"] [--emergency] [--again]
+#                                   replace the data directory from the store: the latest point, or a chosen time.
+#                                   The application must be stopped, and stays unable to start until "complete".
+#                                   --emergency: go on although the database cannot be inspected
+#                                   --again: redo a restore of a recovery that is still open
+#   recovery.sh complete [--list <file>] [--none-found "what was checked"] [--leave-with-money N]
+#                                   remove again the personal details that came back, and mark the recovery done
 #   recovery.sh removals <list>     from the list written before a restore, what has come back since
 #
 # It reads database.env and recovery.env from ALPHAKOLECT_ETC (default /etc/alphakolect-pilot). A restore writes its
 # lists of removals (ids only) to ALPHAKOLECT_REMOVALS_DIR (default /var/backups/alphakolect-removals).
+#
+# While ALPHAKOLECT_RECOVERY_STATE/open (default /var/lib/alphakolect-recovery/open) exists, a recovery is not complete:
+# the application's units assert that it does not exist, so they cannot start, and no backup is taken. The units name
+# the default path, so the setting is changed only to rehearse the script itself.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -19,6 +28,10 @@ stanza=alphakolect
 restoring=alphakolect-pilot-restore
 removals=${ALPHAKOLECT_REMOVALS_DIR:-/var/backups/alphakolect-removals}
 before=""
+state=${ALPHAKOLECT_RECOVERY_STATE:-/var/lib/alphakolect-recovery}
+open=$state/open
+# Everything that reads or writes the database. The monitor keeps running: it reads nothing that a restore replaces.
+units="api web jobs relay worker backup recovery-backup"
 
 # A restore brings back what was removed after the point restored to (CONTINUOUS_RECOVERY.md section 5), so it is listed
 # from the database as it was: customers whose personal details were removed, and every ticket, to see which were deleted.
@@ -48,13 +61,39 @@ pgbr() { compose exec -T -u postgres postgres pgbackrest --stanza="$stanza" "$@"
 # SQL as the cluster's superuser, in a named container.
 sql_in() { docker exec -i "$1" psql -XqAt -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect -c "$2"; }
 
-# A restore throws the current data directory away (after keeping a copy), so it refuses while the application is using
-# the database. A database too broken to answer is the case a restore is for, so that does not stop it.
+# One recovery.sh at a time. The lock goes with the process; the open marker stays until the recovery is completed.
+take_lock() {
+  mkdir -p "$state"
+  chmod 755 "$state" # the units and the backup, under their own user, must see the marker
+  exec 9>"$state/running.lock"
+  flock -n 9 || fail "another recovery.sh is running"
+}
+
+# Nothing of the application may be running. A state that cannot be read counts as running.
+units_stopped() {
+  command -v systemctl >/dev/null || fail "systemctl is not here, so the application cannot be shown to be stopped"
+  local unit now running=()
+  for unit in $units; do
+    now=$(systemctl is-active "alphakolect-pilot-$unit.service" 2>/dev/null) || true
+    case "$now" in inactive | failed | unknown) ;; *) running+=("alphakolect-pilot-$unit (${now:-state unreadable})") ;; esac
+  done
+  [ "${#running[@]}" = 0 ] || fail "stop these first: ${running[*]}"
+}
+
+# A restore throws the current data directory away (after keeping a copy), so it refuses while anything of the
+# application is connected. A database too broken to answer is the case a restore is for, but then nothing shows that it
+# is unused, so it goes on only when told to.
 refuse_while_in_use() {
   local clients
-  clients=$(sql_in alphakolect-pilot-postgres \
-    "SELECT count(*) FROM pg_stat_activity WHERE usename LIKE 'alphakolect\_%'" 2>/dev/null) || return 0
-  [ "$clients" = 0 ] || fail "$clients application connections are open: stop the API, web, scheduler and relay first"
+  if clients=$(sql_in alphakolect-pilot-postgres \
+    "SELECT count(*) FROM pg_stat_activity WHERE usename LIKE 'alphakolect\_%'" 2>/dev/null); then
+    [ "$clients" = 0 ] || fail "$clients application connections are open: stop whatever holds them first"
+    return 0
+  fi
+  [ "$1" = yes ] || fail "the database cannot be inspected, so nothing shows that it is unused. Start it (recovery.sh up)
+  and try again; if it cannot run, use restore --emergency"
+  echo "EMERGENCY: the database was not inspected. NOT PROVED: that no program outside the application's units is using it,"
+  echo "  and that what it held can still be read (the removals may not be listed)."
 }
 
 keep_data_directory() {
@@ -170,24 +209,119 @@ recover_then_make_safe() {
 }
 
 restore() {
-  local options=()
-  if [ "${1:-}" = --target ]; then
-    [ -n "${2:-}" ] || fail '--target needs a time, such as "2026-12-24 09:30:00+00"'
-    options=(--type=time "--target=$2" --target-action=promote)
-  elif [ -n "${1:-}" ]; then
-    fail "unknown argument: $1"
+  local options=() emergency=no again=no
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --target)
+        [ -n "${2:-}" ] || fail '--target needs a time, such as "2026-12-24 09:30:00+00"'
+        options=(--type=time "--target=$2" --target-action=promote)
+        shift 2
+        ;;
+      --emergency) emergency=yes && shift ;;
+      --again) again=yes && shift ;;
+      *) fail "unknown argument: $1" ;;
+    esac
+  done
+  take_lock
+  if [ -e "$open" ] && [ "$again" != yes ]; then
+    fail "a recovery is open ($(head -n 1 "$open")): finish it with 'recovery.sh complete', or, if its restore failed or is
+  to be redone, restore again with --again"
   fi
-  refuse_while_in_use
-  compose stop postgres >/dev/null
-  local stamp
+  units_stopped
+  refuse_while_in_use "$emergency"
+  local stamp first=no
   stamp=$(date -u +%Y%m%d-%H%M%S)
+  # Marked before anything is touched: from here the application's units refuse to start.
+  if [ ! -e "$open" ]; then
+    first=yes
+    echo "recovery started $stamp" >"$open"
+    chmod 644 "$open"
+  fi
+  compose stop postgres >/dev/null
   keep_data_directory "$stamp"
   list_removed "$stamp"
+  if [ -n "$before" ]; then echo "list $before" >>"$open"; fi
+  # Only the first attempt reads the data as it was before the recovery: a later one reads an older, restored copy.
+  if [ "$first" = yes ]; then
+    if [ -n "$before" ]; then echo "first-list yes" >>"$open"; else echo "first-list no" >>"$open"; fi
+  fi
   empty_data_directory
   compose run --rm --no-deps -T -u postgres postgres pgbackrest --stanza="$stanza" "${options[@]}" restore
   recover_then_make_safe
   compose up -d --wait postgres
-  echo "restored. Take a full backup now: recovery.sh backup full"
+  echo "restored. THE APPLICATION STAYS CLOSED until: recovery.sh complete (CONTINUOUS_RECOVERY.md section 5)"
+}
+
+# Removes again what came back, while the application cannot start, and only then lets it.
+complete_recovery() {
+  local given="" checked="" leave=0
+  while [ "$#" -gt 0 ]; do
+    [ -n "${2:-}" ] || fail "$1 needs a value"
+    case "$1" in
+      --list)
+        given=$2
+        [ -f "$given" ] || fail "--list needs a file of customer ids, one to a line: $given is not one"
+        ;;
+      --none-found) checked=$2 ;;
+      --leave-with-money)
+        leave=$2
+        [[ "$leave" =~ ^[0-9]+$ ]] || fail "--leave-with-money needs a count"
+        ;;
+      *) fail "unknown argument: $1" ;;
+    esac
+    shift 2
+  done
+  take_lock
+  [ -e "$open" ] || fail "no recovery is open"
+  units_stopped
+  local ready
+  ready=$(sql_in alphakolect-pilot-postgres "SELECT NOT pg_is_in_recovery()
+    AND to_regprocedure('customers.repeat_anonymisation(uuid)') IS NOT NULL" 2>/dev/null) || fail "the database does not answer"
+  [ "$ready" = t ] || fail "the restored database is older than the release: run the release's migrations, then complete"
+  local listed=no
+  if grep -qx 'first-list yes' "$open"; then listed=yes; fi
+  if [ "$listed" = no ] && [ -z "$given" ] && [ -z "$checked" ]; then
+    fail 'the data as it was could not be read, so nothing shows whose details came back. Gather their ids
+  (CONTINUOUS_RECOVERY.md section 5) and give --list <file>, or say --none-found "what was checked"'
+  fi
+  local ids id list
+  ids=$(
+    { grep '^list ' "$open" || true; } | while read -r _ list; do
+      [ -f "$list" ] || fail "a list written by this recovery is missing: $list"
+      awk '$1 == "customer" { print $3 }' "$list"
+    done
+    # The given file: an id to a line, or lines as this script writes them; blank lines and # comments are skipped.
+    if [ -n "$given" ]; then
+      tr -d '\r' <"$given" | awk '$1 == "customer" { print $3; next } $1 == "ticket" || $1 == "" || $1 ~ /^#/ { next } { print $0 }'
+    fi
+  )
+  ids=$(sort -u <<<"$ids")
+  local removed=0 already=0 missing=0 money=0 outcome
+  for id in $ids; do
+    [[ "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "not a customer id: $id"
+  done
+  for id in $ids; do
+    outcome=$(sql_in alphakolect-pilot-postgres "SELECT customers.repeat_anonymisation('$id')")
+    case "$outcome" in
+      removed) removed=$((removed + 1)) ;;
+      already) already=$((already + 1)) ;;
+      not_found) missing=$((missing + 1)) ;;
+      money_left)
+        money=$((money + 1))
+        echo "money is left, so not removed: customer $id"
+        ;;
+      *) fail "unexpected answer for $id: $outcome" ;;
+    esac
+  done
+  echo "removed again $removed, already removed $already, not in the restored database $missing, money left $money"
+  [ "$money" = "$leave" ] || fail "$money customer(s) above still have their details, because money is left. Their owners must
+  enter the money and remove them: say so with --leave-with-money $money. The application stays closed until then."
+  local how="listed from the data as it was"
+  if [ "$listed" = no ]; then how=${given:+"from a list given by the operator"}; fi
+  echo "$(date -u +%Y%m%d-%H%M%S) completed; $(head -n 1 "$open"); removed again $removed; left with money $money;" \
+    "${how:-none found, checked: $checked}" >>"$state/history"
+  rm "$open"
+  echo "the recovery is complete: the application may be started. Take a full backup: recovery.sh backup full"
 }
 
 case "${1:-}" in
@@ -197,6 +331,7 @@ case "${1:-}" in
     pgbr check
     ;;
   backup)
+    [ ! -e "$open" ] || fail "a recovery is not complete: no backup is taken until 'recovery.sh complete'"
     type=${2:-}
     if [ -z "$type" ]; then
       type='diff'
@@ -214,5 +349,9 @@ case "${1:-}" in
     shift
     restore "$@"
     ;;
-  *) fail "use: recovery.sh up | init | backup [full|diff] | info | restore [--target TIME] | removals <list>" ;;
+  complete)
+    shift
+    complete_recovery "$@"
+    ;;
+  *) fail "use: recovery.sh up | init | backup [full|diff] | info | restore | complete | removals <list>" ;;
 esac

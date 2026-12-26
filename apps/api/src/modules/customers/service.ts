@@ -264,7 +264,7 @@ export class CustomerService {
   async inviteToApp(tenant: TenantContext, customerId: string, ctx: RequestContext): Promise<void> {
     const { db, limiter, mailer, webAppUrl, customerApp } = this.deps;
     if (!customerApp)
-      throw new AppError(409, CUSTOMER_APP_UNAVAILABLE, 'The customer app is not available yet');
+      throw new AppError(503, CUSTOMER_APP_UNAVAILABLE, 'The customer app is not available yet');
     await limiter.enforce('customer_app_invite', ctx.ip, tenant.merchantId);
     const token = newOpaqueToken();
     const issued = await withTenant(db, tenant, (tx) =>

@@ -8,6 +8,7 @@ import { formatMoney, parseAmount } from '../money';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useChange } from '../ui/use-change';
+import { invoiceNumber } from '../subscription/invoice-number';
 import { teamLastDay } from '../subscription/last-day';
 import { PaymentForm, paymentMethods, paymentStatuses } from '../subscription/payment-form';
 import { AutomaticIssuing } from './automatic-issuing';
@@ -142,6 +143,7 @@ function Invoices() {
           <table aria-label="Platform invoices">
             <thead>
               <tr>
+                <th scope="col">Invoice</th>
                 <th scope="col">Business</th>
                 <th scope="col">Billing date</th>
                 <th scope="col">Agents</th>
@@ -153,6 +155,7 @@ function Invoices() {
             <tbody>
               {items.map((item) => (
                 <tr key={item.invoiceId}>
+                  <td>{invoiceNumber(item.number)}</td>
                   <th scope="row">{item.merchantName}</th>
                   <td>{item.billingOn}</td>
                   <td>{item.agentsCounted}</td>

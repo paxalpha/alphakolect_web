@@ -7,6 +7,7 @@ import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
+import { invoiceNumber } from './invoice-number';
 import { myLastDay } from './last-day';
 import { PaymentForm, paymentMethods, paymentStatuses } from './payment-form';
 import { PriceOutlook } from './price-outlook';
@@ -84,6 +85,7 @@ function Invoices() {
           <table aria-label="Your invoices">
             <thead>
               <tr>
+                <th scope="col">Invoice</th>
                 <th scope="col">Billing date</th>
                 <th scope="col">Covers until</th>
                 <th scope="col">Agents</th>
@@ -95,6 +97,11 @@ function Invoices() {
             <tbody>
               {items.map((invoice) => (
                 <tr key={invoice.invoiceId}>
+                  <td>
+                    <a href={`/subscription/invoices/${invoice.invoiceId}`}>
+                      {invoiceNumber(invoice.number)}
+                    </a>
+                  </td>
                   <th scope="row">{invoice.billingOn}</th>
                   <td>{invoice.periodEnd}</td>
                   <td>{invoice.agentsCounted}</td>

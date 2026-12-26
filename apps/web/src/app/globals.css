@@ -128,3 +128,14 @@ input[type='checkbox'] {
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+/* What is printed is the document: no navigation, buttons or forms. */
+@media print {
+  nav,
+  header,
+  button,
+  form,
+  .bar {
+    display: none !important;
+  }
+}

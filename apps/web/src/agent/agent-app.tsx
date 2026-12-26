@@ -11,6 +11,8 @@ import { Desk } from './desk';
 // The agent's page: sign in, record the cash collected, see what was recorded. The access token lives in this
 // component's state and nowhere else. Reloading or closing the page ends the session on this device, and the page says so.
 
+type Choice = { selectionToken: string; memberships: { selectionId: string; merchantName: string }[] };
+
 export function AgentApp() {
   const cache = useQueryClient();
   const [token, setToken] = useState<string>();
@@ -42,6 +44,7 @@ function SignIn({ notice, onSignedIn }: { notice: string | undefined; onSignedIn
   const ready = useHydrated();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
+  const [choice, setChoice] = useState<Choice>();
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -55,14 +58,45 @@ function SignIn({ notice, onSignedIn }: { notice: string | undefined; onSignedIn
         }),
       );
       if (answer.status === 'authenticated') return onSignedIn(answer.accessToken);
-      setMessage(
-        'This account belongs to more than one business. Ask your manager for help: this page cannot choose yet.',
-      );
+      setChoice(answer);
     } catch (error) {
       setMessage(refusalMessage(error));
     }
     setBusy(false);
   }
+
+  async function choose(selectionId: string) {
+    setBusy(true);
+    try {
+      const { accessToken } = await unwrap(
+        agentApi(undefined).POST('/v1/auth/agent/login/select', {
+          body: { selectionToken: choice!.selectionToken, selectionId },
+        }),
+      );
+      return onSignedIn(accessToken);
+    } catch (error) {
+      // The selection is used up whatever the answer was, so the next try starts from the password.
+      setChoice(undefined);
+      setMessage(refusalMessage(error));
+    }
+    setBusy(false);
+  }
+
+  if (choice)
+    return (
+      <>
+        <p>Choose the business to work for.</p>
+        <ul className="choices">
+          {choice.memberships.map((membership) => (
+            <li key={membership.selectionId}>
+              <button type="button" disabled={busy} onClick={() => void choose(membership.selectionId)}>
+                {membership.merchantName}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </>
+    );
 
   return (
     <>

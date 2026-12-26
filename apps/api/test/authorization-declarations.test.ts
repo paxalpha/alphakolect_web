@@ -222,11 +222,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 173 operations, one class each', () => {
+  it('declare exactly the frozen route map: 175 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(173);
+    expect(Object.keys(declared)).toHaveLength(175);
     expect(declared).toEqual(FROZEN);
   });
 

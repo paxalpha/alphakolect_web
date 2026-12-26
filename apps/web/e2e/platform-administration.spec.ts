@@ -302,10 +302,10 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   expect(hired.status).toBe(201);
   const clerkGrants = `/v1/platform/staff/${(hired.body as { platformMembershipId: string }).platformMembershipId}/permissions`;
   await setPassword(request, clerk);
-  const granted = await call(page, 'PUT', clerkGrants, {
+  const mayConfirm = await call(page, 'PUT', clerkGrants, {
     permissions: ['platform.billing.read', 'platform.billing.account'],
   });
-  expect(granted.status).toBe(200);
+  expect(mayConfirm.status).toBe(200);
   const clerkContext = await browser.newContext();
   const clerkPage = await clerkContext.newPage();
   await signInToPlatform(clerkPage, clerk);

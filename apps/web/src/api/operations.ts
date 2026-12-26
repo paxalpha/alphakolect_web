@@ -122,6 +122,7 @@ export const OPERATIONS = [
  */
 export const AGENT_OPERATIONS = [
   ['post', '/v1/auth/agent/login', 'agentLogin'],
+  ['post', '/v1/auth/agent/login/select', 'agentSelectMembership'],
   ['get', '/v1/agent/membership', 'getAgentMembership'],
   ['get', '/v1/agent/customers', 'listAgentCustomers'],
   ['get', '/v1/agent/collections', 'listAgentCollections'],

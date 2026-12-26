@@ -2293,3 +2293,95 @@ describe('what the business and the team are told about money and price', () => 
     expect((await owner.query(`SELECT * FROM billing.merchant_plans($1)`, [none.session])).rows).toEqual([]);
   });
 });
+
+describe('invoice numbers and the document a business prints', () => {
+  const lastNumber = async () =>
+    Number((await one(`SELECT last_number FROM billing.invoice_counter`)).last_number);
+  const numberOf = async (merchantId: string) =>
+    (
+      await owner.query(
+        `SELECT number::int FROM billing.invoices WHERE merchant_id = $1 ORDER BY billing_on`,
+        [merchantId],
+      )
+    ).rows.map((r) => r.number as number);
+  /** Two businesses whose first billing date passed five days ago. */
+  async function twoDue() {
+    const admin = await platformMember('super_admin');
+    const [first, second] = [await business(100), await business(100)];
+    await overdue(admin, first.merchantId, 5);
+    await overdue(admin, second.merchantId, 5);
+    return { admin, first, second };
+  }
+  const document = async (session: string, invoiceId: string) =>
+    (await owner.query(`SELECT * FROM billing.merchant_invoice($1, $2)`, [session, invoiceId])).rows;
+
+  it('run on from the last one, in one run and across the button and the scheduler', async () => {
+    await issue((await platformMember('super_admin')) as string);
+    const before = await lastNumber();
+    const { admin, first, second } = await twoDue();
+    await issue(admin);
+    const given = [...(await numberOf(first.merchantId)), ...(await numberOf(second.merchantId))].sort(
+      (a, b) => a - b,
+    );
+    expect(given).toEqual([before + 1, before + 2]);
+    const third = await business(100);
+    await overdue(admin, third.merchantId, 5);
+    await owner.query(`UPDATE billing.automatic_issuing SET enabled = true`);
+    try {
+      await runTask('billing.issue_due');
+    } finally {
+      await owner.query(`UPDATE billing.automatic_issuing SET enabled = false`);
+    }
+    expect(await numberOf(third.merchantId)).toEqual([before + 3]);
+    expect(await lastNumber()).toBe(before + 3);
+  });
+
+  it('leave no gap when a run is undone', async () => {
+    const { admin, first } = await twoDue();
+    const before = await lastNumber();
+    await owner.query('BEGIN');
+    await owner.query(`SELECT * FROM billing.issue_invoices($1)`, [admin]);
+    await owner.query('ROLLBACK');
+    expect(await lastNumber()).toBe(before);
+    expect(await numberOf(first.merchantId)).toEqual([]);
+    await issue(admin);
+    expect(Math.min(...(await numberOf(first.merchantId)))).toBeGreaterThan(before);
+    const { rows } = await owner.query(
+      `SELECT count(*)::int AS n, (max(number) - min(number) + 1)::int AS span
+         FROM billing.invoices WHERE number > $1`,
+      [before],
+    );
+    expect(rows[0].n).toBe(rows[0].span);
+  });
+
+  it('do not change once given', async () => {
+    const { admin, first } = await twoDue();
+    await issue(admin);
+    await expectSqlState(
+      owner.query(`UPDATE billing.invoices SET number = number + 1000000 WHERE merchant_id = $1`, [
+        first.merchantId,
+      ]),
+      SQLSTATE.restrictViolation,
+    );
+  });
+
+  it('is printed by the business, with a receipt only once a payment is confirmed', async () => {
+    const b = await invoiced();
+    const other = await invoiced();
+    const none = await member(b, 'staff');
+    expect(await document(b.session, b.invoiceId)).toMatchObject([
+      { number: expect.anything(), status: 'issued', paid_on: null, paid_reference: null },
+    ]);
+    const { id } = await submit(b.session, b.invoiceId, { ref: 'RECEIPT-1' });
+    expect((await document(b.session, b.invoiceId))[0]).toMatchObject({ paid_reference: null });
+    expect(await decide(b.admin, id!, 'confirmed')).toBe('ok');
+    expect((await document(b.session, b.invoiceId))[0]).toMatchObject({
+      status: 'paid',
+      paid_method: 'bank_transfer',
+      paid_reference: 'RECEIPT-1',
+      paid_on: expect.any(Date),
+    });
+    expect(await document(other.session, b.invoiceId)).toEqual([]);
+    expect(await document(none.session, b.invoiceId)).toEqual([]);
+  });
+});

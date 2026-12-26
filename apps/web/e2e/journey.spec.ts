@@ -223,15 +223,15 @@ test('from a new customer to an approved collection on their balance', async ({
 
   await page.getByRole('link', { name: 'Audit activity' }).click();
   const history = page.getByRole('table', { name: 'Audit history' });
-  await expect(history.getByRole('rowheader', { name: 'savings.money_moved', exact: true })).toHaveCount(3);
-  const latest = history.getByRole('row').filter({ hasText: 'savings.money_moved' }).first();
+  await expect(history.getByRole('rowheader', { name: 'Money moved (savings)', exact: true })).toHaveCount(3);
+  const latest = history.getByRole('row').filter({ hasText: 'Money moved (savings)' }).first();
   await latest.getByText('Event details', { exact: true }).click();
   await expect(latest).toContainText('savings_withdrawal');
   const today = lagosDay();
   await page.getByLabel('From (WAT)').fill(today);
   await page.getByLabel('To (WAT)').fill(today);
   await page.getByRole('button', { name: 'Show activity' }).click();
-  await expect(history.getByRole('rowheader', { name: 'savings.money_moved', exact: true })).toHaveCount(3);
+  await expect(history.getByRole('rowheader', { name: 'Money moved (savings)', exact: true })).toHaveCount(3);
 
   // Another business cannot open this customer or the journal entry.
 

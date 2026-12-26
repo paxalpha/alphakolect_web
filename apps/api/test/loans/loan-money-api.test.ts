@@ -1013,3 +1013,24 @@ describe('writing a loan off', () => {
     ]);
   });
 });
+
+describe('P14 proof: the reason a loan was marked defaulted, once its customer is removed', () => {
+  it('is not kept in the audit log, which nobody can clear', async () => {
+    const b = await business();
+    await putCash(b, '500000');
+    const a = await approved(b, '0', { chargeMinor: '0' });
+    const { loanId } = LoanAccepted.parse((await open(b.owner.token, a.applicationId)).body);
+    expect((await disburse(b.owner.token, loanId)).status).toBe(200);
+    expect((await mark(b.owner.token, loanId)).status).toBe(200);
+    const asked = requestId((await askWriteOff(b.owner.token, loanId)).body);
+    expect((await confirmWriteOff(b.owner.token, asked)).status).toBe(200);
+    const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${a.customerId}/anonymisation`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    const { rows } = await owner.query(
+      `SELECT action FROM audit.audit_events
+        WHERE merchant_id = $1 AND summary::text LIKE '%No payment in two months%'`,
+      [b.merchantId],
+    );
+    expect(rows).toEqual([]);
+  });
+});

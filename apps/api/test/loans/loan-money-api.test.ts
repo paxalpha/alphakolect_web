@@ -496,11 +496,46 @@ describe('P14 proof: the one who asked is moved out of the loan’s branch', () 
       asker.membershipId,
       await elsewhere(b),
     ]);
-    // They could not ask now.
+    // They could not ask now, nor withdraw what they asked.
     expectError(await askReversal(asker.token, loanId), 404, 'NOT_FOUND');
+    const withdrawn = await owner.query(
+      `SELECT w.outcome
+         FROM (SELECT id FROM identity.sessions WHERE merchant_membership_id = $1
+                ORDER BY created_at DESC LIMIT 1) s
+        CROSS JOIN LATERAL tenancy.withdraw_confirmation(s.id, $2) w`,
+      [asker.membershipId, confirmationId],
+    );
+    expect(withdrawn.rows).toEqual([{ outcome: 'not_found' }]);
 
     expectError(await confirm(second.token, confirmationId), 409, 'CONFIRMATION_CHANGED');
     expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+  });
+});
+
+describe('the shared list of requests waiting', () => {
+  it('shows a loan’s request to its branch only, and follows the loan when the customer moves', async () => {
+    const { b, loanId, customerId } = await disbursed();
+    const newBranch = await elsewhere(b);
+    const here = await staffWith(b, ['merchant.loans.reverse'], b.branchId);
+    const there = await staffWith(b, ['merchant.loans.reverse'], newBranch);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    const seen = async (membershipId: string) =>
+      (
+        await owner.query(
+          `SELECT l.id, l.may_confirm
+             FROM (SELECT id FROM identity.sessions WHERE merchant_membership_id = $1
+                    ORDER BY created_at DESC LIMIT 1) s
+            CROSS JOIN LATERAL tenancy.list_confirmations(s.id) l`,
+          [membershipId],
+        )
+      ).rows;
+    const request = [{ id: confirmationId, may_confirm: true }];
+    expect(await seen(here.membershipId)).toEqual(request);
+    expect(await seen(there.membershipId)).toEqual([]);
+
+    await owner.query(`UPDATE customers.customers SET branch_id = $2 WHERE id = $1`, [customerId, newBranch]);
+    expect(await seen(here.membershipId)).toEqual([]);
+    expect(await seen(there.membershipId)).toEqual(request);
   });
 });
 

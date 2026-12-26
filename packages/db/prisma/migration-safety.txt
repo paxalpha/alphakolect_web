@@ -129,3 +129,5 @@
 20261226001200_second_person safe adds a table and functions; a replaced function keeps its call and clears more
 20261226120100_repeat_anonymisation_requests safe a replaced operator function keeps its call and clears more
 20261226001300_product_access safe adds a table and functions; a replaced function keeps its call and only holds back permissions of products the release before cannot use
+20261226001400_loan_disbursement safe adds tables, columns and functions; a replaced function keeps its call, and the savings history answers extra columns the release before does not read
+20261226001450_role_permissions_audit_limit safe only raises a limit of the activity record's catalogue

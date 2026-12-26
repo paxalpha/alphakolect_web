@@ -328,7 +328,6 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     await g.waitForTimeout(1000);
   });
   await step(g, '24-agent-review', async () => {
-    await g.getByRole('button', { name: 'Back to entry' }).click();
     await g.getByLabel('Cash collected (NGN)').fill('2,500');
     await g.getByRole('button', { name: 'Review' }).click();
   });

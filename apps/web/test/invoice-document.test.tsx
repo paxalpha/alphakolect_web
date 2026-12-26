@@ -49,7 +49,7 @@ describe('an invoice to print', () => {
     expect(screen.getByText('2026-12-08')).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Where to pay' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Receipt' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Print' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Print' })).toBeNull();
   });
 
   it('is a receipt once paid', async () => {

@@ -343,7 +343,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   // Only the team, with its own permission, says where to pay.
   expect(
     (
-      await call(tenantPage, 'PUT', '/v1/platform/billing/payment-account', {
+      await call(tenantPage, 'POST', '/v1/platform/billing/payment-account/proposals', {
         accountName: 'Someone else',
         bankName: 'Synthetic Bank',
         accountNumber: '1111111111',
@@ -510,7 +510,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
   expect(
     (
-      await call(clerkPage, 'PUT', '/v1/platform/billing/payment-account', {
+      await call(clerkPage, 'POST', '/v1/platform/billing/payment-account/proposals', {
         accountName: 'Someone else',
         bankName: 'Synthetic Bank',
         accountNumber: '1111111111',
@@ -520,6 +520,9 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   ).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/subscriptions')).status).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/cancellations')).status).toBe(403);
+
+  // Hiding the account is refused to them as well.
+  expect((await call(clerkPage, 'POST', '/v1/platform/billing/payment-account/hide')).status).toBe(403);
 
   // An invoice issued by mistake is cancelled: one person asks, with a reason, and another confirms.
   billOverdue(tenant.email, 9);

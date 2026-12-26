@@ -524,7 +524,7 @@ describe('repaying a loan', () => {
     const lender = await staffWith(b, ['merchant.loans.read', 'merchant.loans.disburse']);
     expectError(await repay(lender.token, loanId, '1000'), 403, 'FORBIDDEN');
     const branch = await call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Elsewhere' });
-    const elsewhere = await staffWith(b, ['merchant.loans.repay'], branch.body.id as string);
+    const elsewhere = await staffWith(b, ['merchant.loans.repay'], branch.body.branchId as string);
     expectError(await repay(elsewhere.token, loanId, '1000'), 404, 'NOT_FOUND');
     expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
   });

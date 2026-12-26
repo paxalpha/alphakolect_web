@@ -4,8 +4,9 @@
 -- recorded by mistake is reversed newest first, asked for by one person and confirmed by another. Forward-only.
 --
 -- [D] choices (no accountant has confirmed them): a repayment pays the oldest instalment first; it is dated the day it
--- is recorded (Lagos); a deactivated customer may still repay, from cash or their own savings; a cash repayment is not
--- reversed while the books hold less cash than it, because the reversal takes that cash out of them again.
+-- is recorded (Lagos); a cash repayment is not reversed while the books hold less cash than it, because the reversal
+-- takes that cash out of them again. Nothing is recorded for a deactivated customer (owner Q8, Q9), a repayment and
+-- its reversal included: they are reactivated first.
 
 INSERT INTO identity.permission_catalog (identifier, scope, grantable, description) VALUES
   ('merchant.loans.repay', 'merchant', true, 'Record a loan repayment, in cash or from the customer''s savings.');
@@ -106,7 +107,7 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
    '{"reason": {"type": "string", "max": 64}, "kind": {"type": "string", "max": 16}}');
 
 -- Record a repayment of an active loan. Outcomes: 'ok', 'forbidden', 'not_claimed', 'invalid', 'not_found',
--- 'invalid_status', 'overpayment', 'insufficient_savings'.
+-- 'invalid_status', 'customer_inactive', 'overpayment', 'insufficient_savings'.
 CREATE FUNCTION loans.repay(p_session_id uuid, p_idempotency_key text, p_fingerprint text, p_loan_id uuid, p_amount_minor bigint, p_source text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, repayment_id uuid)
  LANGUAGE plpgsql
@@ -134,6 +135,8 @@ DECLARE
   v_subjects jsonb;
   v_main record;
   v_earned record;
+  -- A repayment may earn no interest yet, and a record never assigned cannot be read.
+  v_earned_entry uuid;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
     INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
@@ -192,6 +195,11 @@ BEGIN
     RETURN QUERY SELECT 'invalid_status', NULL::uuid;
     RETURN;
   END IF;
+  -- Read under the projections' locks, which a change of status takes.
+  IF NOT EXISTS (SELECT 1 FROM customers.customers c WHERE c.id = v_loan.customer_id AND c.status = 'active') THEN
+    RETURN QUERY SELECT 'customer_inactive', NULL::uuid;
+    RETURN;
+  END IF;
   IF p_amount_minor > v_loan.total_minor - v_loan.paid_minor THEN
     RETURN QUERY SELECT 'overpayment', NULL::uuid;
     RETURN;
@@ -227,12 +235,13 @@ BEGIN
     IF v_earned.outcome IS DISTINCT FROM 'ok' THEN
       RAISE EXCEPTION 'loans: interest of % was not recognised (%)', v_loan.id, v_earned.outcome;
     END IF;
+    v_earned_entry := v_earned.entry_id;
   END IF;
   INSERT INTO loans.repayments
     (id, merchant_id, loan_id, customer_id, number, source, amount_minor, interest_minor, recorded_by_membership_id,
      recorded_on, entry_id, interest_entry_id)
   VALUES (v_id, v_merchant, v_loan.id, v_loan.customer_id, v_number, p_source, p_amount_minor, v_interest, v_actor,
-          v_today, v_main.entry_id, CASE WHEN v_interest > 0 THEN v_earned.entry_id END);
+          v_today, v_main.entry_id, v_earned_entry);
   UPDATE loans.loans l
      SET paid_minor = v_paid, interest_earned_minor = l.interest_earned_minor + v_interest,
          status = CASE WHEN v_paid = l.total_minor THEN 'repaid' ELSE l.status END
@@ -348,7 +357,8 @@ $function$;
 
 -- Confirm it: every condition again under the locks, then the mirrors of the repayment's entries. Outcomes: 'ok',
 -- 'forbidden', 'not_claimed', tenancy.take_confirmation's, 'not_found', 'insufficient_cash' (the request stays
--- waiting), and 'changed' when the repayment is no longer the newest or the loan no longer as it was asked about.
+-- waiting), 'customer_inactive' (it stays waiting too), and 'changed' when the repayment is no longer the newest or
+-- the loan no longer as it was asked about.
 CREATE FUNCTION loans.confirm_repayment_reversal(p_session_id uuid, p_confirmation_id uuid, p_idempotency_key text, p_fingerprint text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text)
  LANGUAGE plpgsql
@@ -432,6 +442,11 @@ BEGIN
                    AND x.number > v_repayment.number) THEN
     PERFORM tenancy.set_aside_confirmation(p_confirmation_id);
     RETURN QUERY SELECT 'changed';
+    RETURN;
+  END IF;
+  -- Read under the projections' locks, which a change of status takes.
+  IF NOT EXISTS (SELECT 1 FROM customers.customers c WHERE c.id = v_loan.customer_id AND c.status = 'active') THEN
+    RETURN QUERY SELECT 'customer_inactive';
     RETURN;
   END IF;
   IF v_repayment.source = 'cash' AND (SELECT p.balance_minor FROM ledger.balance_projection p

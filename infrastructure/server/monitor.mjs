@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { connect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
+import { libpqEnvironment } from './pg-env.mjs';
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -40,6 +41,7 @@ export function settingsFrom(env) {
     apiUrl: env.MONITOR_API_URL ?? 'http://127.0.0.1:14000/v1/health',
     webUrl: env.MONITOR_WEB_URL ?? 'http://127.0.0.1:13000/',
     container: env.MONITOR_DB_CONTAINER ?? 'alphakolect-pilot-postgres',
+    databaseUrl: env.MONITOR_DATABASE_URL ?? '',
     diskPaths: list('MONITOR_DISK_PATHS', '/'),
     diskPercent: number('MONITOR_DISK_PERCENT', 80),
     tlsName: env.MONITOR_TLS_NAME ?? '',
@@ -229,23 +231,16 @@ SELECT json_build_object(
 `;
 
 function databaseFacts(settings) {
-  const result = run(
-    'docker',
-    [
-      'exec',
-      '-i',
-      settings.container,
-      'psql',
-      '-XqAt',
-      '-v',
-      'ON_ERROR_STOP=1',
-      '-U',
-      'alphakolect',
-      '-d',
-      'alphakolect',
-    ],
-    { input: FACTS },
-  );
+  const psql = ['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1'];
+  // A managed database is asked directly, the password in the environment; the other one inside its container.
+  const result = settings.databaseUrl
+    ? run(psql[0], psql.slice(1), {
+        input: FACTS,
+        env: { ...process.env, ...libpqEnvironment(settings.databaseUrl) },
+      })
+    : run('docker', ['exec', '-i', settings.container, ...psql, '-U', 'alphakolect', '-d', 'alphakolect'], {
+        input: FACTS,
+      });
   if (result.status !== 0) return null;
   return JSON.parse(result.stdout.trim().split('\n').at(-1));
 }

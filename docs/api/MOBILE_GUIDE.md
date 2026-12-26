@@ -396,3 +396,178 @@ HTTP/1.1 200
   "nextCursor": null
 }
 ```
+
+## 2. The customer app
+
+A customer signs in after accepting their business's invitation. **Invitations are not in use yet**: the link in the email has no page or app to open it. Build the screens below; they can be tried once invitations are switched on.
+
+### 2.1 Accept an invitation
+
+The invitation email carries a link to `/customer/accept#token=…` on the web address of AlphaKolect. Your app has to open it and read the token after the `#`. A new person chooses their password here; someone who already has an AlphaKolect account gives its password. Then sign in.
+
+```http
+POST /v1/auth/customer/invitation/accept
+Content-Type: application/json
+
+{ "token": "example-invitation-token", "email": "customer@example.com", "password": "a longer new passphrase" }
+```
+
+```http
+HTTP/1.1 204
+```
+
+```http
+HTTP/1.1 400
+
+{ "error": { "code": "INVALID_INVITATION", "message": "This link cannot be used. Check the link, your email and your password, or ask the business for a new link.", "requestId": "3f1c0b7e-1d0a-4b52-9d43-0c8d6b1b2a17" } }
+```
+
+### 2.2 Sign in
+
+As for agents (1.1 to 1.5), on the customer paths. `POST /v1/auth/logout`, the session and the password calls are the same.
+
+```http
+POST /v1/auth/customer/login
+Content-Type: application/json
+
+{ "email": "customer@example.com", "password": "a longer new passphrase" }
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "status": "authenticated",
+  "accessToken": "eyJ.example.access",
+  "refreshToken": "example-refresh-token",
+  "refreshTokenExpiresAt": "2027-01-25T09:00:00.000Z",
+  "session": {
+    "identityId": "01900000-0000-7000-8000-000000000005",
+    "audience": "customer",
+    "membershipId": "01900000-0000-7000-8000-000000000010",
+    "merchantId": "01900000-0000-7000-8000-000000000003",
+    "scope": "full"
+  }
+}
+```
+
+A customer of several businesses chooses one, as agents do:
+
+```http
+POST /v1/auth/customer/login/select
+Content-Type: application/json
+
+{ "selectionToken": "example-selection-token", "selectionId": "01900000-0000-7000-8000-000000000010" }
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "accessToken": "eyJ.example.access",
+  "refreshToken": "example-refresh-token",
+  "refreshTokenExpiresAt": "2027-01-25T09:00:00.000Z",
+  "session": {
+    "identityId": "01900000-0000-7000-8000-000000000005",
+    "audience": "customer",
+    "membershipId": "01900000-0000-7000-8000-000000000010",
+    "merchantId": "01900000-0000-7000-8000-000000000003",
+    "scope": "full"
+  }
+}
+```
+
+```http
+POST /v1/auth/customer/refresh
+Content-Type: application/json
+
+{ "refreshToken": "example-refresh-token" }
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "accessToken": "eyJ.example.access2",
+  "refreshToken": "example-refresh-token-2",
+  "refreshTokenExpiresAt": "2027-01-25T09:15:00.000Z",
+  "session": {
+    "identityId": "01900000-0000-7000-8000-000000000005",
+    "audience": "customer",
+    "membershipId": "01900000-0000-7000-8000-000000000010",
+    "merchantId": "01900000-0000-7000-8000-000000000003",
+    "scope": "full"
+  }
+}
+```
+
+### 2.3 Read their savings
+
+```http
+GET /v1/customer/me
+Authorization: Bearer eyJ.example.access
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "customerId": "01900000-0000-7000-8000-000000000010",
+  "merchant": { "merchantId": "01900000-0000-7000-8000-000000000003", "name": "Adaeze Thrift" },
+  "branchId": "01900000-0000-7000-8000-000000000020",
+  "fullName": "Ngozi Example",
+  "phone": "+2348031234567",
+  "email": "customer@example.com",
+  "address": null,
+  "nickname": "Mama Ngozi"
+}
+```
+
+`savings` is what the business has approved. `awaitingConfirmation` is cash the agent recorded that is not in the savings yet; show it apart.
+
+```http
+GET /v1/customer/savings
+Authorization: Bearer eyJ.example.access
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "customerId": "01900000-0000-7000-8000-000000000010",
+  "packageId": "01900000-0000-7000-8000-000000000040",
+  "nextPackageId": null,
+  "enrolledAt": "2026-12-01T08:45:00.000Z",
+  "cycle": { "number": 1, "startsOn": "2026-12-01", "endsOn": "2026-12-31" },
+  "savings": { "amountMinor": "2400000", "currency": "NGN" },
+  "targetSavings": { "amountMinor": "0", "currency": "NGN" },
+  "awaitingConfirmation": { "amountMinor": "100000", "currency": "NGN" },
+  "goal": null
+}
+```
+
+```http
+GET /v1/customer/savings/collections?limit=50
+Authorization: Bearer eyJ.example.access
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "items": [
+    {
+      "collectionId": "01900000-0000-7000-8000-000000000030",
+      "amount": { "amountMinor": "100000", "currency": "NGN" },
+      "days": 1,
+      "collectedOn": "2026-12-26",
+      "status": "recorded",
+      "fee": null,
+      "createdAt": "2026-12-26T09:05:00.000Z",
+      "approvedAt": null,
+      "cancelledAt": null
+    }
+  ],
+  "nextCursor": null
+}
+```

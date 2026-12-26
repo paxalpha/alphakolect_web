@@ -182,7 +182,9 @@ import {
   resendBillingNotice,
   getBillingPaymentAccount,
   getSubscriptionPaymentAccount,
-  setBillingPaymentAccount,
+  proposeBillingPaymentAccount,
+  confirmBillingPaymentAccount,
+  hideBillingPaymentAccount,
 } from './endpoints/billing.js';
 import {
   createPlatformStaff,
@@ -265,7 +267,9 @@ export const endpoints = {
   resendBillingNotice,
   getBillingPaymentAccount,
   getSubscriptionPaymentAccount,
-  setBillingPaymentAccount,
+  proposeBillingPaymentAccount,
+  confirmBillingPaymentAccount,
+  hideBillingPaymentAccount,
   listNotifications,
   getUnreadNotificationCount,
   markNotificationRead,

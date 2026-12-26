@@ -193,7 +193,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'ledger.confirm_period_reopen': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '12:NKU', '13:NKU'],
+    planned: ['2:S', 'A3:S+NKU', '7:S', '12:NKU', '12:NKU', '13:NKU'],
     writes: [
       'util.idempotency_records',
       'tenancy.confirmation_requests',
@@ -212,6 +212,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['tenancy.confirmation_requests', 'audit.audit_events'],
   },
   'tenancy.take_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
+  'tenancy.judge_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
   'tenancy.set_aside_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
   'tenancy.complete_confirmation': {
     class: 'identity',
@@ -220,6 +221,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'tenancy.confirmation_permissions': { class: 'reader' },
   'tenancy.is_owner': { class: 'reader' },
   'tenancy.member_permissions': { class: 'reader' },
+  'tenancy.reaches_branch': { class: 'reader' },
+  'tenancy.member_may': { class: 'reader' },
   'tenancy.two_people_exist': { class: 'reader' },
   'tenancy.list_confirmations': { class: 'reader' },
   'ledger.reverse_entry': {
@@ -1462,6 +1465,10 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'whether a membership a command already holds or a confirmation names is the owner’s: by membership id',
   'tenancy.member_permissions':
     'the permissions of a membership of the business a second-person command took from the session or its request',
+  'tenancy.reaches_branch':
+    'the one reach rule: whether a member’s branch reaches another, for ids a definer command already holds',
+  'tenancy.member_may':
+    'whether a member a second-person command took from its business may act for a branch: by membership id',
   'tenancy.two_people_exist':
     'whether the business a second-person command took from the session has two people who may ask and confirm',
   'ledger.verify_projections':

@@ -78,6 +78,10 @@ button {
   border-radius: 0.375rem;
   cursor: pointer;
 }
+/* What cannot be undone does not look like everything else. */
+button.danger {
+  background: var(--danger);
+}
 button:disabled {
   opacity: 0.6;
   cursor: default;

@@ -63,9 +63,6 @@ export function InvoiceDocument({ invoiceId }: { invoiceId: string }) {
         </section>
       ) : null}
       {invoice.status === 'issued' ? <WhereToPay /> : null}
-      <button type="button" onClick={() => window.print()}>
-        Print
-      </button>
       <p>
         <a href="/subscription">Back to your subscription</a>
       </p>

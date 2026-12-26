@@ -89,9 +89,40 @@
 20261224050100_savings_opening_balances first-release
 20261224050200_ledger_savings_closed_to_manual first-release
 20261224050300_customers_anonymise_opening_reasons first-release
+20261225000100_billing_standing_history first-release
+20261225000200_billing_restrict_overdue first-release
+20261225000300_billing_restore first-release
+20261225000400_restriction_permissions first-release
+20261225000500_restriction_authority first-release
+20261225000600_restriction_agents first-release
+20261225000630_billing_restriction_binding first-release
+20261225000650_billing_restriction_disabled first-release
+20261225000700_billing_cancellations first-release
+20261225000800_billing_cancellation_events first-release
+20261225000900_billing_void_needs_cancellation first-release
+20261225001000_billing_request_cancellation first-release
+20261225001090_billing_record_restoration first-release
+20261225001100_billing_decide_cancellation first-release
+20261225001200_billing_list_cancellations first-release
+20261225001300_billing_notices first-release
+20261225001400_billing_send_notices first-release
+20261225001500_billing_notices_task first-release
+20261225001600_billing_notice_cancelled first-release
+20261225001700_billing_notice_deliveries first-release
+20261225001720_billing_notice_shown_at_dispatch first-release
+20261225001750_billing_warning_condition first-release
+20261225001800_billing_invoice_last_day first-release
+20261225002000_billing_notice_resends first-release
+20261225002100_billing_notice_events first-release
+20261225002200_billing_resend_notice first-release
+20261225002300_billing_list_notice_problems first-release
 20261226000100_scheduled_task_failures safe adds nullable or defaulted columns and a function; a replaced function keeps its call
 20261226000200_dead_event_reports safe adds a nullable column, an index and a function
 20261226000300_failed_work_reads safe adds catalogue entries, functions and grants
 20261226000400_failure_counted_once safe adds nullable or defaulted columns and a function; a replaced function keeps its call
 20261226000500_requeue_dead_events safe adds catalogue entries, functions and grants
+20261226000600_requeue_leaves_invoice_notices safe a replaced function keeps its call; its new answer is only for invoice notices, which the release before never made
+20261226000900_phone_search safe two replaced functions keep their calls and find more
+20261226001000_financial_dates_in_lagos safe replaced functions keep their calls and answers; only which day "today" is changes, for one hour a night
+20261226001100_ledger_period_close safe adds a nullable column, functions and a permission; the release before cannot close a month, and in one already closed its manual entry is refused with a general error and nothing is written
 20261226120000_customers_repeat_anonymisation safe adds an operator function and an audit catalogue entry

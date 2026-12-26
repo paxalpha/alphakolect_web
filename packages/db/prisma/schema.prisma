@@ -859,6 +859,7 @@ model Customer {
   loanApplications       LoanApplication[]
   investmentApplications InvestmentApplication[]
   openingBalances        SavingsOpeningBalance[]
+  confirmationRequests   ConfirmationRequest[]
 
   @@unique([merchantId, id], map: "customers_merchant_id_id_key")
   @@index([merchantId, branchId, createdAt, id], map: "customers_merchant_branch_idx")
@@ -1995,6 +1996,7 @@ model ConfirmationRequest {
   subjectType             String    @map("subject_type")
   subjectId               String    @map("subject_id")
   reason                  String
+  aboutCustomerId         String?   @map("about_customer_id") @db.Uuid
   facts                   Json
   requestedByMembershipId String    @map("requested_by_membership_id") @db.Uuid
   requestedAt             DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
@@ -2005,6 +2007,7 @@ model ConfirmationRequest {
   secondPerson            Boolean?  @map("second_person")
 
   merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_merchant_fkey")
+  aboutCustomer Customer?          @relation(fields: [merchantId, aboutCustomerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_about_customer_fkey")
   requestedBy MerchantMembership  @relation("ConfirmationAskedBy", fields: [merchantId, requestedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_requested_by_fkey")
   decidedBy   MerchantMembership? @relation("ConfirmationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_decided_by_fkey")
 

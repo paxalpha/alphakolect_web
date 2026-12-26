@@ -384,7 +384,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'tenancy.reaches_branch(uuid, uuid)': OWNER_ONLY,
   'tenancy.member_may(uuid, text, uuid)': OWNER_ONLY,
   'tenancy.two_people_exist(uuid, text, text, uuid, uuid[])': OWNER_ONLY,
-  'tenancy.open_confirmation(uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text)': OWNER_ONLY,
+  'tenancy.open_confirmation(uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text, uuid)':
+    OWNER_ONLY,
   'tenancy.take_confirmation(uuid, uuid, text)': OWNER_ONLY,
   'tenancy.judge_confirmation(uuid, uuid, uuid, uuid, uuid[])': OWNER_ONLY,
   'tenancy.set_aside_confirmation(uuid)': OWNER_ONLY,

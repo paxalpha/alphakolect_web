@@ -1,6 +1,6 @@
 # Period close contract
 
-**Not approved and not built.** It is its own slice, reviewed by itself. Marked **[D]**: chosen under the owner's delegation; **no accountant has confirmed it**.
+**Accepted as an accounting implementation specification** by the independent reviewer on 24 December 2026 (20:11), at `783a7854`. It is not accountant confirmation and not approval for real money: every **[D]** mark stays, and every money slice goes to the independent reviewer before `main`. It is its own slice, reviewed by itself. Marked **[D]**: chosen under the owner's delegation; **no accountant has confirmed it**.
 
 ## The gate
 

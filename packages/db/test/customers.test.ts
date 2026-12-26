@@ -467,6 +467,20 @@ describe('reads and the branch scope (B1, R19, P5 §7.6, P7-2)', () => {
     expect((await list(b.session, { search: 'chined' })).map((r) => r.full_name)).toEqual(['Chinedu Eze']);
     expect((await list(b.session, { search: 'basira' })).map((r) => r.full_name)).toEqual(['Funke Ola']);
     expect((await list(b.session, { search: '3333444' })).map((r) => r.full_name)).toEqual(['Funke Ola']);
+    // The number as people type it: with the leading 0, the country code or both, spaced or not.
+    for (const search of [
+      '0803 333 4444',
+      '08033334444',
+      '2348033334444',
+      '+234 803 333 4444',
+      '+234 (0)803',
+      '0803',
+    ])
+      expect(
+        (await list(b.session, { search })).map((r) => r.full_name),
+        search,
+      ).toEqual(['Funke Ola']);
+    expect(await list(b.session, { search: '0809 333 4444' })).toHaveLength(0);
     expect((await list(b.session, { search: '%' })).length).toBe(0);
     expect((await list(b.session, { branch: b.branchB })).map((r) => r.full_name)).toEqual(['Funke Ola']);
     const first = (
@@ -523,6 +537,14 @@ describe('reads and the branch scope (B1, R19, P5 §7.6, P7-2)', () => {
       (await app.query(`SELECT * FROM customers.agent_customers($1, NULL, NULL, NULL, NULL, NULL)`, [s]))
         .rows;
     expect((await agentList(a1.session)).map((r) => r.id)).toEqual([mine.id]);
+    // The agent's search takes the number as typed, with its leading 0 and spaces.
+    const [{ phone }] = await agentList(a1.session);
+    const typed = String(phone).replace(/^\+234(\d{3})(\d{3})/, '0$1 $2 ');
+    const found = await app.query(`SELECT * FROM customers.agent_customers($1, NULL, $2, NULL, NULL, NULL)`, [
+      a1.session,
+      typed,
+    ]);
+    expect(found.rows.map((r) => r.id)).toEqual([mine.id]);
     await assign(b.session, mine.id!, a2.membershipId);
     expect(await agentList(a1.session)).toEqual([]);
     expect(await agentList(b.session)).toEqual([]);
@@ -816,6 +838,133 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
         expect(e.s, detail).not.toContain(detail);
     }
     expect((await eventsOf(c.id!)).at(-1)).toMatchObject({ action: 'customer.anonymised', summary: {} });
+  });
+
+  // After a restore the removal is repeated by the operator (recovery.sh complete): it must leave what the product's own
+  // removal leaves.
+  it('[coverage customer.anonymisation_repeated/success] repeated after a restore, it leaves what the owner’s removal leaves, and waits while money is left', async () => {
+    const b = await business();
+    const agent = await member(b, 'agent');
+    const details = () => ({
+      email: email('rep'),
+      address: '1 Marina',
+      nickname: 'Re',
+      agent: agent.membershipId,
+    });
+    const byOwner = await create(b.session, b.branchA, details());
+    const repeated = await create(b.session, b.branchA, details());
+    for (const c of [byOwner, repeated]) await issue(b.session, c.id!, hash());
+    for (const c of [byOwner, repeated])
+      await owner.query(
+        `INSERT INTO tenancy.confirmation_requests
+           (merchant_id, kind, subject_type, subject_id, reason, about_customer_id, facts,
+            requested_by_membership_id, expires_at)
+         VALUES ($1, 'ledger.period_reopen', 'ledger_month', $2::text, 'Words about the customer', $2::uuid, '{}',
+                 $3, now() + interval '1 hour')`,
+        [b.merchantId, c.id, b.membershipId],
+      );
+    const repeat = async (id: string) =>
+      (await one(`SELECT customers.repeat_anonymisation($1) AS outcome`, [id])).outcome as string;
+    const left = async (id: string) => ({
+      ...(await one(
+        `SELECT full_name, phone, email, address, nickname, identity_id, status, deactivated_at,
+                anonymised_at IS NOT NULL AS dated, customers.current_agent(merchant_id, id) AS agent
+           FROM customers.customers WHERE id = $1`,
+        [id],
+      )),
+      ...(await one(
+        `SELECT count(*) FILTER (WHERE revoked_at IS NULL)::int AS open_invitations
+           FROM customers.app_invitations WHERE customer_id = $1`,
+        [id],
+      )),
+      ...(await one(
+        `SELECT reason, status AS request_status FROM tenancy.confirmation_requests WHERE about_customer_id = $1`,
+        [id],
+      )),
+    });
+
+    await expectSqlState(
+      app.query(`SELECT customers.repeat_anonymisation($1)`, [repeated.id]),
+      SQLSTATE.insufficientPrivilege,
+    );
+    expect((await anonymise(b.session, byOwner.id!)).outcome).toBe('ok');
+    expect(await repeat(repeated.id!)).toBe('removed');
+    expect(await left(repeated.id!)).toEqual(await left(byOwner.id!));
+    expect((await eventsOf(repeated.id!)).at(-1)).toMatchObject({
+      action: 'customer.anonymisation_repeated',
+      summary: {},
+    });
+    expect(await repeat(repeated.id!)).toBe('already');
+    expect(await repeat(randomUUID())).toBe('not_found');
+
+    const holding = await create(b.session, b.branchA);
+    const account = async (where: string, params: unknown[]) =>
+      (await one(`SELECT a.id, a.ledger_id FROM ledger.accounts a ${where}`, params)) as {
+        id: string;
+        ledger_id: string;
+      };
+    const savings = await account(`WHERE a.subject_id = $1 AND a.code = '2100'`, [holding.id]);
+    const office = await account(`WHERE a.ledger_id = $1 AND a.code = '1200'`, [savings.ledger_id]);
+    await one(
+      `SELECT * FROM ledger.post_entry($1, $2, 'test', CURRENT_DATE, 'Test', NULL, NULL, $3, NULL, NULL)`,
+      [
+        savings.ledger_id,
+        `k-${randomBytes(6).toString('hex')}`,
+        JSON.stringify([
+          { accountId: office.id, side: 'debit', amountMinor: '500' },
+          { accountId: savings.id, side: 'credit', amountMinor: '500' },
+        ]),
+      ],
+    );
+    expect(await repeat(holding.id!)).toBe('money_left');
+    expect((await one(`SELECT status FROM customers.customers WHERE id = $1`, [holding.id])).status).toBe(
+      'active',
+    );
+  });
+
+  it('removing details and repeating it after a restore leave the same columns empty', async () => {
+    // A migration that teaches one of the two to clear a column has to teach the other.
+    const cleared = async (name: string) => {
+      const { prosrc } = await one(`SELECT prosrc FROM pg_proc WHERE oid = $1::regproc`, [name]);
+      const columns = [
+        ...(prosrc as string).matchAll(/UPDATE\s+([a-z_.]+)\s+\w+\s+SET\s([\s\S]*?)\sWHERE\s/g),
+      ].flatMap(([, table, set]) =>
+        [...set!.matchAll(/(\w+) = (?:NULL\b|'Removed)/g)].map(([, column]) => `${table}.${column}`),
+      );
+      return [...new Set(columns)].sort();
+    };
+    const atOnce = await cleared('customers.anonymise_customer');
+    expect(atOnce).toContain('tenancy.confirmation_requests.reason');
+    expect(await cleared('customers.repeat_anonymisation')).toEqual(atOnce);
+  });
+
+  it("[coverage customer.anonymisation_repeated/success] with that pair's insert failing, nothing is removed", async () => {
+    const b = await business();
+    const c = await create(b.session, b.branchA, { email: email('kept') });
+    const before = await one(`SELECT full_name, email, status FROM customers.customers WHERE id = $1`, [
+      c.id,
+    ]);
+    // A test-only trigger, dropped afterwards (the database tests run one file at a time).
+    await owner.query(
+      `CREATE FUNCTION audit.test_fail_repeat() RETURNS trigger LANGUAGE plpgsql AS $fn$
+       BEGIN
+         IF NEW.action = 'customer.anonymisation_repeated' THEN
+           RAISE EXCEPTION 'injected audit storage failure' USING ERRCODE = 'XX000';
+         END IF;
+         RETURN NEW;
+       END $fn$`,
+    );
+    try {
+      await owner.query(
+        `CREATE TRIGGER test_fail_repeat BEFORE INSERT ON audit.audit_events FOR EACH ROW EXECUTE FUNCTION audit.test_fail_repeat()`,
+      );
+      await expectSqlState(owner.query(`SELECT customers.repeat_anonymisation($1)`, [c.id]), 'XX000');
+      expect(
+        await one(`SELECT full_name, email, status FROM customers.customers WHERE id = $1`, [c.id]),
+      ).toEqual(before);
+    } finally {
+      await owner.query(`DROP FUNCTION audit.test_fail_repeat() CASCADE`);
+    }
   });
 
   const issue = (s: string, customerId: string, token: string) =>

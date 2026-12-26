@@ -1,6 +1,6 @@
 # Loan accounting contract
 
-**Not approved.** The reviewer approved the application slice and held this contract. Merging the slice does not approve it. No loan money code is written until the reviewer accepts this. The slice itself posts nothing.
+**Accepted as an accounting implementation specification** by the independent reviewer on 24 December 2026 (20:11), at `783a7854`. It is not accountant confirmation and not approval for real money: every **[D]** mark stays, and every money slice goes to the independent reviewer before `main`. The slice itself posts nothing.
 
 Marked **[D]** below: chosen under the owner's delegation; **no accountant has confirmed it**. The rest is the owner's answer or the ledger as it is.
 

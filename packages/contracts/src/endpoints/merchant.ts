@@ -338,12 +338,22 @@ export const setRolePermissions = defineEndpoint({
 
 export const MembershipStatus = z.enum(['active', 'deactivated']).meta({ id: 'MembershipStatus' });
 
+/** The name a business or the platform team knows someone by. Personal data. */
+export const DisplayName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .refine((value) => !/\p{Cc}/u.test(value), 'A name has no control characters');
+
 export const Member = z
   .object({
     membershipId: Id,
     kind: MembershipKind,
     status: MembershipStatus,
     email: z.string(),
+    /** Null until someone gives one: show the email then. */
+    displayName: z.string().nullable(),
     /** Staff only. */
     roleId: Id.nullable(),
     /** Staff only; null = all branches. */
@@ -371,6 +381,11 @@ export const AssignMemberRequest = z
   .meta({ id: 'AssignMemberRequest' });
 
 export type AssignMemberRequest = z.infer<typeof AssignMemberRequest>;
+
+export const DisplayNameRequest = z
+  .object({ /** null removes the name. */ displayName: DisplayName.nullable() })
+  .meta({ id: 'DisplayNameRequest' });
+export type DisplayNameRequest = z.infer<typeof DisplayNameRequest>;
 
 const MemberParams = z.object({ membershipId: Id });
 const memberErrors = {
@@ -422,6 +437,17 @@ export const assignMember = defineEndpoint({
   },
 });
 
+export const nameMember = defineEndpoint({
+  id: 'nameMember',
+  method: 'put',
+  path: '/v1/merchant/members/{membershipId}/name',
+  authorization: { class: 'permission', permission: 'merchant.members.manage', branchScope: 'merchant_wide' },
+  ...merchantSession,
+  summary: 'Set or remove a member’s display name; only the owner changes the owner’s',
+  request: { params: MemberParams, body: DisplayNameRequest },
+  responses: { 200: { description: 'The member', schema: Member }, ...memberErrors },
+});
+
 export const deactivateMember = defineEndpoint({
   id: 'deactivateMember',
   method: 'post',
@@ -462,6 +488,7 @@ export const Invitation = z
   .object({
     invitationId: Id,
     email: z.string(),
+    displayName: z.string().nullable(),
     kind: z.enum(['staff', 'agent']),
     roleId: Id.nullable(),
     branchId: Id.nullable(),
@@ -489,6 +516,7 @@ export type InvitationListQuery = z.infer<typeof InvitationListQuery>;
 export const CreateInvitationRequest = z
   .object({
     email: Email,
+    displayName: DisplayName.optional(),
     kind: z.enum(['staff', 'agent']),
     /** Staff: required, an active role of this business. Agents: omitted or null. */
     roleId: Id.nullable().optional(),

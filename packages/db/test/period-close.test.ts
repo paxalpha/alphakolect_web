@@ -561,6 +561,38 @@ describe('reopening a month takes a second person', () => {
     expect(await status(asked.confirmation_id)).toBe('waiting');
   });
 
+  it('the reason of a request about a customer goes when the customer’s details are removed', async () => {
+    const b = await closedBusiness();
+    const branchId = (
+      await one(`INSERT INTO tenancy.branches (merchant_id, name) VALUES ($1, 'Main') RETURNING id`, [
+        b.merchantId,
+      ])
+    ).id as string;
+    const customerId = (
+      await one(
+        `INSERT INTO customers.customers (merchant_id, branch_id, full_name, phone)
+         VALUES ($1, $2, 'Ada Obi', '+2348030000000') RETURNING id`,
+        [b.merchantId, branchId],
+      )
+    ).id as string;
+    const asked = await ask(b.session, await day(2), 'Ada Obi paid in cash');
+    await owner.query(`UPDATE tenancy.confirmation_requests SET about_customer_id = $2 WHERE id = $1`, [
+      asked.confirmation_id,
+      customerId,
+    ]);
+    const removed = await call(`SELECT outcome FROM customers.anonymise_customer($1, $2)`, [
+      b.session,
+      customerId,
+    ]);
+    expect(removed.outcome).toBe('ok');
+    expect(
+      await one(`SELECT reason, status FROM tenancy.confirmation_requests WHERE id = $1`, [
+        asked.confirmation_id,
+      ]),
+    ).toEqual({ reason: "Removed with the customer's details", status: 'stale' });
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('decided');
+  });
+
   it('an owner who takes the permission away to act alone leaves that in the record', async () => {
     const b = await closedBusiness();
     const second = await staff(b, ['merchant.ledger.read', CONFIRM]);

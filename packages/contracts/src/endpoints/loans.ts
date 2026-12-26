@@ -143,12 +143,15 @@ export const LoanWithdrawalRequest = z
   .meta({ id: 'LoanWithdrawalRequest' });
 export type LoanWithdrawalRequest = z.infer<typeof LoanWithdrawalRequest>;
 
+// The whole lifecycle from the start: a client built against it does not break when a later state first appears.
 export const LoanStatus = z
-  .enum(['awaiting_disbursement', 'active', 'repaid', 'cancelled', 'reversed'])
+  .enum(['awaiting_disbursement', 'active', 'defaulted', 'repaid', 'written_off', 'cancelled', 'reversed'])
   .meta({
     id: 'LoanStatus',
     description:
-      'awaiting_disbursement: no money has moved; active: the money was handed over; repaid: nothing is owed; cancelled before the money; reversed after it',
+      'awaiting_disbursement: no money has moved; active: the money was handed over; defaulted: marked as not being ' +
+      'repaid; repaid: paid in full; written_off: the rest was recorded as a bad debt; cancelled before the money ' +
+      'moved; reversed after it',
   });
 
 export const Loan = z

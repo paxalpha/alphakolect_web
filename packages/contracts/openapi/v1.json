@@ -17795,11 +17795,13 @@
         "enum": [
           "awaiting_disbursement",
           "active",
+          "defaulted",
           "repaid",
+          "written_off",
           "cancelled",
           "reversed"
         ],
-        "description": "awaiting_disbursement: no money has moved; active: the money was handed over; repaid: nothing is owed; cancelled before the money; reversed after it"
+        "description": "awaiting_disbursement: no money has moved; active: the money was handed over; defaulted: marked as not being repaid; repaid: paid in full; written_off: the rest was recorded as a bad debt; cancelled before the money moved; reversed after it"
       },
       "LoanReversalRequest": {
         "type": "object",

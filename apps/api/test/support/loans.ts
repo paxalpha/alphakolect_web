@@ -85,7 +85,7 @@ export async function loanResources(
           decided_by_membership_id, decided_at, decision_reason)
        SELECT merchant_id, customer_id, product_id, product_name, interest_rate_bp, frequency, installments,
               charge_minor, principal_minor, interest_minor, total_minor, submitted_by_membership_id, idem_key || '-a',
-              'approved', (SELECT membership_id FROM identity.sessions WHERE id = $2), now(), 'Matrix'
+              'approved', (SELECT merchant_membership_id FROM identity.sessions WHERE id = $2), now(), 'Matrix'
          FROM loans.applications WHERE id = $1 RETURNING id`,
       [applicationId, ownerSessionId],
     )

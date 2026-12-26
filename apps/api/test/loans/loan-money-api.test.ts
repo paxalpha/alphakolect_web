@@ -8,7 +8,8 @@ import {
   LoanReversalList,
 } from '@alphakolect/contracts';
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { describe, expect, inject, it } from 'vitest';
 import { createTestApp } from '../support/app.js';
 import { uniquePhone } from '../support/customers.js';
 import { ledgerResources } from '../support/ledger.js';
@@ -391,5 +392,49 @@ describe('reversing a disbursement takes two people', () => {
     expectError(await withdraw(other.token), 409, 'CONFIRMATION_NOT_YOURS');
     expect((await withdraw(asker.token)).status).toBe(200);
     expectError(await confirm(other.token, confirmationId), 409, 'CONFIRMATION_DECIDED');
+  });
+});
+
+/** Resolves once a backend waits on a lock that `pid` holds; fails if none ever does. */
+async function someoneWaitsOn(pid: number) {
+  for (let i = 0; i < 200; i += 1) {
+    const { rows } = await owner.query(
+      `SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))`,
+      [pid],
+    );
+    if (rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('nothing waited on the held row');
+}
+
+const elsewhere = async (b: Business) =>
+  (await call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Elsewhere' })).body.id as string;
+
+describe('P14 proof: a customer leaves the confirmer’s branch during the confirmation', () => {
+  it('the confirmer of the old branch is refused and nothing is mirrored', async () => {
+    const { b, loanId, customerId } = await disbursed();
+    const there = await staffWith(b, ['merchant.loans.reverse'], b.branchId);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    const newBranch = await elsewhere(b);
+
+    // The move holds the customer's row until it commits, as customers.update_customer does.
+    const mover = new pg.Client({ connectionString: inject('ownerDatabaseUrl') });
+    await mover.connect();
+    try {
+      const { rows } = await mover.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      await mover.query('BEGIN');
+      await mover.query(`UPDATE customers.customers SET branch_id = $2 WHERE id = $1`, [
+        customerId,
+        newBranch,
+      ]);
+      const confirming = confirm(there.token, confirmationId).then((res) => res);
+      await someoneWaitsOn(rows[0]!.pid);
+      await mover.query('COMMIT');
+      expectError(await confirming, 404, 'NOT_FOUND');
+    } finally {
+      await mover.end();
+    }
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
   });
 });

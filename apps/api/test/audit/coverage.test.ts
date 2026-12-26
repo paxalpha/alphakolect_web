@@ -1883,6 +1883,39 @@ const CASES: Case[] = [
     },
   },
   // ── loans (P11): pattern A, each command's definer function ──────────────────────────────────
+  ...(['recorded', 'reversed'] as const).map((step): Case => ({
+    pair: `loans.repayment_${step}/success`,
+    status: step === 'recorded' ? 201 : 200,
+    run: async (rid) => {
+      const { b, loanId } = await loanWaiting(true);
+      const send = (path: string, id: string, body?: object) =>
+        asOwner(b, 'post', path, id, body).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      const setUp = (path: string, body?: object) => send(path, markerRequestId('cov-setup'), body);
+      await setUp(`/v1/merchant/loans/${loanId}/disbursement`);
+      const repayment = { amountMinor: '1000', source: 'cash' };
+      let res;
+      if (step === 'recorded') {
+        res = await send(`/v1/merchant/loans/${loanId}/repayments`, rid, repayment);
+      } else {
+        const made = await setUp(`/v1/merchant/loans/${loanId}/repayments`, repayment);
+        const asked = await setUp(`/v1/merchant/loans/${loanId}/repayment-reversal-requests`, {
+          repaymentId: made.body.repaymentId as string,
+          reason: 'Recorded twice',
+        });
+        res = await send(
+          `/v1/merchant/loan-repayment-reversal-requests/${asked.body.confirmationId}/confirmation`,
+          rid,
+        );
+      }
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'loan', target_id: loanId },
+        changed: async () =>
+          (await one(`SELECT paid_minor::text AS paid FROM loans.loans WHERE id = $1`, [loanId])).paid ===
+          (step === 'recorded' ? '1000' : '0'),
+      };
+    },
+  })),
   ...(['opened', 'cancelled', 'disbursed'] as const).map((step): Case => ({
     pair: `loans.loan_${step}/success`,
     status: step === 'opened' ? 201 : 200,

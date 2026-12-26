@@ -82,6 +82,7 @@ model Merchant {
   productAccess          ProductAccess[]
   loans                  Loan[]
   loanInstallmentRows    LoanInstallment[]
+  loanRepayments         LoanRepayment[]
 
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
   @@map("merchants")
@@ -815,6 +816,8 @@ model MerchantMembership {
   loansOpened                     Loan[]                  @relation("loanOpenedBy")
   loansDisbursed                  Loan[]                  @relation("loanDisbursedBy")
   loansClosed                     Loan[]                  @relation("loanClosedBy")
+  loanRepaymentsRecorded          LoanRepayment[]         @relation("loanRepaymentRecordedBy")
+  loanRepaymentsReversed          LoanRepayment[]         @relation("loanRepaymentReversedBy")
 
   @@unique([merchantId, id])
   @@unique([merchantId, identityId])
@@ -865,6 +868,7 @@ model Customer {
   investmentApplications InvestmentApplication[]
   openingBalances        SavingsOpeningBalance[]
   loans                  Loan[]
+  loanRepayments         LoanRepayment[]
 
   @@unique([merchantId, id], map: "customers_merchant_id_id_key")
   @@index([merchantId, branchId, createdAt, id], map: "customers_merchant_branch_idx")
@@ -2069,12 +2073,43 @@ model Loan {
   disbursedBy MerchantMembership? @relation("loanDisbursedBy", fields: [merchantId, disbursedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_disbursed_by_fkey")
   closedBy    MerchantMembership? @relation("loanClosedBy", fields: [merchantId, closedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_closed_by_fkey")
   schedule    LoanInstallment[]
+  repayments  LoanRepayment[]
 
   @@unique([merchantId, id], map: "loans_merchant_id_id_key")
   @@unique([merchantId, reference], map: "loans_reference_key")
   @@index([merchantId, openedAt, id], map: "loans_merchant_opened_idx")
   @@index([customerId, openedAt, id], map: "loans_customer_idx")
   @@map("loans")
+  @@schema("loans")
+}
+
+/// A repayment of a loan, in cash or from savings; reversed rows are kept.
+model LoanRepayment {
+  id                     String    @id @db.Uuid
+  merchantId             String    @map("merchant_id") @db.Uuid
+  loanId                 String    @map("loan_id") @db.Uuid
+  customerId             String    @map("customer_id") @db.Uuid
+  number                 Int
+  source                 String
+  amountMinor            BigInt    @map("amount_minor")
+  interestMinor          BigInt    @map("interest_minor")
+  recordedByMembershipId String    @map("recorded_by_membership_id") @db.Uuid
+  recordedAt             DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedOn             DateTime  @map("recorded_on") @db.Date
+  entryId                String    @map("entry_id") @db.Uuid
+  interestEntryId        String?   @map("interest_entry_id") @db.Uuid
+  reversedByMembershipId String?   @map("reversed_by_membership_id") @db.Uuid
+  reversedAt             DateTime? @map("reversed_at") @db.Timestamptz(6)
+
+  merchant   Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "repayments_merchant_fkey")
+  loan       Loan                @relation(fields: [merchantId, loanId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "repayments_loan_fkey")
+  customer   Customer            @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "repayments_customer_fkey")
+  recordedBy MerchantMembership  @relation("loanRepaymentRecordedBy", fields: [merchantId, recordedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "repayments_recorded_by_fkey")
+  reversedBy MerchantMembership? @relation("loanRepaymentReversedBy", fields: [merchantId, reversedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "repayments_reversed_by_fkey")
+
+  @@unique([merchantId, id], map: "repayments_merchant_id_id_key")
+  @@unique([merchantId, loanId, number], map: "repayments_number_key")
+  @@map("repayments")
   @@schema("loans")
 }
 
@@ -2087,6 +2122,7 @@ model LoanInstallment {
   principalMinor BigInt   @map("principal_minor")
   interestMinor  BigInt   @map("interest_minor")
   amountMinor    BigInt   @map("amount_minor")
+  paidMinor      BigInt   @default(0) @map("paid_minor")
 
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "installments_merchant_fkey")
   loan     Loan     @relation(fields: [merchantId, loanId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "installments_loan_fkey")

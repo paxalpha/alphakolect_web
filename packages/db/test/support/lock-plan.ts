@@ -214,12 +214,15 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'tenancy.take_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
   'tenancy.judge_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
   'tenancy.set_aside_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
+  'tenancy.hold_waiting_confirmation': { class: 'identity', writes: [] },
   'tenancy.complete_confirmation': {
     class: 'identity',
     writes: ['tenancy.confirmation_requests', 'audit.audit_events'],
   },
   'tenancy.confirmation_permissions': { class: 'reader' },
   'tenancy.is_owner': { class: 'reader' },
+  'tenancy.confirmation_branch': { class: 'reader' },
+  'tenancy.confirmation_excluded': { class: 'reader' },
   'tenancy.member_permissions': { class: 'reader' },
   'tenancy.reaches_branch': { class: 'reader' },
   'tenancy.member_may': { class: 'reader' },
@@ -308,12 +311,13 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // BR-11.3 after a restore, by the operator only: the same rows in the same order, with no actor to hold
   'customers.repeat_anonymisation': {
     class: 'operation',
-    planned: ['14:S', '16:NKU', '16:W', '16:W', '17:W'],
+    planned: ['12:NKU', '12:NKU', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
     writes: [
       'customers.customers',
       'customers.assignments',
       'customers.app_invitations',
       'savings.opening_balances',
+      'tenancy.confirmation_requests',
       'audit.audit_events',
     ],
   },
@@ -1557,6 +1561,10 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'the permissions of a membership of the business a second-person command took from the session or its request',
   'tenancy.reaches_branch':
     'the one reach rule: whether a member’s branch reaches another, for ids a definer command already holds',
+  'tenancy.confirmation_branch':
+    'where the subject of a request, already tied to the business a command took from the session, is now',
+  'tenancy.confirmation_excluded':
+    'who may not confirm a request, of the business a command took from the session',
   'tenancy.member_may':
     'whether a member a second-person command took from its business may act for a branch: by membership id',
   'tenancy.two_people_exist':

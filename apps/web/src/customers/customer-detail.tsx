@@ -11,6 +11,7 @@ import { LoanApplications } from '../loans/applications';
 import { NewLoanApplication } from '../loans/new-application';
 import { Enrolment } from '../savings/enrolment';
 import { OpeningBalances } from '../savings/opening-balances';
+import { SavingsHistory } from '../savings/savings-history';
 import { SavingsMove } from '../savings/savings-move';
 import { Movements, SavingsSummary } from '../savings/savings-view';
 import { useCan } from '../session/signed-in';
@@ -34,6 +35,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
   const mayInvest = useCan('merchant.investments.apply');
   const mayEnrol = useCan('merchant.packages.manage');
   const mayMoveSavings = useCan('merchant.withdrawals.create');
+  const mayReadLedger = useCan('merchant.ledger.read');
   const mayOpenSavings = useCan('merchant.savings.opening');
 
   if (!mayReadCustomer) return <p role="alert">Your account is not allowed to view this customer.</p>;
@@ -47,33 +49,18 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         <a href="/customers">All customers</a>
       </p>
       <h1>{data.fullName}</h1>
+      {mayReadSavings ? (
+        <section aria-label="Savings">
+          <h2>Savings</h2>
+          <SavingsSummary customerId={customerId} mayManage={mayMoveSavings && data.status === 'active'} />
+          {mayReadLedger ? <SavingsHistory customerId={customerId} since={data.createdAt} /> : null}
+        </section>
+      ) : null}
       <CustomerProfile key={customerId} customer={data} />
       <CustomerAssignments key={customerId} customer={data} />
       <CustomerLifecycle key={`lifecycle-${customerId}`} customer={data} />
-      {mayReadLoans ? (
-        <section aria-label="Loans">
-          <h2>Loans</h2>
-          {mayApply && data.status === 'active' ? (
-            <NewLoanApplication key={customerId} customerId={customerId} />
-          ) : null}
-          <LoanApplications customerId={customerId} />
-        </section>
-      ) : null}
-      {mayReadInvestments ? (
-        <section aria-label="Investments">
-          <h2>Investments</h2>
-          {mayInvest && data.status === 'active' ? (
-            <NewInvestmentApplication key={customerId} customerId={customerId} />
-          ) : null}
-          <InvestmentApplications customerId={customerId} />
-        </section>
-      ) : null}
       {mayReadSavings ? (
         <>
-          <section aria-label="Savings">
-            <h2>Savings</h2>
-            <SavingsSummary customerId={customerId} mayManage={mayMoveSavings && data.status === 'active'} />
-          </section>
           {mayEnrol && data.status === 'active' ? (
             <section aria-label="Enrolment">
               <h2>Enrolment</h2>
@@ -98,6 +85,24 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
             <Movements customerId={customerId} />
           </section>
         </>
+      ) : null}
+      {mayReadLoans ? (
+        <section aria-label="Loans">
+          <h2>Loans</h2>
+          {mayApply && data.status === 'active' ? (
+            <NewLoanApplication key={customerId} customerId={customerId} />
+          ) : null}
+          <LoanApplications customerId={customerId} />
+        </section>
+      ) : null}
+      {mayReadInvestments ? (
+        <section aria-label="Investments">
+          <h2>Investments</h2>
+          {mayInvest && data.status === 'active' ? (
+            <NewInvestmentApplication key={customerId} customerId={customerId} />
+          ) : null}
+          <InvestmentApplications customerId={customerId} />
+        </section>
       ) : null}
     </>
   );

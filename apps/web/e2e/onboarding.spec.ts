@@ -239,6 +239,12 @@ test('a new business sets itself up on its own pages, and its agent records a co
   await page.getByRole('link', { name: 'Customers' }).click();
   await page.getByRole('link', { name: name }).click();
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 990.00');
+  await section(page, 'Savings')
+    .getByRole('list', { name: 'Savings history' })
+    .getByRole('link')
+    .first()
+    .click();
+  await expect(page.getByRole('table', { name: 'Statement lines' })).toBeVisible();
 
   // A recovery code works once: the one this test signed in with is refused, another is taken.
   await page.getByRole('button', { name: 'Sign out' }).click();

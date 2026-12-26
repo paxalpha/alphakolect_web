@@ -1,0 +1,97 @@
+# Whether each migration leaves the PREVIOUS release able to run on the database after it (releases.sh reads this from the
+# release it installs or activates; infrastructure/server/migration-safety.test.mjs requires a line for every migration).
+#   safe           the previous release still works: the migration only adds, or changes nothing it uses
+#   unsafe         it does not: say why. That release can then not be put back over this database
+#   first-release  part of the first installed release: there is no earlier release on any server to go back to
+# A new migration adds one line: <folder> safe|unsafe <why>
+20260927000100_baseline first-release
+20260927000200_privileges first-release
+20260927000300_ledger_invariants first-release
+20260927000400_row_level_security first-release
+20261003000100_identity_schema first-release
+20261003000200_identity_account_functions first-release
+20261003000300_identity_session_functions first-release
+20261003000400_identity_mfa_functions first-release
+20261003000500_rate_limit_and_bootstrap first-release
+20261004000100_refresh_default_idle first-release
+20261004000200_account_setup_tokens first-release
+20261009000100_merchant_lifecycle first-release
+20261009000200_login_membership_selection first-release
+20261009000300_branches_and_roles first-release
+20261010000100_staff_role_required first-release
+20261010000200_session_context first-release
+20261011000100_one_owner first-release
+20261011000200_membership_management first-release
+20261011000300_ownership_transfer first-release
+20261012000100_invitations first-release
+20261013000100_audience_checked_refresh first-release
+20261013000200_permission_catalog first-release
+20261013000300_role_permissions first-release
+20261013000400_platform_membership_grants first-release
+20261013000500_session_authority first-release
+20261013000600_assert_authority first-release
+20261013000700_event_catalog first-release
+20261013000800_authz_denied_event first-release
+20261013000900_lock_helpers first-release
+20261013001000_lock_order first-release
+20261013001100_authority first-release
+20261013001200_enforcement first-release
+20261014000100_account_setup first-release
+20261014000200_containment first-release
+20261014000300_summary_lists first-release
+20261014000400_permission_descriptions first-release
+20261014000500_role_permissions_writer first-release
+20261015000100_platform_staff first-release
+20261015000200_platform_lists first-release
+20261017000100_list_pagination first-release
+20261018000100_retention_core first-release
+20261018000200_retention_reports first-release
+20261019000100_audit_reads first-release
+20261019000200_retention_handover_guards first-release
+20261023000100_ledger_core first-release
+20261023000200_ledger_posting first-release
+20261023000300_ledger_commands_and_reads first-release
+20261025000100_ledger_review first-release
+20261025000200_customers_core first-release
+20261025000300_customers_functions first-release
+20261026000100_customers_review first-release
+20261027000100_savings_core first-release
+20261027000200_savings_functions first-release
+20261027000300_savings_review first-release
+20261028000100_payments_core first-release
+20261028000200_payments_functions first-release
+20261119000100_payments_provider_scoped_claims first-release
+20261130000100_payments_gross_and_fee first-release
+20261204000100_merchant_second_factor first-release
+20261207000100_second_factor_reset first-release
+20261216000100_platform_grant_editor first-release
+20261223000100_wat_calendar first-release
+20261223010000_billing_core first-release
+20261223010100_billing_functions first-release
+20261223020100_jobs_outbox first-release
+20261223020200_jobs_scheduler first-release
+20261223020300_notifications first-release
+20261223020400_notification_reads first-release
+20261223020500_notification_purge first-release
+20261224000100_billing_payments first-release
+20261224000200_billing_payment_functions first-release
+20261224020100_support_tickets first-release
+20261224020200_notification_purge_indexes first-release
+20261224020300_announcements_faqs first-release
+20261224030100_loans_core first-release
+20261224030200_loans_functions first-release
+20261224030300_investments_core first-release
+20261224030400_investments_functions first-release
+20261224030500_permissions_of_without_jit first-release
+20261224040100_ledger_loan_investment_chart first-release
+20261224040200_ledger_domain_accounts first-release
+20261224050080_ledger_opening_balances_account first-release
+20261224050100_savings_opening_balances first-release
+20261224050200_ledger_savings_closed_to_manual first-release
+20261224050300_customers_anonymise_opening_reasons first-release
+20261226000100_scheduled_task_failures safe adds nullable or defaulted columns and a function; a replaced function keeps its call
+20261226000200_dead_event_reports safe adds a nullable column, an index and a function
+20261226000300_failed_work_reads safe adds catalogue entries, functions and grants
+20261226000400_failure_counted_once safe adds nullable or defaulted columns and a function; a replaced function keeps its call
+20261226000500_requeue_dead_events safe adds catalogue entries, functions and grants
+20261226120000_customers_repeat_anonymisation safe adds an operator function and an audit catalogue entry

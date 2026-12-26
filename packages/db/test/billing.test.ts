@@ -2021,7 +2021,7 @@ async function runTask(task: string) {
     await jobs.end();
   }
 }
-const invoicesOf = async (merchantId: string) =>
+const billedOf = async (merchantId: string) =>
   (
     await owner.query(
       `SELECT billing_on::text AS billing_on, amount_minor::text AS amount, agents_counted AS agents
@@ -2045,18 +2045,18 @@ describe('a date that waited for a price is not lost', () => {
     await activeAgents(b, 21, 7);
     await overdue(admin, b.merchantId, 5);
     await issue(admin);
-    expect(await invoicesOf(b.merchantId)).toEqual([]);
+    expect(await billedOf(b.merchantId)).toEqual([]);
     expect(await waitingFor(admin, b.merchantId)).toEqual([
       { merchant_id: b.merchantId, billing_on: await plus(-5) },
     ]);
     expect(await setPrice(admin, b.merchantId, 9000000)).toBe('ok');
     expect(await issue(admin)).toMatchObject({ outcome: 'ok' });
     const billed = [{ billing_on: await plus(-5), amount: '9000000', agents: 21 }];
-    expect(await invoicesOf(b.merchantId)).toEqual(billed);
+    expect(await billedOf(b.merchantId)).toEqual(billed);
     expect(await waitingFor(admin, b.merchantId)).toEqual([]);
     expect((await subscriptionOf(b.merchantId))!.status).toBe('active');
     await issue(admin);
-    expect(await invoicesOf(b.merchantId)).toEqual(billed);
+    expect(await billedOf(b.merchantId)).toEqual(billed);
     // the history still says it waited
     expect(await periodsOf(b.merchantId)).toMatchObject([{ outcome: 'unbilled', reason: 'awaiting_price' }]);
   });
@@ -2081,7 +2081,7 @@ describe('issuing by itself', () => {
   it('does nothing while switched off, which is how it starts', async () => {
     const b = await due();
     await runTask(ISSUE);
-    expect(await invoicesOf(b.merchantId)).toEqual([]);
+    expect(await billedOf(b.merchantId)).toEqual([]);
     const { rows } = await owner.query(`SELECT enabled FROM billing.automatic_issuing_state($1)`, [b.admin]);
     expect(rows).toEqual([{ enabled: false }]);
   });
@@ -2090,7 +2090,7 @@ describe('issuing by itself', () => {
     const b = await due();
     expect(await automatic(b.admin, true)).toBe('ok');
     await runTask(ISSUE);
-    expect(await invoicesOf(b.merchantId)).toMatchObject([{ billing_on: await plus(-5) }]);
+    expect(await billedOf(b.merchantId)).toMatchObject([{ billing_on: await plus(-5) }]);
     const { rows } = await owner.query(
       `SELECT actor_identity_id, actor_audience FROM audit.audit_events
         WHERE merchant_id = $1 AND action = 'billing.invoice_issued'`,
@@ -2098,7 +2098,7 @@ describe('issuing by itself', () => {
     );
     expect(rows).toEqual([{ actor_identity_id: null, actor_audience: null }]);
     await runTask(ISSUE);
-    expect(await invoicesOf(b.merchantId)).toHaveLength(1);
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
     const changed = await one(
       `SELECT summary FROM audit.audit_events WHERE action = 'billing.automatic_issuing_set'
         ORDER BY occurred_at DESC, id DESC LIMIT 1`,
@@ -2116,13 +2116,13 @@ describe('issuing by itself', () => {
         b.merchantId,
       ]);
       await runTask(ISSUE);
-      expect(await invoicesOf(b.merchantId)).toEqual([]);
+      expect(await billedOf(b.merchantId)).toEqual([]);
       await holder.query('ROLLBACK');
     } finally {
       await holder.end();
     }
     await runTask(ISSUE);
-    expect(await invoicesOf(b.merchantId)).toHaveLength(1);
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
   });
 
   it('is switched only by those who may issue', async () => {

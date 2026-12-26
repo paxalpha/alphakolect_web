@@ -24,7 +24,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: releases-${{ github.ref }}
+  # A run made by hand for a download neither cancels the checks of main nor is cancelled by them.
+  group: releases-${{ github.ref }}-${{ github.event_name }}-${{ inputs.commit }}
   cancel-in-progress: true
 
 jobs:

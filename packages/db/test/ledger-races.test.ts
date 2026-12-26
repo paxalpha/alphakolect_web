@@ -110,6 +110,41 @@ async function business() {
   ).rows[0].session_id as string;
   return { merchantId: s.merchant_id as string, ledgerId, session };
 }
+/** The session of a staff member of `b` whose role holds exactly `permissions`. */
+async function staff(b: { merchantId: string; session: string }, permissions: string[]) {
+  const roleId = (
+    await owner.query(`INSERT INTO tenancy.roles (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+      b.merchantId,
+      `Role ${randomBytes(4).toString('hex')}`,
+    ])
+  ).rows[0].id as string;
+  const set = await a1.query(`SELECT outcome FROM tenancy.set_role_permissions($1, $2, $3)`, [
+    b.session,
+    roleId,
+    permissions,
+  ]);
+  expect(set.rows[0].outcome).toBe('ok');
+  const identityId = (
+    await owner.query(
+      `INSERT INTO identity.identities (email, email_verified_at, password_hash) VALUES ($1, now(), $2) RETURNING id`,
+      [`race-${randomBytes(6).toString('hex')}@example.test`, ARGON],
+    )
+  ).rows[0].id as string;
+  const membership = (
+    await owner.query(
+      `INSERT INTO tenancy.merchant_memberships (merchant_id, identity_id, kind, role_id) VALUES ($1, $2, 'staff', $3)
+       RETURNING id`,
+      [b.merchantId, identityId, roleId],
+    )
+  ).rows[0].id as string;
+  await giveSecondFactor(identityId);
+  return (
+    await a1.query(
+      `SELECT * FROM identity.create_session($1, 'merchant', $2, 'full', $3, 86400, 1209600, NULL, NULL)`,
+      [identityId, membership, hash()],
+    )
+  ).rows[0].session_id as string;
+}
 const account = async (ledgerId: string, code: string) =>
   (
     await owner.query(
@@ -282,5 +317,78 @@ describe('the ledger’s races, staged (P6 §6)', () => {
       const second = await race(a1, a2, pid.a2, claim, claim);
       expect(second.outcome).toBe('in_progress');
     }
+  });
+
+  it(`period close: a manual entry and the close of its month, in either order — never dated into a closed month (${RUNS} runs each)`, async () => {
+    const b = await business();
+    const cash = await account(b.ledgerId, '1000');
+    const capital = await account(b.ledgerId, '3000');
+    // Month n counts from 120 months ago: far enough back that each run has an ended month of its own to close.
+    const month = async (n: number) =>
+      (
+        await owner.query(
+          `SELECT to_char(date_trunc('month', util.wat_date()) - interval '120 months' + $1 * interval '1 month',
+                          'YYYY-MM-DD') AS d`,
+          [n],
+        )
+      ).rows[0].d as string;
+    // The poster is another member: the owner's own membership lock would otherwise order the two by itself.
+    const poster = await staff(b, ['merchant.ledger.read', 'merchant.ledger.post']);
+    const claimed = async () => {
+      const k = key();
+      const fp = hash();
+      await a1.query(`SELECT * FROM util.claim_idempotency($1, 'ledger.manual_entry', $2, $3)`, [
+        poster,
+        k,
+        fp,
+      ]);
+      return { k, fp };
+    };
+    const enter = async (c: pg.Client, claim: { k: string; fp: string }, date: string) =>
+      (
+        await c.query(`SELECT outcome, entry_id FROM ledger.post_manual_entry($1, $2, $3, $4, 'Race', $5)`, [
+          poster,
+          claim.k,
+          claim.fp,
+          date,
+          lines(cash, capital, '100'),
+        ])
+      ).rows[0] as { outcome: string; entry_id: string | null };
+    const close = async (c: pg.Client, date: string) =>
+      (await c.query(`SELECT outcome FROM ledger.close_period($1, $2)`, [b.session, date])).rows[0]
+        .outcome as string;
+    const opening = await enter(a1, await claimed(), await month(0));
+    expect(opening.outcome).toBe('ok');
+
+    for (let i = 0; i < RUNS; i++) {
+      // The close first: the entry waits, and is refused.
+      const first = await month(2 * i);
+      const late = await claimed();
+      const second = await race(
+        a1,
+        a2,
+        pid.a2,
+        async (c) => expect(await close(c, first)).toBe('ok'),
+        (c) => enter(c, late, first),
+      );
+      expect(second.outcome).toBe('period_closed');
+
+      // The entry first: the close waits, then closes a month that holds it.
+      const next = await month(2 * i + 1);
+      const early = await claimed();
+      const closed = await race(
+        a1,
+        a2,
+        pid.a2,
+        async (c) => expect((await enter(c, early, next)).outcome).toBe('ok'),
+        (c) => close(c, next),
+      );
+      expect(closed).toBe('ok');
+    }
+    const { rows } = await owner.query(
+      `SELECT count(*)::int AS n FROM ledger.journal_entries WHERE ledger_id = $1`,
+      [b.ledgerId],
+    );
+    expect(rows[0].n).toBe(1 + RUNS);
   });
 });

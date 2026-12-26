@@ -42,6 +42,8 @@ export const OPERATIONS = [
   ['get', '/v1/merchant/ledger/entries/{entryId}', 'getJournalEntry'],
   ['post', '/v1/merchant/ledger/entries', 'postJournalEntry'],
   ['post', '/v1/merchant/ledger/entries/{entryId}/reversal', 'reverseJournalEntry'],
+  ['get', '/v1/merchant/ledger/periods', 'getLedgerPeriods'],
+  ['post', '/v1/merchant/ledger/period-closes', 'closeLedgerPeriod'],
   ['get', '/v1/merchant/reports/trial-balance', 'getTrialBalance'],
   ['get', '/v1/merchant/reports/balance-sheet', 'getBalanceSheet'],
   ['get', '/v1/merchant/reports/profit-and-loss', 'getProfitAndLoss'],

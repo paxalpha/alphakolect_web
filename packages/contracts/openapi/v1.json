@@ -8640,7 +8640,7 @@
             }
           },
           "422": {
-            "description": "UNBALANCED_ENTRY — the debits do not equal the credits; INSUFFICIENT_BALANCE — an account that may not go below zero would; ACCOUNT_NOT_POSTABLE — an unknown or archived account, or a control account (post to its sub-accounts)",
+            "description": "UNBALANCED_ENTRY — the debits do not equal the credits; INSUFFICIENT_BALANCE — an account that may not go below zero would; ACCOUNT_NOT_POSTABLE — an unknown or archived account, or a control account (post to its sub-accounts); PERIOD_CLOSED — the month of that date is closed",
             "content": {
               "application/json": {
                 "schema": {
@@ -8758,6 +8758,131 @@
           },
           "422": {
             "description": "NOT_REVERSIBLE — a reversal, or an entry posted by the system (reversed where it was made); INSUFFICIENT_BALANCE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/ledger/periods": {
+      "get": {
+        "operationId": "getLedgerPeriods",
+        "summary": "Which months are closed, and the month to close next",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.ledger.read",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The periods",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerPeriods"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.ledger.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/ledger/period-closes": {
+      "post": {
+        "operationId": "closeLedgerPeriod",
+        "summary": "Close a month: nothing more is dated into it. Oldest first, once it has ended",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.periods.close",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosePeriodRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Closed (or already closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerPeriods"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.periods.close",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PERIOD_NOT_ENDED — the month has not ended; PERIOD_OUT_OF_ORDER — an earlier month is open",
             "content": {
               "application/json": {
                 "schema": {
@@ -15632,6 +15757,22 @@
           }
         }
       },
+      "ClosePeriodRequest": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "$ref": "#/components/schemas/LedgerMonth"
+          }
+        },
+        "required": [
+          "month"
+        ]
+      },
+      "LedgerMonth": {
+        "type": "string",
+        "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+        "description": "A calendar month (YYYY-MM), West Africa Time"
+      },
       "CustomerStatus": {
         "type": "string",
         "enum": [
@@ -19335,6 +19476,13 @@
               }
             ]
           },
+          "belongsToMonth": {
+            "description": "For a reversal, the month (YYYY-MM) of the entry it reverses: the month it corrects",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdBy": {
             "anyOf": [
               {
@@ -19393,6 +19541,7 @@
           "source",
           "reversesEntryId",
           "reversedByEntryId",
+          "belongsToMonth",
           "createdBy",
           "createdAt",
           "lines"
@@ -19412,6 +19561,36 @@
         ],
         "additionalProperties": false,
         "description": "The entry posted (GET it for its lines)"
+      },
+      "LedgerPeriods": {
+        "type": "object",
+        "properties": {
+          "closedThrough": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nothing is dated on or before this day; null while no month has been closed"
+          },
+          "nextMonth": {
+            "description": "The oldest month still open: the one to close next",
+            "$ref": "#/components/schemas/LedgerMonth"
+          },
+          "nextMonthHasEnded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "closedThrough",
+          "nextMonth",
+          "nextMonthHasEnded"
+        ],
+        "additionalProperties": false,
+        "description": "Which months of the books are closed"
       },
       "TrialBalance": {
         "type": "object",

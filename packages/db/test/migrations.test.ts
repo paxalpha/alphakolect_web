@@ -175,6 +175,21 @@ describe('migrations from zero (P1 exit criterion)', () => {
     expect([...functions.rows, ...defaults.rows]).toEqual([]);
   });
 
+  it('writes the journal in one function, which refuses a closed month: every posting path ends there', async () => {
+    // A later migration that adds a writer, or replaces the posting core from an older copy, fails here.
+    const writers = await owner.query(
+      `SELECT n.nspname || '.' || p.proname AS name, p.prosrc FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = ANY($1) AND p.prosrc ~* $2 ORDER BY 1`,
+      [MODULE_SCHEMAS, String.raw`INSERT\s+INTO\s+"?ledger"?\."?journal_(entries|lines)`],
+    );
+    expect(writers.rows.map((r) => r.name)).toEqual(['ledger.post_entry_locked']);
+    expect(writers.rows[0].prosrc).toMatch(
+      /p_effective_date <= \(SELECT l\.closed_through FROM ledger\.ledgers/,
+    );
+    expect(writers.rows[0].prosrc).toContain("'period_closed'");
+  });
+
   it('created one schema per module (TARGET_ARCHITECTURE §19)', async () => {
     const { rows } = await owner.query(
       `SELECT nspname FROM pg_namespace WHERE nspname = ANY($1) ORDER BY nspname`,

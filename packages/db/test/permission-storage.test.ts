@@ -48,6 +48,7 @@ const CATALOG: ReadonlyArray<readonly [string, 'merchant' | 'platform', boolean]
   // P8: savings (the owner's answers of 2026-10-25, Q11: all four can be given to staff)
   ['merchant.savings.read', 'merchant', true],
   ['merchant.savings.opening', 'merchant', false],
+  ['merchant.periods.close', 'merchant', false],
   ['merchant.packages.manage', 'merchant', true],
   ['merchant.remittances.approve', 'merchant', true],
   ['merchant.withdrawals.create', 'merchant', true],

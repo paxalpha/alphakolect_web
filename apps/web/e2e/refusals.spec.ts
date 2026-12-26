@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { call, enterSignIn, heading, section, setUpFactor, signIn } from './support/browser';
 import { enrolledCustomer, listed, setUp } from './support/business';
+import { switchOnProducts } from './support/database';
 import { agentSession, seed, type Seeded } from './support/demo';
 import { API, mailedToken, person } from './support/synthetic';
 import { lagosDay } from './support/date';
@@ -36,6 +37,7 @@ let investmentApplicationId: string;
 test.beforeAll(async ({ browser, playwright }) => {
   test.setTimeout(120_000);
   seeded = seed();
+  switchOnProducts(seeded.owner.email);
   context = await browser.newContext();
   owner = await context.newPage();
   await signIn(owner, seeded.owner, seeded.business);
@@ -532,6 +534,7 @@ test('another business reaches none of this one’s records, whatever ids it use
   const before = await savingsOf(saver.customerId);
 
   const stranger = seed();
+  switchOnProducts(stranger.owner.email);
   const theirs = await browser.newContext();
   const page = await theirs.newPage();
   await signIn(page, stranger.owner, stranger.business);

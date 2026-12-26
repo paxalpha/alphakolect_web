@@ -251,10 +251,13 @@ describe('POST /v1/auth/login — merchant owner', () => {
 
     const session = await getSession(jarOf(res));
     expect(session.status).toBe(200);
-    // The session endpoint adds the effective permissions (P5.7): an owner holds every merchant permission.
+    // The session endpoint adds the effective permissions (P5.7): an owner holds every merchant permission, but none
+    // of loans or investments while the platform has the product switched off, as it is for a new business.
     expect(CurrentSession.parse(session.body)).toEqual({
       ...res.body.session,
-      permissions: PERMISSIONS.filter((p) => p.startsWith('merchant.')).sort(),
+      permissions: PERMISSIONS.filter(
+        (p) => p.startsWith('merchant.') && !/\.(loans|investments)\./.test(p),
+      ).sort(),
     });
   });
 

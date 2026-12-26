@@ -398,6 +398,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'util.wat_date(timestamp with time zone)': OWNER_ONLY,
   'util.wat_midnight(date)': OWNER_ONLY,
   'util.set_authorization_containment(boolean, boolean, text)': OWNER_ONLY, // P5.5 step 6: operator only (§11.1)
+  'tenancy.set_product_access(uuid, text, boolean, text)': OWNER_ONLY, // the product switches: operator only
 };
 
 /** Functions whose body writes a grant table or the catalog (none in P5.1), in name order. */

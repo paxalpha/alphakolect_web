@@ -47,6 +47,8 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'savings.target_goals',
   // a command waiting for a second person, through the functions alone
   'tenancy.confirmation_requests',
+  // the product switches, set by the operator and read by the permission resolver
+  'tenancy.product_access',
   // P11: loans, through the loans.* functions alone (B1)
   // P11: investments, through the investments.* functions alone
   'investments.products',

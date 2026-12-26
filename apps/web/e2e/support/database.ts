@@ -28,6 +28,15 @@ export function sql(statements: string) {
 
 export const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
+/** Loans and investments switched on for this owner's business, as an operator does: both are off until then. */
+export function switchOnProducts(ownerEmail: string) {
+  sql(`SELECT tenancy.set_product_access(mm.merchant_id, product, true, 'browser test')
+         FROM tenancy.merchant_memberships mm
+         JOIN identity.identities i ON i.id = mm.identity_id,
+              unnest(ARRAY['loans', 'investments']) AS product
+        WHERE mm.kind = 'owner' AND i.email = ${quote(ownerEmail)};`);
+}
+
 /** A person who signs in with an existing person's password: a copy of the stored hash, never the password. */
 export const identityLike = (email: string, as: string) =>
   `INSERT INTO identity.identities (email, email_verified_at, password_hash)

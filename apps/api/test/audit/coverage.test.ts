@@ -12,7 +12,7 @@ import { AUDIT_CATALOG } from '../../src/modules/audit/catalog.js';
 import { auditRows, FORMER_TRANSITIONAL_PAIRS, failAuditInsert, markerRequestId } from '../support/audit.js';
 import { ledgerBodies, ledgerResources } from '../support/ledger.js';
 import { customerOf, uniquePhone } from '../support/customers.js';
-import { loanResources } from '../support/loans.js';
+import { loanResources, switchOn } from '../support/loans.js';
 import { investmentResources } from '../support/investments.js';
 import { savingsResources } from '../support/savings.js';
 import { paymentResources } from '../support/payments.js';
@@ -1849,6 +1849,7 @@ const CASES: Case[] = [
     status: 201,
     run: async (rid) => {
       const b = await fx.business();
+      await switchOn(owner, b.merchantId, 'loans');
       const name = `Cover ${randomBytes(3).toString('hex')}`;
       const res = await asOwner(b, 'post', '/v1/merchant/loan-products', rid, {
         name,
@@ -1956,6 +1957,7 @@ const CASES: Case[] = [
     status: 201,
     run: async (rid) => {
       const b = await fx.business();
+      await switchOn(owner, b.merchantId, 'investments');
       const name = `Cover ${randomBytes(3).toString('hex')}`;
       const res = await asOwner(b, 'post', '/v1/merchant/investment-products', rid, {
         name,
@@ -2304,6 +2306,7 @@ const DATABASE_COVERED = [
   'platform.super_admin_bootstrapped/success',
   'platform.second_factor_reset/success', // the operator reset: second-factor-reset.test.ts (db)
   'platform.authorization_containment_set/success', // P5.5 step 6: containment.test.ts (db)
+  'platform.product_access_set/success', // the product switches: product-access.test.ts (db)
   'platform.audit_purged/success',
   'platform.request_metadata_cleared/success',
   'platform.purge_report_delivered/success',

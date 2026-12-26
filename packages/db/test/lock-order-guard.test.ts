@@ -280,6 +280,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'tenancy.merchant_memberships(merchant_id) partial',
       'tenancy.merchant_memberships(merchant_id, identity_id)',
       // P5.6: the role grant writer inserts grant rows
+      // the product switches, set by the operator
+      'tenancy.product_access(merchant_id, product)',
       'tenancy.role_permissions(merchant_id, role_id, permission)',
       'tenancy.roles(merchant_id, <expr>) partial',
       // P5.5 step 6: the containment switch's one-row key (updated only, never inserted by a function)

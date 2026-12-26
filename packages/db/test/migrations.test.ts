@@ -105,6 +105,7 @@ const TABLES = [
   'tenancy.invitations',
   'tenancy.merchant_memberships',
   'tenancy.merchants',
+  'tenancy.product_access',
   'tenancy.role_permissions',
   'tenancy.roles',
   'util.authorization_containment',

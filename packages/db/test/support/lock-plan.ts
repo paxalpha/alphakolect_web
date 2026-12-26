@@ -550,6 +550,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['0:NKU'],
     writes: ['util.authorization_containment', 'audit.audit_events'],
   },
+  // operator only: a business's product switch
+  'tenancy.set_product_access': {
+    class: 'operation',
+    planned: ['2:S', '9:W'],
+    writes: ['tenancy.product_access', 'audit.audit_events'],
+  },
   // ── the retention purge (P5.8 step (a), Part 2; plan §8.6, §7.2's purge rows): operator only ──
   // the helpers: constants and the canonical text, lock-free
   'audit.d9_retention': { class: 'reader' },

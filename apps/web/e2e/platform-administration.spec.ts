@@ -281,7 +281,24 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await billing.getByRole('button', { name: 'Start subscription' }).click();
   await expect(billing.getByRole('alert')).toContainText('This already exists.');
 
+  // Where to pay: nothing is set, and the business is told so plainly.
+  const whereToPay = section(tenantPage, 'Where to pay');
+  await expect(whereToPay).toContainText('AlphaKolect has not set a payment account yet.');
   await page.getByRole('link', { name: 'Billing' }).click();
+  const payee = page.getByRole('form', { name: 'Payment account' });
+  await payee.getByLabel('Account name').fill('Synthetic AlphaKolect');
+  await payee.getByLabel('Bank').fill('Synthetic Bank');
+  await payee.getByLabel('Account number').fill('0123456789');
+  await payee.getByLabel('Instructions (optional)').fill('Quote your business name.');
+  await payee.getByRole('button', { name: 'Save the account' }).click();
+  await expect(section(page, 'Where businesses pay').getByRole('status')).toHaveText(
+    'Saved. Businesses see this account now.',
+  );
+  await tenantPage.reload();
+  await expect(whereToPay).toContainText('0123456789');
+  await expect(whereToPay).toContainText('Quote your business name.');
+  // Only the team, with its own permission, says where to pay.
+  expect((await call(tenantPage, 'PUT', '/v1/platform/billing/payment-account', {})).status).toBe(403);
   await section(page, 'Issue invoices').getByRole('button', { name: 'Issue invoices due' }).click();
   await expect(section(page, 'Issue invoices').getByRole('status')).toContainText('Invoices issued:');
   const invoiceRow = page
@@ -325,6 +342,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
 
   // The business reports its payment: nothing is paid until somebody else confirms it.
   const report = tenantPage.getByRole('form', { name: /^Payment for / });
+  await expect(report).toContainText('Pay to 0123456789, Synthetic Bank, Synthetic AlphaKolect.');
   await report.getByLabel('Bank reference or receipt number').fill(`E2E-${Date.now()}`);
   await report.getByRole('button', { name: 'Report this payment' }).click();
   const reported = tenantPage.getByRole('table', { name: 'Your payments' });
@@ -420,6 +438,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await clerkPage.goto('/platform/billing');
   await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot view billing');
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
+  expect((await call(clerkPage, 'PUT', '/v1/platform/billing/payment-account', {})).status).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/subscriptions')).status).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/cancellations')).status).toBe(403);
 

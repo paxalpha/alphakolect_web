@@ -66,6 +66,7 @@ const PLATFORM = [
   'platform.billing.prices',
   'platform.billing.read',
   'platform.billing.record',
+  'platform.billing.account',
   'platform.billing.verify',
   'platform.jobs.read',
   'platform.jobs.requeue',

@@ -196,6 +196,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'audit.purge_run_events(run_id, page_no, ordinal)',
       'audit.purge_run_pages(run_id, page_no)',
       'audit.purge_runs(run_id)',
+      // the switch's one-row key (updated only, never inserted by a function)
+      'billing.automatic_issuing(id)',
       // P10: one price for a band and date, one subscription for a business, one invoice for a billing date
       // one open and one confirmed cancellation for an invoice
       'billing.invoice_cancellations(invoice_id) partial',
@@ -206,14 +208,13 @@ describe('enforcing mode (R34): no finding at all', () => {
       'billing.notice_deliveries(invoice_id, attempt)',
       'billing.notice_resends(invoice_id, attempt)',
       // one waiting and one confirmed payment for an invoice, one use of a reference, one payment for a key
+      // the account's one-row key (updated only, never inserted by a function)
+      'billing.payment_account(id)',
       'billing.payments(invoice_id) partial',
       'billing.payments(invoice_id) partial',
       'billing.payments(reference) partial',
       'billing.payments(submitted_by_identity_id, idem_key)',
       'billing.periods(subscription_id, billing_on)',
-      // the switch's and the account's one-row keys (updated only, never inserted by a function)
-      'billing.automatic_issuing(id)',
-      'billing.payment_account(id)',
       'billing.plans(min_agents, effective_from)',
       // one queued notice for each fact and kind
       'billing.queued_notices(kind, subject_id)',

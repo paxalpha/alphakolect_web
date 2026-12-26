@@ -3778,6 +3778,122 @@
         }
       }
     },
+    "/v1/platform/billing/automatic-issuing": {
+      "get": {
+        "operationId": "getAutomaticIssuing",
+        "summary": "Whether invoices are issued as they fall due",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.billing.read",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The switch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomaticIssuingOutput"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold platform.billing.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setAutomaticIssuing",
+        "summary": "Switch automatic issuing on or off; off until it is switched on",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.billing.manage",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomaticIssuing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold platform.billing.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/notifications": {
       "get": {
         "operationId": "listNotifications",
@@ -15528,6 +15644,18 @@
           "instructions"
         ]
       },
+      "AutomaticIssuing": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "description": "Whether invoices are issued as they fall due"
+      },
       "LoginRequest": {
         "type": "object",
         "properties": {
@@ -22656,6 +22784,19 @@
           "amountMinor": "150000",
           "currency": "NGN"
         }
+      },
+      "AutomaticIssuingOutput": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "additionalProperties": false,
+        "description": "Whether invoices are issued as they fall due"
       }
     },
     "securitySchemes": {

@@ -176,6 +176,11 @@ export const PlatformPaymentList = z
   .meta({ id: 'PlatformPaymentList', description: 'Newest first' });
 export type PlatformPaymentList = z.infer<typeof PlatformPaymentList>;
 
+export const AutomaticIssuing = z
+  .object({ enabled: z.boolean() })
+  .meta({ id: 'AutomaticIssuing', description: 'Whether invoices are issued as they fall due' });
+export type AutomaticIssuing = z.infer<typeof AutomaticIssuing>;
+
 export const PaymentAccount = z
   .object({
     accountName: z.string(),
@@ -703,5 +708,35 @@ export const setBillingPaymentAccount = defineEndpoint({
     204: { description: 'Saved' },
     400: error('VALIDATION_ERROR'),
     ...forbidden('platform.billing.account'),
+  },
+});
+
+export const getAutomaticIssuing = defineEndpoint({
+  id: 'getAutomaticIssuing',
+  method: 'get',
+  path: '/v1/platform/billing/automatic-issuing',
+  authorization: platform('platform.billing.read'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Whether invoices are issued as they fall due',
+  responses: {
+    200: { description: 'The switch', schema: AutomaticIssuing },
+    ...forbidden('platform.billing.read'),
+  },
+});
+
+export const setAutomaticIssuing = defineEndpoint({
+  id: 'setAutomaticIssuing',
+  method: 'put',
+  path: '/v1/platform/billing/automatic-issuing',
+  authorization: platform('platform.billing.manage'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Switch automatic issuing on or off; off until it is switched on',
+  request: { body: AutomaticIssuing },
+  responses: {
+    204: { description: 'Saved' },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('platform.billing.manage'),
   },
 });

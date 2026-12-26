@@ -183,6 +183,8 @@ import {
   getBillingPaymentAccount,
   getSubscriptionPaymentAccount,
   setBillingPaymentAccount,
+  getAutomaticIssuing,
+  setAutomaticIssuing,
 } from './endpoints/billing.js';
 import {
   createPlatformStaff,
@@ -266,6 +268,8 @@ export const endpoints = {
   getBillingPaymentAccount,
   getSubscriptionPaymentAccount,
   setBillingPaymentAccount,
+  getAutomaticIssuing,
+  setAutomaticIssuing,
   listNotifications,
   getUnreadNotificationCount,
   markNotificationRead,

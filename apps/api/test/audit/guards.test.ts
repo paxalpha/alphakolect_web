@@ -391,6 +391,11 @@ const INVENTORY: Record<
   },
   'billing.payment_confirmed/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
   'billing.payment_rejected/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
+  'platform.dead_event_requeued/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'jobs.requeue_dead_event',
+  },
   'billing.restricted/success': { class: 'atomic', pattern: 'A', writer: 'billing.restrict_overdue' },
   'billing.restored/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
   ...Object.fromEntries(
@@ -520,6 +525,7 @@ const INVENTORY: Record<
         'billing.payment_confirmed',
         'billing.payment_rejected',
         'platform.billing_payments_read',
+        'platform.dead_event_requeued',
       ].map((i) => `${i}/denied`),
       // P5.4: the policy middleware's refusal
       'authz.denied/denied',

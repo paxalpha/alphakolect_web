@@ -1,15 +1,17 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import type { FormEvent } from 'react';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
 import { auditTimestamp } from '../audit/window';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
+import { useChange } from '../ui/use-change';
 import { usePlatformPermission } from './platform-session';
 
-// Background work that failed: the scheduled tasks and the events that are dead for good. Read-only; each look is
-// recorded by the server.
+// Background work that failed: the scheduled tasks and the events that are dead for good. A dead event can be put back
+// in the queue, with a reason. The server records each look and each act.
 
 export function BackgroundWork() {
   const allowed = usePlatformPermission('platform.jobs.read');
@@ -86,12 +88,32 @@ function Tasks() {
 }
 
 function DeadEvents() {
+  const mayRequeue = usePlatformPermission('platform.jobs.requeue');
+  const change = useChange(['platform-jobs']);
   const { query, items } = useCursorPages(['platform-jobs', 'dead-events'], (cursor) =>
     unwrap(api().GET('/v1/platform/jobs/dead-events', { params: { query: { cursor, limit: 20 } } })),
   );
+  function requeue(event: FormEvent<HTMLFormElement>, eventId: string) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get('reason')).trim();
+    void change.run(async () => {
+      await unwrap(
+        api().POST('/v1/platform/jobs/dead-events/{eventId}/requeue', {
+          params: { path: { eventId } },
+          body: { reason },
+        }),
+      );
+      return 'The event is waiting to be delivered again.';
+    });
+  }
+
   return (
     <section aria-labelledby="dead-events">
       <h2 id="dead-events">Dead events</h2>
+      {change.outcome}
+      {mayRequeue && items.length > 0 ? (
+        <p>The business can read the reason you give in its own activity record.</p>
+      ) : null}
       {query.isPending ? <Loading what="the dead events" /> : null}
       {query.isError && items.length === 0 ? (
         <Failure error={query.error} retry={() => void query.refetch()} />
@@ -108,6 +130,7 @@ function DeadEvents() {
                 <th>Error</th>
                 <th>Attempts</th>
                 <th>Created</th>
+                {mayRequeue ? <th>Put back</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -127,6 +150,19 @@ function DeadEvents() {
                   <td>
                     <When at={event.createdAt} />
                   </td>
+                  {mayRequeue ? (
+                    <td>
+                      <form aria-label={`Put back event ${event.id}`} onSubmit={(e) => requeue(e, event.id)}>
+                        <label>
+                          Reason
+                          <input name="reason" required maxLength={200} autoComplete="off" />
+                        </label>
+                        <button type="submit" disabled={change.disabled}>
+                          Put back
+                        </button>
+                      </form>
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

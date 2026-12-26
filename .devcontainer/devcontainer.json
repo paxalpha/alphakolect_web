@@ -1,0 +1,19 @@
+// The private preview of AlphaKolect in GitHub Codespaces: the whole application on invented data (docs/PREVIEW.md).
+// Ports are forwarded privately, which is GitHub's default: only the person who created the codespace can open them.
+// Nothing here makes a port public, and no secret is read or stored in the repository.
+{
+  "name": "AlphaKolect private preview",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "forwardPorts": [3000, 8025],
+  "portsAttributes": {
+    "3000": { "label": "AlphaKolect", "onAutoForward": "notify" },
+    "8025": { "label": "Caught emails", "onAutoForward": "silent" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "bash .devcontainer/start.sh",
+  "postAttachCommand": "echo 'When the start has finished, type:  bash .devcontainer/show.sh'"
+}

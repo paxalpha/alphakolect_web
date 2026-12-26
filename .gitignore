@@ -52,3 +52,6 @@ AUDIT_REPORT.md
 # Playwright output (apps/web)
 playwright-report/
 test-results/
+
+# the private preview's passwords, logs and process ids
+.devcontainer/.preview/

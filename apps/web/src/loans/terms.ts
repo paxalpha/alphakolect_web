@@ -16,6 +16,9 @@ export const STATUS: Record<Schemas['LoanApplication']['status'], string> = {
 export const LOAN_STATUS: Record<Schemas['Loan']['status'], string> = {
   awaiting_disbursement: 'Waiting for the money to be handed over',
   active: 'Money handed over',
+  defaulted: 'Defaulted',
+  repaid: 'Repaid in full',
+  written_off: 'Written off',
   cancelled: 'Cancelled',
   reversed: 'Reversed',
 };

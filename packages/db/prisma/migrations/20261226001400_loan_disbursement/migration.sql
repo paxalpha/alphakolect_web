@@ -9,6 +9,12 @@
 -- eight characters of its id; a disbursement needs the cash in the books (1200) and, for the charge, in the customer's
 -- savings (2100).
 
+-- The activity record bounds the lists of a role's permissions before and after a change. These permissions take the
+-- grantable ones past the old bound of 32, at which a role holding them all could not be recorded, so setting it failed.
+UPDATE audit.event_catalog
+   SET summary_allowlist = '{"before": {"type": "string_list", "maxItems": 64, "max": 100}, "after": {"type": "string_list", "maxItems": 64, "max": 100}}'
+ WHERE identifier = 'merchant.role_permissions_set' AND outcome = 'success';
+
 INSERT INTO identity.permission_catalog (identifier, scope, grantable, description) VALUES
   ('merchant.loans.disburse', 'merchant', true,
    'Open an approved loan, record its money as handed over, or cancel it before that.'),

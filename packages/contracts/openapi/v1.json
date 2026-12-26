@@ -18209,6 +18209,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "restricted": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -18217,7 +18220,8 @@
           "roleId",
           "branchId",
           "merchant",
-          "permissions"
+          "permissions",
+          "restricted"
         ],
         "additionalProperties": false,
         "description": "The caller’s own membership and effective permissions, as of this request"

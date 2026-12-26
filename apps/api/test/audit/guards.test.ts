@@ -383,6 +383,8 @@ const INVENTORY: Record<
     pattern: 'A',
     writer: 'jobs.requeue_dead_event',
   },
+  'billing.restricted/success': { class: 'atomic', pattern: 'A', writer: 'billing.restrict_overdue' },
+  'billing.restored/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
   ...Object.fromEntries(
     [
       ...[

@@ -40,6 +40,8 @@ export type AuthContext = Readonly<{
    * never cached, never from claims. The early policy check uses them; the database still decides every write.
    */
   permissions: readonly Permission[];
+  /** The business is restricted for an overdue invoice (BR-10.4). The permissions above already reflect it. */
+  restricted: boolean;
   transport: 'cookie' | 'bearer';
 }>;
 
@@ -178,6 +180,16 @@ export function authenticate(endpoint: EndpointContract, deps: AuthenticateDeps)
         throw new AppError(403, 'MFA_ENROLLMENT_REQUIRED', 'Set up two-factor authentication to continue');
       }
 
+      // BR-10.4: a restricted business's agents do nothing for it. They hold no permissions, so they are refused
+      // here; the database refuses their two commands as well.
+      if (session.restricted && claims.aud === 'agent' && endpoint.audience === 'agent') {
+        throw new AppError(
+          403,
+          'MERCHANT_SUSPENDED',
+          'This business cannot be used at the moment. Please contact the company.',
+        );
+      }
+
       if (credential.transport === 'cookie' && !SAFE_METHODS.has(req.method)) {
         assertCsrf(req, credential.cookies, deps.webOrigins);
       }
@@ -194,6 +206,7 @@ export function authenticate(endpoint: EndpointContract, deps: AuthenticateDeps)
         branchId: session.branch_id,
         branchStatus: session.branch_status,
         permissions: knownPermissions(session.permissions),
+        restricted: session.restricted,
         transport: credential.transport,
       });
       next();

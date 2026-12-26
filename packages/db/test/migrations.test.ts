@@ -42,6 +42,7 @@ const TABLES = [
   'billing.payments',
   'billing.periods',
   'billing.plans',
+  'billing.standing_changes',
   'billing.subscriptions',
   'customers.app_invitations',
   'customers.assignments',

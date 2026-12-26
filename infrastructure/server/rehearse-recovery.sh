@@ -255,6 +255,19 @@ grep -q "^ticket [0-9a-f-]* $ticket " <<<"$redo"
 if grep -q "$removed_before" <<<"$redo"; then echo "::error::a removal that was kept is listed to redo"; exit 1; fi
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_before'")" = anonymised
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" != anonymised
+# A list that is gone, or that names nobody, must not read as "nothing to remove": the application stays closed.
+written=$(ls "$ALPHAKOLECT_REMOVALS_DIR"/before-*.txt | tail -n 1)
+mv "$written" "$written.away"
+expect_refusal 'missing or cannot be read' complete
+mv "$written.away" "$written"
+chmod 000 "$written"
+expect_refusal 'missing or cannot be read' complete
+chmod 600 "$written"
+printf '# nobody\nticket 0 0 -\n\n' >"$work/no-ids.txt"
+expect_refusal 'holds no customer id' complete --list "$work/no-ids.txt"
+test -e "$state/open"
+test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" != anonymised
+units_cannot_start
 # Completing removes the details again, before anything of the application can start, and records it.
 recovery complete | tee "$work/completed"
 grep -q 'removed again 1,' "$work/completed"

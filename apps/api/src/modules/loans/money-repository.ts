@@ -1,5 +1,5 @@
 import type { Loan } from '@alphakolect/contracts';
-import { POSITION_AT, type Position } from '../../platform/pagination.js';
+import type { Position } from '../../platform/pagination.js';
 import type { RequestContext } from '../../platform/request-context.js';
 import { scopeOf, type TenantTx } from '../../platform/tenant.js';
 import type { ConfirmationResult } from '../confirmations/index.js';
@@ -68,6 +68,8 @@ type Claimed = { key: string; fingerprint: string };
 const LOAN_FIELDS = `id, application_id, customer_id, reference, principal_minor, interest_minor, total_minor,
               charge_minor, frequency, installments, status, paid_minor, opened_at, disbursed_at,
               disbursed_on::text AS disbursed_on, closed_at`;
+// The list's position is when a loan was opened.
+const OPENED_POSITION = `to_char(opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS position_at`;
 const audit = (ctx: RequestContext) => [ctx.ip, ctx.userAgent, ctx.requestId];
 
 export const loanMoneyRepository = {
@@ -78,7 +80,7 @@ export const loanMoneyRepository = {
   ): Promise<LoanRow[]> {
     const { sessionId } = scopeOf(tx);
     return tx.query<LoanRow>(
-      `SELECT ${LOAN_FIELDS}, ${POSITION_AT.replaceAll('created_at', 'opened_at')}
+      `SELECT ${LOAN_FIELDS}, ${OPENED_POSITION}
          FROM loans.list_loans($1, NULL, $2, $3, $4, $5, $6::timestamptz, $7)`,
       [
         sessionId,

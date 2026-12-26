@@ -2,11 +2,12 @@
 // the one PostgreSQL service of infrastructure/compose.yaml. They never print a password, a key or a row of data.
 import { spawnSync } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
 import { fileURLToPath } from 'node:url';
+import { libpqEnvironment } from '../server/pg-env.mjs';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 /** The pilot machine uses compose.yaml; the server pack names its own file (infrastructure/server/compose.yaml). */
@@ -14,8 +15,17 @@ export const COMPOSE_FILE = process.env.ALPHAKOLECT_COMPOSE_FILE
   ? resolve(process.env.ALPHAKOLECT_COMPOSE_FILE)
   : join(ROOT, 'infrastructure', 'compose.yaml');
 export const SERVICE = 'postgres';
-/** The compose superuser. Inside the container it connects over the local socket, so no password is passed. */
-export const ADMIN = 'alphakolect';
+/**
+ * A managed database instead of the compose one: its address, as the MIGRATOR role (which owns every table, and no
+ * table forces row security on its owner, so a dump is whole without any superuser). The programs then run on this
+ * machine, and the password reaches them through the environment, never an argument.
+ */
+const MANAGED = process.env.ALPHAKOLECT_DATABASE_URL
+  ? libpqEnvironment(process.env.ALPHAKOLECT_DATABASE_URL)
+  : null;
+export const isManaged = MANAGED !== null;
+/** The compose superuser (over the local socket, so no password is passed), or the managed database's migrator. */
+export const ADMIN = MANAGED?.PGUSER ?? 'alphakolect';
 export const MAIN_DATABASE = 'alphakolect';
 export const KEY_FILE_VARIABLE = 'ALPHAKOLECT_BACKUP_KEY_FILE';
 
@@ -59,7 +69,27 @@ const ENV_FILE = process.env.ALPHAKOLECT_COMPOSE_ENV_FILE
   ? ['--env-file', resolve(process.env.ALPHAKOLECT_COMPOSE_ENV_FILE)]
   : [];
 
+/** The same requests, for a database that is not in a container: copies are local, commands run here. */
+function local(args) {
+  if (args[0] === 'cp') {
+    const path = (name) => name.replace(`${SERVICE}:`, '');
+    copyFileSync(path(args[1]), path(args[2]));
+    return '';
+  }
+  if (args[0] !== 'exec') throw new OperationError(`a managed database has no "compose ${args[0]}"`);
+  const [command, ...rest] = args.slice(args.indexOf(SERVICE) + 1);
+  const result = spawnSync(command, rest, {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, ...MANAGED },
+  });
+  if (result.error) throw new OperationError(`${command} could not be run: ${result.error.message}`);
+  if (result.status !== 0) throw new OperationError(`${command} failed:\n${result.stderr}`);
+  return result.stdout;
+}
+
 export function compose(args) {
+  if (MANAGED) return local(args);
   const result = spawnSync('docker', ['compose', ...ENV_FILE, '-f', COMPOSE_FILE, ...args], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,

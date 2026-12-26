@@ -1,6 +1,7 @@
 -- Cluster-level database roles (TARGET_ARCHITECTURE §19, ADR-6).
 --
--- Run ONCE per PostgreSQL cluster (and again to rotate passwords), as a superuser, BEFORE migrations.
+-- Run ONCE per PostgreSQL cluster (and again to rotate passwords), BEFORE migrations, as a superuser, or, where the
+-- service gives none (a managed database), as its administrator: a role with CREATEROLE and CREATEDB.
 -- Idempotent: creates the roles if missing, otherwise re-applies attributes and passwords.
 --
 -- Passwords are read from session settings so they never appear in this file:
@@ -20,6 +21,8 @@
 DO $$
 DECLARE
   r record;
+  -- Only a superuser may so much as name SUPERUSER, REPLICATION or BYPASSRLS in ALTER ROLE, even to refuse them.
+  is_super boolean := (SELECT rolsuper FROM pg_roles WHERE rolname = current_user);
 BEGIN
   FOR r IN
     SELECT *
@@ -42,9 +45,16 @@ BEGIN
 
     -- Same attributes for all of them: can log in, nothing else.
     EXECUTE format(
-      'ALTER ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L',
+      CASE WHEN is_super
+        THEN 'ALTER ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L'
+        ELSE 'ALTER ROLE %I LOGIN NOCREATEDB NOCREATEROLE PASSWORD %L'
+      END,
       r.role_name, r.role_password
     );
+    -- What an administrator without superuser cannot take away, it must not find.
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r.role_name AND (rolsuper OR rolreplication OR rolbypassrls)) THEN
+      RAISE EXCEPTION 'Role % is a superuser, may replicate or bypasses row security: a superuser must take that away', r.role_name;
+    END IF;
   END LOOP;
 END
 $$;
@@ -63,8 +73,11 @@ BEGIN
       JOIN pg_roles granted ON granted.oid = am.roleid
       JOIN pg_roles member ON member.oid = am.member
       JOIN pg_roles grantor ON grantor.oid = am.grantor
-     WHERE granted.rolname IN ('alphakolect_worker', 'alphakolect_core_jobs', 'alphakolect_platform')
-        OR member.rolname IN ('alphakolect_worker', 'alphakolect_core_jobs', 'alphakolect_platform')
+     WHERE (granted.rolname IN ('alphakolect_worker', 'alphakolect_core_jobs', 'alphakolect_platform')
+        OR member.rolname IN ('alphakolect_worker', 'alphakolect_core_jobs', 'alphakolect_platform'))
+       -- PostgreSQL gives whoever creates a role the right to administer it, and nothing of the role itself. Where there
+       -- is no superuser the database's administrator holds that, and only a superuser could take it away.
+       AND NOT (am.admin_option AND NOT am.inherit_option AND NOT am.set_option AND member.rolcreaterole)
   LOOP
     EXECUTE format('REVOKE %I FROM %I GRANTED BY %I', m.granted_role, m.member_role, m.grantor_role);
     RAISE NOTICE 'Revoked a membership of a background role (role %, member %)', m.granted_role, m.member_role;

@@ -6,7 +6,8 @@
 --
 -- It prints no password or connection detail. What it checks, for alphakolect_worker:
 --   1. the role exists, can log in, and is not a superuser, cannot create roles or databases, does not bypass row security, no replication;
---   2. it belongs to no role and no role belongs to it;
+--   2. it belongs to no role and no role belongs to it (a role administrator's bare right to administer it, which PostgreSQL
+--      gives whoever creates a role where there is no superuser, carries nothing of the role and is not counted);
 --   3. it has no privilege on any table, view or sequence outside the system schemas (it acts only through its functions);
 --   4. it cannot create objects in any schema, nor in the database;
 --   5. it CAN connect to this database (a database made before the worker's role existed lacks the grant, and the worker then fails to
@@ -53,7 +54,8 @@ BEGIN
     FROM pg_auth_members am
     JOIN pg_roles granted ON granted.oid = am.roleid
     JOIN pg_roles member ON member.oid = am.member
-   WHERE granted.rolname = 'alphakolect_worker' OR member.rolname = 'alphakolect_worker';
+   WHERE (granted.rolname = 'alphakolect_worker' OR member.rolname = 'alphakolect_worker')
+     AND NOT (am.admin_option AND NOT am.inherit_option AND NOT am.set_option AND member.rolcreaterole);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'alphakolect_worker has role memberships: %', bad;
   END IF;

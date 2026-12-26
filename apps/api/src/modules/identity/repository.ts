@@ -36,6 +36,8 @@ export type SessionAuthority = ValidSession & {
   branch_status: string | null;
   /** Effective permissions, resolved by the database now (never cached, never from claims). Sorted. */
   permissions: string[];
+  /** The business is restricted for an overdue invoice (BR-10.4); false without a business. */
+  restricted: boolean;
 };
 
 export type RotationResult = {

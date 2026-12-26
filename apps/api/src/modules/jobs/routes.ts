@@ -52,6 +52,7 @@ const NOT_REQUEUED: Readonly<Record<string, string>> = {
   relay_held: 'Delivery is on hold: put it back once it has been released',
   quarantined: 'This event was set aside by a recovery and cannot be put back',
   delivered: 'This event was already delivered',
+  send_again: 'This is an invoice notice: send it again from the Billing screen',
 };
 
 export function jobsHandlers({ db, audit }: { db: Db; audit: Pick<AuditLog, 'recordBestEffort'> }) {

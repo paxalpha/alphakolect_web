@@ -77,6 +77,13 @@ const EXPECTED: Record<string, Grantee[]> = {
   // billing (P10): the app calls the commands and reads, each deciding authority inside; the date rule and the agent
   // count are called by definer functions only, and the invoice trigger by the database
   'billing.active_agents(uuid, date)': OWNER_ONLY,
+  'billing.restrict_overdue(integer)': OWNER_ONLY,
+  'billing.queue_next_notice()': OWNER_ONLY,
+  'billing.record_notice_shown_locked(uuid)': OWNER_ONLY,
+  'billing.record_failure_locked()': OWNER_ONLY,
+  'billing.last_day_to_pay(uuid)': OWNER_ONLY,
+  'billing.notice_state(uuid)': OWNER_ONLY,
+  'billing.is_restricted(uuid)': OWNER_ONLY,
   'billing.add_payment_locked(uuid, uuid, bigint, text, text, text, uuid, text, uuid, text, text, text)':
     OWNER_ONLY,
   'billing.decide_payment(uuid, uuid, text, text, text, text, text)': APP,
@@ -87,6 +94,13 @@ const EXPECTED: Record<string, Grantee[]> = {
   'billing.record_payment(uuid, uuid, bigint, text, text, text, text, text, text)': APP,
   'billing.submit_payment(uuid, uuid, bigint, text, text, text, text, text, text)': APP,
   'billing.lock_subscriptions(uuid[], uuid[])': OWNER_ONLY,
+  'billing.record_restoration_locked(uuid, uuid, uuid, uuid, uuid, text, text, text)': OWNER_ONLY,
+  'billing.platform_list_cancellations(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
+  'billing.platform_list_notice_problems(uuid, integer, timestamp with time zone, uuid, text, text, text)':
+    APP,
+  'billing.resend_notice(uuid, uuid, text, text, text)': APP,
+  'billing.decide_cancellation(uuid, uuid, text, text, text, text)': APP,
+  'billing.request_cancellation(uuid, uuid, text, text, text, text)': APP,
   'billing.create_price(uuid, integer, integer, bigint, date, text, text, text)': APP,
   'billing.issue_invoices(uuid, text, text, text)': APP,
   'billing.merchant_invoices(uuid, integer, timestamp with time zone, uuid)': APP,
@@ -96,6 +110,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'billing.platform_list_plans(uuid)': APP,
   'billing.platform_list_subscriptions(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
   'billing.platform_list_unbilled(uuid, integer, timestamp with time zone, uuid, text, text, text)': APP,
+  'billing.protect_cancellation()': OWNER_ONLY,
   'billing.protect_history()': OWNER_ONLY,
   'billing.protect_invoice()': OWNER_ONLY,
   'billing.set_custom_price(uuid, uuid, bigint, text, text, text)': APP,
@@ -135,6 +150,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'jobs.list_scheduled_tasks(uuid, text, text, text)': APP,
   'jobs.relay_hold(text)': OWNER_ONLY,
   'jobs.relay_release(bigint)': OWNER_ONLY,
+  'jobs.run_notice_task(text, uuid, integer, uuid)': CORE_JOBS,
   'jobs.run_scheduled_task(text, uuid, integer, uuid)': CORE_JOBS,
   'jobs.claim_events(integer, integer)': PLATFORM,
   'jobs.record_event_dispatched(uuid, uuid, jsonb)': PLATFORM,
@@ -371,6 +387,9 @@ const EXPECTED: Record<string, Grantee[]> = {
   'ledger.update_account(uuid, uuid, text, text, text, text, text)': APP,
   'ledger.read_entry(uuid, uuid)': APP,
   'ledger.account_movements(uuid, date, date)': APP,
+  'ledger.first_open_month(uuid)': OWNER_ONLY,
+  'ledger.read_periods(uuid)': APP,
+  'ledger.close_period(uuid, date, text, text, text)': APP,
   // util — id default and RLS helper run as the querying role; the rate limiter is a request path
   'util.current_merchant_id()': APP,
   // P6 (TA-6): a command's key is claimed and released in its own transaction

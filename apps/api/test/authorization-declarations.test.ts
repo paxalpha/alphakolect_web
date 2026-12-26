@@ -90,6 +90,8 @@ const FROZEN: Record<string, unknown> = {
   postJournalEntry: perm('merchant.ledger.post'),
   reverseJournalEntry: perm('merchant.ledger.post'),
   getTrialBalance: perm('merchant.ledger.read'),
+  getLedgerPeriods: perm('merchant.ledger.read'),
+  closeLedgerPeriod: perm('merchant.periods.close'),
   getBalanceSheet: perm('merchant.ledger.read'),
   getProfitAndLoss: perm('merchant.ledger.read'),
   // P7: customers (plan §4; the owner's answers): branch-scoped for the business; the agent's own (self); the
@@ -178,6 +180,12 @@ const FROZEN: Record<string, unknown> = {
   listBillingPayments: perm('platform.billing.read'),
   confirmBillingPayment: perm('platform.billing.verify'),
   rejectBillingPayment: perm('platform.billing.verify'),
+  requestInvoiceCancellation: perm('platform.billing.record'),
+  listInvoiceCancellations: perm('platform.billing.read'),
+  confirmInvoiceCancellation: perm('platform.billing.verify'),
+  declineInvoiceCancellation: perm('platform.billing.verify'),
+  listBillingNoticeProblems: perm('platform.billing.read'),
+  resendBillingNotice: perm('platform.billing.manage'),
   // P12: the caller's own in-app notices
   listNotifications: SELF,
   getUnreadNotificationCount: SELF,
@@ -208,11 +216,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 170 operations, one class each', () => {
+  it('declare exactly the frozen route map: 178 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(170);
+    expect(Object.keys(declared)).toHaveLength(178);
     expect(declared).toEqual(FROZEN);
   });
 

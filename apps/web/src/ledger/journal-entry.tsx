@@ -6,6 +6,7 @@ import { unwrap } from '../api/errors';
 import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
 import { JournalReverse } from './journal-reverse';
+import { monthName } from './periods';
 import { Failure, Loading } from '../ui/states';
 
 export function JournalEntry({ entryId }: { entryId: string }) {
@@ -42,6 +43,12 @@ export function JournalEntry({ entryId }: { entryId: string }) {
                 <dd>
                   <a href={`/ledger/entries/${entry.data.reversesEntryId}`}>Original entry</a>
                 </dd>
+              </>
+            ) : null}
+            {entry.data.belongsToMonth ? (
+              <>
+                <dt>Corrects</dt>
+                <dd>{monthName(entry.data.belongsToMonth)}</dd>
               </>
             ) : null}
             {entry.data.reversedByEntryId ? (

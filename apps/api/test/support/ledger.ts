@@ -110,6 +110,9 @@ const KEYED = new Set([
   'disburseLoan',
   'requestLoanDisbursementReversal',
   'confirmLoanReversal',
+  'recordLoanRepayment',
+  'requestLoanRepaymentReversal',
+  'confirmLoanRepaymentReversal',
 ]);
 
 /** The headers an endpoint requires before any check can answer it: a fresh Idempotency-Key on a posting command. */

@@ -142,6 +142,10 @@ describe('the merchant permission descriptions (O13)', () => {
         description: 'See background work that failed: dead events and scheduled tasks.',
       },
       {
+        identifier: 'platform.jobs.requeue',
+        description: 'Put a dead event back in the queue, with a reason.',
+      },
+      {
         identifier: 'platform.merchants.read',
         description: 'View the businesses on AlphaKolect and their members.',
       },

@@ -1007,6 +1007,27 @@ const CASES: Case[] = [
     },
   })),
   {
+    pair: 'merchant.member_renamed/success',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const staff = await fx.member(b, 'staff');
+      const res = await asOwner(b, 'put', `/v1/merchant/members/${staff.membershipId}/name`, rid, {
+        displayName: 'Ada Clerk',
+      });
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'membership', target_id: staff.membershipId },
+        changed: async () =>
+          (
+            await one(`SELECT display_name FROM tenancy.merchant_memberships WHERE id = $1`, [
+              staff.membershipId,
+            ])
+          ).display_name === 'Ada Clerk',
+      };
+    },
+  },
+  {
     pair: 'merchant.invitation_issued/success',
     status: 201,
     run: async (rid) => {
@@ -1113,6 +1134,36 @@ const CASES: Case[] = [
     },
   },
   // P5.7: the platform team (#30, #31, #32, #37) — the super admin's changes, each recorded by its function
+  {
+    pair: 'platform.staff_renamed/success',
+    status: 200,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      const member = await fx.platformAdmin('support');
+      const res = await fx
+        .call(admin.token, 'put', `/v1/platform/staff/${member.membershipId}/name`, {
+          displayName: 'Ada Staff',
+        })
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: null,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'platform_membership',
+          target_id: member.membershipId,
+        },
+        changed: async () =>
+          (
+            await one(`SELECT display_name FROM identity.platform_memberships WHERE id = $1`, [
+              member.membershipId,
+            ])
+          ).display_name === 'Ada Staff',
+      };
+    },
+  },
   {
     pair: 'platform.staff_created/success',
     status: 201,

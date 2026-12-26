@@ -35,6 +35,7 @@ const app = createApp({
   email,
   webAppUrl: config.webAppUrl,
   paymentProvider: createPaymentProvider(config),
+  customerApp: config.customerApp,
   mfaEncryption: {
     current: config.auth.mfaEncryptionKey,
     previous: config.auth.previousMfaEncryptionKey,

@@ -13,6 +13,7 @@ import type {
   Permission,
   UpdateCustomerRequest,
 } from '@alphakolect/contracts';
+import { CUSTOMER_APP_UNAVAILABLE } from '@alphakolect/contracts';
 import type { AuthContext } from '../../platform/http/authenticate.js';
 import { refusalMessage, type BranchResolver } from '../../platform/authorization.js';
 import type { Db } from '../../platform/db.js';
@@ -149,6 +150,8 @@ export type CustomerDeps = {
   limiter: RateLimiter;
   mailer: Pick<Mailer, 'dispatch'>;
   webAppUrl: string;
+  /** CUSTOMER_APP_INVITATIONS. Off until there is an app for a link to lead to: nothing is sent. */
+  customerApp: boolean;
 };
 
 export class CustomerService {
@@ -259,7 +262,9 @@ export class CustomerService {
 
   /** The app link (Q7): the answer is the same whatever the address belongs to (D12). */
   async inviteToApp(tenant: TenantContext, customerId: string, ctx: RequestContext): Promise<void> {
-    const { db, limiter, mailer, webAppUrl } = this.deps;
+    const { db, limiter, mailer, webAppUrl, customerApp } = this.deps;
+    if (!customerApp)
+      throw new AppError(503, CUSTOMER_APP_UNAVAILABLE, 'The customer app is not available yet');
     await limiter.enforce('customer_app_invite', ctx.ip, tenant.merchantId);
     const token = newOpaqueToken();
     const issued = await withTenant(db, tenant, (tx) =>

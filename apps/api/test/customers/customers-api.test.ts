@@ -7,10 +7,12 @@ import {
   CustomerLoginResponse,
   CustomerSelf,
   CustomerTokens,
+  AUTH_COOKIES,
+  CSRF_HEADER,
 } from '@alphakolect/contracts';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { createTestApp } from '../support/app.js';
+import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
 import { uniquePhone } from '../support/customers.js';
 import { expectError, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
 
@@ -315,6 +317,21 @@ describe('the app link and the customer’s sign-in (Q7)', () => {
       400,
       'INVALID_INVITATION',
     );
+  });
+
+  it('sends no link while there is no app for it to lead to, as the server is run', async () => {
+    const b = await business();
+    const address = uniqueEmail('early');
+    const c = await newCustomer(b.owner.token, b.branchId, { email: address });
+    // The same session, on an app wired as the server wires it.
+    const asRun = await createTestApp({ auth, customerApp: false });
+    const res = await request(asRun.app)
+      .post(`/v1/merchant/customers/${c.customerId}/app-invitation`)
+      .set('Cookie', `${AUTH_COOKIES.access}=${b.owner.token}; ${AUTH_COOKIES.csrf}=synthetic-csrf`)
+      .set('Origin', TEST_WEB_ORIGIN)
+      .set(CSRF_HEADER, 'synthetic-csrf');
+    expectError(res, 503, 'CUSTOMER_APP_UNAVAILABLE');
+    expect(asRun.email.to(address)).toEqual([]);
   });
 
   it('refuses a link for a customer without an email; the answer never says whether the address had an account', async () => {

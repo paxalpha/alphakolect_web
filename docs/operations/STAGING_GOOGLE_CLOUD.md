@@ -64,9 +64,28 @@ Port 80 stays open to all (the certificate needs it).
 
 ## 6. Put the release on it and run the script
 
-Build and download the release on your own computer ([step 1](STAGING_INSTALL.md#1-build-the-release)). Then, in the
-Google Cloud console, open **Cloud Shell** (the `>_` button at the top), and use its **⋮** → **Upload** to send the two
-files. In Cloud Shell, with your version in place of `V`:
+**Get the release from GitHub.** Nothing is built on your computer.
+
+1. Open `github.com/paxalpha/alphakolect_web` and sign in. On the **Code** tab, the latest commit on `main` must have a
+   green tick. Press the two-squares button beside its short number: that copies the commit's full number.
+2. **Actions** tab → **Releases** in the list on the left → **Run workflow** (on the right). Leave the branch `main`,
+   paste the number into **The commit of main to build**, and press the green **Run workflow**.
+3. After a few seconds a run named `Release archive of …` appears. Open it and wait for its green tick (about ten
+   minutes).
+4. At the bottom of the run's page, under **Artifacts**, press **release**. Your browser saves `release.zip`. GitHub
+   keeps it for 90 days.
+
+The repository is public, so anyone signed in to GitHub can download this too. It holds the built application and no
+password, key or data.
+
+**Send it to the server.** In the Google Cloud console, open **Cloud Shell** (the `>_` button at the top), use its
+**⋮** → **Upload** to send `release.zip`, then:
+
+```sh
+unzip -o release.zip && ls alphakolect-*
+```
+
+It lists two files. In the commands below, put their version in place of `V`.
 
 ```sh
 gcloud compute scp --zone=europe-west1-b --tunnel-through-iap alphakolect-V.tar.gz alphakolect-V.tar.gz.sha256 alphakolect-staging:

@@ -219,7 +219,7 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
   await expect(p).toHaveURL(/\/platform$/);
   const merchantId = (await api(o, 'GET', '/v1/merchant/profile')).merchantId as string;
   await attempt(p, 'POST', '/v1/platform/billing/plans', {
-    minAgents: 0,
+    minAgents: 1,
     maxAgents: 10,
     priceMinor: '1500000',
     effectiveFrom: today(),

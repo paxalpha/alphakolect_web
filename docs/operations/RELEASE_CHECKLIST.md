@@ -58,7 +58,7 @@ Recheck any line when the server, the database or the people change.
 | A standby takes over by itself | The database shows a standby; a takeover was forced and timed | This record | Operator, Owner | |
 | At most 5 minutes lost | A restore to a chosen time was made on the real service; the newest restorable time was no more than 5 minutes old | This record | Operator, Owner | |
 | Back within 1 hour | Timed: database restore, and a new application server from the release archive | This record | Operator, Owner | |
-| Removals survive a restore (rule 11.3) | A restore rehearsal listed the removed personal details that came back, and they were removed again (`CONTINUOUS_RECOVERY.md` section 5). On a managed database that list needs its own tool | This record | Operator, Lead | |
+| Removals survive a restore (rule 11.3) | A restore rehearsal listed the removed personal details that came back, and `recovery.sh complete` removed them again before the application could start (`CONTINUOUS_RECOVERY.md` section 5). On a managed database that list needs its own tool | This record | Operator, Lead | |
 | — or a written waiver | The owner waives the standby for a stated time, knowing a failed server then needs a person | The owner's signed text, with its end date | Owner | |
 
 ### Alerts, logs and keys

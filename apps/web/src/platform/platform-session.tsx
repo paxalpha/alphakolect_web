@@ -76,6 +76,7 @@ export function PlatformSession({ children }: { children: ReactNode }) {
           {permissions.includes('platform.billing.read') ? <a href="/platform/billing">Billing</a> : null}
           {permissions.includes('platform.jobs.read') ? <a href="/platform/jobs">Background work</a> : null}
           {permissions.includes('platform.audit.read') ? <a href="/platform/audit">Platform audit</a> : null}
+          <a href="/platform/password">Password</a>
         </nav>
         <button type="button" disabled={leaving} onClick={() => void logout()}>
           Sign out

@@ -124,7 +124,9 @@ healthy() {
     code=$(status_of -H 'content-type: application/json' \
       -d '{"email":"nobody@example.test","password":"not-a-password-123","audience":"merchant"}' \
       "http://127.0.0.1:${port:-14000}/v1/auth/login")
-    [ "$code" = 401 ] || { why="a sign-in that must be refused answers $code, not 401: the database is not being reached"; return 1; }
+    # 429 is the same proof: the count of attempts is kept in the database. A good release is not put back for it.
+    [[ $code == 401 || $code == 429 ]] ||
+      { why="a sign-in that must be refused answers $code, not 401: the database is not being reached"; return 1; }
   fi
   echo "healthy: ${restarted[*]}"
 }

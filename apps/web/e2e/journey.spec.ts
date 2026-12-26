@@ -204,7 +204,7 @@ test('from a new customer to an approved collection on their balance', async ({
 
   await move('target', '500');
   await movements.getByRole('button', { name: 'Confirm withdrawal record' }).click();
-  await expect(movements.getByRole('alert')).toContainText('below its allowed balance');
+  await expect(movements.getByRole('alert')).toContainText('in that wallet');
   await expect(section(page, 'Savings')).toContainText('Target savings balanceNGN 400.00');
   await movements.getByRole('button', { name: 'Back' }).click();
   await move('target', '100');

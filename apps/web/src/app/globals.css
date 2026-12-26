@@ -44,17 +44,24 @@ main,
 .bar button {
   margin-left: auto;
 }
+textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
 .hint {
   margin: -0.25rem 0 0.75rem;
   font-size: 0.875rem;
   color: var(--muted, #555);
 }
+/* On a wide screen a field stays near its words instead of running the width of the page. */
 label {
   display: block;
+  max-width: 30rem;
   margin-bottom: 0.75rem;
 }
 input,
-select {
+select,
+textarea {
   display: block;
   width: 100%;
   padding: 0.55rem;

@@ -162,7 +162,7 @@ did not list), the restore says `NOT LISTED`, and `complete` refuses until it is
      grep -o 'customers/[0-9a-f-]*' | cut -d/ -f2 > ids.txt`
    - an earlier `before-<time>.txt`, which `--list` also accepts;
    - the business owners: tell each the period that was lost and ask whom they removed in it.
-2. `bash infrastructure/server/recovery.sh complete --list ids.txt`
+2. `bash infrastructure/server/recovery.sh complete --list ids.txt` (a file with no id in it is refused)
 3. If nothing names anyone: `complete --none-found "what was checked, and by whom"`. Put no customer's name in it.
    **The removed details then stay back, and nothing says whose they are**, until a business asks again.
 

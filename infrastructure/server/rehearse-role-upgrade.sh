@@ -90,6 +90,31 @@ say "the data is unchanged"
 snapshot > "$work/after.txt"
 diff "$work/before.txt" "$work/after.txt"
 
+say "the memberships comparison still catches damage (all rolled back)"
+psql_super <<'SQL'
+BEGIN;
+CREATE FUNCTION pg_temp.hash() RETURNS text LANGUAGE sql AS
+  $$ SELECT md5(string_agg(jsonb_strip_nulls(to_jsonb(m))::text, ',' ORDER BY m.id)) FROM tenancy.merchant_memberships m $$;
+CREATE FUNCTION pg_temp.must_differ(change text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE before text := pg_temp.hash();
+BEGIN
+  EXECUTE change;
+  IF pg_temp.hash() = before THEN RAISE EXCEPTION 'not caught: %', change; END IF;
+  RETURN 'caught: ' || change;
+END $$;
+-- a staff member with a branch, so that there is a set value to clear
+INSERT INTO identity.identities (email) VALUES ('rehearsal-staff@example.test');
+INSERT INTO tenancy.roles (merchant_id, name) SELECT id, 'Rehearsal' FROM tenancy.merchants;
+INSERT INTO tenancy.branches (merchant_id, name) SELECT id, 'Rehearsal' FROM tenancy.merchants;
+INSERT INTO tenancy.merchant_memberships (merchant_id, identity_id, kind, role_id, branch_id)
+  SELECT r.merchant_id, i.id, 'staff', r.id, b.id FROM identity.identities i, tenancy.roles r, tenancy.branches b
+   WHERE i.email = 'rehearsal-staff@example.test';
+SELECT pg_temp.must_differ($c$UPDATE tenancy.merchant_memberships SET status = 'deactivated', deactivated_at = now() WHERE kind = 'staff'$c$);
+SELECT pg_temp.must_differ($c$UPDATE tenancy.merchant_memberships SET branch_id = NULL WHERE kind = 'staff'$c$);
+SELECT pg_temp.must_differ($c$UPDATE tenancy.merchant_memberships SET display_name = 'Filled' WHERE kind = 'staff'$c$);
+ROLLBACK;
+SQL
+
 say "$role can call its functions and nothing else"
 granted=$(psql_super -c "SELECT string_agg(n.nspname || '.' || p.proname, ',' ORDER BY p.proname)
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace

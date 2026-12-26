@@ -33,6 +33,7 @@ This checklist does not change the gate.
 | **G7** Tests pass on the exact commit | **CI**, **Web end to end**, **Operations**, **Releases** and **Upgrade rehearsal** all green on this commit. Cancelled or skipped is not a pass. Building a tag runs no tests, so check the commit's own runs. Rows marked "Missing" in `docs/release/ACCEPTANCE.md` are not covered | GitHub, Actions, filtered by the commit. Write the five run numbers here | Lead | |
 | **G8** Independent review of the code that runs | The reviewer's verdict naming this commit, or the reviewed heads it contains and everything that changed since | The pull request comments; quote the verdict and commit here | Reviewer | |
 | Staging used this release | Upgrade over data, rollback and forward again (`STAGING_INSTALL.md` step 20), then the journeys walked through | This record | Operator, Lead | |
+| Migrations can be lived with | What `releases.sh install` said about the release before; an `unsafe` line means there is no way back but a newer release or a restore | This record | Lead | |
 | What runs is what was reviewed | `releases.sh list` marks this version as current, with the same commit | Output copied here | Operator | |
 | **G6** No money moves | `grep '^PAYMENT_PROVIDER=' /etc/alphakolect-pilot/api.env` shows `disabled`; `systemctl list-unit-files 'alphakolect*'` shows no payments worker; no payment key on the server | Output copied here | Operator, Lead | |
 | Authority to install it | A written go-ahead for **this** release on **this** server | This record | Owner or Lead | |

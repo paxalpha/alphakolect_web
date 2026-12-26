@@ -1436,6 +1436,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'support.get_ticket',
   'support.list_tickets',
   'audit.read_merchant_events',
+  'billing.merchant_invoice',
   'billing.merchant_invoices',
   'billing.merchant_next_charge',
   'billing.merchant_payments',

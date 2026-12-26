@@ -289,7 +289,7 @@ describe('handing a loan over', () => {
     const elsewhere = await staffWith(
       b,
       ['merchant.loans.read', 'merchant.loans.disburse'],
-      branch.body.id as string,
+      branch.body.branchId as string,
     );
     expectError(await disburse(elsewhere.token, loanId), 404, 'NOT_FOUND');
     const stranger = await business();

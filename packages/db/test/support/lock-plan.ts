@@ -1047,6 +1047,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.record_failure_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
   'billing.last_day_to_pay': { class: 'reader' },
   'billing.notice_state': { class: 'reader' },
+  'billing.set_payment_account': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU'],
+    writes: ['billing.payment_account', 'audit.audit_events'],
+  },
+  'billing.current_payment_account': { class: 'reader' },
   'billing.platform_list_notice_problems': {
     class: 'operation',
     planned: ['A1:S'],

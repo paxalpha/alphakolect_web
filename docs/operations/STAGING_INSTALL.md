@@ -378,11 +378,14 @@ database **only** with `recovery.sh up`.
 Add a customer in the browser, wait two minutes, then restore and time it:
 
 ```sh
+systemctl stop alphakolect-pilot-backup.timer alphakolect-pilot-recovery-backup.timer
 systemctl stop alphakolect-pilot-web alphakolect-pilot-api alphakolect-pilot-jobs alphakolect-pilot-relay
 date; bash $S/recovery.sh restore; date
+bash $S/recovery.sh complete
 bash $S/recovery.sh backup full
 docker exec -i alphakolect-pilot-postgres psql -U alphakolect -d alphakolect -XqAt -c "SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state WHERE id = 1))"
 systemctl start alphakolect-pilot-api alphakolect-pilot-web alphakolect-pilot-jobs alphakolect-pilot-relay
+systemctl start alphakolect-pilot-backup.timer alphakolect-pilot-recovery-backup.timer
 ```
 
 You are signed out, and the customer is there. Write down the two times.
@@ -390,7 +393,7 @@ You are signed out, and the customer is there. Write down the two times.
 Then see that a restore lists what it brings back. Note the time (`date -u "+%F %T+00"`), wait a minute, remove the
 details of a customer with no savings (Customers, the customer, Remove personal details), wait two minutes, and repeat
 the block above with `bash $S/recovery.sh restore --target "THE TIME"` as the second line. It must say
-`REDO: 1 removal(s) came back`; remove that customer's details again. Proves: the database can be rebuilt from the
+`REDO: 1 removal(s) came back`, and after `complete` the customer's details are gone again. Proves: the database can be rebuilt from the
 second company, and how long it takes **with this little data**.
 
 ### 20. Upgrade and roll back (with the next release)

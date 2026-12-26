@@ -8,6 +8,8 @@ After=network-online.target docker.service
 Wants=network-online.target
 # Keep trying: a database that is away for a while must not leave the service stopped for good.
 StartLimitIntervalSec=0
+# Not while a database recovery is open (docs/operations/CONTINUOUS_RECOVERY.md section 5).
+AssertPathExists=!/var/lib/alphakolect-recovery/open
 
 [Service]
 # The process says when it has checked its settings and role, and that it is alive while it waits between passes

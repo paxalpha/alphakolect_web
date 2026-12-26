@@ -154,6 +154,28 @@ quiet
 [ -s "$work/sink/beat.txt" ] || fail "no heartbeat was sent"
 echo "healthy: nothing sent, the heartbeat arrived"
 
+echo "── one command sends a test alert, and succeeds only when a person types back what arrived ──"
+forget
+test_alert() { node --env-file="$work/monitor.env" "$here/monitor.mjs" --test-alert; }
+code_in() { grep -o 'with the code [0-9]\{6\}' "$1" | tail -n 1 | grep -o '[0-9]\{6\}$'; }
+arrived() { code_in "$work/sink/webhook.txt" >/dev/null && code_in "$work/sink/mail.txt" >/dev/null; }
+mkfifo "$work/typed"
+test_alert <"$work/typed" >"$work/test-alert" 2>&1 &
+pending=$!
+exec 7>"$work/typed" # the person at the keyboard
+wait_for "the test alert by webhook and by mail" arrived
+kill -0 "$pending" || fail "the command did not wait for a person"
+printf '%s\n%s\n' "$(code_in "$work/sink/webhook.txt")" "$(code_in "$work/sink/mail.txt")" >&7
+exec 7>&-
+wait "$pending" || { cat "$work/test-alert"; fail "the typed codes were not accepted"; }
+grep -q 'CONFIRMED .* by webhook and email' "$work/test-alert" || { cat "$work/test-alert"; fail "not recorded as confirmed"; }
+if grep -qE '[0-9]{6}$' "$work/test-alert"; then fail "a code was shown on the screen it must be typed at"; fi
+forget
+if printf 'not-the-code\n' | test_alert >"$work/test-alert" 2>&1; then fail "a wrong code was accepted"; fi
+grep -q 'NOT CONFIRMED' "$work/test-alert"
+forget
+echo "test alert: confirmed with the codes that arrived, refused with a wrong one"
+
 echo "── the API stops ──"
 sudo systemctl stop alphakolect-pilot-api
 look

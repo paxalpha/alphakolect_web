@@ -267,6 +267,48 @@ AS $function$
                   WHERE a.may_ask AND c.may_confirm AND c.id <> ALL (p_excluded));
 $function$;
 
+-- The branch of what a request is about, as it is now: NULL for a month, and for anything of the whole business. A later
+-- migration that adds a kind about something of a branch replaces this.
+CREATE FUNCTION tenancy.confirmation_branch(p_merchant_id uuid, p_subject_type text, p_subject_id text)
+ RETURNS uuid
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT NULL::uuid;
+$function$;
+
+-- Those a kind's rule keeps from confirming a request, besides the one who asked. No kind has any yet.
+CREATE FUNCTION tenancy.confirmation_excluded(p_merchant_id uuid, p_kind text, p_subject_id text)
+ RETURNS uuid[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT '{}'::uuid[];
+$function$;
+
+-- Holds the request already waiting about a subject. Every command that opens a request calls this first, before it
+-- locks anything that comes after requests in the lock order (a customer, as removing details takes them);
+-- open_confirmation takes no lock of its own.
+CREATE FUNCTION tenancy.hold_waiting_confirmation(p_merchant_id uuid, p_subject_type text, p_subject_id text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_old uuid;
+BEGIN
+  SELECT r.id INTO v_old FROM tenancy.confirmation_requests r
+   WHERE r.merchant_id = p_merchant_id AND r.subject_type = p_subject_type AND r.subject_id = p_subject_id
+     AND r.status = 'waiting';
+  IF v_old IS NOT NULL THEN
+    PERFORM 1 FROM tenancy.confirmation_requests r WHERE r.id = v_old FOR NO KEY UPDATE;
+  END IF;
+END
+$function$;
+
 -- Record a request. The caller has checked its own conditions and holds the asker's authority, and the customer it is
 -- about, if any (p_about_customer_id). A request that has expired makes way; this is the caller's last waiting step (the
 -- insert is contested). Outcomes: 'ok', 'already_waiting'.
@@ -284,7 +326,6 @@ BEGIN
    WHERE r.merchant_id = p_merchant_id AND r.subject_type = p_subject_type AND r.subject_id = p_subject_id
      AND r.status = 'waiting';
   IF v_old IS NOT NULL THEN
-    PERFORM 1 FROM tenancy.confirmation_requests r WHERE r.id = v_old FOR NO KEY UPDATE;
     UPDATE tenancy.confirmation_requests r SET status = 'expired', decided_at = now()
      WHERE r.id = v_old AND r.status = 'waiting' AND r.expires_at <= now();
     SELECT r.id INTO v_id FROM tenancy.confirmation_requests r WHERE r.id = v_old AND r.status = 'waiting';
@@ -473,6 +514,11 @@ BEGIN
     RETURN QUERY SELECT 'forbidden';
     RETURN;
   END IF;
+  IF NOT tenancy.member_may(v_actor, v_ask,
+                            tenancy.confirmation_branch(v_merchant, v_request.subject_type, v_request.subject_id)) THEN
+    RETURN QUERY SELECT 'not_found';
+    RETURN;
+  END IF;
   IF v_request.status = 'withdrawn' THEN
     RETURN QUERY SELECT 'replayed';
     RETURN;
@@ -493,8 +539,9 @@ BEGIN
 END
 $function$;
 
--- The requests waiting that the member may ask for or confirm. would_be_alone: confirming it oneself is allowed,
--- because nobody else can be found (decided again when it is confirmed).
+-- The requests waiting that the member may ask for or confirm, about something in their reach. may_confirm and
+-- would_be_alone are worked out with the branch and the exclusions judge_confirmation uses, so what is offered is what
+-- the command allows (which decides it again).
 CREATE FUNCTION tenancy.list_confirmations(p_session_id uuid)
  RETURNS TABLE(id uuid, kind text, subject_id text, reason text, requested_by_membership_id uuid,
                requested_at timestamp with time zone, expires_at timestamp with time zone, mine boolean,
@@ -505,16 +552,21 @@ CREATE FUNCTION tenancy.list_confirmations(p_session_id uuid)
 AS $function$
   SELECT r.id, r.kind, r.subject_id, r.reason, r.requested_by_membership_id, r.requested_at, r.expires_at,
          r.requested_by_membership_id = s.membership_id,
-         CASE WHEN r.requested_by_membership_id <> s.membership_id THEN k.confirm = ANY (s.permissions)
+         CASE WHEN r.requested_by_membership_id <> s.membership_id
+              THEN k.confirm = ANY (s.permissions) AND s.membership_id <> ALL (about.excluded)
               ELSE alone.yes END,
          alone.yes
     FROM identity.session_authority(p_session_id) s
     JOIN tenancy.confirmation_requests r ON r.merchant_id = s.merchant_id AND r.status = 'waiting'
                                         AND r.expires_at > now()
    CROSS JOIN LATERAL tenancy.confirmation_permissions(r.kind) k
+   CROSS JOIN LATERAL (SELECT tenancy.confirmation_branch(r.merchant_id, r.subject_type, r.subject_id) AS branch_id,
+                              tenancy.confirmation_excluded(r.merchant_id, r.kind, r.subject_id) AS excluded) about
    CROSS JOIN LATERAL (SELECT r.requested_by_membership_id = s.membership_id AND tenancy.is_owner(s.membership_id)
-                              AND NOT tenancy.two_people_exist(s.merchant_id, k.ask, k.confirm) AS yes) alone
+                              AND NOT tenancy.two_people_exist(s.merchant_id, k.ask, k.confirm, about.branch_id,
+                                                               about.excluded) AS yes) alone
    WHERE s.audience = 'merchant' AND (k.ask = ANY (s.permissions) OR k.confirm = ANY (s.permissions))
+     AND tenancy.reaches_branch(s.branch_id, about.branch_id)
    ORDER BY r.requested_at DESC, r.id;
 $function$;
 
@@ -568,6 +620,7 @@ BEGIN
     RETURN QUERY SELECT 'not_latest', NULL::uuid;
     RETURN;
   END IF;
+  PERFORM tenancy.hold_waiting_confirmation(v_merchant, 'ledger_month', to_char(p_month, 'YYYY-MM'));
   SELECT o.outcome, o.id INTO v_outcome, v_id
     FROM tenancy.open_confirmation(v_merchant, v_actor, v_actor_identity, 'ledger.period_reopen', 'ledger_month',
                                    to_char(p_month, 'YYYY-MM'), p_reason,
@@ -678,6 +731,9 @@ REVOKE ALL ON FUNCTION tenancy.member_may(uuid, text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.two_people_exist(uuid, text, text, uuid, uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.open_confirmation(uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.take_confirmation(uuid, uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION tenancy.confirmation_branch(uuid, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION tenancy.confirmation_excluded(uuid, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION tenancy.hold_waiting_confirmation(uuid, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.judge_confirmation(uuid, uuid, uuid, uuid, uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.set_aside_confirmation(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.complete_confirmation(uuid, uuid, uuid, text, text, text) FROM PUBLIC;

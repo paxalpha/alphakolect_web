@@ -554,6 +554,9 @@ describe('reopening a month takes a second person', () => {
       ]);
     expect(await judge(second.membershipId, here)).toEqual({ outcome: 'ok', second_person: true });
     expect(await judge(second.membershipId, there)).toEqual({ outcome: 'not_found', second_person: null });
+    // A month is the whole business's: a member held to one branch is not shown the request, or who made it.
+    expect(await waiting(second.session)).toEqual([]);
+    expect((await waiting(b.session)).map((r) => r.id)).toEqual([asked.confirmation_id]);
     expect(await judge(asker, here)).toEqual({ outcome: 'second_person_needed', second_person: null });
     expect(await judge(asker, there)).toEqual({ outcome: 'ok', second_person: false });
     await archive();

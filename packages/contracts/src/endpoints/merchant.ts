@@ -35,6 +35,8 @@ export const CurrentMembership = z
      * the interface shows; the server decides every request again.
      */
     permissions: z.array(z.string()),
+    /** The business is restricted for an overdue invoice (BR-10.4): it reads and reports payments, and no more. */
+    restricted: z.boolean(),
   })
   .meta({
     id: 'CurrentMembership',

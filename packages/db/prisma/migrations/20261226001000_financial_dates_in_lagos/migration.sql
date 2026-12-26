@@ -1,7 +1,10 @@
 -- Every financial date is the Lagos business date (util.wat_date()), not the database server's: for the hour after
 -- midnight in Lagos the server is still on the day before, which refused a manual entry dated today and dated
--- collections, movements, payments and reversals on the previous day. Each function is as it was, with current_date
--- replaced; nothing else changes. Forward-only.
+-- collections, movements, payments and reversals on the previous day. Each function is as it was in the migration
+-- named above it, with the server's date replaced; nothing else changes. Forward-only.
+--
+-- It sorts after every migration that replaces one of these functions, so that none of them puts the server's date
+-- back; migrations.test.ts reads the final definitions and fails if one does.
 
 -- ledger.post_manual_entry, as of 20261224040200_ledger_domain_accounts
 CREATE OR REPLACE FUNCTION ledger.post_manual_entry(p_session_id uuid, p_idempotency_key text, p_fingerprint text, p_effective_date date, p_narrative text, p_lines jsonb, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
@@ -1146,7 +1149,7 @@ BEGIN
 END
 $function$;
 
--- savings.record_collection, as of 20261027000300_savings_review
+-- savings.record_collection, as of 20261225000600_restriction_agents
 CREATE OR REPLACE FUNCTION savings.record_collection(p_session_id uuid, p_customer_id uuid, p_amount_minor bigint, p_idem_key text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, id uuid, customer_id uuid, agent_membership_id uuid, package_id uuid, amount_minor bigint, days integer, collected_on date, status text, remittance_id uuid, cycle_id uuid, fee_minor bigint, created_at timestamp with time zone, approved_at timestamp with time zone, cancelled_at timestamp with time zone, cancel_reason text)
  LANGUAGE plpgsql
@@ -1172,7 +1175,8 @@ DECLARE
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id INTO v_merchant, v_actor, v_actor_identity
     FROM identity.validate_session(p_session_id) v WHERE v.audience = 'agent';
-  IF v_merchant IS NULL THEN
+  -- A restricted business's agents do nothing for it (BR-10.4). Nothing already recorded is touched.
+  IF v_merchant IS NULL OR billing.is_restricted(v_merchant) THEN
     RETURN QUERY SELECT * FROM savings.collection_result('forbidden', NULL);
     RETURN;
   END IF;

@@ -141,6 +141,7 @@ describe('the callerâ€™s membership', () => {
       merchant: { merchantId: a.merchantId, name: 'Alpha Savings', status: 'active' },
       // P5.4: the owner's fixed set — every merchant permission, sorted.
       permissions: PERMISSIONS.filter((p) => p.startsWith('merchant.')).sort(),
+      restricted: false,
     });
   });
 

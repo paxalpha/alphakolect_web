@@ -1,3 +1,4 @@
+import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../support/app.js';
 import { withIssuing } from '../support/billing.js';
@@ -12,6 +13,9 @@ const fx = tenancyFixtures(app, auth);
 const { owner } = fx;
 
 type Business = Awaited<ReturnType<typeof fx.business>>;
+// Agents are a mobile audience: they present a bearer token, never the web cookie.
+const asAgent = (token: string, path: string) =>
+  request(app).get(path).set('Authorization', `Bearer ${token}`);
 const DAY = 86_400_000;
 
 /** A business whose trial has ended: it signed up and confirmed its email 100 days ago. */
@@ -190,5 +194,57 @@ describe('a payment made outside the app', () => {
         expect.objectContaining({ paymentId: recorded.body.paymentId, status: 'rejected' }),
       ]),
     );
+  });
+});
+
+describe('a business restricted for an overdue invoice (BR-10.4)', () => {
+  it('reads and reports a payment, is refused everything else, and is restored by the confirmation', async () => {
+    const admin = await fx.platformAdmin();
+    const b = await pastTrial('Billing Restricted');
+    const agent = await fx.member(b, 'agent');
+    await withIssuing(owner, async () => {
+      await fx
+        .call(admin.token, 'post', '/v1/platform/billing/subscriptions', { merchantId: b.merchantId })
+        .expect(201);
+      await fx.call(admin.token, 'post', '/v1/platform/billing/invoices/issue').expect(200);
+    });
+    // As the scheduler leaves a business whose invoice is overdue; the rule itself is tested in packages/db.
+    await owner.query(`UPDATE billing.subscriptions SET status = 'suspended' WHERE merchant_id = $1`, [
+      b.merchantId,
+    ]);
+
+    const me = await fx.call(b.owner.token, 'get', '/v1/merchant/membership').expect(200);
+    expect(me.body.restricted).toBe(true);
+    expect(me.body.permissions).toContain('merchant.customers.read');
+    expect(me.body.permissions).not.toContain('merchant.branches.manage');
+
+    await fx.call(b.owner.token, 'get', '/v1/merchant/branches').expect(200);
+    expectError(
+      await fx.call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Second' }),
+      402,
+      'SUBSCRIPTION_SUSPENDED',
+    );
+    expectError(await asAgent(agent.token, '/v1/agent/membership'), 403, 'MERCHANT_SUSPENDED');
+    expectError(await asAgent(agent.token, '/v1/agent/customers'), 403, 'MERCHANT_SUSPENDED');
+
+    const invoices = await fx.call(b.owner.token, 'get', '/v1/merchant/subscription/invoices').expect(200);
+    const claimed = await fx
+      .call(b.owner.token, 'post', '/v1/merchant/subscription/payments', {
+        invoiceId: invoices.body.items[0].invoiceId,
+        amountMinor: invoices.body.items[0].amount.amountMinor,
+        method: 'bank_transfer',
+        reference: `BANK-${b.merchantId.slice(-12)}`,
+      })
+      .set('Idempotency-Key', `restricted-${b.merchantId}`)
+      .expect(201);
+    // Reporting restores nothing.
+    expect((await fx.call(b.owner.token, 'get', '/v1/merchant/membership')).body.restricted).toBe(true);
+
+    await fx
+      .call(admin.token, 'post', `/v1/platform/billing/payments/${claimed.body.paymentId}/confirm`)
+      .expect(204);
+    expect((await fx.call(b.owner.token, 'get', '/v1/merchant/membership')).body.restricted).toBe(false);
+    await fx.call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Second' }).expect(201);
+    await asAgent(agent.token, '/v1/agent/membership').expect(200);
   });
 });

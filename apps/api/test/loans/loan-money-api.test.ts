@@ -456,3 +456,22 @@ describe('P14 proof: the one who asked is moved out of the loan’s branch', () 
     expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
   });
 });
+
+describe('P14 proof: the only other reverser belongs to an archived branch', () => {
+  it('nobody else can be found, so the owner confirms alone', async () => {
+    const { b, loanId } = await disbursed();
+    const stranded = await staffWith(b, ['merchant.loans.reverse'], b.branchId);
+    const archived = await call(b.owner.token, 'patch', `/v1/merchant/branches/${b.branchId}`, {
+      status: 'archived',
+    });
+    expect(archived.status, JSON.stringify(archived.body)).toBe(200);
+    const asked = await askReversal(b.owner.token, loanId);
+    expect(asked.status, JSON.stringify(asked.body)).toBe(201);
+    const { confirmationId } = ConfirmationAccepted.parse(asked.body);
+    // The other member cannot: an archived branch gives no reach.
+    expect((await confirm(stranded.token, confirmationId)).status).not.toBe(200);
+
+    const res = await confirm(b.owner.token, confirmationId);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  });
+});

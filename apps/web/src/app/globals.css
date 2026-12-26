@@ -96,8 +96,17 @@ button:disabled {
   flex-wrap: wrap;
   gap: 0.75rem;
 }
+/* A shadow on whichever side has more to scroll to: a cut column must not look like the last one. */
 .table {
   overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--ground) 30%, transparent) left / 3rem 100% no-repeat local,
+    linear-gradient(to left, var(--ground) 30%, transparent) right / 3rem 100% no-repeat local,
+    linear-gradient(to right, rgb(22 32 42 / 0.25), transparent) left / 1rem 100% no-repeat scroll,
+    linear-gradient(to left, rgb(22 32 42 / 0.25), transparent) right / 1rem 100% no-repeat scroll;
+}
+td button {
+  white-space: nowrap;
 }
 table {
   width: 100%;
@@ -157,4 +166,28 @@ dl {
 }
 fieldset {
   min-width: 0;
+}
+/* On a phone the sections are one line to swipe along, not half the screen. */
+@media (max-width: 40rem) {
+  .bar {
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+  }
+  .bar nav {
+    order: 1;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding: 0.5rem 0;
+    mask-image: linear-gradient(to right, #000 85%, transparent);
+  }
+  .bar nav::after {
+    content: '';
+    padding-right: 3rem;
+  }
+  th,
+  td {
+    padding: 0.4rem 0.3rem;
+  }
 }

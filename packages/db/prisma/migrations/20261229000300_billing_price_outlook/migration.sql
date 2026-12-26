@@ -8,7 +8,7 @@ AS $fn$
   SELECT b.next_invoice_on, a.agents,
          CASE WHEN a.agents >= 21
               THEN (SELECT c.price_minor FROM billing.custom_prices c
-                     WHERE c.subscription_id = b.id ORDER BY c.set_at DESC, c.id DESC LIMIT 1)
+                     WHERE c.merchant_id = s.merchant_id AND c.subscription_id = b.id ORDER BY c.set_at DESC, c.id DESC LIMIT 1)
               ELSE (SELECT p.price_minor FROM billing.plans p
                      WHERE p.min_agents <= greatest(a.agents, 1) AND p.max_agents >= greatest(a.agents, 1)
                        AND p.effective_from <= greatest(b.next_invoice_on, util.wat_date())

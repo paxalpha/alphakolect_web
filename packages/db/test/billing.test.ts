@@ -2400,6 +2400,32 @@ describe('what the business and the team are told about money and price', () => 
     }
   });
 
+  it('a band’s price only to the businesses that have that many agents today', async () => {
+    const inside = await invoiced();
+    await activeAgents(inside, 5);
+    const outside = await invoiced();
+    const plan = (
+      await one(`SELECT id FROM billing.create_price($1, 5, 6, 600000, $2)`, [inside.admin, await plus(4000)])
+    ).id as string;
+    const toldOf = async (merchantId: string) => {
+      const { id } = await one(`SELECT id FROM billing.subscriptions WHERE merchant_id = $1`, [merchantId]);
+      return eventsOf('price_changed', await nameUuid(`${plan}:${id as string}`));
+    };
+    try {
+      await queueNotices();
+      expect(await toldOf(inside.merchantId)).toHaveLength(1);
+      expect(await toldOf(outside.merchantId)).toEqual([]);
+      // a business that grows into the band later is not told of an old change as if it were new
+      await activeAgents(outside, 5);
+      await queueNotices();
+      expect(await toldOf(outside.merchantId)).toEqual([]);
+    } finally {
+      await owner.query(`ALTER TABLE billing.plans DISABLE TRIGGER ALL`);
+      await owner.query(`DELETE FROM billing.plans WHERE id = $1`, [plan]);
+      await owner.query(`ALTER TABLE billing.plans ENABLE TRIGGER ALL`);
+    }
+  });
+
   it('what will be charged, shown to those who see the subscription', async () => {
     const b = await invoiced();
     const none = await member(b, 'staff');

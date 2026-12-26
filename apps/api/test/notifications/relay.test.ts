@@ -6,7 +6,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadRelayConfig } from '../../src/modules/notifications/config.js';
 import { relayTick, runRelayPass } from '../../src/modules/notifications/relay.js';
-import type { Rules } from '../../src/modules/notifications/rules.js';
+import { RULES, type Rules } from '../../src/modules/notifications/rules.js';
 import { createDb, type Db } from '../../src/platform/db.js';
 
 // The relay against the real schema as its own role, with a synthetic event type and its rules (P12 plan §4.1). A
@@ -110,6 +110,29 @@ describe('the relay', () => {
     );
     expect(await event(broken)).toEqual({ state: 'pending', error_code: 'render_failed', attempts: 1 });
     expect(lines.join('\n')).not.toContain('secret-in-error');
+  });
+
+  it('delivers each billing event to the business’s owner', async () => {
+    const events = [
+      'billing.invoice.issued',
+      'billing.invoice.due_soon',
+      'billing.invoice.cancelled',
+      'billing.subscription.restricted',
+      'billing.subscription.restored',
+    ];
+    for (const name of events)
+      await owner.query(`SELECT jobs.enqueue_event($1, 1, $2, $3, 1, $3, '2026-12-24', '{}')`, [
+        name,
+        merchantId,
+        `billing:${name}`,
+      ]);
+    await runRelayPass(db, RULES, recorder().logger);
+    const { rows } = await owner.query(
+      `SELECT n.type, m.kind FROM notifications.notifications n
+         JOIN tenancy.merchant_memberships m ON m.identity_id = n.identity_id AND m.merchant_id = n.merchant_id
+        WHERE n.type LIKE 'billing.%' ORDER BY n.type`,
+    );
+    expect(rows).toEqual([...events].sort().map((type) => ({ type, kind: 'owner' })));
   });
 });
 

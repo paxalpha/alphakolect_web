@@ -20,6 +20,7 @@ export type InvoiceFields = {
   amount_minor: string;
   status: 'issued' | 'paid' | 'void';
   created_at: Date;
+  last_pay_on: string | null;
 };
 export type InvoiceRow = InvoiceFields & Positioned;
 
@@ -72,7 +73,7 @@ export const billingRepository = {
     const { sessionId } = scopeOf(tx);
     return tx.query<InvoiceRow>(
       `SELECT id, billing_on::text AS billing_on, period_end::text AS period_end, agents_counted, amount_minor, status,
-              created_at, ${POSITION_AT}
+              created_at, last_pay_on::text AS last_pay_on, ${POSITION_AT}
          FROM billing.merchant_invoices($1, $2, $3::timestamptz, $4)`,
       [sessionId, limit, after?.at ?? null, after?.id ?? null],
     );

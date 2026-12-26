@@ -103,7 +103,10 @@ assert.ok((await owner.get('/v1/merchant/branches')).items.length >= 2);
 assert.equal((await owner.get('/v1/merchant/customers')).items.length, 8);
 assert.ok((await owner.get('/v1/merchant/collections?status=recorded')).items.length >= 8);
 const rent = (await owner.get('/v1/merchant/ledger/accounts')).items.find((a) => a.code === '6910');
-const statement = await owner.get(`/v1/merchant/ledger/accounts/${rent.accountId}/statement`);
+const day = (days) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+const statement = await owner.get(
+  `/v1/merchant/ledger/accounts/${rent.accountId}/statement?from=${day(31)}&to=${day(-1)}`,
+);
 assert.equal(statement.items.length, 2);
 said('branches, customers, waiting collections and ledger history are there');
 

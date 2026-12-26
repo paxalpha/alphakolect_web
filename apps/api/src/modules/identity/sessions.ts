@@ -13,7 +13,7 @@ import { hashReceivedToken, newOpaqueToken } from './tokens.js';
 // Transport-agnostic: returns the secrets to hand to the client; the HTTP layer decides how (cookies, D7).
 
 /** D5. The database enforces these as maxima (identity.session_limits); the API asks for exactly them. */
-const LIFETIMES: Readonly<Record<SessionAudience, SessionLifetime>> = {
+export const LIFETIMES: Readonly<Record<SessionAudience, SessionLifetime>> = {
   platform: { idleSeconds: 3600, absoluteSeconds: 43200 },
   merchant: { idleSeconds: 86400, absoluteSeconds: 1209600 },
   agent: { idleSeconds: 2592000, absoluteSeconds: 7776000 },

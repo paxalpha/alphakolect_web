@@ -16,7 +16,8 @@ export type PaymentAccountRow = {
   account_name: string | null;
   bank_name: string | null;
   account_number: string | null;
-  instructions: string;
+  instructions: string | null;
+  hidden: boolean;
 };
 
 export type NextChargeRow = { next_on: string; agents: number; expected_minor: string | null };
@@ -78,7 +79,7 @@ export const billingRepository = {
   async paymentAccount(tx: TenantTx): Promise<PaymentAccountRow | null> {
     const { sessionId } = scopeOf(tx);
     const [row] = await tx.query<PaymentAccountRow>(
-      `SELECT account_name, bank_name, account_number, instructions FROM billing.current_payment_account($1)`,
+      `SELECT account_name, bank_name, account_number, instructions, hidden FROM billing.current_payment_account($1)`,
       [sessionId],
     );
     return row ?? null;

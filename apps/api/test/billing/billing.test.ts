@@ -376,6 +376,7 @@ describe('the automatic issuing switch', () => {
 describe('where businesses pay', () => {
   const MINE = '/v1/merchant/subscription/payment-account';
   const TEAM = '/v1/platform/billing/payment-account';
+  const PROPOSE = `${TEAM}/proposals`;
   const account = {
     accountName: 'Synthetic AlphaKolect',
     bankName: 'Synthetic Bank',
@@ -383,14 +384,24 @@ describe('where businesses pay', () => {
     instructions: 'Quote your business name.',
   };
 
-  it('is set by the team and read by every business that may see its subscription', async () => {
-    const admin = await fx.platformAdmin();
-    const one = await fx.business('Billing Pay To One');
-    const two = await fx.business('Billing Pay To Two');
-    await fx.call(admin.token, 'put', TEAM, account).expect(204);
-    for (const b of [one, two])
-      expect((await fx.call(b.owner.token, 'get', MINE).expect(200)).body).toEqual({ account });
-    expect((await fx.call(admin.token, 'get', TEAM).expect(200)).body).toEqual({ account });
+  it('is proposed by one, confirmed by another, hidden by either', async () => {
+    const first = await fx.platformAdmin();
+    const second = await fx.platformAdmin();
+    const b = await fx.business('Billing Pay To');
+    const mine = async () => (await fx.call(b.owner.token, 'get', MINE).expect(200)).body;
+    const next = { ...account, accountNumber: String(Date.now()).slice(-10) };
+    const made = await fx.call(first.token, 'post', PROPOSE, next).expect(201);
+    expect((await mine()).account?.accountNumber).not.toBe(next.accountNumber);
+    const confirm = `${PROPOSE}/${made.body.changeId}/confirm`;
+    expectError(await fx.call(first.token, 'post', confirm), 403, 'FORBIDDEN');
+    const waiting = (await fx.call(second.token, 'get', TEAM).expect(200)).body.proposal;
+    expect(waiting).toMatchObject({ changeId: made.body.changeId, account: next, proposedByYou: false });
+    await fx.call(second.token, 'post', confirm).expect(204);
+    expect(await mine()).toEqual({ account: next, updating: false });
+    expectError(await fx.call(second.token, 'post', confirm), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    expectError(await fx.call(first.token, 'post', PROPOSE, next), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    await fx.call(first.token, 'post', `${TEAM}/hide`).expect(204);
+    expect(await mine()).toEqual({ account: null, updating: true });
   });
 
   it('refuses the wrong role, the wrong side and a number that is not an account’s', async () => {
@@ -399,10 +410,11 @@ describe('where businesses pay', () => {
     const b = await fx.business('Billing Pay To Refused');
     const colleague = await fx.member(b, 'staff');
     expectError(await fx.call(colleague.token, 'get', MINE), 403, 'FORBIDDEN');
-    expectError(await fx.call(support.token, 'put', TEAM, account), 403, 'FORBIDDEN');
-    expectError(await fx.call(b.owner.token, 'put', TEAM, account), 403, 'WRONG_AUDIENCE');
+    expectError(await fx.call(support.token, 'post', PROPOSE, account), 403, 'FORBIDDEN');
+    expectError(await fx.call(support.token, 'post', `${TEAM}/hide`), 403, 'FORBIDDEN');
+    expectError(await fx.call(b.owner.token, 'post', PROPOSE, account), 403, 'WRONG_AUDIENCE');
     expectError(
-      await fx.call(admin.token, 'put', TEAM, { ...account, accountNumber: '12345' }),
+      await fx.call(admin.token, 'post', PROPOSE, { ...account, accountNumber: '12345' }),
       400,
       'VALIDATION_ERROR',
     );

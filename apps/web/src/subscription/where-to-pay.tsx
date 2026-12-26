@@ -25,6 +25,8 @@ export function WhereToPay() {
         <Failure error={query.error} retry={() => void query.refetch()} />
       ) : query.data.account ? (
         <AccountDetails account={query.data.account} />
+      ) : query.data.updating ? (
+        <p>AlphaKolect is updating its payment details. Do not pay until they appear here.</p>
       ) : (
         <p>
           AlphaKolect has not set a payment account yet. <a href="/contact">Contact us</a> before you pay.

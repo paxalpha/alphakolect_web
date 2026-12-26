@@ -20,6 +20,10 @@ describe('the notice rules', () => {
       Object.entries(RULES).map(([event, rules]) => [event, rules.map((r) => r.permission.split('.')[0])]),
     );
     expect(scopes).toEqual({
+      // the payment account: every billing permission, one rule each
+      'billing.account.proposed.v1': Array(7).fill('platform'),
+      'billing.account.confirmed.v1': Array(7).fill('platform'),
+      'billing.account.hidden.v1': Array(7).fill('platform'),
       'support.ticket.opened.v1': ['platform'],
       'support.request.replied.v1': ['platform'],
       'support.message.added.v1': ['merchant'],

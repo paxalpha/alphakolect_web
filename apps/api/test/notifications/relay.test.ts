@@ -134,6 +134,48 @@ describe('the relay', () => {
     );
     expect(rows).toEqual([...events].sort().map((type) => ({ type, kind: 'owner' })));
   });
+
+  it('tells each member with a billing permission of an account change, once each', async () => {
+    const member = async (role: 'super_admin' | 'support', grants: string[] = []) => {
+      const {
+        rows: [identity],
+      } = await owner.query(
+        `INSERT INTO identity.identities (email, email_verified_at) VALUES ($1, now()) RETURNING id`,
+        [`relay-team-${randomBytes(6).toString('hex')}@example.test`],
+      );
+      const {
+        rows: [membership],
+      } = await owner.query(
+        `INSERT INTO identity.platform_memberships (identity_id, role) VALUES ($1, $2) RETURNING id`,
+        [identity.id, role],
+      );
+      for (const grant of grants)
+        await owner.query(
+          `INSERT INTO identity.platform_membership_grants (platform_membership_id, permission) VALUES ($1, $2)`,
+          [membership.id, grant],
+        );
+      return identity.id as string;
+    };
+    // a super admin holds every billing permission, and still gets one notice
+    const admin = await member('super_admin');
+    const reader = await member('support', ['platform.billing.read']);
+    await member('support', ['platform.audit.read']);
+    await owner.query(
+      `SELECT jobs.enqueue_event('billing.account.hidden', 1, NULL, 'billing:account:relay', 1,
+                                 'billing:account:relay', '2026-12-26', '{}')`,
+    );
+    await runRelayPass(db, RULES, recorder().logger);
+    const { rows } = await owner.query(
+      `SELECT identity_id, count(*)::int AS n FROM notifications.notifications
+        WHERE type = 'billing.account.hidden' GROUP BY identity_id`,
+    );
+    expect(rows.map((r) => [r.identity_id, r.n]).sort()).toEqual(
+      [
+        [admin, 1],
+        [reader, 1],
+      ].sort(),
+    );
+  });
 });
 
 describe('what the relay says', () => {

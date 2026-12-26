@@ -1377,6 +1377,19 @@ model BillingPlan {
   @@schema("billing")
 }
 
+/// P10: the account businesses pay AlphaKolect into: one row, display text only.
+model BillingPaymentAccount {
+  id            Int       @id @default(1) @db.SmallInt
+  accountName   String?   @map("account_name")
+  bankName      String?   @map("bank_name")
+  accountNumber String?   @map("account_number")
+  instructions  String    @default("")
+  updatedAt     DateTime? @map("updated_at") @db.Timestamptz(6)
+
+  @@map("payment_account")
+  @@schema("billing")
+}
+
 /// P10: a business's subscription, one for a business. Reached only through definer functions.
 model BillingSubscription {
   id            String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid

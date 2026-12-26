@@ -17,7 +17,7 @@ received an alert._
 | Base backup / daily backup | none readable, or the newest is over 26 hours old                                  |
 | Disk                       | 80% full                                                                           |
 | Certificate                | under 14 days left                                                                 |
-| Scheduler                  | a task is 15 minutes overdue                                                       |
+| Scheduler                  | a task that is switched on is 15 minutes overdue                                   |
 | Outbox                     | any dead event; the relay held                                                     |
 | A task asking for a person | the audit purge is due, or a purge report copy is awaited                          |
 | Failures in a row          | a scheduled task failed 3 times, or a service logged 3 errors within 10 minutes    |

@@ -1765,6 +1765,33 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
     await sendsAgain(b);
   });
 
+  it('nor once it has been sent again, neither the first sending nor the new one', async () => {
+    const b = await failed();
+    expect(await resend(b.admin, b.late)).toBe('ok');
+    const first = await putBack(b.admin, b.late);
+    expect(first.outcome).toBe('send_again');
+    expect(await stateOfEvent(first.event_id)).toBe('dead');
+    // the new sending dies too
+    await giveUp(b.late);
+    const { event_id } = await one(`SELECT event_id FROM billing.notice_resends WHERE invoice_id = $1`, [
+      b.late,
+    ]);
+    expect(
+      (
+        await one(`SELECT outcome FROM jobs.requeue_dead_event($1, $2, 'the rule is fixed')`, [
+          b.admin,
+          event_id,
+        ])
+      ).outcome,
+    ).toBe('send_again');
+    expect(await stateOfEvent(event_id)).toBe('dead');
+    await queueNotices();
+    expect(await attemptsOf(b.late)).toEqual([
+      { attempt: 1, outcome: 'failed' },
+      { attempt: 2, outcome: 'failed' },
+    ]);
+  });
+
   it('another billing notice that died is put back as any event is', async () => {
     const b = await invoiced();
     await invoiceFrom(b.merchantId, 30, { told: 5 });

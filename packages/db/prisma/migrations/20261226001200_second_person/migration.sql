@@ -624,7 +624,7 @@ BEGIN
   PERFORM tenancy.lock_memberships(ARRAY[v_asker], ARRAY[v_actor]);
   SELECT mm.role_id INTO v_asker_role FROM tenancy.merchant_memberships mm
    WHERE mm.id = v_asker AND mm.merchant_id = v_merchant;
-  PERFORM tenancy.lock_roles(ARRAY[v_actor_role, v_asker_role], NULL);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role] || v_asker_role, NULL);
   IF tenancy.assert_authority(p_session_id, 'merchant.periods.reopen.confirm') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden';
     RETURN;

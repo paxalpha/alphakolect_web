@@ -43,6 +43,7 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'savings.remittances',
   'savings.collections',
   'savings.movements',
+  'savings.opening_balances',
   'savings.target_goals',
   // P11: loans, through the loans.* functions alone (B1)
   // P11: investments, through the investments.* functions alone

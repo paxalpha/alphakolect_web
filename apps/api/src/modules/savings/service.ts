@@ -19,6 +19,9 @@ import type {
   RemittanceListQuery,
   SavingsMovement,
   SavingsMovementList,
+  CreateOpeningBalanceRequest,
+  OpeningBalance,
+  OpeningBalanceList,
   SavingsPackage,
   SavingsPackageList,
   TargetGoal,
@@ -38,6 +41,8 @@ import {
   savingsRepository as repo,
   type CollectionFields,
   type MovementFields,
+  type OpeningFields,
+  type OpeningWrite,
   type MovementKind,
   type PackageFields,
   type RemittanceFields,
@@ -128,6 +133,19 @@ const toMovement = (r: MovementFields): SavingsMovement => ({
   createdAt: iso(r.created_at),
 });
 
+const toOpening = (r: OpeningFields): OpeningBalance => ({
+  openingBalanceId: r.id,
+  customerId: r.customer_id,
+  wallet: r.wallet,
+  amount: money(r.amount_minor),
+  reason: r.reason,
+  entryId: r.entry_id,
+  recordedAt: iso(r.created_at),
+  reversedAt: r.reversed_at ? iso(r.reversed_at) : null,
+  reversalReason: r.reversal_reason,
+  replacesOpeningBalanceId: r.replaces_id,
+});
+
 const toSummary = (r: SummaryRow): CustomerSavings => ({
   customerId: r.customer_id,
   packageId: r.package_id,
@@ -161,7 +179,9 @@ type SavingsAction =
   | 'savings.collection_cancelled'
   | 'savings.remittance_approved'
   | 'savings.money_moved'
-  | 'savings.target_goal_set';
+  | 'savings.target_goal_set'
+  | 'savings.opening_balance_recorded'
+  | 'savings.opening_balance_reversed';
 const REFUSED: Record<SavingsAction, { permission: Permission; targetType: string }> = {
   'savings.package_created': { permission: 'merchant.packages.manage', targetType: 'savings_package' },
   'savings.package_updated': { permission: 'merchant.packages.manage', targetType: 'savings_package' },
@@ -176,6 +196,11 @@ const REFUSED: Record<SavingsAction, { permission: Permission; targetType: strin
   },
   'savings.money_moved': { permission: 'merchant.withdrawals.create', targetType: 'customer' },
   'savings.target_goal_set': { permission: 'merchant.withdrawals.create', targetType: 'customer' },
+  'savings.opening_balance_recorded': { permission: 'merchant.savings.opening', targetType: 'customer' },
+  'savings.opening_balance_reversed': {
+    permission: 'merchant.savings.opening',
+    targetType: 'savings_opening_balance',
+  },
 };
 
 export type SavingsDeps = { db: Db; audit: Pick<AuditLog, 'recordBestEffort'> };
@@ -376,6 +401,77 @@ export class SavingsService {
         );
       case 'invalid':
         throw new AppError(400, 'VALIDATION_ERROR', 'Name each collection once');
+    }
+  }
+
+  // ── opening balances (the owner's alone) ──
+
+  async openingBalances(tenant: TenantContext, customerId: string): Promise<OpeningBalanceList> {
+    const { known, rows } = await withTenant(this.deps.db, tenant, async (tx) => ({
+      known: await customersRepository.branchOf(tx, customerId),
+      rows: await repo.openingBalances(tx, customerId),
+    }));
+    if (!known) throw customerNotFound();
+    return { items: rows.map(toOpening) };
+  }
+
+  async recordOpening(
+    tenant: TenantContext,
+    customerId: string,
+    input: CreateOpeningBalanceRequest,
+    idempotencyKey: string,
+    ctx: RequestContext,
+  ): Promise<OpeningBalance> {
+    const r = await withTenant(this.deps.db, tenant, (tx) =>
+      repo.recordOpening(tx, customerId, input, idempotencyKey, ctx),
+    );
+    if (r.outcome === 'forbidden') {
+      throw await this.refused(tenant, 'savings.opening_balance_recorded', customerId, ctx);
+    }
+    return this.openingAnswer(r, customerNotFound);
+  }
+
+  async reverseOpening(
+    tenant: TenantContext,
+    openingBalanceId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<OpeningBalance> {
+    const r = await withTenant(this.deps.db, tenant, (tx) =>
+      repo.reverseOpening(tx, openingBalanceId, reason, ctx),
+    );
+    if (r.outcome === 'forbidden') {
+      throw await this.refused(tenant, 'savings.opening_balance_reversed', openingBalanceId, ctx);
+    }
+    return this.openingAnswer(r, () => new AppError(404, 'NOT_FOUND', 'Opening balance not found'));
+  }
+
+  private openingAnswer(r: OpeningWrite, notFound: () => AppError): OpeningBalance {
+    switch (r.outcome) {
+      case 'ok':
+      case 'replayed':
+        return toOpening(r as OpeningFields);
+      case 'not_found':
+        throw notFound();
+      case 'invalid_status':
+        throw transition();
+      case 'key_reused':
+        throw keyReused();
+      case 'already_recorded':
+        throw new AppError(409, 'OPENING_BALANCE_EXISTS', 'This wallet already has an opening balance');
+      case 'wallet_in_use':
+        throw new AppError(
+          409,
+          'WALLET_HAS_HISTORY',
+          'This wallet already has entries, so an opening balance cannot be added to it',
+        );
+      case 'already_reversed':
+        throw new AppError(409, 'ALREADY_REVERSED', 'This opening balance has already been reversed');
+      case 'insufficient_balance':
+        throw new AppError(422, 'INSUFFICIENT_BALANCE', 'The customer’s wallet no longer holds this amount');
+      case 'invalid':
+      case 'forbidden':
+        throw new AppError(400, 'VALIDATION_ERROR', 'The request is not valid');
     }
   }
 

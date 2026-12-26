@@ -298,11 +298,25 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(billing.getByRole('status')).toHaveText('The subscription was started.');
   await billing.getByRole('button', { name: 'Start subscription' }).click();
   await expect(billing.getByRole('alert')).toContainText('This already exists.');
+  // A price of its own, for when it has 21 or more agents. Nothing is not a price.
+  const custom = billing.getByRole('form', { name: 'Custom price' });
+  await custom.getByLabel('Monthly price for 21 or more agents (NGN)').fill('0');
+  await custom.getByRole('button', { name: 'Set custom price' }).click();
+  await expect(billing.getByRole('alert')).toContainText('Enter the price in naira');
+  await custom.getByLabel('Monthly price for 21 or more agents (NGN)').fill('90,000');
+  await custom.getByRole('button', { name: 'Set custom price' }).click();
+  await expect(billing.getByRole('status')).toHaveText('The custom price was set.');
 
   // Where to pay: nothing is set, and the business is told so plainly.
   const whereToPay = section(tenantPage, 'Where to pay');
   await expect(whereToPay).toContainText('AlphaKolect has not set a payment account yet.');
   await page.getByRole('link', { name: 'Billing' }).click();
+  await expect(
+    page
+      .getByRole('table', { name: 'Business subscriptions' })
+      .getByRole('row')
+      .filter({ hasText: tenant.business }),
+  ).toContainText('NGN 90,000.00');
   const payee = page.getByRole('form', { name: 'Payment account' });
   await payee.getByLabel('Account name').fill('Synthetic AlphaKolect');
   await payee.getByLabel('Bank').fill('Synthetic Bank');
@@ -430,8 +444,21 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
     .getByRole('table', { name: 'Platform payments' })
     .getByRole('row')
     .filter({ hasText: tenant.business });
-  await claim.getByRole('button', { name: 'Confirm' }).click();
-  await expect(claim).toContainText('Confirmed');
+  // The team refuses it, saying why; the business reads why and reports again.
+  await claim.getByLabel('Why not').fill('Synthetic: no such receipt');
+  await claim.getByRole('button', { name: 'Reject' }).click();
+  await expect(claim).toContainText('Rejected: Synthetic: no such receipt');
+  await expect(invoiceRow).toContainText('To be paid');
+  await tenantPage.reload();
+  await expect(reported).toContainText('Rejected: Synthetic: no such receipt');
+  await expect(mine).toContainText('To be paid');
+  await report.getByLabel('Bank reference or receipt number').fill(`E2E-again-${Date.now()}`);
+  await report.getByRole('button', { name: 'Report this payment' }).click();
+  await expect(reported).toContainText('Waiting for AlphaKolect’s team to confirm');
+  await page.reload();
+  const second = claim.filter({ has: page.getByRole('button', { name: 'Confirm' }) });
+  await second.getByRole('button', { name: 'Confirm' }).click();
+  await expect(claim.filter({ hasText: 'Confirmed' })).toHaveCount(1);
   await expect(invoiceRow).toContainText('Paid');
   await tenantPage.reload();
   await expect(mine).toContainText('Paid');
@@ -439,6 +466,19 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(summary).toContainText('NGN 0.00');
   await noticeArrives(tenantPage, '/notifications', 'Your payment was confirmed');
   await tenantPage.goto('/subscription');
+
+  // A price that starts later is listed with its date; what is owed today does not change.
+  const later = new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10);
+  const price = page.getByRole('form', { name: 'Set a new price' });
+  await price.getByLabel('Fewest agents').fill('1');
+  await price.getByLabel('Most agents').fill('20');
+  await price.getByLabel('Monthly price (NGN)').fill('6,000');
+  await price.getByLabel(/Starts on/).fill(later);
+  await price.getByRole('button', { name: 'Set new price' }).click();
+  await expect(price.getByRole('status')).toHaveText('The new price was set.');
+  await expect(
+    page.getByRole('table', { name: 'Monthly prices' }).getByRole('row').filter({ hasText: later }),
+  ).toContainText('NGN 6,000.00');
 
   // An invoice left unpaid past its due date restricts the business: signing in lands on what it owes.
   billOverdue(tenant.email);
@@ -480,12 +520,12 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await tenantPage.reload();
   await expect(notice).toBeVisible();
   await page.reload();
-  const second = page
+  const overduePayment = page
     .getByRole('table', { name: 'Platform payments' })
     .getByRole('row')
     .filter({ hasText: reference });
-  await second.getByRole('button', { name: 'Confirm' }).click();
-  await expect(second).toContainText('Confirmed');
+  await overduePayment.getByRole('button', { name: 'Confirm' }).click();
+  await expect(overduePayment).toContainText('Confirmed');
   await tenantPage.reload();
   await expect(summary).toContainText('Active');
   await expect(notice).toHaveCount(0);
@@ -608,6 +648,18 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
     relay();
     sql(`SELECT jobs.relay_hold('browser journey finished');`);
   }
+
+  // Background work: the administrator sees each scheduled task and what has died; the clerk is not offered it.
+  await page.getByRole('link', { name: 'Background work' }).click();
+  const tasks = page.getByRole('table', { name: 'Scheduled tasks' });
+  await expect(tasks.getByRole('row').filter({ hasText: 'notifications.purge_old' })).toBeVisible();
+  const dead = section(page, 'Dead events');
+  await expect(dead.getByText('No dead events.').or(dead.getByRole('table'))).toBeVisible();
+  await expect(clerkPage.getByRole('link', { name: 'Background work' })).toHaveCount(0);
+  await clerkPage.goto('/platform/jobs');
+  await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot read background work');
+  expect((await call(clerkPage, 'GET', '/v1/platform/jobs/scheduled-tasks')).status).toBe(403);
+  expect((await call(clerkPage, 'GET', '/v1/platform/jobs/dead-events')).status).toBe(403);
 
   // One person is enough to hide the account, and the business is told why it is gone.
   await page.goto('/platform/billing');

@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# CI ONLY (.github/workflows/operations.yml). Destroys the database it made and restores it from the off-machine store,
+# twice: to the latest point after the disk is lost, and to a chosen time before a destructive change. It prints what was
+# lost and how long each took, and FAILS above the targets. Synthetic data; the API must be built.
+# shellcheck disable=SC2154 # the DB_* passwords and PILOT_DB_PORT come from the database.env read below
+set -euo pipefail
+[ "${GITHUB_ACTIONS:-}" = true ] || { echo "the recovery rehearsal destroys a database: it runs only in GitHub Actions" >&2; exit 1; }
+
+# The owner's targets (docs/architecture/TARGET_ARCHITECTURE.md): at most 5 minutes lost, back within 1 hour.
+RPO_TARGET=300
+RTO_TARGET=3600
+# Long enough for archive_timeout (60 s) to send several segments while rows are still being written.
+WRITE_SECONDS=${WRITE_SECONDS:-150}
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/recovery.XXXXXX")
+export ALPHAKOLECT_ETC=$work/etc REHEARSAL_CERTS=$work/certs ALPHAKOLECT_REMOVALS_DIR=$work/removals
+export RECOVERY_COMPOSE_EXTRA=$here/rehearse-recovery.compose.yaml
+mkdir -p "$ALPHAKOLECT_ETC" "$REHEARSAL_CERTS"
+recovery() { bash "$here/recovery.sh" "$@"; }
+compose() {
+  docker compose --env-file "$ALPHAKOLECT_ETC/database.env" --env-file "$ALPHAKOLECT_ETC/recovery.env" \
+    -f "$here/compose.yaml" -f "$here/compose.recovery.yaml" -f "$RECOVERY_COMPOSE_EXTRA" "$@"
+}
+sql() { docker exec -i alphakolect-pilot-postgres psql -XqAt -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect -c "$1"; }
+now() { date +%s.%N; }
+seconds() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", b - a }'; }
+over() { awk -v v="$1" -v max="$2" 'BEGIN { exit !(v > max) }'; }
+
+api_pid=""
+writer_pid=""
+cleanup() {
+  status=$?
+  [ -n "$writer_pid" ] && kill "$writer_pid" 2>/dev/null
+  [ -n "$api_pid" ] && kill "$api_pid" 2>/dev/null
+  if [ "$status" != 0 ]; then
+    docker logs --tail 60 alphakolect-pilot-postgres 2>&1 || true
+    cat "$work/api.log" 2>/dev/null | tail -n 20 || true
+  fi
+  compose down -v >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+# The API, as its unit runs it, and one request that has to reach the database: an unknown account is refused (401).
+start_api() {
+  (cd "$root/apps/api" && exec node --env-file="$ALPHAKOLECT_ETC/api.env" dist/server.js >"$work/api.log" 2>&1) &
+  api_pid=$!
+  local code=""
+  for _ in $(seq 1 60); do
+    code=$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+      -d '{"email":"nobody@example.test","password":"not-a-password-123","audience":"merchant"}' \
+      http://127.0.0.1:14000/v1/auth/login || true)
+    [ "$code" = 401 ] && return 0
+    sleep 1
+  done
+  echo "::error::the API did not answer from the database (last status $code)"
+  return 1
+}
+stop_api() {
+  kill "$api_pid" 2>/dev/null || true
+  wait "$api_pid" 2>/dev/null || true
+  api_pid=""
+}
+
+echo "── settings, made here and discarded here ──"
+node "$here/make-secrets.mjs" database --out "$ALPHAKOLECT_ETC/database.env"
+node "$here/make-secrets.mjs" api --database-env "$ALPHAKOLECT_ETC/database.env" --out "$ALPHAKOLECT_ETC/api.env" \
+  --public-url https://pilot.test
+sed -i 's#^SMTP_URL=.*#SMTP_URL=smtp://127.0.0.1:1025#; s#^MAIL_FROM=.*#MAIL_FROM=Pilot <no-reply@pilot.test>#' \
+  "$ALPHAKOLECT_ETC/api.env"
+node "$here/make-secrets.mjs" recovery --out "$ALPHAKOLECT_ETC/recovery.env"
+sed -i "s#^RECOVERY_S3_ENDPOINT=.*#RECOVERY_S3_ENDPOINT=recovery-store#
+  s#^RECOVERY_S3_REGION=.*#RECOVERY_S3_REGION=us-east-1#
+  s#^RECOVERY_S3_BUCKET=.*#RECOVERY_S3_BUCKET=pilot-recovery#
+  s#^RECOVERY_S3_KEY=.*#RECOVERY_S3_KEY=rehearsal#
+  s#^RECOVERY_S3_KEY_SECRET=.*#RECOVERY_S3_KEY_SECRET=$(openssl rand -hex 24)#
+  s#^RECOVERY_S3_PORT=.*#RECOVERY_S3_PORT=7070#" "$ALPHAKOLECT_ETC/recovery.env"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=recovery-store -addext subjectAltName=DNS:recovery-store \
+  -keyout "$REHEARSAL_CERTS/store.key" -out "$REHEARSAL_CERTS/store.crt" 2>/dev/null
+chmod 644 "$REHEARSAL_CERTS/store.crt"
+
+echo "── the database with archiving, its schema and synthetic data ──"
+recovery up
+set -a
+# shellcheck source=/dev/null
+. "$ALPHAKOLECT_ETC/database.env"
+set +a
+export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
+(cd "$root" && pnpm --filter @alphakolect/db migrate:deploy >/dev/null &&
+  pnpm --filter @alphakolect/api exec tsx ../../packages/db/test/support/rehearsal-seed.ts)
+sql "SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state WHERE id = 1))" >/dev/null
+sql "INSERT INTO identity.sessions (identity_id, audience, merchant_membership_id, absolute_expires_at)
+     SELECT identity_id, 'merchant', id, now() + interval '1 day' FROM tenancy.merchant_memberships LIMIT 1" >/dev/null
+sql "CREATE SCHEMA drill;
+     CREATE TABLE drill.probe (n bigint GENERATED ALWAYS AS IDENTITY, at timestamptz NOT NULL DEFAULT clock_timestamp())"
+merchants=$(sql "SELECT count(*) FROM tenancy.merchants")
+echo "database size: $(sql "SELECT pg_size_pretty(pg_database_size(current_database()))")"
+
+recovery init
+recovery backup full
+backup_done=$(sql "SELECT extract(epoch FROM clock_timestamp())")
+
+echo "── write one row a second for ${WRITE_SECONDS} s, then lose the database while still writing ──"
+: >"$work/acked"
+(
+  # Only rows the database confirmed as committed are recorded.
+  while :; do
+    sql "INSERT INTO drill.probe DEFAULT VALUES RETURNING n, extract(epoch FROM at)" 2>/dev/null >>"$work/acked" || true
+    sleep 1
+  done
+) &
+writer_pid=$!
+sleep "$WRITE_SECONDS"
+lost_at=$(now)
+docker kill alphakolect-pilot-postgres >/dev/null
+kill "$writer_pid"; wait "$writer_pid" 2>/dev/null || true
+writer_pid=""
+compose rm -f -s postgres >/dev/null
+docker volume rm alphakolect-pilot_pilot-postgres16-data >/dev/null
+echo "the database container and its data volume are destroyed"
+
+echo "── restore to the latest point, and bring the API back ──"
+recovery restore | tee "$work/first-restore"
+start_api
+back_at=$(now)
+# With the data gone there is nothing to list removals from, and the restore says so.
+grep -q 'NOT LISTED' "$work/first-restore"
+
+acked=$(wc -l <"$work/acked")
+last_acked=$(tail -n 1 "$work/acked" | cut -d'|' -f2)
+restored=$(sql "SELECT count(*) FROM drill.probe")
+newest=$(sql "SELECT extract(epoch FROM max(at)) FROM drill.probe")
+lost_seconds=$(seconds "$newest" "$last_acked")
+took=$(seconds "$lost_at" "$back_at")
+echo "RESULT disaster: rows committed $acked, restored $restored, lost $((acked - restored))"
+echo "RESULT disaster: data lost ${lost_seconds} s (target ${RPO_TARGET} s); back in service in ${took} s (target ${RTO_TARGET} s)"
+test "$restored" -gt 0
+# Rows written after the base backup came back, so the WAL sent since then was replayed.
+over "$newest" "$backup_done"
+test "$(sql "SELECT count(*) FROM tenancy.merchants")" = "$merchants"
+if over "$lost_seconds" "$RPO_TARGET"; then echo "::error::more than the data-loss target was lost"; exit 1; fi
+if over "$took" "$RTO_TARGET"; then echo "::error::recovery took longer than the target"; exit 1; fi
+test "$(sql "SELECT state FROM jobs.relay_state WHERE id = 1")" = held
+test "$(sql "SELECT count(*) FROM identity.sessions WHERE revoked_at IS NULL")" = 0
+test "$(sql "SELECT count(*) FROM identity.sessions WHERE revoke_reason = 'database_restored'")" = 1
+echo "after the restore: the relay is held, and the session that was live is ended"
+
+echo "── point in time: a destructive change, then back to the moment before it ──"
+# Removals to follow through the restore: one customer's details removed before the chosen time, another's after it,
+# and a ticket deleted after it.
+remove_details() {
+  sql "UPDATE customers.customers SET full_name = 'Removed customer', phone = NULL, email = NULL, address = NULL,
+         nickname = NULL, identity_id = NULL, status = 'anonymised', deactivated_at = NULL, anonymised_at = now()
+       WHERE id = '$1'" >/dev/null
+}
+removed_before=$(sql "SELECT id FROM customers.customers ORDER BY id LIMIT 1")
+removed_after=$(sql "SELECT id FROM customers.customers ORDER BY id OFFSET 1 LIMIT 1")
+test -n "$removed_after"
+ticket=$(sql "INSERT INTO support.tickets (merchant_id, opened_by, category, idem_key, subject)
+  SELECT merchant_id, identity_id, 'other', 'rehearsal-ticket', 'Synthetic ticket'
+  FROM tenancy.merchant_memberships LIMIT 1 RETURNING id")
+remove_details "$removed_before"
+recovery backup full
+sql "INSERT INTO drill.probe DEFAULT VALUES" >/dev/null
+keep=$(sql "SELECT max(n) FROM drill.probe")
+sleep 2
+target=$(sql "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")
+sleep 2
+sql "DELETE FROM drill.probe; CREATE TABLE drill.after_the_mistake (n int)"
+remove_details "$removed_after"
+sql "DELETE FROM support.tickets WHERE id = '$ticket'" >/dev/null
+recovery init >/dev/null # its check sends the segment that holds the mistake, and proves it arrived
+
+# It refuses while the application is connected.
+stop_api
+PGPASSWORD=$DB_APP_PASSWORD psql -q -h 127.0.0.1 -p "$PILOT_DB_PORT" -U alphakolect_app -d alphakolect \
+  -c 'SELECT pg_sleep(20)' >/dev/null 2>&1 &
+client=$!
+sleep 3
+if recovery restore --target "$target" >"$work/refused" 2>&1; then echo "::error::restored over a connected application"; exit 1; fi
+grep -q 'application connections are open' "$work/refused"
+wait "$client" || true
+
+damaged_at=$(now)
+recovery restore --target "$target" | tee "$work/second-restore"
+start_api
+took=$(seconds "$damaged_at" "$(now)")
+# What came back is listed, by id: the later removal and the deleted ticket, and not the removal the restore kept.
+grep -q 'REDO: 2 removal' "$work/second-restore"
+redo=$(cat "$ALPHAKOLECT_REMOVALS_DIR"/redo-*.txt)
+grep -q "^customer [0-9a-f-]* $removed_after " <<<"$redo"
+grep -q "^ticket [0-9a-f-]* $ticket " <<<"$redo"
+if grep -q "$removed_before" <<<"$redo"; then echo "::error::a removal that was kept is listed to redo"; exit 1; fi
+test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_before'")" = anonymised
+test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" != anonymised
+# The same from the command, against the running database; and done again, the customer leaves the list.
+list=$(ls "$ALPHAKOLECT_REMOVALS_DIR"/before-*.txt | tail -n 1)
+test "$(recovery removals "$list" | wc -l)" = 2
+remove_details "$removed_after"
+test "$(recovery removals "$list" | grep -c '^customer ')" = 0
+echo "RESULT removals: what came back was listed by id, and nothing that stayed removed"
+test "$(sql "SELECT max(n) FROM drill.probe")" = "$keep"
+test "$(sql "SELECT to_regclass('drill.after_the_mistake') IS NULL")" = t
+echo "RESULT point in time: restored to $target, nothing before it lost, the later change gone; ${took} s"
+if over "$took" "$RTO_TARGET"; then echo "::error::recovery took longer than the target"; exit 1; fi
+stop_api
+
+echo "── what left the machine is encrypted, and useless without the passphrase ──"
+compose exec -T recovery-store sh -euc '
+  cd /data/pilot-recovery
+  total=0; plain=0
+  for f in $(find . -type f ! -path "./.sgwtmp/*"); do
+    total=$((total + 1))
+    head -c 8 "$f" | grep -q "^Salted__" || { plain=$((plain + 1)); echo "not encrypted: $f"; }
+  done
+  echo "objects in the store: $total, not encrypted: $plain"
+  test "$total" -gt 0
+  test "$plain" -eq 0
+'
+if compose exec -T -u postgres -e PGBACKREST_REPO1_CIPHER_PASS=not-the-passphrase postgres \
+  pgbackrest --stanza=alphakolect info >"$work/wrong-key" 2>&1 && grep -q 'full backup' "$work/wrong-key"; then
+  echo "::error::the store was read with a wrong passphrase"; exit 1
+fi
+echo "the store cannot be read with another passphrase"
+recovery info

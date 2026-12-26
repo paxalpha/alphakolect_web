@@ -42,6 +42,8 @@ export const OPERATIONS = [
   ['get', '/v1/merchant/ledger/entries/{entryId}', 'getJournalEntry'],
   ['post', '/v1/merchant/ledger/entries', 'postJournalEntry'],
   ['post', '/v1/merchant/ledger/entries/{entryId}/reversal', 'reverseJournalEntry'],
+  ['get', '/v1/merchant/ledger/periods', 'getLedgerPeriods'],
+  ['post', '/v1/merchant/ledger/period-closes', 'closeLedgerPeriod'],
   ['get', '/v1/merchant/reports/trial-balance', 'getTrialBalance'],
   ['get', '/v1/merchant/reports/balance-sheet', 'getBalanceSheet'],
   ['get', '/v1/merchant/reports/profit-and-loss', 'getProfitAndLoss'],
@@ -80,6 +82,9 @@ export const OPERATIONS = [
   ['post', '/v1/merchant/customers/{customerId}/target-transfers', 'createTargetTransfer'],
   ['post', '/v1/merchant/customers/{customerId}/withdrawals', 'createWithdrawal'],
   ['get', '/v1/merchant/customers/{customerId}/savings/movements', 'listSavingsMovements'],
+  ['get', '/v1/merchant/customers/{customerId}/opening-balances', 'listOpeningBalances'],
+  ['post', '/v1/merchant/customers/{customerId}/opening-balances', 'createOpeningBalance'],
+  ['post', '/v1/merchant/opening-balances/{openingBalanceId}/reversal', 'reverseOpeningBalance'],
   ['get', '/v1/merchant/loan-products', 'listLoanProducts'],
   ['post', '/v1/merchant/loan-products', 'createLoanProduct'],
   ['patch', '/v1/merchant/loan-products/{productId}', 'updateLoanProduct'],
@@ -119,6 +124,7 @@ export const OPERATIONS = [
  */
 export const AGENT_OPERATIONS = [
   ['post', '/v1/auth/agent/login', 'agentLogin'],
+  ['post', '/v1/auth/agent/login/select', 'agentSelectMembership'],
   ['get', '/v1/agent/membership', 'getAgentMembership'],
   ['get', '/v1/agent/customers', 'listAgentCustomers'],
   ['get', '/v1/agent/collections', 'listAgentCollections'],

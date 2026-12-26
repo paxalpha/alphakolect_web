@@ -170,7 +170,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'ledger.post_manual_entry': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '14:NKU', '+15'],
+    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '13:S', '14:NKU', '+15'],
     writes: [
       'util.idempotency_records',
       'ledger.journal_entries',
@@ -178,6 +178,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'ledger.balance_projection',
       'audit.audit_events',
     ],
+  },
+  // period close: the ledger's row against a manual entry dating into the month, every projection against a posting
+  'ledger.close_period': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '13:NKU', '14:NKU'],
+    writes: ['ledger.ledgers', 'audit.audit_events'],
   },
   'ledger.reverse_entry': {
     class: 'operation',
@@ -249,11 +255,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'customers.anonymise_customer': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '14:S', '16:NKU', '16:W', '16:W'],
+    planned: ['2:S', 'A3:NKU', '7:S', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
     writes: [
       'customers.customers',
       'customers.assignments',
       'customers.app_invitations',
+      'savings.opening_balances',
       'audit.audit_events',
     ],
   },
@@ -332,6 +339,28 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'ledger.journal_lines',
       'ledger.balance_projection',
       'savings.movements',
+      'audit.audit_events',
+    ],
+  },
+  'savings.record_opening_balance': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '14:NKU', '+15', '+17'],
+    writes: [
+      'ledger.journal_entries',
+      'ledger.journal_lines',
+      'ledger.balance_projection',
+      'savings.opening_balances',
+      'audit.audit_events',
+    ],
+  },
+  'savings.reverse_opening_balance': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '14:NKU', '17:NKU', '+15'],
+    writes: [
+      'ledger.journal_entries',
+      'ledger.journal_lines',
+      'ledger.balance_projection',
+      'savings.opening_balances',
       'audit.audit_events',
     ],
   },
@@ -845,6 +874,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'ledger.statement_balances': { class: 'reader' },
   'ledger.read_entry': { class: 'reader' },
   'ledger.account_movements': { class: 'reader' },
+  'ledger.first_open_month': { class: 'reader' },
+  'ledger.read_periods': { class: 'reader' },
   'ledger.verify_projections': { class: 'reader' },
   // P7: the customer reads, the phone normalisation and P8's current-agent lookup
   'customers.normalise_phone': { class: 'reader' },
@@ -857,6 +888,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'customers.customer_result': { class: 'reader' },
   // P8: the savings reads and the commands' answers
   'savings.package_result': { class: 'reader' },
+  'savings.opening_balance_result': { class: 'reader' },
+  'savings.verify_opening_balances': { class: 'reader' },
   'savings.collection_result': { class: 'reader' },
   // ── P11: investments, first slice — as the loans, the investment rows are category 21 ──
   'investments.create_product': {
@@ -929,6 +962,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'savings.list_collections': { class: 'reader' },
   'savings.list_remittances': { class: 'reader' },
   'savings.list_movements': { class: 'reader' },
+  'savings.list_opening_balances': { class: 'reader' },
   'savings.agent_collections': { class: 'reader' },
   'savings.self_collections': { class: 'reader' },
   'savings.collection_branch': { class: 'reader' },
@@ -1433,6 +1467,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'customers.read_self',
   'identity.session_authority',
   'ledger.account_movements',
+  'ledger.read_periods',
   'ledger.list_accounts',
   'ledger.read_account',
   'ledger.read_entry',
@@ -1452,6 +1487,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'savings.customer_savings',
   'savings.list_collections',
   'savings.list_movements',
+  'savings.list_opening_balances',
   'savings.list_packages',
   'savings.list_remittances',
   'savings.self_collections',
@@ -1520,6 +1556,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'the permissions of a membership session_authority or assert_authority has already resolved from the session',
   'identity.second_factor_required':
     'whether a membership must sign in with a second factor; called by the session and sign-in definer functions with a membership they already hold',
+  'ledger.first_open_month':
+    'the month to close next, of a ledger ledger.read_periods or ledger.close_period took from the session’s business',
   'ledger.verify_projections':
     'the operator’s nightly check of every projection against its lines (§3.4, P12): all businesses by design',
   'customers.customer_result':
@@ -1536,6 +1574,10 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'an application command’s answer: the application the command holds and wrote, returned by that definer command',
   'loans.product_result':
     'a product command’s answer: the product the command holds and wrote, returned by that definer command',
+  'savings.opening_balance_result':
+    'an opening balance command’s answer: the row the command holds and wrote, returned by that definer command',
+  'savings.verify_opening_balances':
+    'the operator’s check of every business’s standing openings against what was posted to 3200: all businesses by design',
   'savings.package_result':
     'a package command’s answer: the package the command holds and wrote, returned by that definer command',
   'savings.collection_result':

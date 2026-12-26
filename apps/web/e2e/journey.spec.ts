@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 import type { Schemas } from '../src/api/client';
 import { formatMoney } from '../src/money';
-import { section, signIn } from './support/browser';
+import { section, signIn, fitsPhone } from './support/browser';
 import { script, seed } from './support/demo';
 import { newBusiness, type Person } from './support/synthetic';
+import { lagosDay } from './support/date';
 
 // The sprint's one journey, on the built web app and API with synthetic data: staff create and enrol a customer, an
 // agent records a collection (by the demonstration script), staff approve the cash hand-in, and the customer's
@@ -108,6 +109,7 @@ test('from a new customer to an approved collection on their balance', async ({
   await page.getByRole('button', { name: 'View statement' }).click();
   const statement = section(page, 'Statement results');
   await expect(statement).toContainText('Closing balanceNGN 990.00');
+  await fitsPhone(page);
   const approvedLine = statement
     .getByRole('row')
     .filter({ hasText: 'credit' })
@@ -115,6 +117,7 @@ test('from a new customer to an approved collection on their balance', async ({
   await approvedLine.getByRole('link').click();
   await expect(section(page, 'Journal entry details')).toContainText('collection.cash_confirmed');
   const journalUrl = page.url();
+  await fitsPhone(page);
 
   await page.getByRole('link', { name: 'Chart of accounts' }).click();
   await page.getByRole('link', { name: 'Ledger reports' }).click();
@@ -123,6 +126,7 @@ test('from a new customer to an approved collection on their balance', async ({
   await expect(
     section(page, 'Trial balance').getByRole('row').filter({ hasText: 'Customer savings' }),
   ).toContainText('NGN 990.00');
+  await fitsPhone(page);
 
   await page.getByRole('combobox', { name: 'Report', exact: true }).selectOption('balance-sheet');
   await page.getByLabel('As of').fill(to);
@@ -130,12 +134,14 @@ test('from a new customer to an approved collection on their balance', async ({
   await expect(section(page, 'Balance sheet').getByRole('table', { name: 'Liabilities' })).toContainText(
     'NGN 990.00',
   );
+  await fitsPhone(page);
 
   await page.getByRole('combobox', { name: 'Report', exact: true }).selectOption('profit-and-loss');
   await page.getByLabel('From', { exact: true }).fill(from);
   await page.getByLabel('To', { exact: true }).fill(to);
   await page.getByRole('button', { name: 'View report' }).click();
   await expect(section(page, 'Profit and loss')).toContainText('Net profitNGN 10.00');
+  await fitsPhone(page);
 
   await page.setViewportSize({ width: 360, height: 800 });
   const [balanceSheet] = await Promise.all([
@@ -221,7 +227,7 @@ test('from a new customer to an approved collection on their balance', async ({
   const latest = history.getByRole('row').filter({ hasText: 'savings.money_moved' }).first();
   await latest.getByText('Event details', { exact: true }).click();
   await expect(latest).toContainText('savings_withdrawal');
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date());
+  const today = lagosDay();
   await page.getByLabel('From (WAT)').fill(today);
   await page.getByLabel('To (WAT)').fill(today);
   await page.getByRole('button', { name: 'Show activity' }).click();

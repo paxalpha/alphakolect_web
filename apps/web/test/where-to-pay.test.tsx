@@ -59,8 +59,13 @@ describe('where to pay', () => {
   it('says plainly when no account is set', async () => {
     current = null;
     show(<WhereToPay />);
+    // the words run across a link, so the paragraph is matched whole
     expect(
-      await screen.findByText('AlphaKolect has not set a payment account yet. Contact us before you pay.'),
+      await screen.findByText(
+        (_, el) =>
+          el?.tagName === 'P' &&
+          el.textContent === 'AlphaKolect has not set a payment account yet. Contact us before you pay.',
+      ),
     ).toBeTruthy();
   });
 

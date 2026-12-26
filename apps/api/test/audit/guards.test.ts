@@ -405,6 +405,8 @@ const INVENTORY: Record<
   },
   'billing.payment_confirmed/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
   'billing.payment_rejected/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
+  'billing.restricted/success': { class: 'atomic', pattern: 'A', writer: 'billing.restrict_overdue' },
+  'billing.restored/success': { class: 'atomic', pattern: 'A', writer: 'billing.decide_payment' },
   ...Object.fromEntries(
     [
       ...[

@@ -1704,7 +1704,6 @@ const CASES: Case[] = [
     status: 201,
     run: async (rid) => {
       const admin = await fx.platformAdmin();
-      const second = await fx.platformAdmin();
       // a number of this request's own, so that the change is one and is seen
       const accountNumber = String(Date.now()).slice(-10);
       const account = {

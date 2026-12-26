@@ -259,7 +259,8 @@ export type LoanRepaymentReversalRequest = z.infer<typeof LoanRepaymentReversalR
 export const WaitingLoanReversal = z
   .object({
     reversalId: Id,
-    kind: z.enum(['disbursement', 'repayment']),
+    // Every kind from the start, so a client does not break when write-offs arrive.
+    kind: z.enum(['disbursement', 'repayment', 'write_off']),
     /** The repayment it would undo; null for a disbursement. */
     repaymentId: Id.nullable(),
     /** The repayment's amount, or the loan's principal. */

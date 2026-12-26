@@ -223,6 +223,31 @@ jobs:
       - name: Run, kill, hang and misconfigure the services
         run: bash infrastructure/server/rehearse-services.sh
 
+  monitoring:
+    name: Monitoring and alerts, and no personal detail in any log
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: What is wrong, and when a person is told
+        run: node --test infrastructure/server/monitor.test.mjs
+
+      - name: The shell script is well formed
+        run: shellcheck -S warning infrastructure/server/rehearse-monitoring.sh
+
+      - name: Build the API the rehearsal watches
+        run: pnpm --filter '@alphakolect/api...' build
+
+      - name: Break one thing at a time and read what reaches a person
+        run: bash infrastructure/server/rehearse-monitoring.sh
+
   server-pack:
     name: Server pack, production boot behind a TLS proxy (shared server)
     runs-on: ubuntu-latest
@@ -402,6 +427,15 @@ jobs:
           test "$(curl -sS --cacert /etc/legacy-tls/fullchain.pem --resolve legacy.test:443:127.0.0.1 https://legacy.test/)" = "legacy-ok"
           test "$(curl -sSk --resolve other.test:443:127.0.0.1 https://other.test/)" = "legacy-ok"
           test "$(curl -sSk https://127.0.0.1/)" = "legacy-ok"
+
+      - name: The proxy's log holds no address, user agent or query string
+        run: |
+          curl -sS -o /dev/null --cacert /etc/alphakolect-pilot/tls/fullchain.pem --resolve pilot.test:443:127.0.0.1 \
+            -A agent-zzplanted -e 'https://zzplanted.test/' 'https://pilot.test/v1/health?q=zzplanted'
+          sudo cp /var/log/nginx/alphakolect-pilot.access.log "$RUNNER_TEMP/access.log"
+          sudo chown "$USER" "$RUNNER_TEMP/access.log"
+          grep -qE '^[0-9T:+-]+ GET /v1/health 200 ' "$RUNNER_TEMP/access.log"
+          if grep -qE 'zzplanted|127\.0\.0\.1' "$RUNNER_TEMP/access.log"; then echo "::error::the log says who called"; exit 1; fi
 
       - name: Only the proxy can reach the pilot's own ports
         run: node infrastructure/ops/check-loopback.mjs --ports $WEBP,14000,15436 --require $WEBP,14000,15436

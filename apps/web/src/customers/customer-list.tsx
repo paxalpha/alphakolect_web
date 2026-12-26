@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { api } from '../api/client';
+import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
@@ -13,9 +13,12 @@ export function CustomerList() {
   const ready = useHydrated();
   const mayAdd = useCan('merchant.customers.manage');
   const [search, setSearch] = useState('');
-  const { query, items } = useCursorPages(['customers', search], (cursor) =>
+  const [status, setStatus] = useState<Schemas['CustomerStatus'] | ''>('');
+  const { query, items } = useCursorPages(['customers', search, status], (cursor) =>
     unwrap(
-      api().GET('/v1/merchant/customers', { params: { query: { cursor, search: search || undefined } } }),
+      api().GET('/v1/merchant/customers', {
+        params: { query: { cursor, search: search || undefined, status: status || undefined } },
+      }),
     ),
   );
 
@@ -41,12 +44,29 @@ export function CustomerList() {
           Find
         </button>
       </form>
+      <label>
+        Status
+        <select value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
+          <option value="">Every status</option>
+          {Object.entries(CUSTOMER_STATUS).map(([value, words]) => (
+            <option key={value} value={value}>
+              {words}
+            </option>
+          ))}
+        </select>
+      </label>
       {query.isPending ? (
         <Loading what="customers" />
       ) : query.isError && items.length === 0 ? (
         <Failure error={query.error} retry={() => void query.refetch()} />
       ) : items.length === 0 ? (
-        <Empty>{search ? 'No customer matches this search.' : 'No customers yet.'}</Empty>
+        <Empty>
+          {search
+            ? 'No customer matches this search.'
+            : status
+              ? 'No customer has this status.'
+              : 'No customers yet.'}
+        </Empty>
       ) : (
         <div className="table">
           <table>

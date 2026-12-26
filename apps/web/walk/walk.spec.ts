@@ -5,6 +5,8 @@ import { endTrial } from '../e2e/support/clock';
 import { agentSession } from '../e2e/support/demo';
 import { API, mailedToken } from '../e2e/support/synthetic';
 import { capture, note, save, step, watch } from './capture';
+import { closedMonth } from './closed-month';
+import { invoices } from './invoices';
 import { BRANCHES, BUSINESS, customerName, phone } from './people';
 
 // One business on an ordinary day, then every screen as each kind of person. Everything here is invented.
@@ -621,4 +623,16 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     await expect(section(p, 'Business details')).toBeVisible();
   });
   await capture(o, 'z-owner-last');
+
+  // Last, because they change what the business may do.
+  await closedMonth(o);
+  await invoices({
+    owner: o,
+    agent: g,
+    admin: p,
+    browser,
+    request,
+    ownerEmail: owner.email,
+    business: BUSINESS.slice(0, 120),
+  });
 });

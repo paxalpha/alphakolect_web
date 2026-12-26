@@ -596,6 +596,25 @@ describe('repaying a loan', () => {
     expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
   });
 
+  it('adds up to the kobo however it is paid, and undoes to exactly what was there', async () => {
+    const { b, loanId } = await disbursed();
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const made = [];
+    for (const amountMinor of ['33333', '33333', '7', '43327'])
+      made.push(await repaid(b, loanId, amountMinor));
+    // floor(paid × 10,000 / 110,000) after each, less what was earned before it.
+    expect(await earned(b, loanId)).toEqual(['3030', '3030', '0', '3940']);
+    const after = await balances(b.merchantId);
+    expect([after['4200'], after['2300'], after['1300:own']]).toEqual(['10000', undefined, undefined]);
+    for (const repaymentId of [...made].reverse()) {
+      const asked = await askUndo(b.owner.token, loanId, repaymentId);
+      const { confirmationId } = ConfirmationAccepted.parse(asked.body);
+      expect((await confirmUndo(second.token, confirmationId)).status).toBe(200);
+    }
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+    expect(await paidPerInstalment(b, loanId)).toEqual(['0', '0', '0', '0']);
+  });
+
   it('a cash repayment is not reversed once the cash has left the books; the request waits', async () => {
     const { b, loanId } = await disbursed();
     const second = await staffWith(b, ['merchant.loans.reverse']);
@@ -762,5 +781,58 @@ describe('the savings history', () => {
     const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
     expect((await confirm(b.owner.token, confirmationId)).status).toBe(200);
     expect(await history(b, customerId)).toEqual([['savings_withdrawal', '2000', loanId, true]]);
+  });
+});
+
+describe('repayments under the same rules', () => {
+  it('a repayment from savings shows in the savings history, and so does its return', async () => {
+    const { b, loanId, customerId } = await disbursed('40000');
+    const made = await repaid(b, loanId, '10000', 'savings');
+    const history = async () =>
+      SavingsMovementList.parse(
+        (await call(b.owner.token, 'get', `/v1/merchant/customers/${customerId}/savings/movements`)).body,
+      ).items.map((m) => [m.kind, m.amount.amountMinor, m.loanId, m.reversedAt !== null]);
+    const charge = ['savings_withdrawal', '2000', loanId, false];
+    expect(await history()).toEqual([charge, ['savings_withdrawal', '10000', loanId, false]]);
+    const { confirmationId } = ConfirmationAccepted.parse((await askUndo(b.owner.token, loanId, made)).body);
+    expect((await confirmUndo(b.owner.token, confirmationId)).status).toBe(200);
+    expect(await history()).toEqual([charge, ['savings_withdrawal', '10000', loanId, true]]);
+  });
+
+  it('the confirmer of a branch the customer has just left is refused', async () => {
+    const { b, loanId, customerId } = await disbursed();
+    const made = await repaid(b, loanId, '10000');
+    const there = await staffWith(b, ['merchant.loans.reverse'], b.branchId);
+    const { confirmationId } = ConfirmationAccepted.parse((await askUndo(b.owner.token, loanId, made)).body);
+    const newBranch = await elsewhere(b);
+    const before = await balances(b.merchantId);
+    const mover = new pg.Client({ connectionString: inject('ownerDatabaseUrl') });
+    await mover.connect();
+    try {
+      const { rows } = await mover.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      await mover.query('BEGIN');
+      await mover.query(`UPDATE customers.customers SET branch_id = $2 WHERE id = $1`, [
+        customerId,
+        newBranch,
+      ]);
+      const confirming = confirmUndo(there.token, confirmationId).then((res) => res);
+      await someoneWaitsOn(rows[0]!.pid);
+      await mover.query('COMMIT');
+      expectError(await confirming, 404, 'NOT_FOUND');
+    } finally {
+      await mover.end();
+    }
+    expect(await balances(b.merchantId)).toEqual(before);
+  });
+
+  it('are still recorded, and reversed, after the switch goes off', async () => {
+    const { b, loanId } = await disbursed();
+    await switchOff(b);
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const made = await repaid(b, loanId, '10000');
+    const { confirmationId } = ConfirmationAccepted.parse((await askUndo(b.owner.token, loanId, made)).body);
+    expect((await confirmUndo(second.token, confirmationId)).status).toBe(200);
+    await repaid(b, loanId, '110000'); // settlement
+    expect((await loanOf(b, loanId)).status).toBe('repaid');
   });
 });

@@ -2264,6 +2264,7 @@ model LoanInstallment {
   loan     Loan     @relation(fields: [merchantId, loanId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "installments_loan_fkey")
 
   @@id([merchantId, loanId, number], map: "installments_pkey")
+  @@unique([merchantId, id], map: "installments_merchant_id_id_key")
   @@map("installments")
   @@schema("loans")
 }

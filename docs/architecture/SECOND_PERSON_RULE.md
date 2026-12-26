@@ -1,6 +1,6 @@
 # A second person for the sensitive commands
 
-**Not approved and not built.** The loan, investment and period close contracts refer to this rule; it is built with them. Marked **[D]**: chosen under the owner's delegation; **no accountant has confirmed it**.
+**Accepted as an accounting implementation specification** by the independent reviewer on 24 December 2026 (20:11), at `783a7854`. It is not accountant confirmation and not approval for real money: every **[D]** mark stays, and every money slice goes to the independent reviewer before `main`. The loan, investment and period close contracts refer to this rule; it is built with them. Marked **[D]**: chosen under the owner's delegation; **no accountant has confirmed it**.
 
 ## Which commands [D]
 

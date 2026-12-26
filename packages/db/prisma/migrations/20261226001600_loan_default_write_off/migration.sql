@@ -336,6 +336,8 @@ BEGIN
     RETURN QUERY SELECT 'not_claimed', NULL::uuid;
     RETURN;
   END IF;
+  -- Reach is decided after the lock: a move to another branch waits, or has happened.
+  PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   IF v_loan.id IS NULL OR NOT loans.reaches_customer(v_merchant, v_actor_branch, v_loan.customer_id) THEN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
@@ -352,7 +354,7 @@ BEGIN
   SELECT o.outcome, o.id INTO v_outcome, v_id
     FROM tenancy.open_confirmation(v_merchant, v_actor, v_actor_identity, 'loans.write_off', 'loan', v_loan.id::text,
                                    p_reason, jsonb_build_object('paidMinor', v_loan.paid_minor::text),
-                                   p_ip, p_user_agent, p_request_id) o;
+                                   p_ip, p_user_agent, p_request_id, v_loan.customer_id) o;
   IF v_outcome <> 'ok' THEN
     RETURN QUERY SELECT v_outcome, v_id;
     RETURN;
@@ -382,12 +384,15 @@ DECLARE
   v_claim uuid;
   v_loan loans.loans%ROWTYPE;
   v_branch uuid;
+  v_asker uuid;
+  v_asker_role uuid;
+  v_asker_branch uuid;
   v_taken record;
+  v_judged record;
   v_ledger uuid;
   v_loan_account uuid;
   v_unearned uuid;
   v_bad_debts uuid;
-  v_requested_by uuid;
   v_today date := util.wat_date();
   v_id uuid;
   v_number integer;
@@ -412,8 +417,6 @@ BEGIN
     FROM tenancy.confirmation_requests q
     JOIN loans.loans l ON l.merchant_id = q.merchant_id AND l.id::text = q.subject_id
    WHERE q.id = p_confirmation_id AND q.merchant_id = v_merchant AND q.kind = 'loans.write_off';
-  SELECT q.requested_by_membership_id INTO v_requested_by
-    FROM tenancy.confirmation_requests q WHERE q.id = p_confirmation_id AND q.merchant_id = v_merchant;
   SELECT c.branch_id INTO v_branch FROM customers.customers c WHERE c.id = v_loan.customer_id;
   SELECT g.id INTO v_ledger FROM ledger.ledgers g WHERE g.merchant_id = v_merchant;
   SELECT a.id INTO v_loan_account FROM ledger.accounts a
@@ -423,10 +426,15 @@ BEGIN
    WHERE a.ledger_id = v_ledger AND a.subject_type IS NULL AND a.code = '2300';
   SELECT a.id INTO v_bad_debts FROM ledger.accounts a
    WHERE a.ledger_id = v_ledger AND a.subject_type IS NULL AND a.code = '5400';
+  SELECT q.requested_by_membership_id INTO v_asker FROM tenancy.confirmation_requests q
+   WHERE q.id = p_confirmation_id AND q.merchant_id = v_merchant;
   PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
-  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
-  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
-  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
+  -- The asker is held too: what they may do, and where, is judged below and must not change before this commits.
+  PERFORM tenancy.lock_memberships(ARRAY[v_asker], ARRAY[v_actor]);
+  SELECT mm.role_id, mm.branch_id INTO v_asker_role, v_asker_branch FROM tenancy.merchant_memberships mm
+   WHERE mm.id = v_asker AND mm.merchant_id = v_merchant;
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role, v_asker_role], NULL);
+  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch, v_asker_branch], NULL);
   IF tenancy.assert_authority(p_session_id, 'merchant.loans.write_off') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden';
     RETURN;
@@ -442,7 +450,7 @@ BEGIN
     RETURN;
   END IF;
   SELECT * INTO v_taken
-    FROM tenancy.take_confirmation(v_merchant, v_actor, p_confirmation_id, 'loans.write_off', v_branch);
+    FROM tenancy.take_confirmation(v_merchant, p_confirmation_id, 'loans.write_off');
   IF v_taken.outcome <> 'ok' THEN
     RETURN QUERY SELECT v_taken.outcome::text;
     RETURN;
@@ -451,6 +459,17 @@ BEGIN
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   PERFORM 1 FROM loans.loans l WHERE l.id = v_loan.id FOR NO KEY UPDATE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
+  -- Again, now that the customer is held: the branch may have changed while this waited.
+  SELECT c.branch_id INTO v_branch FROM customers.customers c WHERE c.id = v_loan.customer_id;
+  IF v_loan.id IS NOT NULL AND NOT loans.reaches_customer(v_merchant, v_actor_branch, v_loan.customer_id) THEN
+    RETURN QUERY SELECT 'not_found';
+    RETURN;
+  END IF;
+  SELECT * INTO v_judged FROM tenancy.judge_confirmation(v_merchant, v_actor, p_confirmation_id, v_branch);
+  IF v_judged.outcome <> 'ok' THEN
+    RETURN QUERY SELECT v_judged.outcome::text;
+    RETURN;
+  END IF;
   IF v_loan.id IS NULL OR v_loan.status NOT IN ('active', 'defaulted')
      OR v_loan.paid_minor::text IS DISTINCT FROM (v_taken.facts ->> 'paidMinor') THEN
     PERFORM tenancy.set_aside_confirmation(p_confirmation_id);
@@ -493,7 +512,7 @@ BEGIN
     (id, merchant_id, loan_id, customer_id, number, principal_minor, interest_minor, previous_status,
      principal_entry_id, interest_entry_id, requested_by_membership_id, confirmed_by_membership_id, written_off_on)
   VALUES (v_id, v_merchant, v_loan.id, v_loan.customer_id, v_number, v_principal, v_interest, v_loan.status,
-          v_principal_entry, v_interest_entry, v_requested_by, v_actor, v_today);
+          v_principal_entry, v_interest_entry, v_asker, v_actor, v_today);
   UPDATE loans.loans l SET status = 'written_off' WHERE l.id = v_loan.id;
   PERFORM tenancy.complete_confirmation(p_confirmation_id, v_actor, v_actor_identity, p_ip, p_user_agent,
                                         p_request_id);
@@ -503,7 +522,7 @@ BEGIN
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.loan_written_off', 'loan', v_loan.id::text,
           'success', p_ip, left(p_user_agent, 512), p_request_id,
           jsonb_build_object('customerId', v_loan.customer_id::text, 'principalMinor', v_principal::text,
-                             'interestMinor', v_interest::text, 'secondPerson', v_taken.second_person));
+                             'interestMinor', v_interest::text, 'secondPerson', v_judged.second_person));
   UPDATE util.idempotency_records r
      SET state = 'completed', completed_at = now(), response = jsonb_build_object('confirmationId', p_confirmation_id::text)
    WHERE r.id = v_claim;
@@ -556,6 +575,8 @@ BEGIN
     RETURN QUERY SELECT 'not_claimed', NULL::uuid;
     RETURN;
   END IF;
+  -- Reach is decided after the lock: a move to another branch waits, or has happened.
+  PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   IF v_loan.id IS NULL OR NOT loans.reaches_customer(v_merchant, v_actor_branch, v_loan.customer_id) THEN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
@@ -575,7 +596,7 @@ BEGIN
     FROM tenancy.open_confirmation(v_merchant, v_actor, v_actor_identity, 'loans.write_off_reversal', 'loan',
                                    v_loan.id::text, p_reason,
                                    jsonb_build_object('writeOffId', v_write_off::text),
-                                   p_ip, p_user_agent, p_request_id) o;
+                                   p_ip, p_user_agent, p_request_id, v_loan.customer_id) o;
   IF v_outcome <> 'ok' THEN
     RETURN QUERY SELECT v_outcome, v_id;
     RETURN;
@@ -606,7 +627,11 @@ DECLARE
   v_loan loans.loans%ROWTYPE;
   v_write_off loans.write_offs%ROWTYPE;
   v_branch uuid;
+  v_asker uuid;
+  v_asker_role uuid;
+  v_asker_branch uuid;
   v_taken record;
+  v_judged record;
   v_ledger uuid;
   v_accounts uuid[];
   v_entry uuid;
@@ -635,10 +660,15 @@ BEGIN
   SELECT array_agg(DISTINCT j.account_id) INTO v_accounts
     FROM ledger.journal_lines j
    WHERE j.entry_id IN (v_write_off.principal_entry_id, v_write_off.interest_entry_id);
+  SELECT q.requested_by_membership_id INTO v_asker FROM tenancy.confirmation_requests q
+   WHERE q.id = p_confirmation_id AND q.merchant_id = v_merchant;
   PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
-  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
-  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
-  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
+  -- The asker is held too: what they may do, and where, is judged below and must not change before this commits.
+  PERFORM tenancy.lock_memberships(ARRAY[v_asker], ARRAY[v_actor]);
+  SELECT mm.role_id, mm.branch_id INTO v_asker_role, v_asker_branch FROM tenancy.merchant_memberships mm
+   WHERE mm.id = v_asker AND mm.merchant_id = v_merchant;
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role, v_asker_role], NULL);
+  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch, v_asker_branch], NULL);
   IF tenancy.assert_authority(p_session_id, 'merchant.loans.reverse') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden';
     RETURN;
@@ -654,7 +684,7 @@ BEGIN
     RETURN;
   END IF;
   SELECT * INTO v_taken
-    FROM tenancy.take_confirmation(v_merchant, v_actor, p_confirmation_id, 'loans.write_off_reversal', v_branch);
+    FROM tenancy.take_confirmation(v_merchant, p_confirmation_id, 'loans.write_off_reversal');
   IF v_taken.outcome <> 'ok' THEN
     RETURN QUERY SELECT v_taken.outcome::text;
     RETURN;
@@ -662,8 +692,20 @@ BEGIN
   PERFORM ledger.lock_projections(NULL, v_accounts);
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   PERFORM 1 FROM loans.loans l WHERE l.id = v_loan.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM loans.write_offs x WHERE x.id = v_write_off.id FOR NO KEY UPDATE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   SELECT * INTO v_write_off FROM loans.write_offs x WHERE x.id = v_write_off.id;
+  -- Again, now that the customer is held: the branch may have changed while this waited.
+  SELECT c.branch_id INTO v_branch FROM customers.customers c WHERE c.id = v_loan.customer_id;
+  IF v_loan.id IS NOT NULL AND NOT loans.reaches_customer(v_merchant, v_actor_branch, v_loan.customer_id) THEN
+    RETURN QUERY SELECT 'not_found';
+    RETURN;
+  END IF;
+  SELECT * INTO v_judged FROM tenancy.judge_confirmation(v_merchant, v_actor, p_confirmation_id, v_branch);
+  IF v_judged.outcome <> 'ok' THEN
+    RETURN QUERY SELECT v_judged.outcome::text;
+    RETURN;
+  END IF;
   IF v_loan.id IS NULL OR v_write_off.id IS NULL OR v_loan.status <> 'written_off'
      OR v_write_off.reversed_at IS NOT NULL THEN
     PERFORM tenancy.set_aside_confirmation(p_confirmation_id);
@@ -695,7 +737,7 @@ BEGIN
           jsonb_build_object('customerId', v_loan.customer_id::text,
                              'principalMinor', v_write_off.principal_minor::text,
                              'interestMinor', v_write_off.interest_minor::text,
-                             'secondPerson', v_taken.second_person));
+                             'secondPerson', v_judged.second_person));
   UPDATE util.idempotency_records r
      SET state = 'completed', completed_at = now(), response = jsonb_build_object('confirmationId', p_confirmation_id::text)
    WHERE r.id = v_claim;
@@ -809,6 +851,7 @@ DECLARE
   v_earned record;
   -- A repayment may earn no interest yet, and a record never assigned cannot be read.
   v_earned_entry uuid;
+  v_line record;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
     INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
@@ -853,6 +896,11 @@ BEGIN
   PERFORM ledger.lock_projections(NULL, ARRAY[v_from, v_loan_account, v_unearned, v_income]);
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   PERFORM 1 FROM loans.loans l WHERE l.id = v_loan.id FOR NO KEY UPDATE;
+  -- Held before the postings: nothing may be waited for after an insert somebody else could be waiting on.
+  FOR v_line IN SELECT i.id FROM loans.installments i
+                 WHERE i.merchant_id = v_merchant AND i.loan_id = v_loan.id ORDER BY i.number LOOP
+    PERFORM 1 FROM loans.installments i WHERE i.id = v_line.id FOR NO KEY UPDATE;
+  END LOOP;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   IF v_loan.id IS NULL OR NOT loans.reaches_customer(v_merchant, v_actor_branch, v_loan.customer_id) THEN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
@@ -908,6 +956,14 @@ BEGIN
       RAISE EXCEPTION 'loans: interest of % was not recognised (%)', v_loan.id, v_earned.outcome;
     END IF;
     v_earned_entry := v_earned.entry_id;
+  END IF;
+  -- Savings used for a loan leave a line in the customer's savings history.
+  IF p_source <> 'cash' THEN
+    INSERT INTO savings.movements
+      (merchant_id, customer_id, kind, amount_minor, entry_id, made_by_membership_id, idem_key, loan_id)
+    VALUES (v_merchant, v_loan.customer_id,
+            CASE p_source WHEN 'savings' THEN 'savings_withdrawal' ELSE 'target_withdrawal' END,
+            p_amount_minor, v_main.entry_id, v_actor, 'loan:repayment:' || v_id::text, v_loan.id);
   END IF;
   INSERT INTO loans.repayments
     (id, merchant_id, loan_id, customer_id, number, source, amount_minor, interest_minor, recorded_by_membership_id,
@@ -981,6 +1037,8 @@ BEGIN
     RETURN QUERY SELECT 'not_claimed', NULL::uuid;
     RETURN;
   END IF;
+  -- Reach is decided after the lock: a move to another branch waits, or has happened.
+  PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   IF v_loan.id IS NULL OR NOT loans.reaches_customer(v_merchant, v_actor_branch, v_loan.customer_id) THEN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
@@ -1013,7 +1071,7 @@ BEGIN
                                    jsonb_build_object('repaymentId', v_repayment.id::text,
                                                       'amountMinor', v_repayment.amount_minor::text,
                                                       'paidMinor', v_loan.paid_minor::text),
-                                   p_ip, p_user_agent, p_request_id) o;
+                                   p_ip, p_user_agent, p_request_id, v_loan.customer_id) o;
   IF v_outcome <> 'ok' THEN
     RETURN QUERY SELECT v_outcome, v_id;
     RETURN;
@@ -1041,12 +1099,17 @@ DECLARE
   v_loan loans.loans%ROWTYPE;
   v_repayment loans.repayments%ROWTYPE;
   v_branch uuid;
+  v_asker uuid;
+  v_asker_role uuid;
+  v_asker_branch uuid;
   v_taken record;
+  v_judged record;
   v_ledger uuid;
   v_accounts uuid[];
   v_entry uuid;
   v_post record;
   v_paid bigint;
+  v_line record;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
     INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
@@ -1066,15 +1129,19 @@ BEGIN
     FROM tenancy.confirmation_requests q
     JOIN loans.repayments x ON x.merchant_id = q.merchant_id AND x.id::text = q.facts ->> 'repaymentId'
    WHERE q.id = p_confirmation_id AND q.merchant_id = v_merchant;
-  SELECT c.branch_id INTO v_branch FROM customers.customers c WHERE c.id = v_loan.customer_id;
+  SELECT q.requested_by_membership_id INTO v_asker FROM tenancy.confirmation_requests q
+   WHERE q.id = p_confirmation_id AND q.merchant_id = v_merchant;
   SELECT g.id INTO v_ledger FROM ledger.ledgers g WHERE g.merchant_id = v_merchant;
   SELECT array_agg(DISTINCT j.account_id) INTO v_accounts
     FROM ledger.journal_lines j
    WHERE j.entry_id IN (v_repayment.entry_id, v_repayment.interest_entry_id);
   PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
-  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
-  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
-  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
+  -- The asker is held too: what they may do, and where, is judged below and must not change before this commits.
+  PERFORM tenancy.lock_memberships(ARRAY[v_asker], ARRAY[v_actor]);
+  SELECT mm.role_id, mm.branch_id INTO v_asker_role, v_asker_branch FROM tenancy.merchant_memberships mm
+   WHERE mm.id = v_asker AND mm.merchant_id = v_merchant;
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role, v_asker_role], NULL);
+  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch, v_asker_branch], NULL);
   IF tenancy.assert_authority(p_session_id, 'merchant.loans.reverse') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden';
     RETURN;
@@ -1090,16 +1157,36 @@ BEGIN
     RETURN;
   END IF;
   SELECT * INTO v_taken
-    FROM tenancy.take_confirmation(v_merchant, v_actor, p_confirmation_id, 'loans.repayment_reversal', v_branch);
+    FROM tenancy.take_confirmation(v_merchant, p_confirmation_id, 'loans.repayment_reversal');
   IF v_taken.outcome <> 'ok' THEN
     RETURN QUERY SELECT v_taken.outcome::text;
     RETURN;
   END IF;
   PERFORM ledger.lock_projections(NULL, v_accounts);
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
+  FOR v_line IN SELECT m.id FROM savings.movements m
+                 WHERE m.merchant_id = v_merchant AND m.loan_id = v_loan.id ORDER BY m.id LOOP
+    PERFORM 1 FROM savings.movements m WHERE m.id = v_line.id FOR NO KEY UPDATE;
+  END LOOP;
   PERFORM 1 FROM loans.loans l WHERE l.id = v_loan.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM loans.repayments x WHERE x.id = v_repayment.id FOR NO KEY UPDATE;
+  FOR v_line IN SELECT i.id FROM loans.installments i
+                 WHERE i.merchant_id = v_merchant AND i.loan_id = v_loan.id ORDER BY i.number LOOP
+    PERFORM 1 FROM loans.installments i WHERE i.id = v_line.id FOR NO KEY UPDATE;
+  END LOOP;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   SELECT * INTO v_repayment FROM loans.repayments x WHERE x.id = v_repayment.id;
+  -- Again, now that the customer is held: the branch may have changed while this waited.
+  SELECT c.branch_id INTO v_branch FROM customers.customers c WHERE c.id = v_loan.customer_id;
+  IF v_loan.id IS NULL OR NOT loans.reaches_customer(v_merchant, v_actor_branch, v_loan.customer_id) THEN
+    RETURN QUERY SELECT 'not_found';
+    RETURN;
+  END IF;
+  SELECT * INTO v_judged FROM tenancy.judge_confirmation(v_merchant, v_actor, p_confirmation_id, v_branch);
+  IF v_judged.outcome <> 'ok' THEN
+    RETURN QUERY SELECT v_judged.outcome::text;
+    RETURN;
+  END IF;
   IF v_loan.id IS NULL OR v_repayment.id IS NULL OR v_loan.status NOT IN ('active', 'defaulted', 'repaid')
      OR v_loan.paid_minor::text IS DISTINCT FROM (v_taken.facts ->> 'paidMinor')
      OR v_repayment.reversed_at IS NOT NULL
@@ -1132,6 +1219,8 @@ BEGIN
       RAISE EXCEPTION 'loans: entry % of loan % was not reversed (%)', v_entry, v_loan.id, v_post.outcome;
     END IF;
   END LOOP;
+  UPDATE savings.movements m SET reversed_at = now()
+   WHERE m.merchant_id = v_merchant AND m.entry_id = v_repayment.entry_id;
   UPDATE loans.repayments x SET reversed_at = now(), reversed_by_membership_id = v_actor WHERE x.id = v_repayment.id;
   v_paid := v_loan.paid_minor - v_repayment.amount_minor;
   -- Newest first, so the interest recognised returns to its earlier value with nothing left over.
@@ -1152,7 +1241,7 @@ BEGIN
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.repayment_reversed', 'loan', v_loan.id::text,
           'success', p_ip, left(p_user_agent, 512), p_request_id,
           jsonb_build_object('customerId', v_loan.customer_id::text, 'repaymentId', v_repayment.id::text,
-                             'amountMinor', v_repayment.amount_minor::text, 'secondPerson', v_taken.second_person));
+                             'amountMinor', v_repayment.amount_minor::text, 'secondPerson', v_judged.second_person));
   UPDATE util.idempotency_records r
      SET state = 'completed', completed_at = now(), response = jsonb_build_object('confirmationId', p_confirmation_id::text)
    WHERE r.id = v_claim;
@@ -1227,3 +1316,95 @@ GRANT EXECUTE ON FUNCTION loans.list_write_off_requests(uuid) TO alphakolect_app
 GRANT EXECUTE ON FUNCTION loans.write_off_branch(uuid, uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.loan_default(uuid, uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.list_write_offs(uuid, uuid) TO alphakolect_app;
+
+-- customers.anonymise_customer, as of 20261226001200, with a defaulted loan's reason removed too.
+CREATE OR REPLACE FUNCTION customers.anonymise_customer(p_session_id uuid, p_customer_id uuid, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, branch_id uuid, full_name text, phone text, email text, address text, nickname text, status text, agent_membership_id uuid, app_access boolean, created_at timestamp with time zone, updated_at timestamp with time zone, deactivated_at timestamp with time zone, anonymised_at timestamp with time zone)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_customer customers.customers%ROWTYPE;
+  v_accounts uuid[];
+  v_request record;
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id
+    INTO v_merchant, v_actor, v_actor_identity, v_actor_role
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = p_customer_id AND c.merchant_id = v_merchant;
+  SELECT array_agg(a.id ORDER BY a.id) INTO v_accounts
+    FROM ledger.accounts a
+   WHERE a.merchant_id = v_merchant AND a.subject_type = 'customer' AND a.subject_id = v_customer.id;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  -- Requests about the customer, held in the lock order: they are confirmed, or cleared, not both.
+  FOR v_request IN SELECT r.id FROM tenancy.confirmation_requests r
+                    WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id ORDER BY r.id LOOP
+    PERFORM 1 FROM tenancy.confirmation_requests r WHERE r.id = v_request.id FOR NO KEY UPDATE;
+  END LOOP;
+  PERFORM ledger.lock_projections(v_accounts, NULL);
+  PERFORM 1 FROM customers.customers c WHERE c.id = v_customer.id FOR NO KEY UPDATE;
+  IF tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = v_customer.id;
+  IF v_customer.id IS NULL THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('not_found', NULL);
+    RETURN;
+  END IF;
+  IF v_customer.status = 'anonymised' THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('invalid_status', NULL);
+    RETURN;
+  END IF;
+  -- Nothing left with the business: no savings to pay out, no loan still owed (Q9).
+  IF EXISTS (SELECT 1 FROM ledger.balance_projection p WHERE p.account_id = ANY (v_accounts) AND p.balance_minor <> 0)
+  THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('balance_not_zero', NULL);
+    RETURN;
+  END IF;
+  -- Irreversible: the details and the sign-in go; the record, its ids and every money row stay (BR-11.1). Its
+  -- sessions fail validation from now on (P7-8).
+  UPDATE customers.customers c
+     SET full_name = 'Removed customer', phone = NULL, email = NULL, address = NULL, nickname = NULL,
+         identity_id = NULL, status = 'anonymised', deactivated_at = NULL, anonymised_at = now(), updated_at = now()
+   WHERE c.id = v_customer.id;
+  UPDATE customers.assignments a SET ended_at = now(), ended_by_membership_id = v_actor
+   WHERE a.customer_id = v_customer.id AND a.ended_at IS NULL;
+  UPDATE customers.app_invitations a SET revoked_at = now()
+   WHERE a.customer_id = v_customer.id AND a.accepted_at IS NULL AND a.revoked_at IS NULL;
+  -- The owner's words about the customer go too; the amounts, who and when stay with the entries.
+  UPDATE savings.opening_balances o SET reason = NULL, reversal_reason = NULL
+   WHERE o.customer_id = v_customer.id;
+  -- And the reasons of requests about them. A waiting one could never be confirmed for a removed customer.
+  UPDATE tenancy.confirmation_requests r
+     SET reason = 'Removed with the customer''s details',
+         status = CASE WHEN r.status = 'waiting' THEN 'stale' ELSE r.status END,
+         decided_at = coalesce(r.decided_at, now())
+   WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id;
+  -- And what was written when a loan of theirs was marked defaulted; the mark itself stays.
+  FOR v_request IN SELECT l.id FROM loans.loans l
+                    WHERE l.merchant_id = v_merchant AND l.customer_id = v_customer.id AND l.default_reason IS NOT NULL
+                    ORDER BY l.id LOOP
+    PERFORM 1 FROM loans.loans l WHERE l.id = v_request.id FOR NO KEY UPDATE;
+  END LOOP;
+  UPDATE loans.loans l SET default_reason = 'Removed with the customer''s details'
+   WHERE l.merchant_id = v_merchant AND l.customer_id = v_customer.id AND l.default_reason IS NOT NULL;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'customer.anonymised', 'customer', v_customer.id::text,
+          'success', p_ip, left(p_user_agent, 512), p_request_id, '{}');
+  RETURN QUERY SELECT * FROM customers.customer_result('ok', v_customer.id);
+END
+$function$;

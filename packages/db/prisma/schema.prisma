@@ -875,6 +875,7 @@ model Customer {
   loans                  Loan[]
   loanRepayments         LoanRepayment[]
   loanWriteOffs          LoanWriteOff[]
+  confirmationRequests   ConfirmationRequest[]
 
   @@unique([merchantId, id], map: "customers_merchant_id_id_key")
   @@index([merchantId, branchId, createdAt, id], map: "customers_merchant_branch_idx")
@@ -1121,7 +1122,10 @@ model SavingsMovement {
   madeByMembershipId String   @map("made_by_membership_id") @db.Uuid
   idemKey            String   @map("idem_key")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  loanId             String?   @map("loan_id") @db.Uuid
+  reversedAt         DateTime? @map("reversed_at") @db.Timestamptz(6)
 
+  loan     Loan?              @relation(fields: [merchantId, loanId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "movements_loan_fkey")
   merchant Merchant           @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "movements_merchant_fkey")
   customer Customer           @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "movements_customer_fkey")
   madeBy   MerchantMembership @relation(fields: [merchantId, madeByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "movements_made_by_fkey")
@@ -1130,6 +1134,7 @@ model SavingsMovement {
   @@unique([merchantId, id], map: "movements_merchant_id_id_key")
   @@unique([merchantId, madeByMembershipId, idemKey], map: "movements_actor_key")
   @@index([customerId, createdAt, id], map: "movements_customer_idx")
+  @@index([loanId], map: "movements_loan_idx")
   @@map("movements")
   @@schema("savings")
 }
@@ -1722,6 +1727,7 @@ model Schedule {
   lastFailureAt DateTime? @map("last_failure_at") @db.Timestamptz(6)
   lastErrorCode String?   @map("last_error_code")
   consecutiveFailures Int @default(0) @map("consecutive_failures")
+  failedLeaseToken    String? @map("failed_lease_token") @db.Uuid
 
   catalog TaskCatalog @relation(fields: [task], references: [task], onDelete: Restrict, onUpdate: Restrict, map: "schedules_task_fkey")
 
@@ -2011,6 +2017,7 @@ model ConfirmationRequest {
   subjectType             String    @map("subject_type")
   subjectId               String    @map("subject_id")
   reason                  String
+  aboutCustomerId         String?   @map("about_customer_id") @db.Uuid
   facts                   Json
   requestedByMembershipId String    @map("requested_by_membership_id") @db.Uuid
   requestedAt             DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
@@ -2021,6 +2028,7 @@ model ConfirmationRequest {
   secondPerson            Boolean?  @map("second_person")
 
   merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_merchant_fkey")
+  aboutCustomer Customer?          @relation(fields: [merchantId, aboutCustomerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_about_customer_fkey")
   requestedBy MerchantMembership  @relation("ConfirmationAskedBy", fields: [merchantId, requestedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_requested_by_fkey")
   decidedBy   MerchantMembership? @relation("ConfirmationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_decided_by_fkey")
 
@@ -2035,6 +2043,7 @@ model ProductAccess {
   merchantId String   @map("merchant_id") @db.Uuid
   product    String
   enabled    Boolean
+  firstEnabledAt DateTime? @map("first_enabled_at") @db.Timestamptz(6)
   updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "product_access_merchant_fkey")
@@ -2085,6 +2094,7 @@ model Loan {
   schedule    LoanInstallment[]
   repayments  LoanRepayment[]
   writeOffs   LoanWriteOff[]
+  savingsMovements SavingsMovement[]
 
   @@unique([merchantId, id], map: "loans_merchant_id_id_key")
   @@unique([merchantId, reference], map: "loans_reference_key")
@@ -2158,6 +2168,7 @@ model LoanWriteOff {
 
 /// The schedule of a disbursed loan, with its due dates.
 model LoanInstallment {
+  id             String   @default(dbgenerated("util.uuid_v7()")) @unique(map: "installments_id_key") @db.Uuid
   merchantId     String   @map("merchant_id") @db.Uuid
   loanId         String   @map("loan_id") @db.Uuid
   number         Int

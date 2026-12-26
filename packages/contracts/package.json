@@ -19,6 +19,7 @@
   "scripts": {
     "openapi:generate": "tsx scripts/openapi.ts",
     "openapi:check": "tsx scripts/openapi.ts --check",
+    "mobile:generate": "tsx scripts/mobile-docs.ts",
     "build": "pnpm client:generate && tsc -p tsconfig.build.json && pnpm consumer:typecheck",
     "typecheck": "pnpm client:generate && tsc --noEmit",
     "test": "pnpm client:generate && vitest run",

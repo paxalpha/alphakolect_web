@@ -251,6 +251,8 @@ function Repay({ loan }: { loan: Loan }) {
   const cache = useQueryClient();
   const [draft, setDraft] = useState<Schemas['LoanRepaymentRequest']>();
   const [issue, setIssue] = useState<string>();
+  // What was last recorded, and how often: each one starts a fresh form, so that nothing is recorded twice by habit.
+  const [recorded, setRecorded] = useState<{ times: number; said: string }>({ times: 0, said: '' });
   const { loanId } = loan;
 
   if (!mayRepay) return null;
@@ -262,13 +264,15 @@ function Repay({ loan }: { loan: Loan }) {
     if (!amountMinor || amountMinor === '0')
       return setIssue('Enter an amount, for example 1,500 or 1,500.50.');
     setIssue(undefined);
+    setRecorded((last) => ({ ...last, said: '' }));
     setDraft({ amountMinor, source: String(form.get('source')) as Source });
   }
 
   return (
     <section aria-label="Record a repayment">
       <h3>Record a repayment</h3>
-      <form method="post" onSubmit={review} hidden={draft !== undefined}>
+      {recorded.said ? <p role="status">{recorded.said}</p> : null}
+      <form key={recorded.times} method="post" onSubmit={review} hidden={draft !== undefined}>
         <fieldset disabled={draft !== undefined}>
           <legend>Repayment</legend>
           <label>
@@ -300,6 +304,10 @@ function Repay({ loan }: { loan: Loan }) {
                 body: draft,
               }),
             );
+            setRecorded((last) => ({
+              times: last.times + 1,
+              said: `Repayment of ${formatMoney({ amountMinor: draft.amountMinor, currency: 'NGN' })} recorded.`,
+            }));
             setDraft(undefined);
             void cache.invalidateQueries();
           }}

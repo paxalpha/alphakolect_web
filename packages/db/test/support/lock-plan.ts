@@ -193,7 +193,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'ledger.confirm_period_reopen': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '12:NKU', '13:NKU'],
+    planned: ['2:S', 'A3:S+NKU', '7:S', '12:NKU', '12:NKU', '13:NKU'],
     writes: [
       'util.idempotency_records',
       'tenancy.confirmation_requests',
@@ -212,6 +212,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['tenancy.confirmation_requests', 'audit.audit_events'],
   },
   'tenancy.take_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
+  'tenancy.judge_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
   'tenancy.set_aside_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
   'tenancy.complete_confirmation': {
     class: 'identity',
@@ -220,6 +221,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'tenancy.confirmation_permissions': { class: 'reader' },
   'tenancy.is_owner': { class: 'reader' },
   'tenancy.member_permissions': { class: 'reader' },
+  'tenancy.reaches_branch': { class: 'reader' },
+  'tenancy.member_may': { class: 'reader' },
   'tenancy.two_people_exist': { class: 'reader' },
   'tenancy.list_confirmations': { class: 'reader' },
   'ledger.reverse_entry': {
@@ -292,12 +295,27 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'customers.anonymise_customer': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
+    planned: [
+      '2:S',
+      'A3:NKU',
+      '7:S',
+      '12:NKU',
+      '12:NKU',
+      '14:S',
+      '16:NKU',
+      '16:W',
+      '16:W',
+      '17:W',
+      '20:NKU',
+      '20:NKU',
+    ],
     writes: [
       'customers.customers',
       'customers.assignments',
       'customers.app_invitations',
       'savings.opening_balances',
+      'tenancy.confirmation_requests',
+      'loans.loans',
       'audit.audit_events',
     ],
   },
@@ -1005,7 +1023,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'loans.disburse': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15', '+20'],
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15', '+17', '+20'],
     writes: [
       'util.idempotency_records',
       'ledger.journal_entries',
@@ -1013,17 +1031,31 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'ledger.balance_projection',
       'loans.loans',
       'loans.installments',
+      'savings.movements',
       'audit.audit_events',
     ],
   },
   'loans.request_disbursement_reversal': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '+12'],
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '16:S', '+12'],
     writes: ['util.idempotency_records', 'tenancy.confirmation_requests', 'audit.audit_events'],
   },
   'loans.confirm_disbursement_reversal': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15'],
+    planned: [
+      '2:S',
+      'A3:S+NKU',
+      '7:S',
+      '8:S',
+      '12:NKU',
+      '12:NKU',
+      '14:NKU',
+      '16:S',
+      '17:NKU',
+      '17:NKU',
+      '20:NKU',
+      '+15',
+    ],
     writes: [
       'util.idempotency_records',
       'tenancy.confirmation_requests',
@@ -1031,13 +1063,28 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'ledger.journal_lines',
       'ledger.balance_projection',
       'loans.loans',
+      'savings.movements',
       'audit.audit_events',
     ],
   },
   // repayments: the loan (20) after the balances, the repayment's row inserted under it
   'loans.repay': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15', '+20'],
+    planned: [
+      '2:S',
+      'A3:NKU',
+      '7:S',
+      '8:S',
+      '12:NKU',
+      '14:NKU',
+      '16:S',
+      '20:NKU',
+      '20:NKU',
+      '20:NKU',
+      '+15',
+      '+17',
+      '+20',
+    ],
     writes: [
       'util.idempotency_records',
       'ledger.journal_entries',
@@ -1046,17 +1093,34 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'loans.repayments',
       'loans.loans',
       'loans.installments',
+      'savings.movements',
       'audit.audit_events',
     ],
   },
   'loans.request_repayment_reversal': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '+12'],
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '16:S', '+12'],
     writes: ['util.idempotency_records', 'tenancy.confirmation_requests', 'audit.audit_events'],
   },
   'loans.confirm_repayment_reversal': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15'],
+    planned: [
+      '2:S',
+      'A3:S+NKU',
+      '7:S',
+      '8:S',
+      '12:NKU',
+      '12:NKU',
+      '14:NKU',
+      '16:S',
+      '17:NKU',
+      '17:NKU',
+      '20:NKU',
+      '20:NKU',
+      '20:NKU',
+      '20:NKU',
+      '+15',
+    ],
     writes: [
       'util.idempotency_records',
       'tenancy.confirmation_requests',
@@ -1066,6 +1130,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'loans.repayments',
       'loans.loans',
       'loans.installments',
+      'savings.movements',
       'audit.audit_events',
     ],
   },
@@ -1082,12 +1147,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'loans.request_write_off': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '+12'],
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '16:S', '+12'],
     writes: ['util.idempotency_records', 'tenancy.confirmation_requests', 'audit.audit_events'],
   },
   'loans.confirm_write_off': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15', '+20'],
+    planned: ['2:S', 'A3:S+NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15', '+20'],
     writes: [
       'util.idempotency_records',
       'tenancy.confirmation_requests',
@@ -1101,12 +1166,24 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'loans.request_write_off_reversal': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '+12'],
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '16:S', '+12'],
     writes: ['util.idempotency_records', 'tenancy.confirmation_requests', 'audit.audit_events'],
   },
   'loans.confirm_write_off_reversal': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15'],
+    planned: [
+      '2:S',
+      'A3:S+NKU',
+      '7:S',
+      '8:S',
+      '12:NKU',
+      '12:NKU',
+      '14:NKU',
+      '16:S',
+      '20:NKU',
+      '20:NKU',
+      '+15',
+    ],
     writes: [
       'util.idempotency_records',
       'tenancy.confirmation_requests',
@@ -1435,6 +1512,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: [],
     writes: ['jobs.outbox_events'],
   },
+  // a dead event back in the queue: the reader's membership, the event's business, the relay's state, then the event
+  'jobs.requeue_dead_event': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '26:S', '27:NKU'],
+    writes: ['jobs.outbox_events', 'audit.audit_events'],
+  },
   // the platform team's reads, each recorded under the reader's membership lock
   'jobs.list_dead_events': {
     class: 'operation',
@@ -1611,6 +1694,10 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'whether a membership a command already holds or a confirmation names is the owner’s: by membership id',
   'tenancy.member_permissions':
     'the permissions of a membership of the business a second-person command took from the session or its request',
+  'tenancy.reaches_branch':
+    'the one reach rule: whether a member’s branch reaches another, for ids a definer command already holds',
+  'tenancy.member_may':
+    'whether a member a second-person command took from its business may act for a branch: by membership id',
   'tenancy.two_people_exist':
     'whether the business a second-person command took from the session has two people who may ask and confirm',
   'ledger.verify_projections':

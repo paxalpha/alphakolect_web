@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { call, setUpFactor, signIn } from './support/browser';
+import { call, fitsPhone, setUpFactor, signIn } from './support/browser';
 import { identityLike, quote, releaseRelay, sql, startRelay } from './support/database';
 import { newBusiness, person } from './support/synthetic';
 
@@ -67,6 +67,7 @@ test('a ticket is opened, answered and answered back, each side told by a notice
   await expect(page.getByRole('heading', { level: 1, name: subject })).toBeVisible();
   const ticketUrl = new URL(page.url()).pathname;
   const ticketId = ticketUrl.split('/').at(-1)!;
+  await fitsPhone(page);
 
   // the team is told, answers and waits for the business
   const platformContext = await browser.newContext();
@@ -96,6 +97,7 @@ test('a ticket is opened, answered and answered back, each side told by a notice
   await expect(team.getByText(answer)).toBeVisible();
   await team.getByRole('button', { name: 'Mark as waiting for the business' }).click();
   await expect(team.getByText('State: Waiting for the business')).toBeVisible();
+  await fitsPhone(team);
 
   // the business is told, without the words, reads the answer and replies
   await told(page, '/notifications', 'A support reply is waiting');

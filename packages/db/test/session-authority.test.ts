@@ -50,6 +50,7 @@ const MERCHANT = [
   'merchant.remittances.approve',
   'merchant.roles.manage',
   'merchant.roles.read',
+  'merchant.savings.opening',
   'merchant.savings.read',
   'merchant.subscription.pay',
   'merchant.subscription.read',

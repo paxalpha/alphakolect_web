@@ -262,6 +262,16 @@ const INVENTORY: Record<
     writer: 'support.set_status',
   },
   'savings.target_goal_set/success': { class: 'atomic', pattern: 'A', writer: 'savings.set_target_goal' },
+  'savings.opening_balance_recorded/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'savings.record_opening_balance',
+  },
+  'savings.opening_balance_reversed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'savings.reverse_opening_balance',
+  },
   // P11: the loan commands (pattern A, each its own definer function); one decision function writes both outcomes
   'loans.product_created/success': { class: 'atomic', pattern: 'A', writer: 'loans.create_product' },
   'loans.product_updated/success': { class: 'atomic', pattern: 'A', writer: 'loans.update_product' },
@@ -455,6 +465,8 @@ const INVENTORY: Record<
         'remittance_approved',
         'money_moved',
         'target_goal_set',
+        'opening_balance_recorded',
+        'opening_balance_reversed',
       ].map((i) => `savings.${i}/denied`),
       // P11: a loan command refused by the database
       ...[

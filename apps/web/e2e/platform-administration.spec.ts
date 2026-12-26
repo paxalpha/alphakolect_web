@@ -127,6 +127,7 @@ test('platform admins manage businesses and audit history while read grants and 
   });
   await page.getByRole('link', { name: 'Platform staff' }).click();
   const add = section(page, 'Add platform staff');
+  await add.getByLabel('Name', { exact: true }).fill('Staff Member');
   await add.getByLabel('Email').fill(staff.email);
   const creation = page.waitForResponse(
     (res) => res.url().endsWith('/v1/platform/staff') && res.request().method() === 'POST',

@@ -179,6 +179,7 @@ test('a new business sets itself up on its own pages, and its agent records a co
   await expect(roles.getByRole('listitem').filter({ hasText: 'Teller' })).toContainText('1 permissions');
 
   const invitations = section(page, 'Invitations');
+  await invitations.getByLabel('Name of the person to invite').fill('Ada Agent');
   await invitations.getByLabel('Email address of the person to invite').fill(agent.email);
   await invitations.getByLabel('They join as').selectOption({ label: 'Agent (records collections)' });
   await invitations.getByRole('button', { name: 'Send the invitation' }).click();

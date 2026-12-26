@@ -279,6 +279,7 @@ describe('invitations', () => {
   it('invites staff with a role, and says an email was sent', async () => {
     show(OWNER, { 'GET /v1/merchant/roles': roles, 'POST /v1/merchant/invitations': invited });
     await screen.findByRole('option', { name: 'Clerk' });
+    type('Name of the person to invite', 'Ada Clerk');
     type('Email address of the person to invite', 'clerk@example.test');
     press('Send the invitation');
     expect((await screen.findByRole('alert')).textContent).toMatch(/Choose the role/);
@@ -286,20 +287,21 @@ describe('invitations', () => {
     press('Send the invitation');
     expect(await screen.findByText(/An invitation was emailed to clerk@example.test/)).toBeTruthy();
     expect(calls('POST /v1/merchant/invitations').map((sent) => sent.body)).toEqual([
-      { email: 'clerk@example.test', kind: 'staff', roleId: 'r-1' },
+      { email: 'clerk@example.test', displayName: 'Ada Clerk', kind: 'staff', roleId: 'r-1' },
     ]);
   });
 
   it('invites an agent without a role', async () => {
     show(OWNER, { 'GET /v1/merchant/roles': roles, 'POST /v1/merchant/invitations': invited });
     await screen.findByRole('option', { name: 'Clerk' });
+    type('Name of the person to invite', 'Ben Agent');
     type('Email address of the person to invite', 'agent@example.test');
     type('They join as', 'agent');
     expect(screen.queryByLabelText('Role')).toBeNull();
     press('Send the invitation');
     await screen.findByText(/An invitation was emailed to agent@example.test/);
     expect(calls('POST /v1/merchant/invitations').map((sent) => sent.body)).toEqual([
-      { email: 'agent@example.test', kind: 'agent' },
+      { email: 'agent@example.test', displayName: 'Ben Agent', kind: 'agent' },
     ]);
   });
 

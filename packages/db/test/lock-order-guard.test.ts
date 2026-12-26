@@ -202,6 +202,9 @@ describe('enforcing mode (R34): no finding at all', () => {
       // one open and one confirmed cancellation for an invoice
       'billing.invoice_cancellations(invoice_id) partial',
       'billing.invoice_cancellations(invoice_id) partial',
+      // the invoice number series: one row, updated only, and a number given once
+      'billing.invoice_counter(id)',
+      'billing.invoices(number)',
       'billing.invoices(subscription_id, billing_on)',
       // one kept outcome for each attempt, one shown for an invoice; one resend for each attempt
       'billing.notice_deliveries(invoice_id) partial',

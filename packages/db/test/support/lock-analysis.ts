@@ -96,6 +96,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'support.faqs': 26,
   // P10: billing after payments; prices, then subscriptions, then invoices
   'billing.plans': 19,
+  'billing.invoice_counter': 19,
   'billing.automatic_issuing': 19,
   'billing.payment_account': 19,
   'billing.subscriptions': 19,

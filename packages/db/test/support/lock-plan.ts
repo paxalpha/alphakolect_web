@@ -955,8 +955,14 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'billing.issue_invoices': {
     class: 'operation',
-    planned: ['A1:S', '2:S', '19:NKU', '+19'],
-    writes: ['billing.invoices', 'billing.periods', 'billing.subscriptions', 'audit.audit_events'],
+    planned: ['A1:S', '2:S', '19:NKU', '19:NKU', '+19'],
+    writes: [
+      'billing.invoices',
+      'billing.periods',
+      'billing.subscriptions',
+      'billing.invoice_counter',
+      'audit.audit_events',
+    ],
   },
   // one subscription's dates, for a caller that holds it
   'billing.issue_subscription_locked': {
@@ -968,7 +974,13 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.issue_due': {
     class: 'operation',
     planned: ['+19'],
-    writes: ['billing.invoices', 'billing.periods', 'billing.subscriptions', 'audit.audit_events'],
+    writes: [
+      'billing.invoices',
+      'billing.periods',
+      'billing.subscriptions',
+      'billing.invoice_counter',
+      'audit.audit_events',
+    ],
   },
   'billing.set_automatic_issuing': {
     class: 'operation',
@@ -978,6 +990,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.automatic_issuing_state': { class: 'reader' },
   'billing.merchant_next_charge': { class: 'reader' },
   'billing.merchant_plans': { class: 'reader' },
+  'billing.merchant_invoice': { class: 'reader' },
   'billing.platform_list_subscriptions': {
     class: 'operation',
     planned: ['A1:S'],
@@ -1289,6 +1302,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'billing.subscriptions',
       'billing.invoices',
       'billing.periods',
+      'billing.invoice_counter',
       'billing.standing_changes',
       'audit.audit_events',
     ],

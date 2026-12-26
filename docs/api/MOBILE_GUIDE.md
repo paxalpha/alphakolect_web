@@ -571,3 +571,78 @@ HTTP/1.1 200
   "nextCursor": null
 }
 ```
+
+## 3. Errors, limits, versions, changes
+
+### 3.1 Errors
+
+Every failure is `{ "error": { "code", "message", "details"?, "requestId" } }`. **Act on `code`**; `message` is for people and may change.
+
+```http
+POST /v1/agent/collections
+Authorization: Bearer eyJ.example.access
+Content-Type: application/json
+Idempotency-Key: example-collection-0002
+
+{ "customerId": "01900000-0000-7000-8000-000000000010", "amountMinor": "100000" }
+```
+
+```http
+HTTP/1.1 401
+
+{ "error": { "code": "UNAUTHENTICATED", "message": "Authentication required", "requestId": "3f1c0b7e-1d0a-4b52-9d43-0c8d6b1b2a18" } }
+```
+
+A `400 VALIDATION_ERROR` names each field in `details.issues` as `{ "path", "message" }`. Unknown query parameters are refused.
+
+| Code | HTTP | What the app does |
+|---|---|---|
+| `VALIDATION_ERROR`, `INVALID_JSON`, `PAYLOAD_TOO_LARGE` | 400, 413 | A fault in the app. Do not repeat |
+| `INVALID_CURSOR` | 400 | Read the list again from the start |
+| `INVALID_INVITATION` | 400 | Check the link, email and password; else ask the business for a new link |
+| `UNAUTHENTICATED` | 401 | Refresh once, then repeat; else sign in |
+| `INVALID_OR_EXPIRED_TOKEN` | 401 | Sign in again |
+| `INVALID_CREDENTIALS` | 401 | Let the person try again |
+| `EMAIL_VERIFICATION_REQUIRED` | 403 | The person opens the link emailed to them |
+| `WRONG_AUDIENCE` | 403 | A fault in the app: an agent token on a customer path, or the reverse |
+| `NOT_FOUND` | 404 | Not there, or not this person's |
+| `PHONE_TAKEN` | 409 | Find the existing customer |
+| `IDEMPOTENCY_KEY_REUSED` | 409 | A fault in the app (1.7) |
+| `INVALID_LIFECYCLE_TRANSITION` | 409 | The customer is no longer active |
+| `INVALID_BRANCH`, `NOT_ENROLLED`, `INVALID_AMOUNT` | 422 | Show the reason |
+| `WEAK_PASSWORD` | 422 | Ask for a longer or less common password |
+| `RATE_LIMITED` | 429 | Wait as long as told |
+| `INTERNAL_ERROR` | 500 | Try again later; for a collection, with the same key (1.7) |
+
+### 3.2 Rate limits
+
+Sign-in and password calls are limited per network address and per email (or per business choice). Phones on a mobile network often share an address. A `429` carries `Retry-After` and `details.retryAfterSeconds`: wait that long, and never loop.
+
+| Limit | Window | Per address | Per email, account or choice |
+|---|---|---|---|
+| `login` | 15 min | 30 | 10 |
+| `membership_selection` | 15 min | 60 | 10 |
+| `refresh` | 15 min | 120 | – |
+| `password_forgot` | 60 min | 10 | 3 |
+| `password_change` | 15 min | 20 | 10 |
+| `customer_app_accept` | 15 min | 30 | 10 |
+
+### 3.3 Versions and changes
+
+- The version is in the path (`/v1`). Within it the server may **add**: endpoints, optional request fields, fields in answers, error codes. So ignore fields you do not know, and treat an unknown code by its HTTP status.
+- Removing or changing something in a way that would break a client fails the project's build. An exception needs written approval, recorded with its reason in `packages/contracts/openapi/oasdiff-ignore.txt`.
+- A change to anything this guide covers cannot be merged without a new row below, saying what changed. **Read this table to see what is new.** Nothing is sent to you: ask to be told when the file changes.
+
+| Contract | Date | What changed |
+|---|---|---|
+| `48a1cd8ab068` | 2026-12-26 | First version of this guide |
+
+## 4. Not available yet
+
+- **Loans and investments**: the business's web app has some of this; the phone apps have nothing.
+- **Payments** of any kind, including paying into savings from a phone. Cash only.
+- **Offline work**: there is no syncing. The app may hold collections until it has a connection and send each with its own key (1.7); it cannot look up customers or check amounts offline, and each is dated when it arrives.
+- **Customer invitations** (section 2). Opening the email link in your app also needs the web address to publish your app’s identifiers (Apple and Android app links). Send us those identifiers.
+- **Notices and push messages** in the apps.
+- **For agents**: the list of branches; a customer's package and daily amount; the list of hand-ins; why a collection was cancelled.
+- **For customers**: withdrawals and moves into target savings; the name of their package; why a collection was cancelled.

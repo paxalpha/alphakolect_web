@@ -1,0 +1,70 @@
+# P14's walk through the web app, for looking at. It runs only on its own branch and keeps the pictures.
+name: Walk (screenshots)
+
+on:
+  push:
+    branches: [walk/p14-web]
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    name: Walk the web app
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # CI-only values for containers that exist for this one job. All data is synthetic.
+      POSTGRES_PASSWORD: ci-only-superuser-password
+      DB_MIGRATOR_PASSWORD: ci-only-migrator-password
+      DB_APP_PASSWORD: ci-only-app-role-password
+      DB_WORKER_PASSWORD: ci-only-worker-role-password
+      DB_READONLY_PASSWORD: ci-only-readonly-password
+      DB_CORE_JOBS_PASSWORD: ci-only-core-jobs-role-password
+      DB_PLATFORM_PASSWORD: ci-only-platform-role-password
+      API_ORIGIN: http://127.0.0.1:4000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Database and mail catcher
+        run: |
+          for name in POSTGRES_PASSWORD DB_MIGRATOR_PASSWORD DB_APP_PASSWORD DB_WORKER_PASSWORD DB_READONLY_PASSWORD DB_CORE_JOBS_PASSWORD DB_PLATFORM_PASSWORD; do
+            echo "$name=${!name}"
+          done > infrastructure/.env
+          docker compose -f infrastructure/compose.yaml up -d --wait
+      - name: Migrate the fresh database
+        run: |
+          DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:5436/alphakolect" \
+            pnpm --filter @alphakolect/db migrate:deploy
+      - run: pnpm build
+      - name: Bootstrap a synthetic platform administrator
+        run: |
+          DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:5436/alphakolect" \
+            pnpm --filter @alphakolect/api admin:bootstrap -- --email platform-e2e@example.test
+      - name: Start the API and the web app
+        env:
+          HOST: 127.0.0.1
+          PAYMENT_PROVIDER: disabled
+        run: |
+          pnpm --filter @alphakolect/api secrets:local
+          echo "WEB_ORIGINS=http://localhost:3000" >> apps/api/.env
+          mkdir -p logs
+          nohup pnpm --filter @alphakolect/api start > logs/api.log 2>&1 &
+          nohup pnpm --filter @alphakolect/web start > logs/web.log 2>&1 &
+          for url in http://127.0.0.1:4000/v1/health http://127.0.0.1:3000/login http://127.0.0.1:3000/v1/health; do
+            curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-all-errors --output /dev/null "$url"
+          done
+      - run: pnpm --filter @alphakolect/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @alphakolect/web exec playwright test -c walk/playwright.config.ts
+      - name: Keep the pictures and the words
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: walk
+          path: apps/web/walk-out/
+          if-no-files-found: warn

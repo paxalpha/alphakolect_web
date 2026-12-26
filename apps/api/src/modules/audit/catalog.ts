@@ -42,6 +42,8 @@ const denial = { reason, kind } as const;
 const member = { kind, status: status16, roleId: nullableUuid, branchId: nullableUuid } as const;
 /** A role's or a platform staff member's permission set (P5.6, the list rule): at most 32 catalog identifiers. */
 const permissionList = { type: 'string_list', maxItems: 32, max: 100 } as const;
+/** A role's set: there are more than 32 grantable merchant permissions. */
+const rolePermissionList = { type: 'string_list', maxItems: 64, max: 100 } as const;
 /** A debit to a capital or an income account (P6, owner Q4). */
 const ledgerDebit = {
   entryId: uuid,
@@ -122,7 +124,7 @@ export const AUDIT_CATALOG = [
   atomicA('merchant.branch_updated', { name, status: status16 }),
   atomicA('merchant.role_created', { name }),
   atomicA('merchant.role_updated', { name, status: status16 }),
-  atomicA('merchant.role_permissions_set', { before: permissionList, after: permissionList }),
+  atomicA('merchant.role_permissions_set', { before: rolePermissionList, after: rolePermissionList }),
   atomicA('merchant.member_assigned', member),
   atomicA('merchant.member_deactivated', member),
   atomicA('merchant.member_reactivated', member),

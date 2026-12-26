@@ -111,6 +111,7 @@ DECLARE
   v_actor_role uuid;
   v_customer customers.customers%ROWTYPE;
   v_accounts uuid[];
+  v_request record;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id
     INTO v_merchant, v_actor, v_actor_identity, v_actor_role
@@ -127,8 +128,10 @@ BEGIN
   PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
   PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
   -- Requests about the customer, held in the lock order: they are confirmed, or cleared, not both.
-  PERFORM 1 FROM tenancy.confirmation_requests r
-    WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id ORDER BY r.id FOR NO KEY UPDATE;
+  FOR v_request IN SELECT r.id FROM tenancy.confirmation_requests r
+                    WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id ORDER BY r.id LOOP
+    PERFORM 1 FROM tenancy.confirmation_requests r WHERE r.id = v_request.id FOR NO KEY UPDATE;
+  END LOOP;
   PERFORM ledger.lock_projections(v_accounts, NULL);
   PERFORM 1 FROM customers.customers c WHERE c.id = v_customer.id FOR NO KEY UPDATE;
   IF tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN

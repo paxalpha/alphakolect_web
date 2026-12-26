@@ -35,6 +35,10 @@ database and deletes its disk without warning, restores from the store, brings t
 restores to the moment before a destructive change. It prints `RESULT` lines and fails above 300 s lost or 3600 s to
 return. It also checks that every object in the store is encrypted and that another passphrase cannot read it.
 
+It also removes one customer's details before the chosen time and another's after it, deletes a ticket, and checks that
+the restore lists exactly what came back (section 5). The removals there are made directly in the database, so it
+checks the list, not the product's removal operation.
+
 It does **not** prove: the time for production's data size (the CI database is tiny), the speed of a real provider or
 of the server's uplink, the time a person needs to notice and decide, or losing the whole machine (section 6 adds the
 time to get another).
@@ -103,7 +107,41 @@ and **holds the relay**. Then, by hand, because a restore also undoes these:
 3. **Money recorded after the restore point** is gone from the books: compare the day's receipts and bank records and
    enter what is missing.
 4. **A purge** of audit records made after the restore point is undone: run it again.
-5. Tell the people affected what period must be re-entered.
+5. **Removed personal details and deleted tickets are back** (rule 11.3). Do this after step 3: see below.
+6. Tell the people affected what period must be re-entered.
+
+### Removals that a restore undoes
+
+"Remove personal details" on a customer (rule 11.3) and the deletion of a support ticket are undone by a restore to a
+point before them. **They must be done again**, and the restored database does not know which. So `restore` lists them
+**first**, from the database as it was, using ids only:
+
+- it writes `before-<time>.txt` (customers already removed, and every ticket) and, after restoring,
+  `redo-<time>.txt` (what came back), both in `/var/backups/alphakolect-removals/`;
+- `REDO: n removal(s) came back` means there is work to do.
+
+For each `customer` line (business id, customer id, when it was removed), **the owner of that business** removes the
+details again: only an owner may. Ask as soon as the application is back, because until then the details can be seen.
+Removal is refused while the balance is not zero, so enter lost money records (step 3) first. Check what is left with
+`bash infrastructure/server/recovery.sh removals /var/backups/alphakolect-removals/before-<time>.txt`.
+
+For a `ticket` line: no release deletes a ticket yet. Once deletion by age is switched on, the daily task deletes it
+again by itself, but a **hold** set after the restore point is lost: set holds again before starting the scheduler.
+
+A detail removed by **editing** a customer (an email address cleared, say) also returns, and is not listed.
+
+**When the database as it was cannot be read** (a new machine, a lost or damaged disk, or an earlier restore that did
+not finish), the restore says `NOT LISTED`. Then:
+
+1. If an earlier attempt of this restore wrote a `before-<time>.txt`, run `recovery.sh removals` with it.
+2. On a new machine, restoring to a chosen time: restore to the **latest** point first, then to the chosen time. The
+   second restore lists from the first.
+3. If the server survived, its proxy log names each removal (status 200 means done):
+   `zgrep -h 'customers/[0-9a-f-]*/anonymisation' /var/log/nginx/alphakolect-pilot.access.log*`
+4. If there is none of these, **the removed details come back and nothing says whose they are.** Tell every business
+   owner the period that was lost, and ask them to remove again anyone who asked in it.
+
+Delete the two lists once the removals are done again.
 
 Remove the copy kept in the `aside` volume once the restored database is accepted: it is an unencrypted copy of
 everything.

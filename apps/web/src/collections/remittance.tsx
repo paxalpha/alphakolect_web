@@ -7,7 +7,7 @@ import { ApiError, unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney, parseAmount } from '../money';
 import { useAgents } from '../people/agents';
-import { useCan } from '../session/signed-in';
+import { useCan, useMembership } from '../session/signed-in';
 import { allPages, More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
@@ -293,6 +293,7 @@ function Approve({
 }
 
 function PastRemittances({ onReview }: { onReview: (item: Schemas['Remittance']) => void }) {
+  const { branchId } = useMembership();
   const mayReadMembers = useCan('merchant.members.read');
   const { nameOf } = useAgents(mayReadMembers);
   const { query, items } = useCursorPages(['remittances'], (cursor) =>
@@ -302,7 +303,13 @@ function PastRemittances({ onReview }: { onReview: (item: Schemas['Remittance'])
   if (query.isPending) return <Loading what="remittances" />;
   if (query.isError && items.length === 0)
     return <Failure error={query.error} retry={() => void query.refetch()} />;
-  if (items.length === 0) return <Empty>No remittances yet.</Empty>;
+  if (items.length === 0)
+    return (
+      <Empty>
+        No remittances yet.
+        {branchId ? ' You see only hand-ins made up wholly of your branch’s customers.' : ''}
+      </Empty>
+    );
 
   return (
     <>

@@ -52,6 +52,15 @@ describe('loadConfig', () => {
     ]);
   });
 
+  it('invitations to the customer app are off unless switched on, in production too', () => {
+    expect(loadConfig(valid).customerApp).toBe(false);
+    expect(loadConfig({ ...valid, CUSTOMER_APP_INVITATIONS: 'off' }).customerApp).toBe(false);
+    expect(loadConfig({ ...valid, CUSTOMER_APP_INVITATIONS: 'on' }).customerApp).toBe(true);
+    const on = { ...production(), PAYMENT_PROVIDER: 'disabled', CUSTOMER_APP_INVITATIONS: 'on' };
+    expect(loadConfig(on).customerApp).toBe(true);
+    expect(problemsOf({ ...valid, CUSTOMER_APP_INVITATIONS: 'yes' }).problems).toHaveLength(1);
+  });
+
   it('listens on every interface unless HOST names an address; a name that is no address is refused', () => {
     expect(loadConfig(valid).host).toBeUndefined();
     for (const host of ['127.0.0.1', '::1', '0.0.0.0', 'localhost'])

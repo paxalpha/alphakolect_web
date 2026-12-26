@@ -279,8 +279,22 @@ test('billing: a subscription is started and invoiced, and only its business and
   await expect(billing.getByRole('status')).toHaveText('The subscription was started.');
   await billing.getByRole('button', { name: 'Start subscription' }).click();
   await expect(billing.getByRole('alert')).toContainText('This already exists.');
+  // A price of its own, for when it has 21 or more agents. Nothing is not a price.
+  const custom = billing.getByRole('form', { name: 'Custom price' });
+  await custom.getByLabel('Monthly price for 21 or more agents (NGN)').fill('0');
+  await custom.getByRole('button', { name: 'Set custom price' }).click();
+  await expect(billing.getByRole('alert')).toContainText('Enter the price in naira');
+  await custom.getByLabel('Monthly price for 21 or more agents (NGN)').fill('90,000');
+  await custom.getByRole('button', { name: 'Set custom price' }).click();
+  await expect(billing.getByRole('status')).toHaveText('The custom price was set.');
 
   await page.getByRole('link', { name: 'Billing' }).click();
+  await expect(
+    page
+      .getByRole('table', { name: 'Business subscriptions' })
+      .getByRole('row')
+      .filter({ hasText: tenant.business }),
+  ).toContainText('NGN 90,000.00');
   await section(page, 'Issue invoices').getByRole('button', { name: 'Issue invoices due' }).click();
   await expect(section(page, 'Issue invoices').getByRole('status')).toContainText('Invoices issued:');
   const invoiceRow = page
@@ -373,6 +387,18 @@ test('billing: a subscription is started and invoiced, and only its business and
   await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot view billing');
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/subscriptions')).status).toBe(403);
+
+  // Background work: the administrator sees each scheduled task and what has died; the clerk is not offered it.
+  await page.getByRole('link', { name: 'Background work' }).click();
+  const tasks = page.getByRole('table', { name: 'Scheduled tasks' });
+  await expect(tasks.getByRole('row').filter({ hasText: 'notifications.purge_old' })).toBeVisible();
+  const dead = section(page, 'Dead events');
+  await expect(dead.getByText('No dead events.').or(dead.getByRole('table'))).toBeVisible();
+  await expect(clerkPage.getByRole('link', { name: 'Background work' })).toHaveCount(0);
+  await clerkPage.goto('/platform/jobs');
+  await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot read background work');
+  expect((await call(clerkPage, 'GET', '/v1/platform/jobs/scheduled-tasks')).status).toBe(403);
+  expect((await call(clerkPage, 'GET', '/v1/platform/jobs/dead-events')).status).toBe(403);
 
   await clerkContext.close();
   await otherContext.close();

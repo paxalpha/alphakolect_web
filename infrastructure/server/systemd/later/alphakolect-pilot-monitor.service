@@ -1,0 +1,22 @@
+# One look at the pilot and, when something is new, still wrong or resolved, a message to a person
+# (docs/operations/MONITORING.md). Run by alphakolect-pilot-monitor.timer.
+[Unit]
+Description=AlphaKolect pilot monitoring
+After=docker.service
+
+[Service]
+Type=oneshot
+User=akpilot
+Group=akpilot
+# To read the services' journals (and, like the backup, the docker group for the database).
+SupplementaryGroups=systemd-journal docker
+EnvironmentFile=/etc/alphakolect-pilot/monitor.env
+StateDirectory=alphakolect-pilot-monitor
+WorkingDirectory=/opt/alphakolect-pilot/current
+ExecStart=/opt/alphakolect-pilot/tools/node/bin/node infrastructure/server/monitor.mjs
+TimeoutStartSec=120
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+SyslogIdentifier=alphakolect-pilot-monitor

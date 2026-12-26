@@ -131,6 +131,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'jobs.record_schedule_failure(text, uuid, text)': CORE_JOBS,
   'jobs.report_dead_events(integer)': PLATFORM,
   'jobs.list_dead_events(uuid, timestamp with time zone, uuid, integer, text, text, text)': APP,
+  'jobs.requeue_dead_event(uuid, uuid, text, text, text, text)': APP,
   'jobs.list_scheduled_tasks(uuid, text, text, text)': APP,
   'jobs.relay_hold(text)': OWNER_ONLY,
   'jobs.relay_release(bigint)': OWNER_ONLY,

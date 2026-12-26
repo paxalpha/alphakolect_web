@@ -1702,6 +1702,49 @@ const CASES: Case[] = [
       };
     },
   })),
+  {
+    pair: 'platform.dead_event_requeued/success',
+    status: 204,
+    run: async (rid: string) => {
+      const b = await invoicedBusiness();
+      // a dead event of this business, as the relay would have left it
+      const { id } = await one(
+        `INSERT INTO jobs.outbox_events (event_name, schema_version, merchant_id, subject_ref, sequence, dedupe_key,
+                                         occurred_on, payload, state, attempts, error_code, terminal_at, created_epoch)
+         SELECT name, schema_version, $1::uuid, 'coverage-subject', 1, 'coverage-' || $2::text, '2026-12-23', '{}',
+                'dead', 6, 'render_failed', now(), 1
+           FROM jobs.event_types WHERE scope = 'tenant' ORDER BY name LIMIT 1
+         RETURNING id`,
+        [b.merchantId, rid],
+      );
+      await owner.query(`SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state))`);
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/jobs/dead-events/${id}/requeue`)
+        .set('X-Request-ID', rid)
+        .send({ reason: 'The rule is fixed' });
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'outbox_event',
+          target_id: id,
+        },
+        changed: async () => {
+          const done =
+            (await count(
+              `SELECT count(*)::int AS n FROM jobs.outbox_events WHERE id = $1 AND state = 'pending'`,
+              [id],
+            )) === 1;
+          // the database is shared with other suites: leave no event behind
+          await owner.query(`DELETE FROM jobs.outbox_events WHERE id = $1`, [id]);
+          return done;
+        },
+      };
+    },
+  },
   // ── loans (P11): pattern A, each command's definer function ──────────────────────────────────
   {
     pair: 'loans.product_created/success',

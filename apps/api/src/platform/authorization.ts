@@ -108,6 +108,7 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   'platform.payments.resolve': ASK_A_SUPER_ADMIN,
   'platform.support.read': ASK_A_SUPER_ADMIN,
   'platform.jobs.read': ASK_A_SUPER_ADMIN,
+  'platform.jobs.requeue': ASK_A_SUPER_ADMIN,
   'platform.support.manage': ASK_A_SUPER_ADMIN,
   'merchant.support.read': ASK_THE_OWNER,
   'merchant.support.create': ASK_THE_OWNER,

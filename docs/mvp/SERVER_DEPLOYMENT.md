@@ -204,6 +204,8 @@ From a browser at `https://PILOT_HOST/`: the sign-in page loads; signing in as t
 
 ## 7. Upgrade and rollback of the application
 
+**Releases built once, staging, and `releases.sh`** (install, activate, rollback) are in `docs/operations/RELEASES_AND_STAGING.md`; use them instead of building on the server. The rules below still hold.
+
 ### 7.1 One release: the API and the web app together
 
 **The merchant second-factor migration and API (PR 23) and the web screens (PR 22) deploy as one release, never the API alone: owners and administrators would be locked out.** The same holds for every release here: one commit, one folder, both built, both restarted. Before any restart, run on the built release folder:
@@ -231,7 +233,7 @@ It must print the commit and "API and web built" (and, from PR 23 on, "second-fa
 scp -p <you>@<server>:/var/backups/alphakolect-pilot/*.enc* /path/on/your/own/storage/
 ```
 
-Check each copy against its `.sha256`. The decryption key (`backup.key`) is kept in the lead's password manager, never beside the copies. Restore and its rehearsal are in `OPERATIONS_RUNBOOK.md` section 1; on this server run the scripts with `ALPHAKOLECT_COMPOSE_FILE=/opt/alphakolect-pilot/current/infrastructure/server/compose.yaml` `ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env` and `ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key`. **Rehearse a restore before the first real record.** Nothing alerts anyone when the timer fails: look at `systemctl list-timers alphakolect-pilot-backup.timer` and the newest file every working day.
+This daily copy does not meet the 5-minute target: continuous recovery does (`docs/operations/CONTINUOUS_RECOVERY.md`), and once it is set up the database is started only with `infrastructure/server/recovery.sh up`, never with `compose.yaml` alone. Check each copy against its `.sha256`. The decryption key (`backup.key`) is kept in the lead's password manager, never beside the copies. Restore and its rehearsal are in `OPERATIONS_RUNBOOK.md` section 1; on this server run the scripts with `ALPHAKOLECT_COMPOSE_FILE=/opt/alphakolect-pilot/current/infrastructure/server/compose.yaml` `ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env` and `ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key`. **Rehearse a restore before the first real record.** Nothing alerts anyone when the timer fails: look at `systemctl list-timers alphakolect-pilot-backup.timer` and the newest file every working day.
 
 ## 9. Taking the pilot away: only our pieces
 

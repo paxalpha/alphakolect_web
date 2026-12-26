@@ -184,3 +184,27 @@ test('each background service gets its own database role and nothing of the othe
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('the recovery file gets a new passphrase that is not printed, and is never overwritten', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'make-recovery-'));
+  const run = (path) =>
+    spawnSync(process.execPath, [script('make-secrets.mjs'), 'recovery', '--out', path], {
+      encoding: 'utf8',
+    });
+  try {
+    const [first, second] = [join(folder, 'one.env'), join(folder, 'two.env')];
+    const made = run(first);
+    assert.equal(made.status, 0, made.stderr);
+    const { RECOVERY_CIPHER_PASS, ...store } = parseEnv(readFileSync(first, 'utf8'));
+    assert.ok(RECOVERY_CIPHER_PASS.length >= 64);
+    assert.ok(!`${made.stdout}${made.stderr}`.includes(RECOVERY_CIPHER_PASS), 'the passphrase was printed');
+    // The store's own values are typed on the server: the generator invents none of them.
+    assert.equal(store.RECOVERY_S3_KEY_SECRET, '');
+    assert.equal(store.RECOVERY_S3_BUCKET, '');
+    assert.equal(run(first).status, 1, 'a file was overwritten');
+    assert.equal(run(second).status, 0);
+    assert.notEqual(parseEnv(readFileSync(second, 'utf8')).RECOVERY_CIPHER_PASS, RECOVERY_CIPHER_PASS);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

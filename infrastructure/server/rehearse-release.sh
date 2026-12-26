@@ -144,6 +144,62 @@ releases rollback
 serves "forward again"
 releases list
 
+echo "── a release that fails its check is put back by itself ──"
+# <name> <file to break> [migration stated unsafe]: this release again, renamed, with one file made to exit at once.
+broken() {
+  rm -rf "$work/broken"
+  mkdir -p "$work/broken"
+  tar -xzf "$next" -C "$work/broken"
+  echo "$1" >"$work/broken/release/RELEASE_VERSION"
+  echo 'process.exit(1);' >"$work/broken/release/$2"
+  if [ -n "${3:-}" ]; then
+    mkdir -p "$work/broken/release/packages/db/prisma/migrations/$3"
+    echo "$3 unsafe rehearsal" >>"$work/broken/release/packages/db/prisma/migration-safety.txt"
+  fi
+  tar -czf "$work/$1.tar.gz" -C "$work/broken" release
+  (cd "$work" && sha256sum "$1.tar.gz" >"$1.tar.gz.sha256")
+  releases install "$work/$1.tar.gz"
+  rm -rf "$work/broken" "$work/$1.tar.gz" # each copy is large
+}
+# activate_fails <version> <words the message must carry>
+activate_fails() {
+  if sudo env ALPHAKOLECT_HEALTH_SECONDS=40 bash "$here/releases.sh" activate "$1" >"$work/activate" 2>&1; then
+    cat "$work/activate"; fail "$1 was activated"
+  fi
+  cat "$work/activate"
+  grep -q "$2" "$work/activate" || fail "$1 failed, but not for: $2"
+}
+broken broken-api apps/api/dist/server.js
+activate_fails broken-api "$new was put back and is serving"
+[ "$(readlink -f "$home/current")" = "$home/releases/$new" ] || fail "the release before was not put back"
+[ "$(sudo cat "$home/previous-release")" = "$old" ] || fail "a release that failed became the one to roll back to"
+serves "after a broken API release"
+sudo rm -rf "$home/releases/broken-api"
+broken broken-web apps/web/server/main.mjs
+activate_fails broken-web "$new was put back and is serving"
+serves "after a broken web release"
+sudo rm -rf "$home/releases/broken-web"
+[ "$(records)" = "$before" ] || fail "the records changed"
+
+# The health check alone is not enough: with the database down the API still says it is alive.
+compose stop postgres >/dev/null
+activate_fails "$old" "is not healthy either"
+compose start postgres >/dev/null
+compose up -d --wait >/dev/null
+releases activate "$new"
+serves "the database back"
+
+echo "── a migration that is not safe for the release before ──"
+broken unsafe-next apps/api/dist/server.js 29990101000000_rehearsal
+activate_fails unsafe-next "was NOT put back"
+[ "$(readlink -f "$home/current")" = "$home/releases/unsafe-next" ] || fail "a release was put back over an unsafe migration"
+if systemctl is-active --quiet alphakolect-pilot-api; then fail "the application was left running"; fi
+activate_fails "$new" "is not stated to work with migrations"
+# The rehearsal applied no such migration, so it is put back by hand and the rest goes on.
+sudo ln -sfn "$home/releases/$new" "$home/current"
+sudo systemctl restart alphakolect-pilot-api alphakolect-pilot-web
+serves "after the unsafe case"
+
 echo "── staging beside production: the same archive, nothing else shared ──"
 mkdir -p "$work/staging/home"
 node "$here/make-secrets.mjs" database --out "$work/staging/database.env" --db-port 15437

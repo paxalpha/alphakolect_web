@@ -120,10 +120,17 @@ dd {
 section {
   margin-bottom: 1.5rem;
 }
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
   display: inline;
   width: auto;
   margin-right: 0.5rem;
+}
+/* The whole line of a choice is its target. */
+label:has(> input[type='radio']),
+label:has(> input[type='checkbox']) {
+  padding: 0.375rem 0;
+  cursor: pointer;
 }
 .state {
   color: var(--muted);

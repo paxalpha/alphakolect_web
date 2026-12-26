@@ -72,9 +72,10 @@ The owner, or staff with `merchant.remittances.approve`.
 
 - public pages explaining that their business keeps their records (`public-pages`);
 - API sign-in and reading their own savings, made for a mobile app that does not exist yet;
-- an API call to invite a customer to that app, which **is refused** (`CUSTOMER_APP_UNAVAILABLE`) until the app
-  exists, so no link is sent that leads nowhere (`apps/api/test/customers/customers-api.test.ts`). The call that
-  accepts a link remains; with no link sent, there is nothing to accept.
+- an API call to invite a customer to that app, which **is refused** (`CUSTOMER_APP_UNAVAILABLE`) unless the setting
+  `CUSTOMER_APP_INVITATIONS` is `on`; it is off until there is an app for a link to lead to. Both states are tested
+  (`apps/api/test/customers/customers-api.test.ts`). The call that
+  accepts a link remains; with none sent, there is nothing to accept.
 
 ## On a phone
 

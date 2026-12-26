@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
 import { useRequestKey } from '../support/thread';
+import { allPages } from '../ui/pages';
 import { Failure, Loading } from '../ui/states';
 import { usePlatformPermission } from './platform-session';
 
@@ -44,7 +45,9 @@ function Announcements({ manage }: { manage: boolean }) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const only = String(data.get('only'))
+    const only = data
+      .getAll('only')
+      .join(',')
       .split(',')
       .map((id) => id.trim())
       .filter(Boolean);
@@ -85,10 +88,7 @@ function Announcements({ manage }: { manage: boolean }) {
             Words
             <textarea name="body" maxLength={5000} required />
           </label>
-          <label>
-            Only these businesses (references separated by commas; empty for every business)
-            <input name="only" />
-          </label>
+          <Businesses />
           <label>
             Publish at (WAT; empty for now)
             <input name="publishAt" type="datetime-local" />
@@ -114,6 +114,38 @@ function Announcements({ manage }: { manage: boolean }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Who sees an announcement: ticked by name, none for every business. */
+function Businesses() {
+  const mayList = usePlatformPermission('platform.merchants.read');
+  const businesses = useQuery({
+    queryKey: ['platform-merchants', 'every one'],
+    enabled: mayList,
+    queryFn: () =>
+      allPages((cursor) =>
+        unwrap(api().GET('/v1/platform/merchants', { params: { query: { cursor, limit: 100 } } })),
+      ),
+  });
+  if (!mayList || businesses.isError)
+    return (
+      <label>
+        Only these businesses (references separated by commas; empty for every business)
+        <input name="only" />
+      </label>
+    );
+  return (
+    <fieldset>
+      <legend>Only these businesses (none ticked: every business)</legend>
+      {businesses.isPending ? <Loading what="businesses" /> : null}
+      {businesses.data?.map((item) => (
+        <label key={item.merchantId}>
+          <input type="checkbox" name="only" value={item.merchantId} />
+          {item.name}
+        </label>
+      ))}
+    </fieldset>
   );
 }
 

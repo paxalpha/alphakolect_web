@@ -1,0 +1,34 @@
+# Continuous recovery (docs/operations/CONTINUOUS_RECOVERY.md), added to compose.yaml: the same database, the same
+# volume, with every WAL segment encrypted and sent off the machine. Start the database through recovery.sh, which names
+# both files: `up` with compose.yaml alone would recreate it WITHOUT archiving.
+name: alphakolect-pilot
+
+services:
+  postgres:
+    build: ./postgres-recovery
+    image: alphakolect-pilot-postgres-recovery:16
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=alphakolect archive-push %p
+      # A quiet database still sends what it has after a minute, so that at most about a minute is at risk.
+      - -c
+      - archive_timeout=60
+    environment:
+      PGBACKREST_REPO1_S3_ENDPOINT: ${RECOVERY_S3_ENDPOINT:?RECOVERY_S3_ENDPOINT is not set}
+      PGBACKREST_REPO1_S3_REGION: ${RECOVERY_S3_REGION:?RECOVERY_S3_REGION is not set}
+      PGBACKREST_REPO1_S3_BUCKET: ${RECOVERY_S3_BUCKET:?RECOVERY_S3_BUCKET is not set}
+      PGBACKREST_REPO1_S3_KEY: ${RECOVERY_S3_KEY:?RECOVERY_S3_KEY is not set}
+      PGBACKREST_REPO1_S3_KEY_SECRET: ${RECOVERY_S3_KEY_SECRET:?RECOVERY_S3_KEY_SECRET is not set}
+      PGBACKREST_REPO1_S3_URI_STYLE: ${RECOVERY_S3_URI_STYLE:-path}
+      PGBACKREST_REPO1_STORAGE_PORT: ${RECOVERY_S3_PORT:-443}
+      PGBACKREST_REPO1_CIPHER_PASS: ${RECOVERY_CIPHER_PASS:?RECOVERY_CIPHER_PASS is not set}
+    volumes:
+      - ./postgres-recovery/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      # A restore first keeps the data directory as it was, here. Nothing else writes to it.
+      - pilot-postgres16-aside:/var/lib/postgresql/aside
+
+volumes:
+  pilot-postgres16-aside:

@@ -1038,6 +1038,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       '14:NKU',
       '16:S',
       '17:NKU',
+      '17:NKU',
       '20:NKU',
       '+15',
     ],

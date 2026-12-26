@@ -178,6 +178,8 @@ GRANT SELECT ON loans.loans TO alphakolect_readonly;
 
 -- The schedule of a loan whose money was handed over, with its due dates.
 CREATE TABLE loans.installments (
+  -- Its own key, so that a command locks instalments one at a time.
+  id              uuid NOT NULL DEFAULT util.uuid_v7(),
   merchant_id     uuid NOT NULL,
   loan_id         uuid NOT NULL,
   number          integer NOT NULL,
@@ -186,6 +188,7 @@ CREATE TABLE loans.installments (
   interest_minor  bigint NOT NULL,
   amount_minor    bigint NOT NULL,
   CONSTRAINT installments_pkey PRIMARY KEY (merchant_id, loan_id, number),
+  CONSTRAINT installments_id_key UNIQUE (id),
   CONSTRAINT installments_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT installments_loan_fkey FOREIGN KEY (merchant_id, loan_id)

@@ -10,8 +10,7 @@ import {
   heading,
   offerRecoveryCode,
   section,
-  signIn,
-} from './support/browser';
+  signIn,, fitsPhone } from './support/browser';
 import { mailedToken, person, type Person } from './support/synthetic';
 
 // The two tests share one business, in order: the first creates it, the second sets it up and works in it.
@@ -198,6 +197,11 @@ test('a new business sets itself up on its own pages, and its agent records a co
   // A customer on the package, put there by the manager.
   await page.getByRole('link', { name: 'Customers' }).click();
   await page.getByRole('link', { name: 'Add a customer' }).click();
+  // On a wide screen the fields do not run the width of the page; on a phone the form still fits.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const field = await page.getByLabel('Full name').boundingBox();
+  expect(field!.width).toBeLessThanOrEqual(480);
+  await fitsPhone(page);
   await page.getByLabel('Full name').fill(name);
   await page.getByLabel('Phone').fill(`+23482${randomInt(10_000_000, 99_999_999)}`);
   await page.getByLabel('Agent').selectOption({ label: agent.email });

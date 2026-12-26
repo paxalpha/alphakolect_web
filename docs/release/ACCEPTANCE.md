@@ -15,10 +15,10 @@ test covers that step.
 | Platform staff | Platform staff, add, set permissions, deactivate, reactivate | Access follows the permissions at once | Staff without `platform.staff.manage` cannot open the page | same |
 | Audit | Platform audit, choose a window, open an event | Each change with who, when and why | Staff without the audit permission are refused | same |
 | Subscriptions and invoices | Start a subscription on a business, Billing, issue invoices, confirm a reported payment | The invoice reads Paid and nothing is owed | A second subscription: "This already exists." | `platform-administration`: billing: a subscription is started… |
-| Prices and refusing a payment | Billing: reject a reported payment with a reason; set a price that starts later | The business reads why and reports again; the new price is listed with its date | Staff without the price permission are not offered it | `platform-administration`: billing…; **missing** for a business's own price for 21 or more agents |
+| Prices and refusing a payment | Billing: reject a reported payment with a reason; set a price that starts later | The business reads why and reports again; the new price is listed with its date | Staff without the price permission are not offered it | `platform-administration`: billing…, including a business's own price for 21 or more agents |
 | Support | Support, open a ticket, reply, mark it | The business gets a notice and reads the reply | The ticket's text is not put in the team's notices | `support-tickets`: a ticket is opened… |
 | Announcements and questions | Support content, publish an announcement, add a question | Only the businesses it is for see it | Another business does not | `support-announcements`: an announcement reaches… |
-| Background work | Background work: events that could not be delivered, and scheduled tasks | What failed and what is overdue, without the events' content | Staff without `platform.jobs.read` are not offered it | **Missing** in a browser; `apps/web/test/platform-jobs.test.tsx` covers the screen |
+| Background work | Background work: events that could not be delivered, and scheduled tasks | What failed and what is overdue, without the events' content | Staff without `platform.jobs.read` are not offered it | `platform-administration`: billing… (its background work steps); `apps/web/test/platform-jobs.test.tsx` |
 
 ## Merchant owner
 
@@ -80,5 +80,6 @@ The owner, or staff with `merchant.remittances.approve`.
 ## On a phone
 
 `refusals`: every screen of the first release fits a phone, walks the owner's screens at 360px. Agent, staff,
-settings, role, package, platform and public pages have their own phone-width tests. Not walked: ledger account and
-entry pages, support ticket pages, and reports after they are run.
+settings, role, package, platform and public pages have their own phone-width tests. `journey` checks the account
+statement, a journal entry and the three reports after they are run; `support-tickets` checks a ticket on the
+business's side and on the team's.

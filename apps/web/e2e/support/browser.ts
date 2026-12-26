@@ -15,6 +15,16 @@ export type SignInAs = { email: string; password: string; owner?: boolean; facto
 export const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 export const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 
+/** The page as it is now, on a 360px phone: it must not scroll sideways (a wide table scrolls inside its own box). */
+export async function fitsPhone(page: Page) {
+  const before = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: page.url() })
+    .toBeLessThanOrEqual(360);
+  await page.setViewportSize(before);
+}
+
 export async function enterSignIn(page: Page, who: SignInAs) {
   await page.goto('/login');
   await page.getByLabel('Email').fill(who.email);

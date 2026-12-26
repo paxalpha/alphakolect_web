@@ -9,6 +9,8 @@ Written from the code; **not yet rehearsed on a pilot machine**. It adds to the 
 | Open the app at | `http://localhost:3000`, spelled exactly so |
 | `WEB_ORIGINS` (API) | `http://localhost:3000` |
 | `WEB_APP_URL` (API, links in emails) | `http://localhost:3000` |
+| `HOST` (API) | `127.0.0.1` |
+| `PAYMENT_PROVIDER` (API) | `disabled` |
 | `API_ORIGIN` (web, **at build time**) | `http://127.0.0.1:4000` |
 
 **Why `localhost`.** The session cookies are named `__Secure-` and marked `Secure`. Chrome and Edge accept them over plain HTTP only from the machine itself. The API also refuses changes from any origin that is not in `WEB_ORIGINS`: `http://127.0.0.1:3000` is a different origin and every change from it fails.
@@ -30,7 +32,7 @@ Build, then start the API and the web app (`pnpm --filter @alphakolect/api start
 
 ## Before real records
 
-- **Block port 4000** in the machine's firewall: the API listens on every interface and has no setting for it (G3).
+- **Verify that port 4000 listens on loopback only.** Follow the listening-port check in [the operations runbook](OPERATIONS_RUNBOOK.md#3-reachable-only-on-this-machine-g3).
 - **Use Chrome or Edge.** Only Chromium is tested.
 
 ## One address, one limit

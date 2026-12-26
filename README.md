@@ -14,12 +14,16 @@ This repository is the **rebuild workspace** (ADR-13). The new system is built i
 | [`docs/architecture/CURRENT_SYSTEM_INVENTORY.md`](docs/architecture/CURRENT_SYSTEM_INVENTORY.md), [`ARCHITECTURE_RECONNAISSANCE.md`](docs/architecture/ARCHITECTURE_RECONNAISSANCE.md) | Evidence about the legacy system                            |
 | [`legacy/README.md`](legacy/README.md)                                                                                                                                                 | What the quarantined app is and how to run it for reference |
 
+## Run the savings pilot
+
+Use the [Windows demonstration runbook](docs/mvp/DEMO_RUNBOOK.md) to start the API, web app, PostgreSQL and Mailpit. The browser journey covers business setup, merchant two-factor sign-in, customer enrolment, an agent's cash collection, remittance approval and the updated savings balance. The demonstration uses synthetic records and runs with payments disabled.
+
 ## Layout
 
 ```text
-apps/            deployables (api now; web ported in P13)
+apps/            API and pilot web app
 packages/        shared infrastructure only: config, db (P1), contracts (P2)
-infrastructure/  local compose and, later, deploy manifests
+infrastructure/  local Compose and pilot server files
 docs/            business, architecture, operations
 legacy/          quarantined legacy application — not built, linted or deployed
 ```

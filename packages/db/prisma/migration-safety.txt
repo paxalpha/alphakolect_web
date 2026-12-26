@@ -131,3 +131,4 @@
 20261226001300_product_access safe adds a table and functions; a replaced function keeps its call and only holds back permissions of products the release before cannot use
 20261226001400_loan_disbursement safe adds tables, columns and functions; a replaced function keeps its call, and the savings history answers extra columns the release before does not read
 20261226001450_role_permissions_audit_limit safe only raises a limit of the activity record's catalogue
+20261226001500_loan_repayment safe adds columns, a table and functions; the states it adds are written only by the new commands

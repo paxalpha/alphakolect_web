@@ -7,6 +7,34 @@ password) to the technical lead.
 **Staging holds invented data only.** No real person's details, no copy of a real database, no payment keys. Use a
 **new** server: never the one that runs the old application.
 
+## The short way
+
+`infrastructure/server/setup-staging.sh` does steps 3 to 15 and the alert settings of step 17 for you. You do four
+things: **create the server** (step 2), **point a name at it**, **copy the release** (steps 1 and 7) and **run**:
+
+```sh
+tar -xzOf alphakolect-V.tar.gz release/infrastructure/server/setup-staging.sh > setup-staging.sh
+```
+
+```sh
+sudo bash setup-staging.sh ~/alphakolect-V.tar.gz
+```
+
+It asks for the name, your agreement to Let's Encrypt's terms, your email address for certificate warnings, the alert
+webhook and an invented address for the first administrator. The email address and the webhook are not shown as you type
+them, and it prints no password or key. It **refuses, changing nothing**, a server with a control panel (Webuzo, cPanel, Plesk and others),
+another web server, anything already on port 80 or 443, or other people's sites, as the old application's server has.
+After a failure, run the same command again. It installs only: an upgrade is step 20.
+
+Any clean x86-64 Ubuntu 26.04 or 24.04 server with 2 processors, 4 GB and 40 GB will do, from any provider. For the
+Google Cloud free trial, follow [STAGING_GOOGLE_CLOUD.md](STAGING_GOOGLE_CLOUD.md).
+
+**Rehearsed by CI** on fresh virtual machines of that size, both Ubuntu versions: the refusals, the installation, a
+reboot and a second run. CI has no public name, so **the real certificate is not proved**.
+
+The numbered steps below remain: to do the same by hand, and for what the script leaves to a person (16, the rest of
+17, 19 and 20).
+
 ## Before you start
 
 - [ ] These pull requests are merged into `main`: #93, #94, #96, #98, #99 and the one that adds this file.

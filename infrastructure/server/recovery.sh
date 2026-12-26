@@ -260,7 +260,7 @@ complete_recovery() {
     case "$1" in
       --list)
         given=$2
-        [ -f "$given" ] || fail "--list needs a file of customer ids, one to a line: $given is not one"
+        [ -f "$given" ] && [ -r "$given" ] || fail "--list needs a file of customer ids, one to a line: $given is not one"
         ;;
       --none-found) checked=$2 ;;
       --leave-with-money)
@@ -284,18 +284,25 @@ complete_recovery() {
     fail 'the data as it was could not be read, so nothing shows whose details came back. Gather their ids
   (CONTINUOUS_RECOVERY.md section 5) and give --list <file>, or say --none-found "what was checked"'
   fi
-  local ids id list
-  ids=$(
-    { grep '^list ' "$open" || true; } | while read -r _ list; do
-      [ -f "$list" ] || fail "a list written by this recovery is missing: $list"
-      awk '$1 == "customer" { print $3 }' "$list"
-    done
-    # The given file: an id to a line, or lines as this script writes them; blank lines and # comments are skipped.
-    if [ -n "$given" ]; then
-      tr -d '\r' <"$given" | awk '$1 == "customer" { print $3; next } $1 == "ticket" || $1 == "" || $1 ~ /^#/ { next } { print $0 }'
-    fi
-  )
-  ids=$(sort -u <<<"$ids")
+  # Nothing here may fail inside $( ... ) or a pipeline and be passed over: bash goes on there, an unreadable list reads
+  # as an empty one, and the application would reopen with the removed details back. So every list is checked first, and
+  # each reading is a command of its own whose failure stops this.
+  local id list lists=() from_lists="" from_given=""
+  while read -r _ list; do
+    [ -f "$list" ] && [ -r "$list" ] || fail "a list written by this recovery is missing or cannot be read: $list"
+    lists+=("$list")
+  done < <(grep '^list ' "$open" || true)
+  if [ "${#lists[@]}" -gt 0 ]; then
+    from_lists=$(awk '$1 == "customer" { print $3 }' "${lists[@]}") || fail "a list written by this recovery could not be read"
+  fi
+  # The given file: an id to a line, or lines as this script writes them; blank lines and # comments are skipped.
+  if [ -n "$given" ]; then
+    from_given=$(awk '{ sub(/\r$/, "") } $1 == "customer" { print $3; next } $1 == "ticket" || $1 == "" || $1 ~ /^#/ { next }
+      { print $0 }' "$given") || fail "$given could not be read"
+    [ -n "$from_given" ] || fail "$given holds no customer id: if nobody was removed, say --none-found \"what was checked\""
+  fi
+  local ids
+  ids=$(printf '%s\n%s\n' "$from_lists" "$from_given" | sort -u) || fail "the ids could not be sorted"
   local removed=0 already=0 missing=0 money=0 outcome
   for id in $ids; do
     [[ "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "not a customer id: $id"

@@ -408,8 +408,11 @@ async function someoneWaitsOn(pid: number) {
   throw new Error('nothing waited on the held row');
 }
 
-const elsewhere = async (b: Business) =>
-  (await call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Elsewhere' })).body.id as string;
+const elsewhere = async (b: Business) => {
+  const res = await call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Elsewhere' });
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return res.body.branchId as string;
+};
 
 describe('P14 proof: a customer leaves the confirmer’s branch during the confirmation', () => {
   it('the confirmer of the old branch is refused and nothing is mirrored', async () => {

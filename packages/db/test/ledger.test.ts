@@ -26,7 +26,10 @@ const ARGON = `$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$x`;
 const email = (tag: string) => `${tag}-${process.pid}-${randomBytes(4).toString('hex')}@example.test`;
 const unique = (tag: string) => `${tag} ${randomBytes(3).toString('hex')}`;
 const key = (tag = 'k') => `${tag}-${randomBytes(8).toString('hex')}`;
-const today = () => new Date().toISOString().slice(0, 10);
+// The business date is Lagos's: between 23:00 and 00:00 UTC it is a day ahead of the UTC day and of CURRENT_DATE.
+const lagos = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' });
+const lagosDay = (offset = 0) => lagos.format(new Date(Date.now() + offset * 86_400_000));
+const today = () => lagosDay();
 const one = async (sql: string, params: unknown[] = []) => (await owner.query(sql, params)).rows[0];
 
 async function session(identityId: string, audience: string, membershipId: string) {
@@ -191,7 +194,7 @@ async function seed(ledgerId: string, accountId: string, amount: bigint) {
 }
 
 describe('ledgers and the chart (TA-1, owner Q1)', () => {
-  it('every business has one ledger with the 26 system accounts of the chart, each with its projection', async () => {
+  it('every business has one ledger with the 27 system accounts of the chart, each with its projection', async () => {
     const b = await business();
     const { rows } = await owner.query(
       `SELECT a.code, a.name, a.type, a.non_negative, a.is_system, p.balance_minor::text AS balance
@@ -204,7 +207,7 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
         `SELECT code, name, type, non_negative FROM ledger.chart_template WHERE ledger_kind = 'merchant' ORDER BY code`,
       )
     ).rows;
-    expect(rows).toHaveLength(26);
+    expect(rows).toHaveLength(27);
     expect(rows.map(({ code, name, type, non_negative }) => ({ code, name, type, non_negative }))).toEqual(
       chart,
     );
@@ -216,7 +219,10 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
       `SELECT ledger_kind, code FROM ledger.chart_template WHERE domain_posted ORDER BY 1, 2`,
     );
     expect(marked.rows).toEqual(
-      ['1210', '1300', '2120', '2190', '2300', '2310'].map((code) => ({ ledger_kind: 'merchant', code })),
+      ['1210', '1300', '2100', '2110', '2120', '2190', '2300', '2310'].map((code) => ({
+        ledger_kind: 'merchant',
+        code,
+      })),
     );
     const b = await business();
     const added = await owner.query(
@@ -250,7 +256,7 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
           WHERE l.merchant_id = $1`,
         [id],
       );
-      expect(n).toBe(26);
+      expect(n).toBe(27);
     } finally {
       await owner.query('ROLLBACK');
     }
@@ -281,7 +287,7 @@ describe('ledgers and the chart (TA-1, owner Q1)', () => {
     const { n } = await one(`SELECT count(*)::int AS n FROM ledger.accounts WHERE ledger_id = $1`, [
       b.ledgerId,
     ]);
-    expect(n).toBe(26);
+    expect(n).toBe(27);
   });
 
   it('every template names accounts of its own chart, with the right subject (checked at migration, here again)', async () => {
@@ -1215,10 +1221,12 @@ describe('the session commands (§5; P6-3)', () => {
     const k = key();
     const fp = hash();
     await claim(b.session, 'ledger.manual_entry', k, fp);
-    const savings = (await subaccount(b.ledgerId, '2100', 'customer', await newCustomer(b))).account_id;
+    // Cash that is not there: office cash never goes below zero.
+    const bank = await account(b.ledgerId, '1000');
+    const cash = await account(b.ledgerId, '1200');
     const r = await manual(b.session, k, fp, [
-      { accountId: savings, side: 'debit', amountMinor: '1' },
-      { accountId: await account(b.ledgerId, '1200'), side: 'credit', amountMinor: '1' },
+      { accountId: bank, side: 'debit', amountMinor: '1' },
+      { accountId: cash, side: 'credit', amountMinor: '1' },
     ]);
     expect(r).toEqual({ outcome: 'insufficient_balance', entry_id: null, refused_account: null });
     expect((await one(`SELECT state FROM util.idempotency_records WHERE idem_key = $1`, [k])).state).toBe(
@@ -1231,13 +1239,36 @@ describe('the session commands (§5; P6-3)', () => {
           k,
           fp,
           [
-            { accountId: savings, side: 'debit', amountMinor: '1' },
-            { accountId: savings, side: 'credit', amountMinor: '1' },
+            { accountId: cash, side: 'debit', amountMinor: '1' },
+            { accountId: cash, side: 'credit', amountMinor: '1' },
           ],
           '2999-01-01',
         )
       ).outcome,
     ).toBe('invalid');
+  });
+
+  it('a customer’s savings and target savings are not posted to by hand', async () => {
+    const b = await business();
+    const cash = await account(b.ledgerId, '1200');
+    const customer = await newCustomer(b);
+    for (const code of ['2100', '2110']) {
+      const wallet = (await subaccount(b.ledgerId, code, 'customer', customer)).account_id;
+      const k = key();
+      const fp = hash();
+      await claim(b.session, 'ledger.manual_entry', k, fp);
+      const r = await manual(b.session, k, fp, [
+        { accountId: cash, side: 'debit', amountMinor: '100' },
+        { accountId: wallet, side: 'credit', amountMinor: '100' },
+      ]);
+      expect(r).toEqual({
+        outcome: 'domain_account',
+        entry_id: null,
+        refused_account: expect.stringMatching(new RegExp(`^${code} `)),
+      });
+      expect(await balance(wallet)).toBe(0n);
+    }
+    expect(await balance(cash)).toBe(0n);
   });
 
   it('a reversal of a manual entry; an entry posted by a template is not reversed by hand', async () => {
@@ -1356,7 +1387,7 @@ describe('the session commands (§5; P6-3)', () => {
     expect(await list(nobody.session)).toBe(0);
     expect(await list(poster.session)).toBe(0);
     expect(
-      (await app.query(`SELECT * FROM ledger.account_movements($1, NULL, CURRENT_DATE)`, [nobody.session]))
+      (await app.query(`SELECT * FROM ledger.account_movements($1, NULL, '${today()}')`, [nobody.session]))
         .rows,
     ).toEqual([]);
   });
@@ -1372,7 +1403,7 @@ describe('the reads (§3.5): the business from the session', () => {
     const c2 = (await subaccount(b.ledgerId, '2100', 'customer', await newCustomer(b))).account_id;
     customerSavings = c1;
     const office = await account(b.ledgerId, '1200');
-    const day = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    const day = (n: number) => lagosDay(-n);
     for (const [acct, amount, date] of [
       [c1, '1000', day(10)],
       [c2, '500', day(9)],
@@ -1400,11 +1431,11 @@ describe('the reads (§3.5): the business from the session', () => {
 
   it('the chart with balances: a control account includes its sub-accounts; sub-accounts on request', async () => {
     const { rows } = await app.query(`SELECT * FROM ledger.list_accounts($1)`, [b.session]);
-    expect(rows).toHaveLength(26);
+    expect(rows).toHaveLength(27);
     const byCode = Object.fromEntries(rows.map((r) => [r.code, r.balance_minor]));
     expect(byCode).toMatchObject({ '1200': '1750', '2100': '1650', '4400': '100' });
     const all = (await app.query(`SELECT * FROM ledger.list_accounts($1, true)`, [b.session])).rows;
-    expect(all).toHaveLength(28);
+    expect(all).toHaveLength(29);
     expect(all.find((r) => r.id === customerSavings)).toMatchObject({
       subject_type: 'customer',
       balance_minor: '1150',
@@ -1417,7 +1448,7 @@ describe('the reads (§3.5): the business from the session', () => {
   it('a control account’s statement covers its sub-accounts, with the period’s opening and closing balances', async () => {
     const control = await account(b.ledgerId, '2100');
     const { rows } = await app.query(
-      `SELECT * FROM ledger.read_statement($1, $2, '2000-01-01', CURRENT_DATE, 10)`,
+      `SELECT * FROM ledger.read_statement($1, $2, '2000-01-01', '${today()}', 10)`,
       [b.session, control],
     );
     expect(rows.map((r) => [r.side, r.amount_minor, r.balance_minor])).toEqual([
@@ -1427,9 +1458,9 @@ describe('the reads (§3.5): the business from the session', () => {
       ['debit', '100', '1650'],
     ]);
     expect(rows.every((r) => r.account_id !== control)).toBe(true);
-    const from = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+    const from = lagosDay(-7);
     const period = (
-      await app.query(`SELECT * FROM ledger.read_statement($1, $2, $3, CURRENT_DATE, 10)`, [
+      await app.query(`SELECT * FROM ledger.read_statement($1, $2, $3, '${today()}', 10)`, [
         b.session,
         control,
         from,
@@ -1458,7 +1489,7 @@ describe('the reads (§3.5): the business from the session', () => {
 
   it('a statement: the lines in date order with running balances, paginated', async () => {
     const all = (
-      await app.query(`SELECT * FROM ledger.read_statement($1, $2, '2000-01-01', CURRENT_DATE, 10)`, [
+      await app.query(`SELECT * FROM ledger.read_statement($1, $2, '2000-01-01', '${today()}', 10)`, [
         b.session,
         customerSavings,
       ])
@@ -1469,13 +1500,13 @@ describe('the reads (§3.5): the business from the session', () => {
       ['debit', '100', '1150'],
     ]);
     const first = (
-      await app.query(`SELECT * FROM ledger.read_statement($1, $2, '2000-01-01', CURRENT_DATE, 1)`, [
+      await app.query(`SELECT * FROM ledger.read_statement($1, $2, '2000-01-01', '${today()}', 1)`, [
         b.session,
         customerSavings,
       ])
     ).rows;
     const next = (
-      await app.query(`SELECT * FROM ledger.read_statement($1, $2, '2000-01-01', CURRENT_DATE, 5, $3, $4)`, [
+      await app.query(`SELECT * FROM ledger.read_statement($1, $2, '2000-01-01', '${today()}', 5, $3, $4)`, [
         b.session,
         customerSavings,
         first[0].effective_date,
@@ -1498,7 +1529,7 @@ describe('the reads (§3.5): the business from the session', () => {
     ).toEqual([]);
     expect(
       (
-        await app.query(`SELECT * FROM ledger.read_statement($1, $2, '2000-01-01', CURRENT_DATE, 10)`, [
+        await app.query(`SELECT * FROM ledger.read_statement($1, $2, '2000-01-01', '${today()}', 10)`, [
           b.session,
           FIXTURE.A.cashAccountId,
         ])
@@ -1515,11 +1546,7 @@ describe('the reads (§3.5): the business from the session', () => {
     expect(r.assets).toBe(r.liabilities + r.equity + r.profit);
     const period = await reports(b.session, today(), today());
     expect(period.profit).toBe(100n);
-    const before = await reports(
-      b.session,
-      null,
-      new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10),
-    );
+    const before = await reports(b.session, null, lagosDay(-7));
     expect(before.assets).toBe(1500n);
   });
 });

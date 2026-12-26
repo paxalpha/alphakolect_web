@@ -128,6 +128,7 @@ input[type='checkbox'] {
   font-size: 0.85rem;
   color: var(--muted);
 }
+<<<<<<< HEAD
 
 /* What is printed is the document: no navigation, buttons or forms. */
 @media print {
@@ -138,4 +139,21 @@ input[type='checkbox'] {
   .bar {
     display: none !important;
   }
+=======
+/* On a phone, long values (an email, a reference) wrap instead of widening the page. */
+h1,
+h2,
+h3,
+dt,
+dd,
+p,
+li {
+  overflow-wrap: anywhere;
+}
+dl {
+  grid-template-columns: fit-content(55%) minmax(0, 1fr);
+}
+fieldset {
+  min-width: 0;
+>>>>>>> feat/billing-8-notices
 }

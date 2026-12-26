@@ -117,3 +117,66 @@ jobs:
             apps/web/test-results/
             logs/
           if-no-files-found: ignore
+
+  # What docs/api/MOBILE_GUIDE.md tells the phone apps' developer to do, done on a fresh machine: the API started, the
+  # test accounts made, and the mock server answering from the apps' contract.
+  phone-apps:
+    name: Phone apps' local setup and mock server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # CI-only values for containers that exist for this one job. All data is synthetic.
+      POSTGRES_PASSWORD: ci-only-superuser-password
+      DB_MIGRATOR_PASSWORD: ci-only-migrator-password
+      DB_APP_PASSWORD: ci-only-app-role-password
+      DB_WORKER_PASSWORD: ci-only-worker-role-password
+      DB_READONLY_PASSWORD: ci-only-readonly-password
+      DB_CORE_JOBS_PASSWORD: ci-only-core-jobs-role-password
+      DB_PLATFORM_PASSWORD: ci-only-platform-role-password
+      API_ORIGIN: http://127.0.0.1:4000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Database and mail catcher
+        run: |
+          for name in POSTGRES_PASSWORD DB_MIGRATOR_PASSWORD DB_APP_PASSWORD DB_WORKER_PASSWORD DB_READONLY_PASSWORD DB_CORE_JOBS_PASSWORD DB_PLATFORM_PASSWORD; do
+            echo "$name=${!name}"
+          done > infrastructure/.env
+          docker compose -f infrastructure/compose.yaml up -d --wait
+
+      - name: Migrate, build and start the API as the guide says
+        run: |
+          DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:5436/alphakolect" \
+            pnpm --filter @alphakolect/db migrate:deploy
+          pnpm --filter "@alphakolect/api..." run build
+          pnpm --filter @alphakolect/api secrets:local
+          printf 'WEB_ORIGINS=http://localhost:3000\nPAYMENT_PROVIDER=disabled\nCUSTOMER_APP_INVITATIONS=on\n' >> apps/api/.env
+          mkdir -p logs
+          nohup pnpm --filter @alphakolect/api start > logs/api.log 2>&1 &
+          curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-all-errors --output /dev/null http://127.0.0.1:4000/v1/health
+
+      - name: Make the test accounts
+        run: node apps/web/demo/phone-apps.mjs > /dev/null
+
+      - name: The mock server answers from the apps' contract
+        working-directory: docs/api
+        run: |
+          npx --yes @stoplight/prism-cli@5.16.0 mock mobile.v1.json --port 4010 > ../../logs/mock.log 2>&1 &
+          curl --silent --show-error --fail --retry 90 --retry-delay 2 --retry-all-errors --output /dev/null http://127.0.0.1:4010/v1/health
+          curl --silent --show-error --fail --output /dev/null -H 'Content-Type: application/json' \
+            -d '{"email":"agent@example.com","password":"made up"}' http://127.0.0.1:4010/v1/auth/agent/login
+          curl --silent --show-error --fail --output /dev/null -H 'Authorization: Bearer made-up' http://127.0.0.1:4010/v1/customer/savings
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:4010/v1/customer/savings)" = 401
+
+      - name: Logs
+        if: failure()
+        run: tail -n 100 logs/*.log

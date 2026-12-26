@@ -223,6 +223,11 @@ const EXPECTED: Record<string, Grantee[]> = {
   'savings.lock_collections(uuid[], uuid[])': OWNER_ONLY,
   'savings.lock_enrolments(uuid[], uuid[])': OWNER_ONLY,
   'savings.move_savings(uuid, uuid, text, bigint, text, text, text, text)': APP,
+  'savings.list_opening_balances(uuid, uuid)': APP,
+  'savings.opening_balance_result(text, uuid)': OWNER_ONLY,
+  'savings.record_opening_balance(uuid, uuid, text, bigint, text, text, text, text, text)': APP,
+  'savings.reverse_opening_balance(uuid, uuid, text, text, text, text)': APP,
+  'savings.verify_opening_balances()': OWNER_ONLY,
   'savings.package_result(text, uuid)': OWNER_ONLY,
   'savings.record_collection(uuid, uuid, bigint, text, text, text, text)': APP,
   'savings.self_collections(uuid, integer, timestamp with time zone, uuid)': APP,
@@ -396,6 +401,9 @@ const EXPECTED: Record<string, Grantee[]> = {
   'ledger.update_account(uuid, uuid, text, text, text, text, text)': APP,
   'ledger.read_entry(uuid, uuid)': APP,
   'ledger.account_movements(uuid, date, date)': APP,
+  'ledger.first_open_month(uuid)': OWNER_ONLY,
+  'ledger.read_periods(uuid)': APP,
+  'ledger.close_period(uuid, date, text, text, text)': APP,
   // util — id default and RLS helper run as the querying role; the rate limiter is a request path
   'util.current_merchant_id()': APP,
   // P6 (TA-6): a command's key is claimed and released in its own transaction

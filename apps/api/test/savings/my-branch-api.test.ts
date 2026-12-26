@@ -82,7 +82,7 @@ describe('my branch', () => {
     expect(await agentIds(cashier.token)).toEqual([here.agentMembershipId]);
 
     for (const id of [here.collectionId, here.remittedId]) {
-      const cancelled = await call(b.owner.token, 'post', `/v1/merchant/collections/${id}/cancel`, {
+      const cancelled = await call(b.owner.token, 'post', `/v1/merchant/collections/${id}/cancellation`, {
         reason: 'Recorded by mistake',
       });
       expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);

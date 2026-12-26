@@ -8,7 +8,8 @@ import {
   LoanReversalList,
 } from '@alphakolect/contracts';
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { describe, expect, inject, it } from 'vitest';
 import { createTestApp } from '../support/app.js';
 import { uniquePhone } from '../support/customers.js';
 import { ledgerResources } from '../support/ledger.js';
@@ -288,7 +289,7 @@ describe('handing a loan over', () => {
     const elsewhere = await staffWith(
       b,
       ['merchant.loans.read', 'merchant.loans.disburse'],
-      branch.body.id as string,
+      branch.body.branchId as string,
     );
     expectError(await disburse(elsewhere.token, loanId), 404, 'NOT_FOUND');
     const stranger = await business();
@@ -391,5 +392,89 @@ describe('reversing a disbursement takes two people', () => {
     expectError(await withdraw(other.token), 409, 'CONFIRMATION_NOT_YOURS');
     expect((await withdraw(asker.token)).status).toBe(200);
     expectError(await confirm(other.token, confirmationId), 409, 'CONFIRMATION_DECIDED');
+  });
+});
+
+/** Resolves once a backend waits on a lock that `pid` holds; fails if none ever does. */
+async function someoneWaitsOn(pid: number) {
+  for (let i = 0; i < 200; i += 1) {
+    const { rows } = await owner.query(
+      `SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))`,
+      [pid],
+    );
+    if (rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('nothing waited on the held row');
+}
+
+const elsewhere = async (b: Business) => {
+  const res = await call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Elsewhere' });
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return res.body.branchId as string;
+};
+
+describe('P14 proof: a customer leaves the confirmer’s branch during the confirmation', () => {
+  it('the confirmer of the old branch is refused and nothing is mirrored', async () => {
+    const { b, loanId, customerId } = await disbursed();
+    const there = await staffWith(b, ['merchant.loans.reverse'], b.branchId);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    const newBranch = await elsewhere(b);
+
+    // The move holds the customer's row until it commits, as customers.update_customer does.
+    const mover = new pg.Client({ connectionString: inject('ownerDatabaseUrl') });
+    await mover.connect();
+    try {
+      const { rows } = await mover.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      await mover.query('BEGIN');
+      await mover.query(`UPDATE customers.customers SET branch_id = $2 WHERE id = $1`, [
+        customerId,
+        newBranch,
+      ]);
+      const confirming = confirm(there.token, confirmationId).then((res) => res);
+      await someoneWaitsOn(rows[0]!.pid);
+      await mover.query('COMMIT');
+      expectError(await confirming, 404, 'NOT_FOUND');
+    } finally {
+      await mover.end();
+    }
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+  });
+});
+
+describe('P14 proof: the one who asked is moved out of the loan’s branch', () => {
+  it('the request no longer stands: confirming it is refused and nothing is mirrored', async () => {
+    const { b, loanId } = await disbursed();
+    const asker = await staffWith(b, ['merchant.loans.reverse'], b.branchId);
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(asker.token, loanId)).body);
+    await owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+      asker.membershipId,
+      await elsewhere(b),
+    ]);
+    // They could not ask now.
+    expectError(await askReversal(asker.token, loanId), 404, 'NOT_FOUND');
+
+    expectError(await confirm(second.token, confirmationId), 409, 'CONFIRMATION_CHANGED');
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+  });
+});
+
+describe('P14 proof: the only other reverser belongs to an archived branch', () => {
+  it('nobody else can be found, so the owner confirms alone', async () => {
+    const { b, loanId } = await disbursed();
+    const stranded = await staffWith(b, ['merchant.loans.reverse'], b.branchId);
+    const archived = await call(b.owner.token, 'patch', `/v1/merchant/branches/${b.branchId}`, {
+      status: 'archived',
+    });
+    expect(archived.status, JSON.stringify(archived.body)).toBe(200);
+    const asked = await askReversal(b.owner.token, loanId);
+    expect(asked.status, JSON.stringify(asked.body)).toBe(201);
+    const { confirmationId } = ConfirmationAccepted.parse(asked.body);
+    // The other member cannot: an archived branch gives no reach.
+    expect((await confirm(stranded.token, confirmationId)).status).not.toBe(200);
+
+    const res = await confirm(b.owner.token, confirmationId);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
   });
 });

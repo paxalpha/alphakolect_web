@@ -14,17 +14,22 @@ CREATE FUNCTION customers.repeat_anonymisation(p_customer_id uuid)
 AS $function$
 DECLARE
   v_customer customers.customers%ROWTYPE;
+  v_accounts uuid[];
 BEGIN
-  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = p_customer_id FOR NO KEY UPDATE;
+  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = p_customer_id;
+  -- The order of customers.anonymise_customer: the balances held, then the customer.
+  SELECT array_agg(a.id ORDER BY a.id) INTO v_accounts FROM ledger.accounts a
+   WHERE a.merchant_id = v_customer.merchant_id AND a.subject_type = 'customer' AND a.subject_id = v_customer.id;
+  PERFORM ledger.lock_projections(v_accounts, NULL);
+  PERFORM 1 FROM customers.customers c WHERE c.id = v_customer.id FOR NO KEY UPDATE;
+  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = v_customer.id;
   IF v_customer.id IS NULL THEN
     RETURN 'not_found';
   END IF;
   IF v_customer.status = 'anonymised' THEN
     RETURN 'already';
   END IF;
-  IF EXISTS (SELECT 1 FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id
-              WHERE a.merchant_id = v_customer.merchant_id AND a.subject_type = 'customer'
-                AND a.subject_id = v_customer.id AND p.balance_minor <> 0)
+  IF EXISTS (SELECT 1 FROM ledger.balance_projection p WHERE p.account_id = ANY (v_accounts) AND p.balance_minor <> 0)
   THEN
     RETURN 'money_left';
   END IF;

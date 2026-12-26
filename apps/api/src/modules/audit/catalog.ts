@@ -210,6 +210,8 @@ export const AUDIT_CATALOG = [
   atomicA('customer.app_invited', { delivery: status16 }),
   atomicA('customer.app_access_accepted', { path: status16 }),
   atomicA('customer.anonymised', {}),
+  // written only by customers.repeat_anonymisation, after a restore
+  atomicA('customer.anonymisation_repeated', {}),
   // savings (P8): identifiers, kinds and amounts only — never a customer's personal details (TA-14)
   atomicA('savings.package_created', { kind: status16, feeRule: { type: 'string', max: 32 } }),
   atomicA('savings.package_updated', {

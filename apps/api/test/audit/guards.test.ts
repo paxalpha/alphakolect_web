@@ -218,6 +218,11 @@ const INVENTORY: Record<
     writer: 'customers.accept_app_invitation',
   },
   'customer.anonymised/success': { class: 'atomic', pattern: 'A', writer: 'customers.anonymise_customer' },
+  'customer.anonymisation_repeated/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'customers.repeat_anonymisation',
+  },
   // P8: the savings commands (pattern A, each its own definer function)
   'savings.package_created/success': { class: 'atomic', pattern: 'A', writer: 'savings.create_package' },
   'savings.package_updated/success': { class: 'atomic', pattern: 'A', writer: 'savings.update_package' },

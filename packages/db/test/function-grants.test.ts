@@ -118,6 +118,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'customers.list_customers(uuid, uuid, text, uuid, text, integer, timestamp with time zone, uuid)': APP,
   'customers.normalise_phone(text)': OWNER_ONLY,
   'customers.read_self(uuid)': APP,
+  // BR-11.3 after a restore: the operator only
+  'customers.repeat_anonymisation(uuid)': OWNER_ONLY,
   'customers.set_customer_status(uuid, uuid, text, text, text, text)': APP,
   'customers.update_customer(uuid, uuid, jsonb, text, text, text)': APP,
   // payments — P9: the worker's functions are the worker's alone (P9-R1: they trust their caller for what a provider

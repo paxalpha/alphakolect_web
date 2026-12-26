@@ -818,6 +818,75 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
     expect((await eventsOf(c.id!)).at(-1)).toMatchObject({ action: 'customer.anonymised', summary: {} });
   });
 
+  // After a restore the removal is repeated by the operator (recovery.sh complete): it must leave what the product's own
+  // removal leaves.
+  it('repeated after a restore, it leaves what the owner’s removal leaves, and waits while money is left', async () => {
+    const b = await business();
+    const agent = await member(b, 'agent');
+    const details = () => ({
+      email: email('rep'),
+      address: '1 Marina',
+      nickname: 'Re',
+      agent: agent.membershipId,
+    });
+    const byOwner = await create(b.session, b.branchA, details());
+    const repeated = await create(b.session, b.branchA, details());
+    for (const c of [byOwner, repeated]) await issue(b.session, c.id!, hash());
+    const repeat = async (id: string) =>
+      (await one(`SELECT customers.repeat_anonymisation($1) AS outcome`, [id])).outcome as string;
+    const left = async (id: string) => ({
+      ...(await one(
+        `SELECT full_name, phone, email, address, nickname, identity_id, status, deactivated_at,
+                anonymised_at IS NOT NULL AS dated, customers.current_agent(merchant_id, id) AS agent
+           FROM customers.customers WHERE id = $1`,
+        [id],
+      )),
+      ...(await one(
+        `SELECT count(*) FILTER (WHERE revoked_at IS NULL)::int AS open_invitations
+           FROM customers.app_invitations WHERE customer_id = $1`,
+        [id],
+      )),
+    });
+
+    await expectSqlState(
+      app.query(`SELECT customers.repeat_anonymisation($1)`, [repeated.id]),
+      SQLSTATE.insufficientPrivilege,
+    );
+    expect((await anonymise(b.session, byOwner.id!)).outcome).toBe('ok');
+    expect(await repeat(repeated.id!)).toBe('removed');
+    expect(await left(repeated.id!)).toEqual(await left(byOwner.id!));
+    expect((await eventsOf(repeated.id!)).at(-1)).toMatchObject({
+      action: 'customer.anonymisation_repeated',
+      summary: {},
+    });
+    expect(await repeat(repeated.id!)).toBe('already');
+    expect(await repeat(randomUUID())).toBe('not_found');
+
+    const holding = await create(b.session, b.branchA);
+    const account = async (where: string, params: unknown[]) =>
+      (await one(`SELECT a.id, a.ledger_id FROM ledger.accounts a ${where}`, params)) as {
+        id: string;
+        ledger_id: string;
+      };
+    const savings = await account(`WHERE a.subject_id = $1 AND a.code = '2100'`, [holding.id]);
+    const office = await account(`WHERE a.ledger_id = $1 AND a.code = '1200'`, [savings.ledger_id]);
+    await one(
+      `SELECT * FROM ledger.post_entry($1, $2, 'test', CURRENT_DATE, 'Test', NULL, NULL, $3, NULL, NULL)`,
+      [
+        savings.ledger_id,
+        `k-${randomBytes(6).toString('hex')}`,
+        JSON.stringify([
+          { accountId: office.id, side: 'debit', amountMinor: '500' },
+          { accountId: savings.id, side: 'credit', amountMinor: '500' },
+        ]),
+      ],
+    );
+    expect(await repeat(holding.id!)).toBe('money_left');
+    expect((await one(`SELECT status FROM customers.customers WHERE id = $1`, [holding.id])).status).toBe(
+      'active',
+    );
+  });
+
   const issue = (s: string, customerId: string, token: string) =>
     call(`SELECT * FROM customers.issue_app_invitation($1, $2, $3, 3600, NULL, NULL, NULL)`, [
       s,

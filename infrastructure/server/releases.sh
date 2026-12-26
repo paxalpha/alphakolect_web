@@ -28,7 +28,9 @@ install_release() {
   [ ! -e "$home/releases/$version" ] || fail "release $version is already installed; a release is never changed in place"
   mkdir -p "$home/releases"
   staged=$(mktemp -d "$home/releases/.unpacking.XXXXXX")
-  tar -xzf "$archive" -C "$staged" --strip-components=1
+  # Owned by who installs (root), not by the user id recorded on the build machine: whoever has that id on this server
+  # could otherwise change the code the services run.
+  tar --no-same-owner -xzf "$archive" -C "$staged" --strip-components=1
   chmod 755 "$staged"
   mv "$staged" "$home/releases/$version"
   echo "installed $version (not yet current)"

@@ -1942,7 +1942,8 @@ const CASES: Case[] = [
               b.merchantId,
               l.applicantId,
             ])
-          ).status === { opened: 'awaiting_disbursement', cancelled: 'cancelled', disbursed: 'active' }[step],
+          )?.status ===
+          { opened: 'awaiting_disbursement', cancelled: 'cancelled', disbursed: 'active' }[step],
       };
     },
   })),

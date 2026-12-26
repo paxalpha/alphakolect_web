@@ -51,8 +51,22 @@ sudo -u akpilot bash -c '
 bash /opt/alphakolect-pilot/releases/v1.1.0/infrastructure/server/releases.sh activate v1.1.0
 ```
 
-`activate` checks the release, switches `current` in one step and restarts the installed services. Then the checks of
-`SERVER_DEPLOYMENT.md` sections 3 and 4.
+`install` says whether the release before can be put back once this release's migrations are applied. **Read it before
+applying them.**
+
+`activate` checks the release, switches `current` in one step, restarts the installed services and then checks them:
+each is running, the API's health check answers, the web app serves, and one sign-in that must be refused is refused by
+the database. It waits up to 90 seconds (`ALPHAKOLECT_HEALTH_SECONDS`). **If the check fails, it puts the release before
+back by itself** and says so, ending in failure. It does not put it back over a migration that is not stated safe for
+it: then it stops the application, and the way on is a newer release or the database restore. While a database recovery
+is open, `activate` refuses. Then the checks of `SERVER_DEPLOYMENT.md` sections 3 and 4.
+
+## Which migrations the release before can live with
+
+`packages/db/prisma/migration-safety.txt` is part of every release and has a line for every migration: `safe` (the
+release before still runs on the database after it), `unsafe` (it does not, and why) or `first-release`. A new migration
+adds its line, or CI fails. The line is the author's statement and the reviewer checks it; the rehearsal below tests only
+the newest migrations.
 
 ## Rolling back
 
@@ -60,12 +74,13 @@ bash /opt/alphakolect-pilot/releases/v1.1.0/infrastructure/server/releases.sh ac
 bash /opt/alphakolect-pilot/current/infrastructure/server/releases.sh rollback
 ```
 
-This returns the **application** to the previous release. It does not undo a migration: migrations only go forward. The
-rehearsal runs the previous release over the upgraded database and checks that it serves and that the records are
-unchanged, **for the newest migration only, and only for what it exercises** (start, sign-in refusal, a page). It is not
-proof that every screen of the old release works on the new tables. If a migration itself must be undone, the way back
-is the database restore (`CONTINUOUS_RECOVERY.md`), which loses what was entered after the restore point: the project
-lead's decision. Never roll back to a release from before the second-factor screens.
+This returns the **application** to the previous release. It does not undo a migration: migrations only go forward, and
+`rollback` refuses to cross one that is not stated safe. The rehearsal runs the previous release over the upgraded
+database and checks that it serves and that the records are unchanged, **for the newest migrations only, and only for
+what it exercises** (start, sign-in refusal, a page). It is not proof that every screen of the old release works on the
+new tables. If a migration itself must be undone, the way back is the database restore (`CONTINUOUS_RECOVERY.md`), which
+loses what was entered after the restore point: the project lead's decision. Never roll back to a release from before the
+second-factor screens.
 
 ## What is not proved
 

@@ -63,6 +63,9 @@ jobs:
           shellcheck -S warning infrastructure/server/make-release.sh infrastructure/server/releases.sh
           infrastructure/server/rehearse-release.sh
 
+      - name: Every migration states whether the release before can run after it
+        run: node --test infrastructure/server/migration-safety.test.mjs
+
       - name: Build the previous release, from before the newest migration
         run: |
           newest=$(ls packages/db/prisma/migrations | grep -v migration_lock | sort | tail -n 1)

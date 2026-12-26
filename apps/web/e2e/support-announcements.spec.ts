@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { call, setUpFactor, signIn } from './support/browser';
 import { identityLike, quote, releaseRelay, sql, startScheduler } from './support/database';
-import { newBusiness, person } from './support/synthetic';
+import { API, mailedToken, newBusiness, person } from './support/synthetic';
 
 // An announcement and a FAQ from the platform team to one business, on the built web app, API and scheduler process,
 // with synthetic data: the chosen business reads them and its owner is told; the other business gets neither the
@@ -91,6 +91,56 @@ test('an announcement reaches the business it is for, and only that one', async 
   await other.goto('/notifications');
   await expect(other.getByText('No notifications.')).toBeVisible();
   expect((await call(other, 'GET', '/v1/platform/support/announcements')).status).toBe(403);
+
+  // Corrected words reach the business.
+  await team.getByRole('button', { name: `Edit ${title}` }).click();
+  const editing = team.getByRole('form', { name: 'Edit announcement' });
+  await editing.getByLabel('New title').fill(`${title} corrected`);
+  await editing.getByRole('button', { name: 'Save announcement' }).click();
+  await expect(team.getByRole('list', { name: 'Published announcements' })).toContainText(
+    `${title} corrected`,
+  );
+  await page.goto('/support');
+  await expect(page.getByRole('heading', { level: 3, name: `${title} corrected` })).toBeVisible();
+
+  await team.getByRole('button', { name: `Edit ${question}` }).click();
+  const faq = team.getByRole('form', { name: 'Edit question' });
+  await faq.getByLabel('New answer').fill('A corrected synthetic answer.');
+  await faq.getByRole('button', { name: 'Save question' }).click();
+  await expect(faq).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('A corrected synthetic answer.')).toBeVisible();
+
+  // The platform hands the second business to one of its staff.
+  const heir = person('heir');
+  const role = await call(other, 'POST', '/v1/merchant/roles', { name: 'Deputy' });
+  expect(role.status).toBe(201);
+  const { roleId } = role.body as { roleId: string };
+  const granted = await call(other, 'PUT', `/v1/merchant/roles/${roleId}/permissions`, {
+    permissions: ['merchant.customers.read'],
+  });
+  expect(granted.status).toBe(200);
+  const invited = await call(other, 'POST', '/v1/merchant/invitations', {
+    kind: 'staff',
+    roleId,
+    email: heir.email,
+  });
+  expect(invited.status).toBe(201);
+  const joined = await request.post(`${API}/v1/auth/password/setup`, {
+    data: { token: await mailedToken(request, heir.email, 'set-password'), password: heir.password },
+  });
+  expect(joined.status()).toBe(204);
+  await team.goto('/platform');
+  await team.getByRole('list', { name: 'What you can do' }).getByRole('link', { name: 'Businesses' }).click();
+  await team.getByRole('button', { name: `View ${b.business}` }).click();
+  const ownership = team.getByRole('region', { name: 'Ownership', exact: true });
+  await ownership.getByLabel('New owner').selectOption({ label: heir.email });
+  await ownership.getByRole('button', { name: 'Transfer ownership' }).click();
+  await ownership.getByRole('button', { name: 'Confirm transfer of ownership' }).click();
+  await expect(ownership.getByRole('status')).toContainText(`${heir.email} is now the owner.`);
+  const members = team.getByRole('table', { name: 'Business members' });
+  await expect(members.getByRole('row').filter({ hasText: heir.email })).toContainText('owner');
+  await expect(members.getByRole('row').filter({ hasText: b.email })).toContainText('staff');
   await otherContext.close();
   await platformContext.close();
 });

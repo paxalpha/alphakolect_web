@@ -106,6 +106,8 @@ sed "s#  .*#  changed.tar.gz#" "$next.sha256" >"$work/changed.tar.gz.sha256"
 printf 'x' >>"$work/changed.tar.gz"
 if releases install "$work/changed.tar.gz" 2>/dev/null; then fail "a changed archive was installed"; fi
 releases install "$previous"
+# The archive records the builder's user id; an installed release must belong to the installer.
+[ -z "$(sudo find "$home/releases/$old" ! -user root -print -quit)" ] || fail "installed files are not owned by root"
 migrate "$home/releases/$old"
 (cd "$home/releases/$old/apps/api" && DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect" \
   node --import tsx ../../packages/db/test/support/rehearsal-seed.ts)

@@ -137,6 +137,7 @@ DECLARE
   v_earned record;
   -- A repayment may earn no interest yet, and a record never assigned cannot be read.
   v_earned_entry uuid;
+  v_line record;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
     INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
@@ -182,8 +183,10 @@ BEGIN
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
   PERFORM 1 FROM loans.loans l WHERE l.id = v_loan.id FOR NO KEY UPDATE;
   -- Held before the postings: nothing may be waited for after an insert somebody else could be waiting on.
-  PERFORM 1 FROM loans.installments i
-    WHERE i.merchant_id = v_merchant AND i.loan_id = v_loan.id ORDER BY i.number FOR NO KEY UPDATE;
+  FOR v_line IN SELECT i.id FROM loans.installments i
+                 WHERE i.merchant_id = v_merchant AND i.loan_id = v_loan.id ORDER BY i.number LOOP
+    PERFORM 1 FROM loans.installments i WHERE i.id = v_line.id FOR NO KEY UPDATE;
+  END LOOP;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   IF v_loan.id IS NULL OR NOT loans.reaches_customer(v_merchant, v_actor_branch, v_loan.customer_id) THEN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
@@ -398,6 +401,7 @@ DECLARE
   v_entry uuid;
   v_post record;
   v_paid bigint;
+  v_line record;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
     INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
@@ -452,12 +456,16 @@ BEGIN
   END IF;
   PERFORM ledger.lock_projections(NULL, v_accounts);
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
-  PERFORM 1 FROM savings.movements m
-    WHERE m.merchant_id = v_merchant AND m.loan_id = v_loan.id ORDER BY m.id FOR NO KEY UPDATE;
+  FOR v_line IN SELECT m.id FROM savings.movements m
+                 WHERE m.merchant_id = v_merchant AND m.loan_id = v_loan.id ORDER BY m.id LOOP
+    PERFORM 1 FROM savings.movements m WHERE m.id = v_line.id FOR NO KEY UPDATE;
+  END LOOP;
   PERFORM 1 FROM loans.loans l WHERE l.id = v_loan.id FOR NO KEY UPDATE;
   PERFORM 1 FROM loans.repayments x WHERE x.id = v_repayment.id FOR NO KEY UPDATE;
-  PERFORM 1 FROM loans.installments i
-    WHERE i.merchant_id = v_merchant AND i.loan_id = v_loan.id ORDER BY i.number FOR NO KEY UPDATE;
+  FOR v_line IN SELECT i.id FROM loans.installments i
+                 WHERE i.merchant_id = v_merchant AND i.loan_id = v_loan.id ORDER BY i.number LOOP
+    PERFORM 1 FROM loans.installments i WHERE i.id = v_line.id FOR NO KEY UPDATE;
+  END LOOP;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   SELECT * INTO v_repayment FROM loans.repayments x WHERE x.id = v_repayment.id;
   -- Again, now that the customer is held: the branch may have changed while this waited.

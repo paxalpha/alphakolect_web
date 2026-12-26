@@ -992,6 +992,54 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['2:S', 'A3:NKU', '7:S', '8:S', '16:S', '20:NKU'],
     writes: ['loans.applications', 'audit.audit_events'],
   },
+  // a loan's money: the claim (12) before the balances (14), the customer (16) and the loan (20)
+  'loans.open_loan': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '16:S', '20:NKU', '+20'],
+    writes: ['util.idempotency_records', 'loans.loans', 'audit.audit_events'],
+  },
+  'loans.cancel_loan': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '16:S', '20:NKU'],
+    writes: ['util.idempotency_records', 'loans.loans', 'audit.audit_events'],
+  },
+  'loans.disburse': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15', '+20'],
+    writes: [
+      'util.idempotency_records',
+      'ledger.journal_entries',
+      'ledger.journal_lines',
+      'ledger.balance_projection',
+      'loans.loans',
+      'loans.installments',
+      'audit.audit_events',
+    ],
+  },
+  'loans.request_disbursement_reversal': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '+12'],
+    writes: ['util.idempotency_records', 'tenancy.confirmation_requests', 'audit.audit_events'],
+  },
+  'loans.confirm_disbursement_reversal': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15'],
+    writes: [
+      'util.idempotency_records',
+      'tenancy.confirmation_requests',
+      'ledger.journal_entries',
+      'ledger.journal_lines',
+      'ledger.balance_projection',
+      'loans.loans',
+      'audit.audit_events',
+    ],
+  },
+  'loans.reaches_customer': { class: 'reader' },
+  'loans.list_loans': { class: 'reader' },
+  'loans.loan_schedule': { class: 'reader' },
+  'loans.list_reversal_requests': { class: 'reader' },
+  'loans.loan_branch': { class: 'reader' },
+  'loans.reversal_branch': { class: 'reader' },
   'loans.schedule': { class: 'reader' },
   'loans.product_result': { class: 'reader' },
   'loans.application_result': { class: 'reader' },
@@ -1383,6 +1431,11 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'loans.application_branch',
   'loans.application_schedule',
   'loans.list_applications',
+  'loans.list_loans',
+  'loans.loan_schedule',
+  'loans.loan_branch',
+  'loans.reversal_branch',
+  'loans.list_reversal_requests',
   'loans.list_products',
   'payments.list_receipts',
   'payments.merchant_wallet',
@@ -1458,6 +1511,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'whether a membership must sign in with a second factor; called by the session and sign-in definer functions with a membership they already hold',
   'ledger.first_open_month':
     'the month to close next, of a ledger ledger.read_periods or ledger.close_period took from the session’s business',
+  'loans.reaches_customer':
+    'whether a member of the business a loan command took from the session reaches a customer’s branch',
   'tenancy.is_owner':
     'whether a membership a command already holds or a confirmation names is the owner’s: by membership id',
   'tenancy.member_permissions':

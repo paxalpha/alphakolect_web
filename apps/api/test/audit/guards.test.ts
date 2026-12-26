@@ -208,6 +208,15 @@ const INVENTORY: Record<
   'ledger.manual_entry_posted/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_manual_entry' },
   'ledger.entry_reversed/success': { class: 'atomic', pattern: 'A', writer: 'ledger.reverse_entry' },
   'ledger.period_closed/success': { class: 'atomic', pattern: 'A', writer: 'ledger.close_period' },
+  // P11: a loan's money
+  'loans.loan_opened/success': { class: 'atomic', pattern: 'A', writer: 'loans.open_loan' },
+  'loans.loan_cancelled/success': { class: 'atomic', pattern: 'A', writer: 'loans.cancel_loan' },
+  'loans.loan_disbursed/success': { class: 'atomic', pattern: 'A', writer: 'loans.disburse' },
+  'loans.disbursement_reversed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'loans.confirm_disbursement_reversal',
+  },
   'ledger.period_reopened/success': { class: 'atomic', pattern: 'A', writer: 'ledger.confirm_period_reopen' },
   'confirmation.requested/success': { class: 'atomic', pattern: 'A', writer: 'tenancy.open_confirmation' },
   'confirmation.confirmed/success': {
@@ -464,6 +473,9 @@ const INVENTORY: Record<
       'confirmation.requested/denied',
       'confirmation.confirmed/denied',
       'confirmation.withdrawn/denied',
+      'loans.loan_opened/denied',
+      'loans.loan_cancelled/denied',
+      'loans.loan_disbursed/denied',
       // P7: a customer command refused by the database, and a failed acceptance of the app link
       ...[
         'created',

@@ -56,6 +56,8 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'loans.products',
   'loans.applications',
   'loans.application_installments',
+  'loans.loans',
+  'loans.installments',
   // P9: payments, through the payments.* functions alone (B1)
   'payments.live_wallets',
   'payments.receipts',

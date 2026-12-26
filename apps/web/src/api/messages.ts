@@ -53,6 +53,11 @@ const MESSAGES: Record<string, string> = {
   CONFIRMATION_EXPIRED: 'That request has expired. Ask again.',
   CONFIRMATION_CHANGED: 'Things are no longer as they were asked. Ask again.',
   SECOND_PERSON_NEEDED: 'Someone else must confirm this request.',
+  CONFIRMATION_NOT_YOURS: 'Only the person who asked, or the owner, can withdraw this request.',
+  LOAN_ALREADY_OPEN: 'This application already has a loan.',
+  LOAN_HAS_REPAYMENTS: 'This loan has repayments. Reverse those first.',
+  INSUFFICIENT_CASH: 'The books hold less cash than this loan. Record the cash first.',
+  INSUFFICIENT_SAVINGS: 'The customer’s savings cannot cover the loan’s charge.',
   NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',
   ACCOUNT_NOT_POSTABLE:
     'A journal line uses an account that cannot accept postings. Choose an active posting account.',

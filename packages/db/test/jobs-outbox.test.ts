@@ -269,6 +269,7 @@ describe('no role but the owner (O-5, §12.1.2 R6)', () => {
       'report_dead_events:alphakolect_platform',
       'requeue_dead_event:alphakolect_app',
       'retry_event:alphakolect_platform',
+      'run_notice_task:alphakolect_core_jobs',
       'run_scheduled_task:alphakolect_core_jobs',
     ]);
   });

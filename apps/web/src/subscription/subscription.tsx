@@ -7,6 +7,7 @@ import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
+import { myLastDay } from './last-day';
 import { PaymentForm, paymentMethods, paymentStatuses } from './payment-form';
 
 // The business's own billing page (P10): its trial, next billing date, amount owed and invoices. Payment is made
@@ -84,6 +85,7 @@ function Invoices() {
                 <th scope="col">Agents</th>
                 <th scope="col">Amount</th>
                 <th scope="col">Status</th>
+                <th scope="col">Last day to pay</th>
               </tr>
             </thead>
             <tbody>
@@ -94,6 +96,7 @@ function Invoices() {
                   <td>{invoice.agentsCounted}</td>
                   <td>{formatMoney(invoice.amount)}</td>
                   <td>{invoiceStatuses[invoice.status]}</td>
+                  <td>{myLastDay(invoice)}</td>
                 </tr>
               ))}
             </tbody>

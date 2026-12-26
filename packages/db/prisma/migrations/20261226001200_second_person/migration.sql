@@ -256,7 +256,7 @@ CREATE FUNCTION tenancy.two_people_exist(p_merchant_id uuid, p_ask text, p_confi
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
-  WITH able AS MATERIALIZED (
+  WITH able AS (
     SELECT mm.id,
            tenancy.member_may(mm.id, p_ask, p_branch_id) AS may_ask,
            tenancy.member_may(mm.id, p_confirm, p_branch_id) AS may_confirm

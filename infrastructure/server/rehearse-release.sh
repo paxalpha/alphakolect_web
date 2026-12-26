@@ -163,6 +163,7 @@ broken() {
 }
 # activate_fails <version> <words the message must carry>
 activate_fails() {
+  # shellcheck disable=SC2024 # the log is the runner's own file, not root's
   if sudo env ALPHAKOLECT_HEALTH_SECONDS=40 bash "$here/releases.sh" activate "$1" >"$work/activate" 2>&1; then
     cat "$work/activate"; fail "$1 was activated"
   fi

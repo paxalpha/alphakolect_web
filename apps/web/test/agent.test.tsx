@@ -53,7 +53,7 @@ const recorded = {
   status: 'recorded',
 };
 
-const desk = (extra: Record<string, () => Answer> = {}) => {
+const desk = (extra: Record<string, (url?: URL) => Answer> = {}) => {
   server.routes = {
     'POST /v1/auth/agent/login': ok({ status: 'authenticated', accessToken: 'tok-1', session: {} }),
     'GET /v1/agent/membership': ok({ merchant: { name: 'Synthetic A' }, permissions: [] }),

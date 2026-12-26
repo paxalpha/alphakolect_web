@@ -2125,6 +2125,7 @@ model LoanRepayment {
 
 /// The schedule of a disbursed loan, with its due dates.
 model LoanInstallment {
+  id             String   @default(dbgenerated("util.uuid_v7()")) @unique(map: "installments_id_key") @db.Uuid
   merchantId     String   @map("merchant_id") @db.Uuid
   loanId         String   @map("loan_id") @db.Uuid
   number         Int

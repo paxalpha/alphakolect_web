@@ -295,7 +295,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'customers.anonymise_customer': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
+    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '12:NKU', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
     writes: [
       'customers.customers',
       'customers.assignments',
@@ -1037,6 +1037,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       '12:NKU',
       '14:NKU',
       '16:S',
+      '17:NKU',
       '17:NKU',
       '20:NKU',
       '+15',

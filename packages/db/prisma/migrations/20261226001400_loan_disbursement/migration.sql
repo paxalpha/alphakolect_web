@@ -178,6 +178,8 @@ GRANT SELECT ON loans.loans TO alphakolect_readonly;
 
 -- The schedule of a loan whose money was handed over, with its due dates.
 CREATE TABLE loans.installments (
+  -- Its own key, so that a command locks instalments one at a time.
+  id              uuid NOT NULL DEFAULT util.uuid_v7(),
   merchant_id     uuid NOT NULL,
   loan_id         uuid NOT NULL,
   number          integer NOT NULL,
@@ -186,6 +188,7 @@ CREATE TABLE loans.installments (
   interest_minor  bigint NOT NULL,
   amount_minor    bigint NOT NULL,
   CONSTRAINT installments_pkey PRIMARY KEY (merchant_id, loan_id, number),
+  CONSTRAINT installments_id_key UNIQUE (id),
   CONSTRAINT installments_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT installments_loan_fkey FOREIGN KEY (merchant_id, loan_id)
@@ -695,6 +698,7 @@ DECLARE
   v_asker_branch uuid;
   v_taken record;
   v_judged record;
+  v_line record;
   v_ledger uuid;
   v_accounts uuid[];
   v_entry uuid;
@@ -750,8 +754,10 @@ BEGIN
   END IF;
   PERFORM ledger.lock_projections(NULL, v_accounts);
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
-  PERFORM 1 FROM savings.movements m
-    WHERE m.merchant_id = v_merchant AND m.loan_id = v_loan.id ORDER BY m.id FOR NO KEY UPDATE;
+  FOR v_line IN SELECT m.id FROM savings.movements m
+                 WHERE m.merchant_id = v_merchant AND m.loan_id = v_loan.id ORDER BY m.id LOOP
+    PERFORM 1 FROM savings.movements m WHERE m.id = v_line.id FOR NO KEY UPDATE;
+  END LOOP;
   PERFORM 1 FROM loans.loans l WHERE l.id = v_loan.id FOR NO KEY UPDATE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   -- Again, now that the customer is held: the branch may have changed while this waited.

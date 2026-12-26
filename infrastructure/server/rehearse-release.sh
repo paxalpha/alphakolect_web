@@ -45,6 +45,8 @@ migrate() {
 # The API answers from its database (an unknown account is refused), and the web app serves a page.
 serves() {
   local what=$1 code=""
+  # The rehearsal signs in far more often than a person: its own attempts are forgotten, or they would be refused (429).
+  sql "DELETE FROM util.rate_limit_counters" >/dev/null
   for _ in $(seq 1 90); do
     code=$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
       -d '{"email":"nobody@example.test","password":"not-a-password-123","audience":"merchant"}' \

@@ -209,6 +209,10 @@ export const SavingsMovement = z
     amount: Money,
     entryId: Id,
     createdAt: Timestamp,
+    /** The loan the money went to, for a repayment or a charge taken from savings. */
+    loanId: Id.nullable(),
+    /** When a reversal gave a loan's money back. */
+    reversedAt: Timestamp.nullable(),
   })
   .meta({ id: 'SavingsMovement' });
 export type SavingsMovement = z.infer<typeof SavingsMovement>;

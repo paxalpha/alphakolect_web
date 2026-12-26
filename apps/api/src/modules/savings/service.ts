@@ -131,6 +131,8 @@ const toMovement = (r: MovementFields): SavingsMovement => ({
   amount: money(r.amount_minor),
   entryId: r.entry_id,
   createdAt: iso(r.created_at),
+  loanId: r.loan_id ?? null,
+  reversedAt: r.reversed_at ? iso(r.reversed_at) : null,
 });
 
 const toOpening = (r: OpeningFields): OpeningBalance => ({

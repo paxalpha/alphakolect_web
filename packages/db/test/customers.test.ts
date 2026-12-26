@@ -467,6 +467,20 @@ describe('reads and the branch scope (B1, R19, P5 §7.6, P7-2)', () => {
     expect((await list(b.session, { search: 'chined' })).map((r) => r.full_name)).toEqual(['Chinedu Eze']);
     expect((await list(b.session, { search: 'basira' })).map((r) => r.full_name)).toEqual(['Funke Ola']);
     expect((await list(b.session, { search: '3333444' })).map((r) => r.full_name)).toEqual(['Funke Ola']);
+    // The number as people type it: with the leading 0, the country code or both, spaced or not.
+    for (const search of [
+      '0803 333 4444',
+      '08033334444',
+      '2348033334444',
+      '+234 803 333 4444',
+      '+234 (0)803',
+      '0803',
+    ])
+      expect(
+        (await list(b.session, { search })).map((r) => r.full_name),
+        search,
+      ).toEqual(['Funke Ola']);
+    expect(await list(b.session, { search: '0809 333 4444' })).toHaveLength(0);
     expect((await list(b.session, { search: '%' })).length).toBe(0);
     expect((await list(b.session, { branch: b.branchB })).map((r) => r.full_name)).toEqual(['Funke Ola']);
     const first = (
@@ -523,6 +537,14 @@ describe('reads and the branch scope (B1, R19, P5 §7.6, P7-2)', () => {
       (await app.query(`SELECT * FROM customers.agent_customers($1, NULL, NULL, NULL, NULL, NULL)`, [s]))
         .rows;
     expect((await agentList(a1.session)).map((r) => r.id)).toEqual([mine.id]);
+    // The agent's search takes the number as typed, with its leading 0 and spaces.
+    const [{ phone }] = await agentList(a1.session);
+    const typed = String(phone).replace(/^\+234(\d{3})(\d{3})/, '0$1 $2 ');
+    const found = await app.query(`SELECT * FROM customers.agent_customers($1, NULL, $2, NULL, NULL, NULL)`, [
+      a1.session,
+      typed,
+    ]);
+    expect(found.rows.map((r) => r.id)).toEqual([mine.id]);
     await assign(b.session, mine.id!, a2.membershipId);
     expect(await agentList(a1.session)).toEqual([]);
     expect(await agentList(b.session)).toEqual([]);

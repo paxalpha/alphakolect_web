@@ -854,6 +854,15 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
     const byOwner = await create(b.session, b.branchA, details());
     const repeated = await create(b.session, b.branchA, details());
     for (const c of [byOwner, repeated]) await issue(b.session, c.id!, hash());
+    for (const c of [byOwner, repeated])
+      await owner.query(
+        `INSERT INTO tenancy.confirmation_requests
+           (merchant_id, kind, subject_type, subject_id, reason, about_customer_id, facts,
+            requested_by_membership_id, expires_at)
+         VALUES ($1, 'ledger.period_reopen', 'ledger_month', $2::text, 'Words about the customer', $2::uuid, '{}',
+                 $3, now() + interval '1 hour')`,
+        [b.merchantId, c.id, b.membershipId],
+      );
     const repeat = async (id: string) =>
       (await one(`SELECT customers.repeat_anonymisation($1) AS outcome`, [id])).outcome as string;
     const left = async (id: string) => ({
@@ -866,6 +875,10 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
       ...(await one(
         `SELECT count(*) FILTER (WHERE revoked_at IS NULL)::int AS open_invitations
            FROM customers.app_invitations WHERE customer_id = $1`,
+        [id],
+      )),
+      ...(await one(
+        `SELECT reason, status AS request_status FROM tenancy.confirmation_requests WHERE about_customer_id = $1`,
         [id],
       )),
     });
@@ -907,6 +920,22 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
     expect((await one(`SELECT status FROM customers.customers WHERE id = $1`, [holding.id])).status).toBe(
       'active',
     );
+  });
+
+  it('removing details and repeating it after a restore leave the same columns empty', async () => {
+    // A migration that teaches one of the two to clear a column has to teach the other.
+    const cleared = async (name: string) => {
+      const { prosrc } = await one(`SELECT prosrc FROM pg_proc WHERE oid = $1::regproc`, [name]);
+      const columns = [
+        ...(prosrc as string).matchAll(/UPDATE\s+([a-z_.]+)\s+\w+\s+SET\s([\s\S]*?)\sWHERE\s/g),
+      ].flatMap(([, table, set]) =>
+        [...set!.matchAll(/(\w+) = (?:NULL\b|'Removed)/g)].map(([, column]) => `${table}.${column}`),
+      );
+      return [...new Set(columns)].sort();
+    };
+    const atOnce = await cleared('customers.anonymise_customer');
+    expect(atOnce).toContain('tenancy.confirmation_requests.reason');
+    expect(await cleared('customers.repeat_anonymisation')).toEqual(atOnce);
   });
 
   it("[coverage customer.anonymisation_repeated/success] with that pair's insert failing, nothing is removed", async () => {

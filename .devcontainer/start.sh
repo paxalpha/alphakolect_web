@@ -39,6 +39,10 @@ docker compose -f infrastructure/compose.yaml up -d --wait
 migrator="postgresql://alphakolect_migrator:$(value DB_MIGRATOR_PASSWORD)@127.0.0.1:5436/alphakolect"
 DATABASE_MIGRATOR_URL="$migrator" pnpm --filter @alphakolect/db migrate:deploy
 pnpm --filter @alphakolect/api secrets:local
+# A new installation holds its relay until an operator releases it (docs/operations/BACKGROUND_SERVICES.md). This one is
+# never a restored copy and holds only invented data, so it is released here.
+docker compose -f infrastructure/compose.yaml exec -T postgres psql -U alphakolect -d alphakolect -XqAt \
+  -v ON_ERROR_STOP=1 -c 'SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state WHERE id = 1))' > /dev/null
 (
   umask 077
   echo "CORE_JOBS_DATABASE_URL=postgresql://alphakolect_core_jobs:$(value DB_CORE_JOBS_PASSWORD)@127.0.0.1:5436/alphakolect" > apps/api/.env.jobs

@@ -3613,7 +3613,7 @@
     "/v1/platform/billing/payment-account": {
       "get": {
         "operationId": "getBillingPaymentAccount",
-        "summary": "The account businesses are told to pay",
+        "summary": "The account businesses are told to pay, and any change waiting",
         "tags": [
           "platform"
         ],
@@ -3630,81 +3630,17 @@
         ],
         "responses": {
           "200": {
-            "description": "The account, if one is set",
+            "description": "The account and the proposal",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CurrentPaymentAccount"
+                  "$ref": "#/components/schemas/PlatformPaymentAccount"
                 }
               }
             }
           },
           "403": {
             "description": "FORBIDDEN — the caller does not hold platform.billing.read",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error (standard error envelope)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "operationId": "setBillingPaymentAccount",
-        "summary": "Say where businesses pay: words shown to them, recorded with what they replaced",
-        "tags": [
-          "platform"
-        ],
-        "x-audience": "platform",
-        "x-authorization": {
-          "class": "permission",
-          "permission": "platform.billing.account",
-          "branchScope": "merchant_wide"
-        },
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfToken": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetPaymentAccountRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Saved"
-          },
-          "400": {
-            "description": "VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "FORBIDDEN — the caller does not hold platform.billing.account",
             "content": {
               "application/json": {
                 "schema": {
@@ -3757,6 +3693,202 @@
           },
           "403": {
             "description": "FORBIDDEN — the caller does not hold merchant.subscription.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/billing/payment-account/proposals": {
+      "post": {
+        "operationId": "proposeBillingPaymentAccount",
+        "summary": "Propose where businesses pay; a second person confirms it before anyone sees it",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.billing.account",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposePaymentAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Waiting for a second person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposedPaymentAccount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold platform.billing.account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_LIFECYCLE_TRANSITION — it is what is shown already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/billing/payment-account/proposals/{changeId}/confirm": {
+      "post": {
+        "operationId": "confirmBillingPaymentAccount",
+        "summary": "Confirm an account somebody else proposed: businesses see it from now",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.billing.account",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "changeId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Shown to businesses"
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold platform.billing.account, or the caller proposed it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_LIFECYCLE_TRANSITION — no longer waiting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/billing/payment-account/hide": {
+      "post": {
+        "operationId": "hideBillingPaymentAccount",
+        "summary": "Hide the account at once; one person is enough",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.billing.account",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Hidden"
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold platform.billing.account",
             "content": {
               "application/json": {
                 "schema": {
@@ -15615,7 +15747,7 @@
           "reason"
         ]
       },
-      "SetPaymentAccountRequest": {
+      "ProposePaymentAccountRequest": {
         "type": "object",
         "properties": {
           "accountName": {
@@ -18460,7 +18592,7 @@
         "additionalProperties": false,
         "description": "An unpaid invoice whose owner has not been told of it"
       },
-      "CurrentPaymentAccount": {
+      "PlatformPaymentAccount": {
         "type": "object",
         "properties": {
           "account": {
@@ -18472,10 +18604,46 @@
                 "type": "null"
               }
             ]
+          },
+          "updating": {
+            "type": "boolean"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "changeId": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "account": {
+                    "$ref": "#/components/schemas/PaymentAccount"
+                  },
+                  "proposedAt": {
+                    "$ref": "#/components/schemas/Timestamp"
+                  },
+                  "proposedByYou": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "changeId",
+                  "account",
+                  "proposedAt",
+                  "proposedByYou"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "account"
+          "account",
+          "updating",
+          "proposal"
         ],
         "additionalProperties": false
       },
@@ -18503,6 +18671,41 @@
         ],
         "additionalProperties": false,
         "description": "Where a business pays AlphaKolect by transfer"
+      },
+      "CurrentPaymentAccount": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAccount"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updating": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account",
+          "updating"
+        ],
+        "additionalProperties": false
+      },
+      "ProposedPaymentAccount": {
+        "type": "object",
+        "properties": {
+          "changeId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "required": [
+          "changeId"
+        ],
+        "additionalProperties": false
       },
       "NotificationList": {
         "type": "object",

@@ -99,7 +99,11 @@ const EXPECTED: Record<string, Grantee[]> = {
   'billing.platform_list_notice_problems(uuid, integer, timestamp with time zone, uuid, text, text, text)':
     APP,
   'billing.resend_notice(uuid, uuid, text, text, text)': APP,
-  'billing.set_payment_account(uuid, text, text, text, text, text, text, text)': APP,
+  'billing.propose_payment_account(uuid, text, text, text, text, text, text, text)': APP,
+  'billing.confirm_payment_account(uuid, uuid, text, text, text)': APP,
+  'billing.hide_payment_account(uuid, text, text, text)': APP,
+  'billing.proposed_payment_account(uuid)': APP,
+  'billing.protect_account_change()': OWNER_ONLY,
   'billing.current_payment_account(uuid)': APP,
   'billing.has_waiting_price(uuid)': OWNER_ONLY,
   'billing.issue_subscription_locked(uuid, uuid, uuid, text, text, text)': OWNER_ONLY,

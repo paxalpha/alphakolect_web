@@ -191,12 +191,26 @@ export const PaymentAccount = z
   .meta({ id: 'PaymentAccount', description: 'Where a business pays AlphaKolect by transfer' });
 export const CurrentPaymentAccount = z
   .object({
-    /** null until AlphaKolect's team has set one. */
+    /** null until a second person has confirmed one, and while it is hidden. */
     account: PaymentAccount.nullable(),
+    /** Hidden by AlphaKolect's team: payment details are being updated. */
+    updating: z.boolean(),
   })
   .meta({ id: 'CurrentPaymentAccount' });
 export type CurrentPaymentAccount = z.infer<typeof CurrentPaymentAccount>;
-export const SetPaymentAccountRequest = z
+export const PlatformPaymentAccount = z
+  .object({
+    account: PaymentAccount.nullable(),
+    updating: z.boolean(),
+    /** Waiting for a second person. */
+    proposal: z
+      .object({ changeId: Id, account: PaymentAccount, proposedAt: Timestamp, proposedByYou: z.boolean() })
+      .nullable(),
+  })
+  .meta({ id: 'PlatformPaymentAccount' });
+export type PlatformPaymentAccount = z.infer<typeof PlatformPaymentAccount>;
+export const ProposedPaymentAccount = z.object({ changeId: Id }).meta({ id: 'ProposedPaymentAccount' });
+export const ProposePaymentAccountRequest = z
   .object({
     accountName: z.string().trim().min(1).max(100),
     bankName: z.string().trim().min(1).max(100),
@@ -206,8 +220,8 @@ export const SetPaymentAccountRequest = z
       .regex(/^[0-9]{10}$/, 'a ten-digit account number'),
     instructions: z.string().trim().max(500),
   })
-  .meta({ id: 'SetPaymentAccountRequest' });
-export type SetPaymentAccountRequest = z.infer<typeof SetPaymentAccountRequest>;
+  .meta({ id: 'ProposePaymentAccountRequest' });
+export type ProposePaymentAccountRequest = z.infer<typeof ProposePaymentAccountRequest>;
 
 export const BillingNoticeProblem = z
   .object({
@@ -688,27 +702,55 @@ export const getBillingPaymentAccount = defineEndpoint({
   authorization: platform('platform.billing.read'),
   audience: 'platform',
   security: ['cookieSession'],
-  summary: 'The account businesses are told to pay',
+  summary: 'The account businesses are told to pay, and any change waiting',
   responses: {
-    200: { description: 'The account, if one is set', schema: CurrentPaymentAccount },
+    200: { description: 'The account and the proposal', schema: PlatformPaymentAccount },
     ...forbidden('platform.billing.read'),
   },
 });
 
-export const setBillingPaymentAccount = defineEndpoint({
-  id: 'setBillingPaymentAccount',
-  method: 'put',
-  path: '/v1/platform/billing/payment-account',
+export const proposeBillingPaymentAccount = defineEndpoint({
+  id: 'proposeBillingPaymentAccount',
+  method: 'post',
+  path: '/v1/platform/billing/payment-account/proposals',
   authorization: platform('platform.billing.account'),
   audience: 'platform',
   security: ['cookieSession'],
-  summary: 'Say where businesses pay: words shown to them, recorded with what they replaced',
-  request: { body: SetPaymentAccountRequest },
+  summary: 'Propose where businesses pay; a second person confirms it before anyone sees it',
+  request: { body: ProposePaymentAccountRequest },
   responses: {
-    204: { description: 'Saved' },
+    201: { description: 'Waiting for a second person', schema: ProposedPaymentAccount },
     400: error('VALIDATION_ERROR'),
     ...forbidden('platform.billing.account'),
+    409: error('INVALID_LIFECYCLE_TRANSITION — it is what is shown already'),
   },
+});
+
+export const confirmBillingPaymentAccount = defineEndpoint({
+  id: 'confirmBillingPaymentAccount',
+  method: 'post',
+  path: '/v1/platform/billing/payment-account/proposals/{changeId}/confirm',
+  authorization: platform('platform.billing.account'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Confirm an account somebody else proposed: businesses see it from now',
+  request: { params: z.object({ changeId: Id }) },
+  responses: {
+    204: { description: 'Shown to businesses' },
+    ...forbidden('platform.billing.account, or the caller proposed it'),
+    409: error('INVALID_LIFECYCLE_TRANSITION — no longer waiting'),
+  },
+});
+
+export const hideBillingPaymentAccount = defineEndpoint({
+  id: 'hideBillingPaymentAccount',
+  method: 'post',
+  path: '/v1/platform/billing/payment-account/hide',
+  authorization: platform('platform.billing.account'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Hide the account at once; one person is enough',
+  responses: { 204: { description: 'Hidden' }, ...forbidden('platform.billing.account') },
 });
 
 export const getAutomaticIssuing = defineEndpoint({

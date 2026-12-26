@@ -9,8 +9,8 @@ import { Failure, Loading } from '../ui/states';
 import { useChange } from '../ui/use-change';
 import { usePlatformPermission } from './platform-session';
 
-// Where businesses pay AlphaKolect (P10): words shown to them, changed under its own permission and recorded with what
-// they replaced.
+// Where businesses pay AlphaKolect (P10): words shown to them. One person proposes a change and another confirms it;
+// either may hide the account at once.
 
 export function PaymentAccountSettings() {
   const maySet = usePlatformPermission('platform.billing.account');
@@ -35,12 +35,28 @@ export function PaymentAccountSettings() {
       return;
     }
     void change.run(async () => {
-      await unwrap(api().PUT('/v1/platform/billing/payment-account', { body }));
-      return 'Saved. Businesses see this account now.';
+      await unwrap(api().POST('/v1/platform/billing/payment-account/proposals', { body }));
+      return 'Proposed. Somebody else must confirm it.';
     });
   }
 
+  const confirm = (changeId: string) =>
+    change.run(async () => {
+      await unwrap(
+        api().POST('/v1/platform/billing/payment-account/proposals/{changeId}/confirm', {
+          params: { path: { changeId } },
+        }),
+      );
+      return 'Confirmed. Businesses see this account now.';
+    });
+  const hide = () =>
+    change.run(async () => {
+      await unwrap(api().POST('/v1/platform/billing/payment-account/hide'));
+      return 'Hidden. Businesses are told it is being updated.';
+    });
+
   const account = query.data?.account;
+  const proposal = query.data?.proposal;
   return (
     <section aria-label="Where businesses pay">
       <h2>Where businesses pay</h2>
@@ -50,7 +66,37 @@ export function PaymentAccountSettings() {
         <Failure error={query.error} retry={() => void query.refetch()} />
       ) : (
         <>
-          {account ? <AccountDetails account={account} /> : <p>No account is set: businesses are told so.</p>}
+          {account ? (
+            <AccountDetails account={account} />
+          ) : (
+            <p>
+              {query.data.updating
+                ? 'The account is hidden: businesses are told it is being updated.'
+                : 'No account is shown: businesses are told none is set.'}
+            </p>
+          )}
+          {maySet && !query.data.updating ? (
+            <button type="button" disabled={change.disabled} onClick={() => void hide()}>
+              Hide the account now
+            </button>
+          ) : null}
+          {proposal ? (
+            <section aria-label="Proposed account">
+              <h3>Waiting to be confirmed</h3>
+              <AccountDetails account={proposal.account} />
+              {proposal.proposedByYou ? (
+                <p>You proposed it: somebody else must confirm it.</p>
+              ) : maySet ? (
+                <button
+                  type="button"
+                  disabled={change.disabled}
+                  onClick={() => void confirm(proposal.changeId)}
+                >
+                  Confirm this account
+                </button>
+              ) : null}
+            </section>
+          ) : null}
           {maySet ? (
             <form
               method="post"
@@ -82,7 +128,7 @@ export function PaymentAccountSettings() {
                 <textarea name="instructions" maxLength={500} defaultValue={account?.instructions} />
               </label>
               <button type="submit" disabled={change.disabled}>
-                Save the account
+                Propose this account
               </button>
             </form>
           ) : null}

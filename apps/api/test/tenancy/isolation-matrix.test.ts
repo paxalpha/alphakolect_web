@@ -93,6 +93,7 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   transactionId: (t) => t.payments.transactionId,
   findingId: (t) => t.payments.findingId,
   ticketId: (t) => t.ticketId,
+  invoiceId: (t) => t.billing.invoiceId,
 };
 
 /** A valid request body for each tenant endpoint that takes one (`t` is the CALLER's tenant). */

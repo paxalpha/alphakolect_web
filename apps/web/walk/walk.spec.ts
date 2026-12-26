@@ -571,7 +571,8 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
   // The teller of one branch.
   const till = await person(browser, 'teller');
   const t = till.page;
-  await signIn(t, teller, BUSINESS.slice(0, 120));
+  // Recording withdrawals is a money permission, so the teller sets up a second factor at first sign-in.
+  await signIn(t, { ...teller, owner: true }, BUSINESS.slice(0, 120));
   const elsewhere = customers[0]!.id;
   const here = customers[1]!.id;
   for (const [name, path] of [

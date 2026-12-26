@@ -77,6 +77,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   // billing (P10): the app calls the commands and reads, each deciding authority inside; the date rule and the agent
   // count are called by definer functions only, and the invoice trigger by the database
   'billing.active_agents(uuid, date)': OWNER_ONLY,
+  'billing.restrict_overdue(integer)': OWNER_ONLY,
+  'billing.is_restricted(uuid)': OWNER_ONLY,
   'billing.add_payment_locked(uuid, uuid, bigint, text, text, text, uuid, text, uuid, text, text, text)':
     OWNER_ONLY,
   'billing.decide_payment(uuid, uuid, text, text, text, text, text)': APP,
@@ -128,6 +130,10 @@ const EXPECTED: Record<string, Grantee[]> = {
   'jobs.claim_schedule(integer)': CORE_JOBS,
   'jobs.purge_reminder_state()': OWNER_ONLY,
   'jobs.record_schedule_run(text, uuid, jsonb)': CORE_JOBS,
+  'jobs.record_schedule_failure(text, uuid, text)': CORE_JOBS,
+  'jobs.report_dead_events(integer)': PLATFORM,
+  'jobs.list_dead_events(uuid, timestamp with time zone, uuid, integer, text, text, text)': APP,
+  'jobs.list_scheduled_tasks(uuid, text, text, text)': APP,
   'jobs.relay_hold(text)': OWNER_ONLY,
   'jobs.relay_release(bigint)': OWNER_ONLY,
   'jobs.run_scheduled_task(text, uuid, integer, uuid)': CORE_JOBS,

@@ -1,11 +1,13 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { api } from '../../../api/client';
 import { unwrap } from '../../../api/errors';
 import { formatMoney } from '../../../money';
 import { useCan, useMembership } from '../../../session/signed-in';
 import { Failure, Loading } from '../../../ui/states';
+import { visit } from '../../../ui/visit';
 import styles from './dashboard.module.css';
 
 const businessDate = new Intl.DateTimeFormat('en-CA', {
@@ -16,8 +18,15 @@ const businessDate = new Intl.DateTimeFormat('en-CA', {
 });
 
 export default function DashboardPage() {
-  const { merchant } = useMembership();
+  const { merchant, restricted } = useMembership();
   const mayReadLedger = useCan('merchant.ledger.read');
+  const mayReadSubscription = useCan('merchant.subscription.read');
+
+  // BR-10.4: signing in to a restricted business goes to what it owes. Every sign-in lands here.
+  const toSubscription = restricted && mayReadSubscription;
+  useEffect(() => {
+    if (toSubscription) visit('/subscription');
+  }, [toSubscription]);
 
   return (
     <>

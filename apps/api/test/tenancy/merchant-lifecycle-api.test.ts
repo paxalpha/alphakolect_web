@@ -299,6 +299,7 @@ describe('refusals', () => {
       branchStatus: null,
       permissions: [],
       transport: 'cookie',
+      restricted: false,
     };
     await expect(
       service.change(supportContext, m.merchantId, 'deactivate', 'Bypass check', {
@@ -342,6 +343,7 @@ describe('atomicity', () => {
       branchStatus: null,
       permissions: PERMISSIONS.filter((p) => p.startsWith('platform.')),
       transport: 'cookie',
+      restricted: false,
     };
     try {
       await expect(

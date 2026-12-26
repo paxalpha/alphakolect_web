@@ -89,9 +89,39 @@
 20261224050100_savings_opening_balances first-release
 20261224050200_ledger_savings_closed_to_manual first-release
 20261224050300_customers_anonymise_opening_reasons first-release
+20261225000100_billing_standing_history safe adds a table of standing changes and its audit entries
+20261225000200_billing_restrict_overdue safe adds the restriction task, run by the old scheduler's own function; shipped switched off (000650)
+20261225000300_billing_restore safe confirming a payment also lifts a restriction; the call is unchanged
+20261225000400_restriction_permissions safe adds a defaulted column and a function
+20261225000500_restriction_authority safe the resolver returns one more column, which the old API ignores; a restriction, once switched on, stays enforced by the database and the old screens cannot say why
+20261225000600_restriction_agents safe agents of a restricted business are refused; nobody is restricted while the task is off, and the old API shows such a refusal as a plain error
+20261225000630_billing_restriction_binding safe comments only
+20261225000650_billing_restriction_disabled safe switches the restriction task off
+20261225000700_billing_cancellations safe adds a table
+20261225000800_billing_cancellation_events safe adds audit catalogue entries
+20261225000900_billing_void_needs_cancellation safe refuses voiding an invoice without a confirmed cancellation; the old release has no way to void one
+20261225001000_billing_request_cancellation safe adds a function
+20261225001090_billing_record_restoration safe moves the restore into one function; confirming a payment is called as before
+20261225001100_billing_decide_cancellation safe adds a function
+20261225001200_billing_list_cancellations safe adds a function
+20261225001300_billing_notices safe adds a table and an event type
+20261225001400_billing_send_notices safe adds a function
+20261225001500_billing_notices_task safe the old scheduler does not know billing.queue_notices: that one task fails and the monitor says so until the newer release is back; the others run and nothing is lost
+20261225001600_billing_notice_cancelled safe widens a constraint of the new notices table and adds an event type
+20261225001700_billing_notice_deliveries safe adds a column and a table that only the newer release reads
+20261225001720_billing_notice_shown_at_dispatch safe the dispatch call is unchanged; an invoice notice left pending is dead-lettered by the old relay, which has no rule for it, so that business is not restricted for it
+20261225001750_billing_warning_condition safe a restriction now also needs the warning shown, which only narrows it
+20261225001800_billing_invoice_last_day safe two lists gain a column; the old API names the columns it reads
+20261225002000_billing_notice_resends safe adds a table, and a column to the new deliveries table
+20261225002100_billing_notice_events safe adds audit catalogue entries
+20261225002200_billing_resend_notice safe adds a function
+20261225002300_billing_list_notice_problems safe adds a function
 20261226000100_scheduled_task_failures safe adds nullable or defaulted columns and a function; a replaced function keeps its call
 20261226000200_dead_event_reports safe adds a nullable column, an index and a function
 20261226000300_failed_work_reads safe adds catalogue entries, functions and grants
 20261226000400_failure_counted_once safe adds nullable or defaulted columns and a function; a replaced function keeps its call
 20261226000500_requeue_dead_events safe adds catalogue entries, functions and grants
+20261226000600_requeue_leaves_invoice_notices safe requeueing now leaves invoice notices alone; the call is unchanged
+20261226001000_financial_dates_in_lagos safe same calls, dated by the Lagos day, which is never earlier than the server's day the old release assumes
+20261226001100_ledger_period_close safe nothing is closed until an owner closes a month with the newer release; after that the database refuses, on purpose, anything the old release dates into it, which it shows as a plain error
 20261226120000_customers_repeat_anonymisation safe adds an operator function and an audit catalogue entry

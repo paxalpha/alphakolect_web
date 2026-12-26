@@ -332,6 +332,42 @@ describe('a dead invoice notice', () => {
   });
 });
 
+describe('an invoice to print', () => {
+  it('has a number, and a receipt once paid, for its own business only', async () => {
+    const b = await invoiced('Billing Printed');
+    const other = await invoiced('Billing Printed Other');
+    const colleague = await fx.member(b, 'staff');
+    const path = `/v1/merchant/subscription/invoices/${b.invoiceId}`;
+    const before = (await fx.call(b.owner.token, 'get', path).expect(200)).body;
+    expect(before).toMatchObject({
+      number: expect.any(Number),
+      businessName: 'Billing Printed',
+      amount: { amountMinor: '500000', currency: 'NGN' },
+      status: 'issued',
+      receipt: null,
+    });
+    const claimed = await fx
+      .call(b.owner.token, 'post', '/v1/merchant/subscription/payments', {
+        invoiceId: b.invoiceId,
+        amountMinor: '500000',
+        method: 'bank_transfer',
+        reference: `PRINT-${b.merchantId.slice(-12)}`,
+      })
+      .set('Idempotency-Key', `print-${b.merchantId}`)
+      .expect(201);
+    await fx
+      .call(b.admin.token, 'post', `/v1/platform/billing/payments/${claimed.body.paymentId}/confirm`)
+      .expect(204);
+    expect((await fx.call(b.owner.token, 'get', path).expect(200)).body.receipt).toMatchObject({
+      method: 'bank_transfer',
+      reference: `PRINT-${b.merchantId.slice(-12)}`,
+    });
+    expectError(await fx.call(other.owner.token, 'get', path), 404, 'NOT_FOUND');
+    expectError(await fx.call(colleague.token, 'get', path), 403, 'FORBIDDEN');
+    expectError(await fx.call(b.admin.token, 'get', path), 403, 'WRONG_AUDIENCE');
+  });
+});
+
 describe('what a business will be charged', () => {
   const path = '/v1/merchant/subscription/price-outlook';
 

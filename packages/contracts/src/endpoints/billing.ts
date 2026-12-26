@@ -33,6 +33,8 @@ export type MerchantSubscription = z.infer<typeof MerchantSubscription>;
 
 const invoiceFields = {
   invoiceId: Id,
+  /** One series for the platform, without gaps. */
+  number: z.number().int().nullable(),
   billingOn: LedgerDate,
   periodEnd: LedgerDate,
   agentsCounted: z.number().int(),
@@ -175,6 +177,25 @@ export const PlatformPaymentList = z
   .object({ items: z.array(PlatformPayment), nextCursor: z.string().nullable() })
   .meta({ id: 'PlatformPaymentList', description: 'Newest first' });
 export type PlatformPaymentList = z.infer<typeof PlatformPaymentList>;
+
+export const InvoiceDocument = z
+  .object({
+    number: z.number().int().nullable(),
+    businessName: z.string(),
+    billingOn: LedgerDate,
+    periodEnd: LedgerDate,
+    agentsCounted: z.number().int(),
+    amount: Money,
+    status: InvoiceStatus,
+    issuedAt: Timestamp,
+    lastPayOn: LedgerDate.nullable(),
+    /** The confirmed payment; null until there is one. */
+    receipt: z
+      .object({ paidAt: Timestamp, method: z.enum(['bank_transfer', 'cash']), reference: z.string() })
+      .nullable(),
+  })
+  .meta({ id: 'InvoiceDocument', description: 'An invoice as a business prints it' });
+export type InvoiceDocument = z.infer<typeof InvoiceDocument>;
 
 export const PriceOutlook = z
   .object({
@@ -775,5 +796,21 @@ export const getPriceOutlook = defineEndpoint({
   responses: {
     200: { description: 'The outlook', schema: PriceOutlook },
     ...forbidden('merchant.subscription.read'),
+  },
+});
+
+export const getMerchantInvoice = defineEndpoint({
+  id: 'getMerchantInvoice',
+  method: 'get',
+  path: '/v1/merchant/subscription/invoices/{invoiceId}',
+  authorization: merchantRead,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'One invoice with its receipt, to read or print',
+  request: { params: z.object({ invoiceId: Id }) },
+  responses: {
+    200: { description: 'The invoice', schema: InvoiceDocument },
+    ...forbidden('merchant.subscription.read'),
+    404: error('NOT_FOUND'),
   },
 });

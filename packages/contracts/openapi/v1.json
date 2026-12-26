@@ -3946,6 +3946,79 @@
         }
       }
     },
+    "/v1/merchant/subscription/invoices/{invoiceId}": {
+      "get": {
+        "operationId": "getMerchantInvoice",
+        "summary": "One invoice with its receipt, to read or print",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.subscription.read",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoiceId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceDocument"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.subscription.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/notifications": {
       "get": {
         "operationId": "listNotifications",
@@ -17863,6 +17936,18 @@
           "invoiceId": {
             "$ref": "#/components/schemas/Id"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "billingOn": {
             "$ref": "#/components/schemas/LedgerDate"
           },
@@ -17923,6 +18008,7 @@
         },
         "required": [
           "invoiceId",
+          "number",
           "billingOn",
           "periodEnd",
           "agentsCounted",
@@ -18113,6 +18199,18 @@
           "invoiceId": {
             "$ref": "#/components/schemas/Id"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "billingOn": {
             "$ref": "#/components/schemas/LedgerDate"
           },
@@ -18151,6 +18249,7 @@
         },
         "required": [
           "invoiceId",
+          "number",
           "billingOn",
           "periodEnd",
           "agentsCounted",
@@ -18633,6 +18732,106 @@
         ],
         "additionalProperties": false,
         "description": "What a business will be charged"
+      },
+      "InvoiceDocument": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "businessName": {
+            "type": "string"
+          },
+          "billingOn": {
+            "$ref": "#/components/schemas/LedgerDate"
+          },
+          "periodEnd": {
+            "$ref": "#/components/schemas/LedgerDate"
+          },
+          "agentsCounted": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "issued",
+              "paid",
+              "void"
+            ]
+          },
+          "issuedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "lastPayOn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "paidAt": {
+                    "$ref": "#/components/schemas/Timestamp"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "bank_transfer",
+                      "cash"
+                    ]
+                  },
+                  "reference": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "paidAt",
+                  "method",
+                  "reference"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "number",
+          "businessName",
+          "billingOn",
+          "periodEnd",
+          "agentsCounted",
+          "amount",
+          "status",
+          "issuedAt",
+          "lastPayOn",
+          "receipt"
+        ],
+        "additionalProperties": false,
+        "description": "An invoice as a business prints it"
       },
       "NotificationList": {
         "type": "object",

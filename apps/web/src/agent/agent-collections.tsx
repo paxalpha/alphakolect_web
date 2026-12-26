@@ -5,10 +5,47 @@ import { useState } from 'react';
 import type { ApiSchemas } from '@alphakolect/contracts/client';
 import { unwrap } from '../api/errors';
 import { COLLECTION_STATUS } from '../collections/collection-status';
-import { formatMoney } from '../money';
-import { More, useCursorPages } from '../ui/pages';
+import { formatMoney, sumMoney } from '../money';
+import { allPages, More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useAgentClient, useEndedBy } from './agent-session';
+
+const lagosDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Lagos',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** What the agent should be holding, from every collection they have recorded: never from one page. */
+function Totals({ token, onEnded }: { token: string; onEnded: (why: string) => void }) {
+  const client = useAgentClient(token);
+  const all = useQuery({
+    queryKey: ['agent-collections', 'every one'],
+    queryFn: () =>
+      allPages((cursor) =>
+        unwrap(client.GET('/v1/agent/collections', { params: { query: { cursor, limit: 100 } } })),
+      ),
+  });
+  useEndedBy(all.error, onEnded);
+
+  if (all.isPending) return <Loading what="your totals" />;
+  if (all.isError) return <Failure error={all.error} retry={() => void all.refetch()} />;
+  const today = lagosDay.format(new Date());
+  const todays = all.data.filter((item) => item.collectedOn === today && item.status !== 'cancelled');
+  const waiting = all.data.filter((item) => item.status === 'recorded');
+  const said = (items: typeof all.data) =>
+    `${formatMoney(sumMoney(items.map((item) => item.amount)))} (${items.length})`;
+
+  return (
+    <dl aria-label="Your totals">
+      <dt>Collected today</dt>
+      <dd>{said(todays)}</dd>
+      <dt>Awaiting approval</dt>
+      <dd>{said(waiting)}</dd>
+    </dl>
+  );
+}
 
 export function AgentCollections({ token, onEnded }: { token: string; onEnded: (why: string) => void }) {
   const client = useAgentClient(token);
@@ -30,6 +67,7 @@ export function AgentCollections({ token, onEnded }: { token: string; onEnded: (
 
   return (
     <>
+      <Totals token={token} onEnded={onEnded} />
       <label>
         Collection status
         <select value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>

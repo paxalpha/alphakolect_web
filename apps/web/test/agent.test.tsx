@@ -7,7 +7,7 @@ import { AgentApp } from '../src/agent/agent-app';
 
 type Answer = { status: number; body?: unknown } | 'unreachable';
 const server = vi.hoisted(() => ({
-  routes: {} as Record<string, () => Answer>,
+  routes: {} as Record<string, (url?: URL) => Answer>,
   sent: [] as Array<{ call: string; authorization: string | null; key: string | null; body: unknown }>,
   left: [] as string[],
 }));
@@ -26,7 +26,7 @@ vi.mock('../src/agent/agent-client', () => ({
           key: request.headers.get('idempotency-key'),
           body: text ? JSON.parse(text) : undefined,
         });
-        const answer = server.routes[call]?.() ?? { status: 500 };
+        const answer = server.routes[call]?.(new URL(request.url)) ?? { status: 500 };
         if (answer === 'unreachable') throw new TypeError('network');
         return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
           status: answer.status,
@@ -99,6 +99,36 @@ afterEach(() => {
 });
 
 describe('the agent’s page', () => {
+  it('totals today and what awaits approval from every page', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date());
+    const item = (collectionId: string, collectedOn: string, status: string, amountMinor: string) => ({
+      ...recorded,
+      collectionId,
+      collectedOn,
+      status,
+      amount: naira(amountMinor),
+    });
+    desk({
+      // Two pages, told apart by the cursor, whoever asks.
+      'GET /v1/agent/collections': (url) => ({
+        status: 200,
+        body: url?.searchParams.get('cursor')
+          ? {
+              items: [
+                item('k-2', today, 'recorded', '2500'),
+                item('k-3', today, 'cancelled', '99900'),
+                item('k-4', today, 'approved', '100'),
+              ],
+              nextCursor: null,
+            }
+          : { items: [item('k-1', '2020-01-01', 'recorded', '10000')], nextCursor: 'next' },
+      }),
+    });
+    await signIn();
+    expect(await screen.findByText('NGN 26.00 (2)')).toBeTruthy();
+    expect(screen.getByText('NGN 125.00 (2)')).toBeTruthy();
+  });
+
   it('says that the session ends on reload, signs in, and keeps the token in memory only', async () => {
     desk();
     show();

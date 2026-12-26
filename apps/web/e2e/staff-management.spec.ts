@@ -232,6 +232,22 @@ test('an owner manages invitations, staff assignments and access while staff can
     await expect(theirMembers).toHaveCount(0);
     await expect(theirInvitations).toHaveCount(0);
     await expect(theirs.getByRole('link', { name: 'Staff', exact: true })).toHaveCount(0);
+
+    // Their own password: a wrong current one changes nothing; a change signs them out, and the new one works.
+    await theirs.getByRole('link', { name: 'Password', exact: true }).click();
+    const next = `${clerk.password} changed`;
+    const change = async (current: string) => {
+      await theirs.getByLabel('Current password').fill(current);
+      await theirs.getByLabel('New password').fill(next);
+      await theirs.getByLabel('Repeat the password').fill(next);
+      await theirs.getByRole('button', { name: 'Change password' }).click();
+    };
+    await change('not the password at all');
+    await expect(theirs.locator('form').getByRole('alert')).toContainText('current password is not right');
+    await change(clerk.password);
+    await expect(theirs.getByRole('status')).toContainText('Your password is changed.');
+    expect((await call(theirs, 'GET', '/v1/auth/session')).status).toBe(401);
+    await signIn(theirs, { ...clerk, password: next }, owner.business);
   } finally {
     await theirContext.close();
   }

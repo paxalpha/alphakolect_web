@@ -7,6 +7,7 @@ export const OPERATIONS = [
   ['post', '/v1/auth/email/resend', 'resendVerification'],
   ['post', '/v1/auth/password/forgot', 'forgotPassword'],
   ['post', '/v1/auth/password/reset', 'resetPassword'],
+  ['post', '/v1/auth/password/change', 'changePassword'],
   ['post', '/v1/auth/password/setup', 'completeAccountSetup'],
   ['post', '/v1/auth/invitations/accept', 'acceptInvitation'],
   ['post', '/v1/auth/login', 'login'],

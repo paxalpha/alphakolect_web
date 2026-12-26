@@ -124,6 +124,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
             <a href="/subscription">Subscription</a>
           ) : null}
           {settings ? <a href="/settings">Settings</a> : null}
+          <a href="/password">Password</a>
           <a href="/login/enrol">Second factor</a>
         </nav>
         <button type="button" onClick={signOut} disabled={leaving}>

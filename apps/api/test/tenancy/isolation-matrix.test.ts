@@ -5,7 +5,13 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
 import { TEST_PASSWORD, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
 import { requiredQuery } from '../support/required-query.js';
-import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } from '../support/ledger.js';
+import {
+  fixtureEntry,
+  ledgerBodies,
+  ledgerResources,
+  LEDGER_SNAPSHOT_SQL,
+  requiredHeaders,
+} from '../support/ledger.js';
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from '../support/customers.js';
 import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from '../support/savings.js';
 import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from '../support/loans.js';
@@ -47,6 +53,9 @@ async function setUp(name: string) {
     message: 'A question',
   }).set('Idempotency-Key', `matrix-${randomBytes(8).toString('hex')}`);
   expect(ticket.status).toBe(201);
+  const ledger = await ledgerResources(owner, b.merchantId);
+  // An entry in a long-ended month: the month closeLedgerPeriod's sample closes.
+  await fixtureEntry(owner, b.merchantId, ledger, '2020-01-15');
   return {
     ...b,
     ticketId: ticket.body.id as string,
@@ -54,7 +63,7 @@ async function setUp(name: string) {
     agent,
     target,
     invitationId: invited.body.invitationId as string,
-    ledger: await ledgerResources(owner, b.merchantId),
+    ledger,
     customerId: await customerOf(owner, b.merchantId, b.branchId),
     savings: await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId, agent),
     loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),

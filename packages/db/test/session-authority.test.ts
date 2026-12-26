@@ -45,6 +45,7 @@ const MERCHANT = [
   'merchant.members.manage',
   'merchant.members.read',
   'merchant.packages.manage',
+  'merchant.periods.close',
   'merchant.profile.read',
   'merchant.profile.update',
   'merchant.remittances.approve',

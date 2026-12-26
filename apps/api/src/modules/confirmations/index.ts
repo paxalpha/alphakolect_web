@@ -28,7 +28,9 @@ export type ConfirmationOutcome =
   | 'not_yours'
   /** Repayment reversals: only the newest repayment, and the cash it brought must still be there. */
   | 'not_newest'
-  | 'insufficient_cash';
+  | 'insufficient_cash'
+  /** Nothing is recorded for a deactivated customer. */
+  | 'customer_inactive';
 
 export type ConfirmationResult = { outcome: ConfirmationOutcome; confirmation_id: string | null };
 
@@ -55,6 +57,7 @@ export function confirmationRefusal(outcome: Refused): AppError {
     case 'not_latest':
       return new AppError(409, 'PERIOD_NOT_LATEST', 'Only the latest closed month can be reopened');
     case 'invalid_status':
+    case 'customer_inactive':
       return new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'The status does not allow this');
     case 'has_repayments':
       return new AppError(409, 'LOAN_HAS_REPAYMENTS', 'The loan has repayments: reverse those first');

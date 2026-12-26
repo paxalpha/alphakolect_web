@@ -102,7 +102,7 @@ const entries = async (merchantId: string) =>
   ).rows[0].n as number;
 
 /** A customer with an approved application for ₦1,000; with `savingsMinor`, savings they had before. */
-async function approved(b: Business, savingsMinor = '0') {
+async function approved(b: Business, savingsMinor = '0', terms = {}) {
   const product = await call(b.owner.token, 'post', '/v1/merchant/loan-products', {
     name: `Loan ${randomBytes(3).toString('hex')}`,
     interestRateBp: 1000,
@@ -111,6 +111,7 @@ async function approved(b: Business, savingsMinor = '0') {
     chargeMinor: '2000',
     minPrincipalMinor: '1000',
     maxPrincipalMinor: '100000000',
+    ...terms,
   });
   expect(product.status, JSON.stringify(product.body)).toBe(201);
   const customer = await call(b.owner.token, 'post', '/v1/merchant/customers', {
@@ -299,6 +300,48 @@ describe('handing a loan over', () => {
 
     await owner.query(`SELECT * FROM tenancy.set_product_access($1, 'loans', false, 'test')`, [b.merchantId]);
     expectError(await disburse(b.owner.token, loanId), 403, 'FORBIDDEN');
+    expect(await balances(b.merchantId)).toEqual(BEFORE);
+  });
+});
+
+const setStatus = (customerId: string, status: 'active' | 'deactivated') =>
+  owner.query(
+    `UPDATE customers.customers SET status = $2::text,
+            deactivated_at = CASE WHEN $2::text = 'deactivated' THEN now() END WHERE id = $1`,
+    [customerId, status],
+  );
+
+describe('a loan of simple terms, and a deactivated customer', () => {
+  it('with no charge and no interest, the principal alone is posted, and reversed', async () => {
+    const b = await business();
+    await putCash(b, '500000');
+    const a = await approved(b, '0', { interestRateBp: 0, chargeMinor: '0' });
+    const { loanId } = LoanAccepted.parse((await open(b.owner.token, a.applicationId)).body);
+    const res = await disburse(b.owner.token, loanId);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await balances(b.merchantId)).toEqual({ '1200': '400000', '1300:own': '100000' });
+
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    expect((await confirm(b.owner.token, confirmationId)).status).toBe(200);
+    expect(await balances(b.merchantId)).toEqual({ '1200': '500000' });
+  });
+
+  it('nothing is recorded for a deactivated customer: not the payout, nor its reversal', async () => {
+    const { b, loanId, customerId } = await waiting();
+    await setStatus(customerId, 'deactivated');
+    expectError(await disburse(b.owner.token, loanId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    expect(await balances(b.merchantId)).toEqual(BEFORE);
+
+    await setStatus(customerId, 'active');
+    expect((await disburse(b.owner.token, loanId)).status).toBe(200);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(b.owner.token, loanId)).body);
+    await setStatus(customerId, 'deactivated');
+    expectError(await confirm(b.owner.token, confirmationId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+
+    // The request is still waiting.
+    await setStatus(customerId, 'active');
+    expect((await confirm(b.owner.token, confirmationId)).status).toBe(200);
     expect(await balances(b.merchantId)).toEqual(BEFORE);
   });
 });

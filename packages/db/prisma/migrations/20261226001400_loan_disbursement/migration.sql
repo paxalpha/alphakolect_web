@@ -429,6 +429,9 @@ DECLARE
   v_principal record;
   v_interest record;
   v_charge record;
+  -- A loan may have no interest and no charge, and a record never assigned cannot be read.
+  v_interest_entry uuid;
+  v_charge_entry uuid;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
     INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
@@ -509,6 +512,7 @@ BEGIN
     IF v_interest.outcome IS DISTINCT FROM 'ok' THEN
       RAISE EXCEPTION 'loans: interest of % was not posted (%)', v_loan.id, v_interest.outcome;
     END IF;
+    v_interest_entry := v_interest.entry_id;
   END IF;
   IF v_loan.charge_minor > 0 THEN
     SELECT * INTO v_charge FROM ledger.post_template_locked(
@@ -518,6 +522,7 @@ BEGIN
     IF v_charge.outcome IS DISTINCT FROM 'ok' THEN
       RAISE EXCEPTION 'loans: charge of % was not posted (%)', v_loan.id, v_charge.outcome;
     END IF;
+    v_charge_entry := v_charge.entry_id;
   END IF;
   INSERT INTO loans.installments (merchant_id, loan_id, number, due_on, principal_minor, interest_minor, amount_minor)
   SELECT v_merchant, v_loan.id, i.number,
@@ -532,8 +537,8 @@ BEGIN
   UPDATE loans.loans l
      SET status = 'active', disbursed_by_membership_id = v_actor, disbursed_at = now(), disbursed_on = v_today,
          principal_entry_id = v_principal.entry_id,
-         interest_entry_id = CASE WHEN l.interest_minor > 0 THEN v_interest.entry_id END,
-         charge_entry_id = CASE WHEN l.charge_minor > 0 THEN v_charge.entry_id END
+         interest_entry_id = v_interest_entry,
+         charge_entry_id = v_charge_entry
    WHERE l.id = v_loan.id;
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
@@ -630,7 +635,8 @@ $function$;
 
 -- Confirm it: every condition again under the locks, then the mirrors of the disbursement's entries. Outcomes: 'ok',
 -- 'forbidden', 'not_claimed', tenancy.take_confirmation's, 'not_found', and 'changed' when the loan is no longer as it
--- was asked about (it has a repayment, or is not active).
+-- was asked about (it has a repayment, or is not active). 'customer_inactive' leaves the request waiting: nothing is
+-- recorded for a deactivated customer (owner Q8, Q9), a reversal included.
 CREATE FUNCTION loans.confirm_disbursement_reversal(p_session_id uuid, p_confirmation_id uuid, p_idempotency_key text, p_fingerprint text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text)
  LANGUAGE plpgsql
@@ -704,6 +710,11 @@ BEGIN
      OR v_loan.paid_minor::text IS DISTINCT FROM (v_taken.facts ->> 'paidMinor') THEN
     PERFORM tenancy.set_aside_confirmation(p_confirmation_id);
     RETURN QUERY SELECT 'changed';
+    RETURN;
+  END IF;
+  -- Read under the projections' locks, which a change of status takes.
+  IF NOT EXISTS (SELECT 1 FROM customers.customers c WHERE c.id = v_loan.customer_id AND c.status = 'active') THEN
+    RETURN QUERY SELECT 'customer_inactive';
     RETURN;
   END IF;
   FOREACH v_entry IN ARRAY ARRAY[v_loan.principal_entry_id, v_loan.interest_entry_id, v_loan.charge_entry_id] LOOP

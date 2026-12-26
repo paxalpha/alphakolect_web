@@ -1022,12 +1022,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'loans.request_disbursement_reversal': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '+12'],
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '16:S', '+12'],
     writes: ['util.idempotency_records', 'tenancy.confirmation_requests', 'audit.audit_events'],
   },
   'loans.confirm_disbursement_reversal': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15'],
+    planned: ['2:S', 'A3:S+NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:S', '20:NKU', '+15'],
     writes: [
       'util.idempotency_records',
       'tenancy.confirmation_requests',

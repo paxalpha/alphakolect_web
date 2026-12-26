@@ -193,6 +193,7 @@ export const AUDIT_CATALOG = [
     effectiveDate: { type: 'string', max: 10 },
   }),
   atomicA('ledger.entry_reversed', { entryId: uuid, reversalId: uuid }),
+  atomicA('ledger.period_closed', { month: { type: 'string', max: 7 } }),
   atomicA('ledger.capital_debited', ledgerDebit),
   atomicA('ledger.income_debited', ledgerDebit),
   // customers (P7): identifiers, statuses and field names only — never a customer's personal details (TA-14)
@@ -227,6 +228,19 @@ export const AUDIT_CATALOG = [
   }),
   atomicA('savings.money_moved', {
     kind: { type: 'string', max: 32 },
+    amountMinor: { type: 'string', max: 20 },
+  }),
+  atomicA('savings.opening_balance_recorded', {
+    customerId: uuid,
+    wallet: { type: 'string', max: 16 },
+    amountMinor: { type: 'string', max: 20 },
+    replacesId: uuid,
+    replacedAmountMinor: { type: 'string', max: 20 },
+    reversalEntryId: uuid,
+  }),
+  atomicA('savings.opening_balance_reversed', {
+    customerId: uuid,
+    wallet: { type: 'string', max: 16 },
     amountMinor: { type: 'string', max: 20 },
   }),
   atomicA('savings.target_goal_set', {
@@ -440,6 +454,7 @@ export const AUDIT_CATALOG = [
   bestEffort('ledger.account_updated', 'denied', denial),
   bestEffort('ledger.manual_entry_posted', 'denied', denial),
   bestEffort('ledger.entry_reversed', 'denied', denial),
+  bestEffort('ledger.period_closed', 'denied', denial),
   ...(
     [
       'customer.created',
@@ -489,6 +504,8 @@ export const AUDIT_CATALOG = [
       'savings.remittance_approved',
       'savings.money_moved',
       'savings.target_goal_set',
+      'savings.opening_balance_recorded',
+      'savings.opening_balance_reversed',
     ] as const
   ).map((identifier) => bestEffort(identifier, 'denied', denial)),
   ...(

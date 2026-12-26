@@ -68,6 +68,15 @@ const webPost = (jar: Jar, path: string) =>
     .set(CSRF_HEADER, jar.csrf);
 
 const one = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
+/** A customer made by the real command, so with the wallet accounts an opening balance posts to. */
+const walletCustomer = async (sessionId: string, branchId: string) =>
+  (
+    await one(`SELECT id FROM customers.create_customer($1, $2, 'Saver', $3, NULL, NULL, NULL, NULL)`, [
+      sessionId,
+      branchId,
+      uniquePhone(),
+    ])
+  ).id as string;
 const count = async (sql: string, params: unknown[]) => Number((await one(sql, params))?.n ?? 0);
 const SUPPORT_TICKET = { category: 'other', subject: 'Coverage ticket', message: 'A question' };
 async function supportTicket() {
@@ -212,6 +221,11 @@ const ownerActor = (b: Awaited<ReturnType<typeof fx.business>>) => ({
   actor_audience: 'merchant',
   actor_membership_id: b.owner.membershipId,
 });
+/** The month `ago` months before this one in Lagos, YYYY-MM. */
+const lagosMonth = (ago: number) => {
+  const now = new Date(Date.now() + 3_600_000);
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - ago, 1)).toISOString().slice(0, 7);
+};
 const asOwner = (
   b: Awaited<ReturnType<typeof fx.business>>,
   method: 'post' | 'patch' | 'put',
@@ -1236,6 +1250,30 @@ const CASES: Case[] = [
         changed: async () =>
           (await one(`SELECT name FROM ledger.accounts WHERE id = $1`, [accountId])).name ===
           'Renamed coverage account',
+      };
+    },
+  },
+  {
+    pair: 'ledger.period_closed/success',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const l = await ledgerResources(owner, b.merchantId);
+      const month = lagosMonth(1);
+      // An entry dated last month makes it the month to close.
+      await asOwner(b, 'post', '/v1/merchant/ledger/entries', markerRequestId('cov-setup'), {
+        ...ledgerBodies.postJournalEntry(l),
+        effectiveDate: `${month}-01`,
+      }).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      const res = await asOwner(b, 'post', '/v1/merchant/ledger/period-closes', rid, { month });
+      const ledgerId = (await one(`SELECT id FROM ledger.ledgers WHERE merchant_id = $1`, [b.merchantId]))
+        .id as string;
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'ledger', target_id: ledgerId },
+        changed: async () =>
+          (await one(`SELECT closed_through FROM ledger.ledgers WHERE id = $1`, [ledgerId]))
+            .closed_through !== null,
       };
     },
   },
@@ -2343,6 +2381,59 @@ const CASES: Case[] = [
           (await count(`SELECT count(*) AS n FROM savings.movements WHERE customer_id = $1`, [
             s.customerId,
           ])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'savings.opening_balance_recorded/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const customerId = await walletCustomer(b.owner.sessionId, b.branchId);
+      const res = await asOwner(b, 'post', `/v1/merchant/customers/${customerId}/opening-balances`, rid, {
+        wallet: 'savings',
+        amountMinor: '1000',
+        reason: 'Passbook balance',
+      }).set('Idempotency-Key', `cover-${randomBytes(8).toString('hex')}`);
+      return {
+        res,
+        expected: {
+          ...ownerActor(b),
+          target_type: 'savings_opening_balance',
+          target_id: res.body.openingBalanceId ?? null,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*) AS n FROM savings.opening_balances WHERE customer_id = $1`, [
+            customerId,
+          ])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'savings.opening_balance_reversed/success',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const customerId = await walletCustomer(b.owner.sessionId, b.branchId);
+      const openingId = (
+        await one(`SELECT id FROM savings.record_opening_balance($1, $2, 'savings', 1000, 'Passbook', $3)`, [
+          b.owner.sessionId,
+          customerId,
+          `cover-${randomBytes(8).toString('hex')}`,
+        ])
+      ).id as string;
+      const res = await asOwner(b, 'post', `/v1/merchant/opening-balances/${openingId}/reversal`, rid, {
+        reason: 'Recorded by mistake',
+      });
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'savings_opening_balance', target_id: openingId },
+        changed: async () =>
+          (
+            await one(`SELECT reversed_at IS NOT NULL AS done FROM savings.opening_balances WHERE id = $1`, [
+              openingId,
+            ])
+          ).done === true,
       };
     },
   },

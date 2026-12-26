@@ -19,6 +19,10 @@ import type {
   RemittanceListQuery,
   SavingsMovement,
   SavingsMovementList,
+  CreateOpeningBalanceRequest,
+  OpeningBalance,
+  OpeningBalanceList,
+  ReverseOpeningBalanceRequest,
   SavingsPackage,
   SavingsPackageList,
   SavingsPackageQuery,
@@ -200,7 +204,37 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const listOpeningBalances: RequestHandler = async (req, res) => {
+    const body: OpeningBalanceList = await service.openingBalances(tenant(req), customerId(req));
+    res.json(body);
+  };
+
+  const createOpeningBalance: RequestHandler = async (req, res) => {
+    const body: OpeningBalance = await service.recordOpening(
+      tenant(req),
+      customerId(req),
+      req.body as CreateOpeningBalanceRequest,
+      idempotencyKey(req),
+      contextOf(req),
+    );
+    res.status(201).json(body);
+  };
+
+  const reverseOpeningBalance: RequestHandler = async (req, res) => {
+    const { reason } = req.body as ReverseOpeningBalanceRequest;
+    const body: OpeningBalance = await service.reverseOpening(
+      tenant(req),
+      String(req.params.openingBalanceId),
+      reason,
+      contextOf(req),
+    );
+    res.json(body);
+  };
+
   return {
+    listOpeningBalances,
+    createOpeningBalance,
+    reverseOpeningBalance,
     listSavingsPackages,
     createSavingsPackage,
     updateSavingsPackage,

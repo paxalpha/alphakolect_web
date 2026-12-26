@@ -100,20 +100,27 @@ export class LoanMoneyService {
 
   /** The branch resolvers of the loan money endpoints (P5 §7.6): read before the policy decision. */
   branchResolvers(): Readonly<Record<string, BranchResolver>> {
-    const of =
-      (param: string, read: (typeof repo)['loanBranch']): BranchResolver =>
-      async (req, auth) => ({
-        branchId: await withTenant(this.deps.db, tenantContextOf(auth as AuthContext), (tx) =>
-          read(tx, String(req.params[param])),
-        ),
-      });
+    // One resolver per read, each naming it: the lock guard follows a repository call, not a function passed in.
     const own: BranchResolver = async (_req, auth) => ({ branchId: auth.branchId });
-    const ofLoan = of('loanId', repo.loanBranch);
-    const ofReversal = of('reversalId', repo.reversalBranch);
+    const ofLoan: BranchResolver = async (req, auth) => ({
+      branchId: await withTenant(this.deps.db, tenantContextOf(auth as AuthContext), (tx) =>
+        repo.loanBranch(tx, String(req.params.loanId)),
+      ),
+    });
+    const ofApplication: BranchResolver = async (req, auth) => ({
+      branchId: await withTenant(this.deps.db, tenantContextOf(auth as AuthContext), (tx) =>
+        repo.applicationBranch(tx, String(req.params.applicationId)),
+      ),
+    });
+    const ofReversal: BranchResolver = async (req, auth) => ({
+      branchId: await withTenant(this.deps.db, tenantContextOf(auth as AuthContext), (tx) =>
+        repo.reversalBranch(tx, String(req.params.reversalId)),
+      ),
+    });
     return {
       listLoans: own,
       getLoan: ofLoan,
-      openLoan: of('applicationId', repo.applicationBranch),
+      openLoan: ofApplication,
       cancelLoan: ofLoan,
       disburseLoan: ofLoan,
       requestLoanDisbursementReversal: ofLoan,

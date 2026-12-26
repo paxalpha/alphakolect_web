@@ -26,8 +26,8 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
   if (own === null && branches.error instanceof ApiError && branches.error.status === 403)
     return (
       <p role="alert">
-        Adding a customer needs a branch to put them in, and your role cannot see the branches. Ask a business
-        owner for branch read permission.
+        Your role is not allowed to view branches, so a customer cannot be put in one. Ask a business owner
+        for branch read permission.
       </p>
     );
   if (own === null && branches.isError)

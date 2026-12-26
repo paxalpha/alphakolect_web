@@ -7,6 +7,7 @@ import type {
   RejectPaymentRequest,
   StartSubscriptionRequest,
   SetPaymentAccountRequest,
+  AutomaticIssuing,
 } from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
 import type { RequestContext } from '../../platform/request-context.js';
@@ -145,7 +146,19 @@ export function billingHandlers({ billing: service }: { billing: BillingService 
     res.status(204).end();
   };
 
+  const getAutomaticIssuing: RequestHandler = async (req, res) => {
+    res.json(await service.automaticIssuing(req.auth!));
+  };
+
+  const setAutomaticIssuing: RequestHandler = async (req, res) => {
+    const { enabled } = req.body as AutomaticIssuing;
+    await service.setAutomaticIssuing(req.auth!, enabled, contextOf(req));
+    res.status(204).end();
+  };
+
   return {
+    getAutomaticIssuing,
+    setAutomaticIssuing,
     getSubscriptionPaymentAccount,
     getBillingPaymentAccount,
     setBillingPaymentAccount,

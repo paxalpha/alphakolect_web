@@ -196,6 +196,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'audit.purge_run_events(run_id, page_no, ordinal)',
       'audit.purge_run_pages(run_id, page_no)',
       'audit.purge_runs(run_id)',
+      // the switch's one-row key (updated only, never inserted by a function)
+      'billing.automatic_issuing(id)',
       // P10: one price for a band and date, one subscription for a business, one invoice for a billing date
       // one open and one confirmed cancellation for an invoice
       'billing.invoice_cancellations(invoice_id) partial',

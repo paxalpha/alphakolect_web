@@ -308,12 +308,30 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
       })
     ).status,
   ).toBe(403);
-  await section(page, 'Issue invoices').getByRole('button', { name: 'Issue invoices due' }).click();
-  await expect(section(page, 'Issue invoices').getByRole('status')).toContainText('Invoices issued:');
   const invoiceRow = page
     .getByRole('table', { name: 'Platform invoices' })
     .getByRole('row')
     .filter({ hasText: tenant.business });
+  // Automatic issuing is off until the team switches it on; then the scheduler issues what is due.
+  const issuing = section(page, 'Issue invoices');
+  await expect(issuing).toContainText('Automatic issuing is off.');
+  await issuing.getByRole('button', { name: 'Turn automatic issuing on' }).click();
+  await expect(issuing).toContainText('Automatic issuing is on.');
+  const scheduler = startScheduler();
+  try {
+    await expect(async () => {
+      sql(`UPDATE jobs.schedules SET next_run_at = now() WHERE task = 'billing.issue_due';`);
+      await page.reload();
+      await expect(invoiceRow).toHaveCount(1, { timeout: 3_000 });
+    }).toPass({ timeout: 60_000 });
+  } finally {
+    scheduler();
+  }
+  await issuing.getByRole('button', { name: 'Turn automatic issuing off' }).click();
+  await expect(issuing).toContainText('Automatic issuing is off.');
+  // The button stays, and issues nothing twice.
+  await issuing.getByRole('button', { name: 'Issue invoices due' }).click();
+  await expect(issuing.getByRole('status').filter({ hasText: 'Invoices issued:' })).toBeVisible();
   await expect(invoiceRow).toContainText('NGN 5,000.00');
   await expect(invoiceRow).toContainText('To be paid');
 

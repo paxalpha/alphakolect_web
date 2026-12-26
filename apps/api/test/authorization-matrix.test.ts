@@ -250,6 +250,8 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   }),
   startBillingSubscription: (w) => ({ merchantId: w.merchantId }),
   setBillingCustomPrice: () => ({ priceMinor: '9000000' }),
+  // off, so that no matrix leaves the shared database issuing by itself
+  setAutomaticIssuing: () => ({ enabled: false }),
   setBillingPaymentAccount: () => ({
     accountName: 'Synthetic AlphaKolect',
     bankName: 'Synthetic Bank',

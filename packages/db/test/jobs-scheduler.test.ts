@@ -12,6 +12,7 @@ const A = FIXTURE.A.merchantId;
 const NOT_RUNNING = '55000';
 const PURGE = 'jobs.purge_terminal';
 const TASKS = [
+  'billing.issue_due',
   'billing.queue_notices',
   'billing.restrict_overdue',
   'jobs.purge_dedupe_keys',
@@ -134,14 +135,15 @@ describe('the schedule', () => {
         await claimSchedule(),
         await claimSchedule(),
         await claimSchedule(),
+        await claimSchedule(),
       ];
       expect(
         claimed
-          .slice(0, 5)
+          .slice(0, 6)
           .map((c) => c?.task)
           .sort(),
       ).toEqual(TASKS.filter((t) => !off.includes(t)));
-      expect(claimed[5]).toBeUndefined();
+      expect(claimed[6]).toBeUndefined();
     } finally {
       await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [PURGE]);
     }

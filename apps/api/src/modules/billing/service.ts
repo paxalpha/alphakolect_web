@@ -7,6 +7,7 @@ import type {
   PageQuery,
   BillingNoticeProblemList,
   CurrentPaymentAccount,
+  AutomaticIssuing,
   SetPaymentAccountRequest,
   InvoiceCancellationList,
   PaymentClaimRequest,
@@ -193,6 +194,7 @@ type DeniedAction =
   | 'platform.billing_cancellations_read'
   | 'billing.notice_resent'
   | 'billing.payment_account_set'
+  | 'billing.automatic_issuing_set'
   | 'platform.billing_notices_read';
 
 /** What a command answers: its outcome, and the id of what it made. */
@@ -809,6 +811,28 @@ export class BillingService {
     if (r.outcome === 'forbidden')
       throw await this.refused(auth, 'billing.payment_account_set', 'platform.billing.account', null, ctx);
     throw new AppError(400, 'VALIDATION_ERROR', 'Give the account name, bank and ten-digit account number');
+  }
+
+  async automaticIssuing(auth: AuthContext): Promise<AutomaticIssuing> {
+    const [row] = await this.deps.db.transaction((tx) =>
+      tx.query<{ enabled: boolean }>(`SELECT enabled FROM billing.automatic_issuing_state($1)`, [
+        auth.sessionId,
+      ]),
+    );
+    // no row only if the permission was withdrawn between the two checks: then the switch reads as off
+    return { enabled: row?.enabled ?? false };
+  }
+
+  async setAutomaticIssuing(auth: AuthContext, enabled: boolean, ctx: RequestContext): Promise<void> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<{ outcome: string }>(
+        `SELECT outcome FROM billing.set_automatic_issuing($1, $2, $3, $4, $5)`,
+        [auth.sessionId, enabled, ctx.ip, ctx.userAgent, ctx.requestId],
+      );
+      return row!;
+    });
+    if (r.outcome !== 'ok')
+      throw await this.refused(auth, 'billing.automatic_issuing_set', 'platform.billing.manage', null, ctx);
   }
 
   /** A refusal by the database alone (a permission withdrawn between the two checks), recorded best effort. */

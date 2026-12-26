@@ -320,6 +320,7 @@ export const AUDIT_CATALOG = [
   atomicA('billing.payment_rejected', { reason: { type: 'string', max: 200 } }),
   atomicA('billing.restricted', { billingOn: { type: 'string', max: 10 } }),
   atomicA('billing.restored', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.automatic_issuing_set', { enabled: flag }),
   atomicA('billing.payment_account_set', {
     oldAccountName: { type: 'string', max: 100, nullable: true },
     oldBankName: { type: 'string', max: 100, nullable: true },
@@ -465,6 +466,7 @@ export const AUDIT_CATALOG = [
   bestEffort('platform.billing_cancellations_read', 'denied', { reason }),
   bestEffort('billing.notice_resent', 'denied', { reason }),
   bestEffort('billing.payment_account_set', 'denied', { reason }),
+  bestEffort('billing.automatic_issuing_set', 'denied', { reason }),
   bestEffort('platform.billing_notices_read', 'denied', { reason }),
   bestEffort('platform.dead_event_requeued', 'denied', { reason }),
   ...(

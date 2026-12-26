@@ -1700,6 +1700,35 @@ const CASES: Case[] = [
     },
   })),
   {
+    pair: 'billing.automatic_issuing_set/success',
+    status: 204,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      await owner.query(`UPDATE billing.automatic_issuing SET enabled = false`);
+      const res = await fx
+        .call(admin.token, 'put', '/v1/platform/billing/automatic-issuing', { enabled: true })
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: null,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'billing_automatic_issuing',
+          target_id: null,
+        },
+        changed: async () => {
+          const on =
+            (await count(`SELECT count(*)::int AS n FROM billing.automatic_issuing WHERE enabled`, [])) === 1;
+          // the database is shared with other suites: leave issuing off
+          await owner.query(`UPDATE billing.automatic_issuing SET enabled = false`);
+          return on;
+        },
+      };
+    },
+  },
+  {
     pair: 'billing.payment_account_set/success',
     status: 204,
     run: async (rid) => {

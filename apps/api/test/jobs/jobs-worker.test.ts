@@ -83,10 +83,11 @@ describe('a pass', () => {
   it('runs every due task once, records each, and then has nothing to do', async () => {
     await makeDue();
     const { lines, logger } = recorder();
-    expect(await runDueTasks(db, logger)).toBe(6);
+    expect(await runDueTasks(db, logger)).toBe(7);
     expect(lines.filter((l) => l.level === 'error')).toEqual([]);
     // the relay starts held, so the two purges and the announcements' telling say so and write nothing
     expect(await recordedRuns()).toEqual([
+      { task: 'billing.issue_due', outcome: 'done' },
       { task: 'billing.queue_notices', outcome: 'done' },
       // shipped switched off (review 73.3): never claimed
       { task: 'billing.restrict_overdue', outcome: null },
@@ -113,7 +114,7 @@ describe('a pass', () => {
     try {
       await owner.query(`UPDATE jobs.schedules SET last_result = NULL`);
       const { lines, logger } = recorder();
-      expect(await runDueTasks(db, logger)).toBe(5);
+      expect(await runDueTasks(db, logger)).toBe(6);
       expect(lines.filter((l) => l.level === 'error').map((l) => l.obj.task)).toEqual([
         'jobs.purge_terminal',
       ]);

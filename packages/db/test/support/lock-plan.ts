@@ -958,6 +958,24 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['A1:S', '2:S', '19:NKU', '+19'],
     writes: ['billing.invoices', 'billing.periods', 'billing.subscriptions', 'audit.audit_events'],
   },
+  // one subscription's dates, for a caller that holds it
+  'billing.issue_subscription_locked': {
+    class: 'locked',
+    writes: ['billing.invoices', 'billing.periods', 'audit.audit_events'],
+  },
+  'billing.has_waiting_price': { class: 'reader' },
+  // the scheduled run: everything it holds it takes without waiting
+  'billing.issue_due': {
+    class: 'operation',
+    planned: ['+19'],
+    writes: ['billing.invoices', 'billing.periods', 'billing.subscriptions', 'audit.audit_events'],
+  },
+  'billing.set_automatic_issuing': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU'],
+    writes: ['billing.automatic_issuing', 'audit.audit_events'],
+  },
+  'billing.automatic_issuing_state': { class: 'reader' },
   'billing.platform_list_subscriptions': {
     class: 'operation',
     planned: ['A1:S'],
@@ -1260,13 +1278,15 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'jobs.run_scheduled_task': {
     class: 'operation',
-    planned: ['26:NKU', '26:S', '26:S', '26:S', '26:S', '26:S', '+28'],
+    planned: ['26:NKU', '26:S', '26:S', '26:S', '26:S', '26:S', '+28', '+19'],
     writes: [
       'jobs.outbox_events',
       'jobs.dedupe_keys',
       'notifications.notifications',
       'support.announcements',
       'billing.subscriptions',
+      'billing.invoices',
+      'billing.periods',
       'billing.standing_changes',
       'audit.audit_events',
     ],
@@ -1489,12 +1509,14 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'a customer’s savings summary, called by the savings reads once they have resolved the customer from the session',
   'billing.is_restricted':
     'whether one business is restricted, asked for the business already resolved from a session',
+  'billing.has_waiting_price':
+    'whether one subscription has a date that can now be priced, asked by issuing for a subscription it has chosen',
   'billing.last_day_to_pay':
     'the last day to pay one invoice, asked for an invoice the caller has already chosen: the billing reads and sweeps',
   'billing.notice_state':
     'what became of one invoice’s notice, asked by the team’s invoice list for a row it is returning',
   'billing.active_agents':
-    'the billable agents of one business at a billing date (BR-10.6a), called only by billing.issue_invoices for the business it holds',
+    'the billable agents of one business at a billing date (BR-10.6a), called only by billing.issue_subscription_locked for the business its caller holds',
   'ledger.assert_entry_balanced':
     'the commit-time balance check of one entry (P1), called by its constraint trigger with the entry being written',
 };

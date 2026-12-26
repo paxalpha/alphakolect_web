@@ -330,7 +330,7 @@ describe('the app link and the customer’s sign-in (Q7)', () => {
       .set('Cookie', `${AUTH_COOKIES.access}=${b.owner.token}; ${AUTH_COOKIES.csrf}=synthetic-csrf`)
       .set('Origin', TEST_WEB_ORIGIN)
       .set(CSRF_HEADER, 'synthetic-csrf');
-    expectError(res, 503, 'CUSTOMER_APP_UNAVAILABLE');
+    expectError(res, 409, 'CUSTOMER_APP_UNAVAILABLE');
     expect(asRun.email.to(address)).toEqual([]);
   });
 

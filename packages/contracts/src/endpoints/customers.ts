@@ -288,10 +288,9 @@ export const inviteCustomerToApp = defineEndpoint({
     ...forbidden('merchant.customers.manage'),
     ...notFound,
     409: error(
-      'NO_EMAIL — the customer has no email address; ALREADY_LINKED — the customer already signs in; EMAIL_IN_USE — another customer signs in with this email; INVALID_LIFECYCLE_TRANSITION — the customer is not active',
+      'NO_EMAIL — the customer has no email address; ALREADY_LINKED — the customer already signs in; EMAIL_IN_USE — another customer signs in with this email; INVALID_LIFECYCLE_TRANSITION — the customer is not active; CUSTOMER_APP_UNAVAILABLE — there is no customer app yet, so no link is sent',
     ),
     429: rateLimited,
-    503: error('CUSTOMER_APP_UNAVAILABLE — there is no customer app yet, so no link is sent'),
   },
 });
 

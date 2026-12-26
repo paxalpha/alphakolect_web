@@ -3,11 +3,15 @@
 // still failing or resolved, and tells a person by webhook or email. It reads counts, ages and states only: nothing it
 // sends or prints holds a customer's details or a secret.
 //
-//   node infrastructure/server/monitor.mjs          # one look
+//   node infrastructure/server/monitor.mjs                # one look
+//   node infrastructure/server/monitor.mjs --test-alert   # send a test, and wait for a person to type its code
 import { spawnSync } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
+  rmSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -15,8 +19,10 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
+import { createInterface } from 'node:readline';
 import { connect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
@@ -60,6 +66,7 @@ export function settingsFrom(env) {
     emailFrom: env.ALERT_EMAIL_FROM ?? '',
     smtpUrl: env.ALERT_SMTP_URL ?? '',
     heartbeat: env.HEARTBEAT_URL ?? '',
+    confirmSeconds: number('ALERT_CONFIRM_SECONDS', 900),
     stateDir: env.STATE_DIRECTORY || env.MONITOR_STATE_DIR || '/var/lib/alphakolect-pilot-monitor',
   };
 }
@@ -403,6 +410,48 @@ function tell(settings, lines) {
   return reached;
 }
 
+/**
+ * An alert is only proved to work when a person has seen it: each destination is sent its own code, which is never shown
+ * here, and the command succeeds only when the codes are typed back.
+ */
+async function testAlert(settings) {
+  const folder = mkdtempSync(join(tmpdir(), 'alert-test-'));
+  const give = (message) => {
+    rmSync(folder, { recursive: true, force: true });
+    process.stderr.write(`NOT CONFIRMED: ${message}\n`);
+    process.exit(1);
+  };
+  const destinations = [];
+  if (settings.webhook) destinations.push(['webhook', (text) => sendWebhook(settings, text)]);
+  if (settings.emailTo.length && settings.smtpUrl && settings.emailFrom)
+    destinations.push([
+      'email',
+      (text) => sendEmail({ ...settings, stateDir: folder }, `[${settings.name}] TEST of the alerts`, text),
+    ]);
+  if (!destinations.length) give('no destination is set in monitor.env');
+  const sent = destinations.map(([name, send]) => {
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const text = `${settings.name}\n\nTEST of the alerts: nothing is wrong. Confirm on the server with the code ${code}`;
+    if (!send(text)) give(`the test could not be sent by ${name}`);
+    return [name, code];
+  });
+  const timer = setTimeout(() => give('no code was typed in time'), settings.confirmSeconds * 1000);
+  const reader = createInterface({ input: process.stdin });
+  const typed = reader[Symbol.asyncIterator]();
+  for (const [name, code] of sent) {
+    process.stdout.write(`Type the code that arrived by ${name}: `);
+    const { value, done } = await typed.next();
+    if (done || value.trim() !== code) give(`that is not the code sent by ${name}`);
+  }
+  clearTimeout(timer);
+  reader.close();
+  rmSync(folder, { recursive: true, force: true });
+  const names = sent.map(([name]) => name).join(' and ');
+  process.stdout.write(
+    `\nCONFIRMED ${new Date().toISOString()}: a person received the test alert by ${names}\n`,
+  );
+}
+
 async function main() {
   const settings = settingsFrom(process.env);
   const now = Math.floor(Date.now() / 1000);
@@ -427,4 +476,5 @@ async function main() {
   process.stdout.write(`looked: ${problems.length} problem(s), ${lines.length} line(s) told\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] === fileURLToPath(import.meta.url))
+  await (process.argv.includes('--test-alert') ? testAlert(settingsFrom(process.env)) : main());

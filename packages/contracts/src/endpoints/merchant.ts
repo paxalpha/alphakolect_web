@@ -189,6 +189,34 @@ export const updateMerchantProfile = defineEndpoint({
 const BranchParams = z.object({ branchId: Id });
 const RoleParams = z.object({ roleId: Id });
 
+export const MyBranch = z
+  .object({
+    branchId: Id,
+    name: z.string(),
+    /**
+     * The active agents who serve a customer of this branch or still hold cash to hand in from one. Null when the
+     * caller does not approve hand-ins.
+     */
+    agents: z
+      .array(z.object({ membershipId: Id, displayName: z.string().nullable(), email: z.string() }))
+      .nullable(),
+  })
+  .meta({ id: 'MyBranch' });
+export type MyBranch = z.infer<typeof MyBranch>;
+
+export const getMyBranch = defineEndpoint({
+  id: 'getMyBranch',
+  method: 'get',
+  path: '/v1/merchant/my-branch',
+  authorization: { class: 'self' },
+  ...merchantSession,
+  summary: 'The branch the caller is limited to, with its agents for those who approve hand-ins',
+  responses: {
+    200: { description: 'The caller’s own branch', schema: MyBranch },
+    404: error('NOT_FOUND — the caller is not limited to a branch, or their branch is archived'),
+  },
+});
+
 export const listBranches = defineEndpoint({
   id: 'listBranches',
   method: 'get',

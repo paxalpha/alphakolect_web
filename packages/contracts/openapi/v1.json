@@ -5652,6 +5652,56 @@
         }
       }
     },
+    "/v1/merchant/my-branch": {
+      "get": {
+        "operationId": "getMyBranch",
+        "summary": "The branch the caller is limited to, with its agents for those who approve hand-ins",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "self"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller’s own branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyBranch"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — the caller is not limited to a branch, or their branch is archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/merchant/branches": {
       "get": {
         "operationId": "listBranches",
@@ -19333,6 +19383,56 @@
         ],
         "additionalProperties": false,
         "description": "The business the session belongs to"
+      },
+      "MyBranch": {
+        "type": "object",
+        "properties": {
+          "branchId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "agents": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "membershipId": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "displayName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "email": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "membershipId",
+                    "displayName",
+                    "email"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "branchId",
+          "name",
+          "agents"
+        ],
+        "additionalProperties": false
       },
       "BranchList": {
         "type": "object",

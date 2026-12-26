@@ -1,0 +1,33 @@
+# The managed database steps (docs/operations/MANAGED_DATABASE.md) against a PostgreSQL with TLS only and no superuser.
+# Synthetic data; nothing is deployed and no cloud account is used.
+name: Managed database
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: managed-database-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    name: No superuser, TLS only, own address
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: The shell scripts are well formed
+        run: shellcheck -S warning infrastructure/server/managed-database.sh infrastructure/server/rehearse-managed.sh
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: bash infrastructure/server/rehearse-managed.sh

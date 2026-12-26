@@ -570,6 +570,30 @@ describe('repaying a loan', () => {
     expect(await balances(b.merchantId)).toEqual(before);
   });
 
+  it('a part too small to earn interest is recorded and reversed with no interest entry', async () => {
+    const { b, loanId } = await disbursed();
+    const made = await repaid(b, loanId, '5');
+    expect(await earned(b, loanId)).toEqual(['0']);
+    const { confirmationId } = ConfirmationAccepted.parse((await askUndo(b.owner.token, loanId, made)).body);
+    expect((await confirmUndo(b.owner.token, confirmationId)).status).toBe(200);
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+  });
+
+  it('nothing is recorded for a deactivated customer: not a repayment, nor its reversal', async () => {
+    const { b, loanId, customerId } = await disbursed();
+    const made = await repaid(b, loanId, '10000');
+    const before = await balances(b.merchantId);
+    const { confirmationId } = ConfirmationAccepted.parse((await askUndo(b.owner.token, loanId, made)).body);
+    await setStatus(customerId, 'deactivated');
+    expectError(await repay(b.owner.token, loanId, '10000'), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    expectError(await confirmUndo(b.owner.token, confirmationId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    expect(await balances(b.merchantId)).toEqual(before);
+
+    await setStatus(customerId, 'active');
+    expect((await confirmUndo(b.owner.token, confirmationId)).status).toBe(200);
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+  });
+
   it('a cash repayment is not reversed once the cash has left the books; the request waits', async () => {
     const { b, loanId } = await disbursed();
     const second = await staffWith(b, ['merchant.loans.reverse']);

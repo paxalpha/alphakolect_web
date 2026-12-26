@@ -346,6 +346,13 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
   const boxes = s.getByRole('checkbox');
   await step(s, '32-approver-wrong-cash', async () => {
     await s.getByLabel('Agent').selectOption(agentIds[0]!);
+    // The list is paged across all agents: note what shows first, then load the rest as a person would have to.
+    note('day.txt', `hand-in screen, agent A, first page: ${await boxes.count()} boxes`);
+    const more = s.locator('form').getByRole('button', { name: 'Show more' });
+    for (let page = 0; page < 20 && (await more.isVisible()); page += 1) {
+      await more.click();
+      await s.waitForTimeout(500);
+    }
     for (let i = 0; i < (await boxes.count()); i += 1) await boxes.nth(i).check();
     await s.getByLabel(/Cash counted/).fill('1000');
     await s.getByRole('button', { name: 'Review approval' }).click();

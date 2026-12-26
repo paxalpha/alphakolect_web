@@ -10,7 +10,9 @@ import {
   heading,
   offerRecoveryCode,
   section,
-  signIn,, fitsPhone } from './support/browser';
+  signIn,
+  fitsPhone,
+} from './support/browser';
 import { mailedToken, person, type Person } from './support/synthetic';
 
 // The two tests share one business, in order: the first creates it, the second sets it up and works in it.

@@ -206,13 +206,13 @@ describe('enforcing mode (R34): no finding at all', () => {
       'billing.notice_deliveries(invoice_id, attempt)',
       'billing.notice_resends(invoice_id, attempt)',
       // one waiting and one confirmed payment for an invoice, one use of a reference, one payment for a key
+      // the account's one-row key (updated only, never inserted by a function)
+      'billing.payment_account(id)',
       'billing.payments(invoice_id) partial',
       'billing.payments(invoice_id) partial',
       'billing.payments(reference) partial',
       'billing.payments(submitted_by_identity_id, idem_key)',
       'billing.periods(subscription_id, billing_on)',
-      // the account's one-row key (updated only, never inserted by a function)
-      'billing.payment_account(id)',
       'billing.plans(min_agents, effective_from)',
       // one queued notice for each fact and kind
       'billing.queued_notices(kind, subject_id)',

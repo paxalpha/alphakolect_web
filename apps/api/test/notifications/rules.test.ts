@@ -29,6 +29,11 @@ describe('the notice rules', () => {
       'billing.invoice.cancelled.v1': ['merchant'],
       'billing.subscription.restricted.v1': ['merchant'],
       'billing.subscription.restored.v1': ['merchant'],
+      'billing.payment.submitted.v1': ['platform'],
+      'billing.payment.confirmed.v1': ['merchant'],
+      'billing.payment.rejected.v1': ['merchant'],
+      'billing.charge.coming.v1': ['merchant'],
+      'billing.price.changed.v1': ['merchant'],
     });
   });
 });

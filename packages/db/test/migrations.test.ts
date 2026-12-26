@@ -45,6 +45,7 @@ const TABLES = [
   'billing.notice_deliveries',
   'billing.notice_resends',
   'billing.payment_account',
+  'billing.payment_account_changes',
   'billing.payments',
   'billing.periods',
   'billing.plans',

@@ -33,6 +33,20 @@ const ofTicket = (rules: readonly Rule[]): readonly Rule[] =>
     allBranchesOnly: (payload) => payload.branchId === undefined,
   }));
 
+// Everyone who holds any billing permission, once each: the rules share an id, and a person gets one notice per id.
+const ofBilling = (title: string, body: string): readonly Rule[] =>
+  (
+    [
+      'platform.billing.account',
+      'platform.billing.read',
+      'platform.billing.manage',
+      'platform.billing.verify',
+      'platform.billing.record',
+      'platform.billing.prices',
+      'platform.billing.custom_price',
+    ] as const
+  ).flatMap((permission) => fixed('billing-team', permission, title, body));
+
 export const RULES: Rules = {
   'support.ticket.opened.v1': fixed(
     'team',
@@ -125,5 +139,17 @@ export const RULES: Rules = {
     'platform.billing.verify',
     'A payment is waiting',
     'Open Billing to confirm or reject it.',
+  ),
+  'billing.account.proposed.v1': ofBilling(
+    'A change to the payment account is waiting',
+    'Open Billing to check it. Somebody other than who proposed it confirms it.',
+  ),
+  'billing.account.confirmed.v1': ofBilling(
+    'The payment account changed',
+    'Businesses now see the new details. Open Billing to check them.',
+  ),
+  'billing.account.hidden.v1': ofBilling(
+    'The payment account was hidden',
+    'Businesses are told payment details are being updated. Open Billing to see why.',
   ),
 };

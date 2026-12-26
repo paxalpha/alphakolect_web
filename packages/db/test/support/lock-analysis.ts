@@ -99,6 +99,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'billing.invoice_counter': 19,
   'billing.automatic_issuing': 19,
   'billing.payment_account': 19,
+  'billing.payment_account_changes': 19,
   'billing.subscriptions': 19,
   'billing.invoices': 19,
   'billing.lifecycle_history': 19,

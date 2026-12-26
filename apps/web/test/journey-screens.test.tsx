@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { KEPT_WHEN_RESTRICTED, PERMISSIONS } from '@alphakolect/contracts';
 import { createApiClient } from '@alphakolect/contracts/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -9,7 +10,7 @@ import { CustomerCreate } from '../src/customers/customer-create';
 import { CustomerList } from '../src/customers/customer-list';
 import { Enrolment } from '../src/savings/enrolment';
 import { SavingsSummary } from '../src/savings/savings-view';
-import { SignedIn } from '../src/session/signed-in';
+import { keptWhenRestricted, SignedIn } from '../src/session/signed-in';
 
 type Answer = { status: number; body?: unknown } | 'unreachable';
 const server = vi.hoisted(() => ({
@@ -383,6 +384,12 @@ describe('a business restricted for an overdue invoice', () => {
     const notice = await screen.findByRole('region', { name: 'Payment overdue' });
     expect(notice.textContent).toMatch(/Ask the business owner/);
     expect(calls('GET /v1/merchant/subscription')).toHaveLength(0);
+  });
+
+  it('offers only what the contract says a restricted business keeps', () => {
+    expect(PERMISSIONS.filter((p) => p.startsWith('merchant.') && keptWhenRestricted(p))).toEqual([
+      ...KEPT_WHEN_RESTRICTED,
+    ]);
   });
 
   it('says nothing to a business that is not restricted', async () => {

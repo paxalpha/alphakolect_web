@@ -32,6 +32,15 @@ export function useMembership(): Membership {
   return membership;
 }
 
+/**
+ * What a business restricted for an overdue invoice keeps (BR-10.4). The same rule as the contract's
+ * KEPT_WHEN_RESTRICTED, which a test compares it with; the database is what withholds the rest.
+ */
+export const keptWhenRestricted = (permission: string) =>
+  permission.endsWith('.read') ||
+  permission === 'merchant.subscription.pay' ||
+  permission === 'merchant.support.create';
+
 /** What to offer. The API authorizes every call again; this only avoids offering what would be refused. */
 export function useCan(permission: string): boolean {
   return useMembership().permissions.includes(permission);
@@ -77,51 +86,53 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
 
   if (membership.isPending || signedOut || mustEnrol) return <Loading what="your business" />;
   if (membership.isError) return <Failure error={membership.error} retry={() => void membership.refetch()} />;
+  // A restricted business is not offered what would only be refused.
+  const current = membership.data.restricted
+    ? { ...membership.data, permissions: membership.data.permissions.filter(keptWhenRestricted) }
+    : membership.data;
   // Offered to whoever may change any of what it sets up; the API decides each change again.
-  const setUp = membership.data.permissions.some((permission) => SETUP_PERMISSIONS.includes(permission));
-  const showLedger = membership.data.permissions.some((permission) =>
-    LEDGER_PERMISSIONS.includes(permission),
-  );
-  const showBranches = membership.data.permissions.some(
+  const setUp = current.permissions.some((permission) => SETUP_PERMISSIONS.includes(permission));
+  const showLedger = current.permissions.some((permission) => LEDGER_PERMISSIONS.includes(permission));
+  const showBranches = current.permissions.some(
     (permission) => permission === 'merchant.branches.read' || permission === 'merchant.branches.manage',
   );
-  const agents = membership.data.permissions.includes('merchant.members.read');
-  const staff = membership.data.permissions.some(
+  const agents = current.permissions.includes('merchant.members.read');
+  const staff = current.permissions.some(
     (permission) => permission === 'merchant.members.read' || permission === 'merchant.invitations.read',
   );
-  const showSavings = membership.data.permissions.includes('merchant.savings.read');
-  const settings = membership.data.permissions.some(
+  const showSavings = current.permissions.includes('merchant.savings.read');
+  const settings = current.permissions.some(
     (permission) => permission === 'merchant.profile.read' || permission === 'merchant.profile.update',
   );
 
   return (
-    <MembershipContext.Provider value={membership.data}>
+    <MembershipContext.Provider value={current}>
       <header className="bar">
-        <strong>{membership.data.merchant.name}</strong>
-        <span>{membership.data.kind}</span>
+        <strong>{current.merchant.name}</strong>
+        <span>{current.kind}</span>
         <nav aria-label="Sections">
           <a href="/dashboard">Dashboard</a>
           <NotificationsLink href="/notifications" />
-          {membership.data.kind === 'owner' && membership.data.permissions.includes('merchant.audit.read') ? (
+          {current.kind === 'owner' && current.permissions.includes('merchant.audit.read') ? (
             <a href="/audit">Audit activity</a>
           ) : null}
           <a href="/customers">Customers</a>
           {showSavings ? <a href="/collections">Collections</a> : null}
           {showSavings ? <a href="/remittances">Remittances</a> : null}
-          {membership.data.permissions.includes('merchant.loans.read') ? <a href="/loans">Loans</a> : null}
-          {membership.data.permissions.includes('merchant.investments.read') ? (
+          {current.permissions.includes('merchant.loans.read') ? <a href="/loans">Loans</a> : null}
+          {current.permissions.includes('merchant.investments.read') ? (
             <a href="/investments">Investments</a>
           ) : null}
           {showLedger ? <a href="/ledger">Ledger</a> : null}
           {showBranches ? <a href="/branches">Branches</a> : null}
           {staff ? <a href="/staff">Staff</a> : null}
           {agents ? <a href="/agents">Agents</a> : null}
-          {membership.data.permissions.includes('merchant.roles.read') ? <a href="/roles">Roles</a> : null}
+          {current.permissions.includes('merchant.roles.read') ? <a href="/roles">Roles</a> : null}
           {setUp ? <a href="/setup">Set up</a> : null}
-          {membership.data.permissions.some((permission) => permission.startsWith('merchant.support.')) ? (
+          {current.permissions.some((permission) => permission.startsWith('merchant.support.')) ? (
             <a href="/support">Support</a>
           ) : null}
-          {membership.data.permissions.includes('merchant.subscription.read') ? (
+          {current.permissions.includes('merchant.subscription.read') ? (
             <a href="/subscription">Subscription</a>
           ) : null}
           {settings ? <a href="/settings">Settings</a> : null}
@@ -139,7 +150,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
         </p>
       ) : null}
       <main>
-        {membership.data.restricted ? <RestrictedNotice /> : null}
+        {current.restricted ? <RestrictedNotice /> : null}
         {children}
       </main>
     </MembershipContext.Provider>

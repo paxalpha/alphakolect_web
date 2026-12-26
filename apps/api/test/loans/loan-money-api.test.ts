@@ -619,4 +619,9 @@ describe('P14 proof: savings used for a loan show in the customer’s savings hi
     await repaid(b, loanId, '10000', 'savings');
     expect(await historyAmounts(b, customerId)).toContain('10000');
   });
+
+  it('the charge taken from savings at disbursement is listed there', async () => {
+    const { b, customerId } = await disbursed('13000');
+    expect(await historyAmounts(b, customerId)).toContain('2000');
+  });
 });

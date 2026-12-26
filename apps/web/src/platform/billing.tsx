@@ -12,6 +12,7 @@ import { teamLastDay } from '../subscription/last-day';
 import { PaymentForm, paymentMethods, paymentStatuses } from '../subscription/payment-form';
 import { Cancellations, CancelInvoiceForm } from './cancellations';
 import { NoticeProblems } from './notice-problems';
+import { PaymentAccountSettings } from './payment-account';
 import { usePlatformPermission } from './platform-session';
 
 // AlphaKolect's team (P10): prices, subscriptions, invoices and payments. Money moves outside the system; here a
@@ -33,6 +34,7 @@ export function PlatformBilling() {
       {mayRead ? (
         <>
           {mayIssue ? <IssueInvoices /> : null}
+          <PaymentAccountSettings />
           <NoticeProblems />
           <Subscriptions />
           <Invoices />

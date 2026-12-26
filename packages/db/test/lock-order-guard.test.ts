@@ -206,6 +206,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'billing.notice_deliveries(invoice_id, attempt)',
       'billing.notice_resends(invoice_id, attempt)',
       // one waiting and one confirmed payment for an invoice, one use of a reference, one payment for a key
+      // the account's one-row key (updated only, never inserted by a function)
+      'billing.payment_account(id)',
       'billing.payments(invoice_id) partial',
       'billing.payments(invoice_id) partial',
       'billing.payments(reference) partial',

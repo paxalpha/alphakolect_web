@@ -180,6 +180,9 @@ import {
   requestInvoiceCancellation,
   listBillingNoticeProblems,
   resendBillingNotice,
+  getBillingPaymentAccount,
+  getSubscriptionPaymentAccount,
+  setBillingPaymentAccount,
 } from './endpoints/billing.js';
 import {
   createPlatformStaff,
@@ -260,6 +263,9 @@ export const endpoints = {
   requestInvoiceCancellation,
   listBillingNoticeProblems,
   resendBillingNotice,
+  getBillingPaymentAccount,
+  getSubscriptionPaymentAccount,
+  setBillingPaymentAccount,
   listNotifications,
   getUnreadNotificationCount,
   markNotificationRead,

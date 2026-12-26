@@ -384,6 +384,11 @@ const INVENTORY: Record<
     writer: 'billing.decide_cancellation',
   },
   'billing.notice_resent/success': { class: 'atomic', pattern: 'A', writer: 'billing.resend_notice' },
+  'billing.payment_account_set/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.set_payment_account',
+  },
   'billing.restricted/success': { class: 'atomic', pattern: 'A', writer: 'billing.restrict_overdue' },
   'billing.restored/success': {
     class: 'atomic',
@@ -521,6 +526,7 @@ const INVENTORY: Record<
         'billing.cancellation_declined',
         'platform.billing_cancellations_read',
         'billing.notice_resent',
+        'billing.payment_account_set',
         'platform.billing_notices_read',
         'platform.dead_event_requeued',
       ].map((i) => `${i}/denied`),

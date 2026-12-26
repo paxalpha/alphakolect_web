@@ -1872,3 +1872,128 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
     expect((await listed(b.admin, late))?.warning).toBe('shown');
   });
 });
+
+describe('where businesses pay AlphaKolect', () => {
+  const set = async (
+    session: string,
+    {
+      name = 'Synthetic AlphaKolect',
+      bank = 'Synthetic Bank',
+      number = '0123456789',
+      words = 'Quote your business.',
+    } = {},
+  ) =>
+    (
+      await one(`SELECT outcome FROM billing.set_payment_account($1, $2, $3, $4, $5)`, [
+        session,
+        name,
+        bank,
+        number,
+        words,
+      ])
+    ).outcome as string;
+  const read = async (session: string) =>
+    (await owner.query(`SELECT * FROM billing.current_payment_account($1)`, [session])).rows;
+  const changes = async () =>
+    (
+      await owner.query(
+        `SELECT summary FROM audit.audit_events WHERE action = 'billing.payment_account_set' AND outcome = 'success'
+          ORDER BY occurred_at, id`,
+      )
+    ).rows.map((r) => r.summary as Record<string, string | null>);
+  const clearAccount = () =>
+    owner.query(
+      `UPDATE billing.payment_account
+          SET account_name = NULL, bank_name = NULL, account_number = NULL, instructions = '', updated_at = NULL`,
+    );
+  beforeAll(clearAccount);
+  afterAll(clearAccount);
+
+  it('has none until the team sets one, and says so', async () => {
+    const b = await invoiced();
+    expect(await read(b.session)).toMatchObject([
+      { account_name: null, bank_name: null, account_number: null },
+    ]);
+  });
+
+  it('[coverage billing.payment_account_set/success] is set by the team, each change recorded with what it was', async () => {
+    const b = await invoiced();
+    const before = (await changes()).length;
+    expect(await set(b.admin)).toBe('ok');
+    expect(await read(b.session)).toMatchObject([
+      {
+        account_name: 'Synthetic AlphaKolect',
+        bank_name: 'Synthetic Bank',
+        account_number: '0123456789',
+        instructions: 'Quote your business.',
+      },
+    ]);
+    expect(await set(b.admin, { number: '9876543210' })).toBe('ok');
+    // saving what is there already changes nothing and records nothing
+    expect(await set(b.admin, { number: '9876543210' })).toBe('ok');
+    const recorded = (await changes()).slice(before);
+    expect(recorded).toHaveLength(2);
+    expect(recorded[0]).toMatchObject({ oldAccountNumber: null, accountNumber: '0123456789' });
+    expect(recorded[1]).toEqual({
+      oldAccountName: 'Synthetic AlphaKolect',
+      oldBankName: 'Synthetic Bank',
+      oldAccountNumber: '0123456789',
+      oldInstructions: 'Quote your business.',
+      accountName: 'Synthetic AlphaKolect',
+      bankName: 'Synthetic Bank',
+      accountNumber: '9876543210',
+      instructions: 'Quote your business.',
+    });
+  });
+
+  it('is changed only with its own permission, and only with a whole account', async () => {
+    const b = await invoiced();
+    const billing = await platformMember('support', ['platform.billing.read', 'platform.billing.manage']);
+    const keeper = await platformMember('support', ['platform.billing.account']);
+    expect(await set(billing)).toBe('forbidden');
+    expect(await set(b.session)).toBe('forbidden');
+    expect(await set(keeper)).toBe('ok');
+    for (const bad of [{ name: ' ' }, { bank: '' }, { number: '123' }, { number: '01234-6789' }])
+      expect(await set(keeper, bad)).toBe('invalid');
+    expect(await set(keeper, { words: 'x'.repeat(501) })).toBe('invalid');
+  });
+
+  it('is read by those who may see the subscription, restricted or not, and by no one else', async () => {
+    const b = await invoiced();
+    const reader = await member(b, 'staff', ['merchant.subscription.read']);
+    const other = await member(b, 'staff');
+    const agent = await member(b, 'agent');
+    expect(await set(b.admin)).toBe('ok');
+    await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    for (const session of [b.session, reader.session, b.admin])
+      expect(await read(session)).toMatchObject([{ account_number: '0123456789' }]);
+    for (const session of [other.session, agent.session]) expect(await read(session)).toEqual([]);
+  });
+
+  it("[coverage billing.payment_account_set/success] with that pair's insert failing, nothing changes", async () => {
+    const b = await invoiced();
+    expect(await set(b.admin)).toBe('ok');
+    await owner.query('BEGIN');
+    try {
+      // A test-only trigger, created and dropped inside this transaction.
+      await owner.query(
+        `CREATE FUNCTION audit.test_fail_account() RETURNS trigger LANGUAGE plpgsql AS $fn$
+         BEGIN
+           IF NEW.action = 'billing.payment_account_set' THEN
+             RAISE EXCEPTION 'injected audit storage failure' USING ERRCODE = 'XX000';
+           END IF;
+           RETURN NEW;
+         END $fn$`,
+      );
+      await owner.query(
+        `CREATE TRIGGER test_fail_account BEFORE INSERT ON audit.audit_events
+           FOR EACH ROW EXECUTE FUNCTION audit.test_fail_account()`,
+      );
+      await expectSqlState(set(b.admin, { number: '1111111111' }), 'XX000');
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    expect(await read(b.session)).toMatchObject([{ account_number: '0123456789' }]);
+  });
+});

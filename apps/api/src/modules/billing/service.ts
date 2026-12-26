@@ -6,6 +6,8 @@ import type {
   Money,
   PageQuery,
   BillingNoticeProblemList,
+  CurrentPaymentAccount,
+  SetPaymentAccountRequest,
   InvoiceCancellationList,
   PaymentClaimRequest,
   PaymentList,
@@ -23,13 +25,30 @@ import { decodeCursor, pageOf, POSITION_AT, type Positioned } from '../../platfo
 import type { RequestContext } from '../../platform/request-context.js';
 import { withTenant, type TenantContext } from '../../platform/tenant.js';
 import type { AuditLog } from '../audit/index.js';
-import { billingRepository as repo, type InvoiceFields, type PaymentFields } from './repository.js';
+import {
+  billingRepository as repo,
+  type InvoiceFields,
+  type PaymentAccountRow,
+  type PaymentFields,
+} from './repository.js';
 
 // Billing by hand (P10 slice 1). The business's reads go through its session; a platform command is one call of one
 // billing.* function, which locks, checks the permission, writes and records in one transaction; the platform lists are
 // sensitive reads (the function records the read and returns the page). Nothing here charges anyone or posts to the books.
 
 const money = (amountMinor: string): Money => ({ amountMinor, currency: 'NGN' });
+
+const toPaymentAccount = (r: PaymentAccountRow | null): CurrentPaymentAccount => ({
+  account:
+    r?.account_name && r.bank_name && r.account_number
+      ? {
+          accountName: r.account_name,
+          bankName: r.bank_name,
+          accountNumber: r.account_number,
+          instructions: r.instructions,
+        }
+      : null,
+});
 
 const toInvoice = (r: InvoiceFields) => ({
   invoiceId: r.id,
@@ -173,6 +192,7 @@ type DeniedAction =
   | 'billing.cancellation_declined'
   | 'platform.billing_cancellations_read'
   | 'billing.notice_resent'
+  | 'billing.payment_account_set'
   | 'platform.billing_notices_read';
 
 /** What a command answers: its outcome, and the id of what it made. */
@@ -195,6 +215,10 @@ export class BillingService {
         owed: money(row.owed_minor),
       },
     };
+  }
+
+  async paymentAccount(tenant: TenantContext): Promise<CurrentPaymentAccount> {
+    return toPaymentAccount(await withTenant(this.deps.db, tenant, (tx) => repo.paymentAccount(tx)));
   }
 
   async invoices(tenant: TenantContext, query: PageQuery): Promise<InvoiceList> {
@@ -748,6 +772,43 @@ export class BillingService {
       default:
         throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This notice has not failed');
     }
+  }
+
+  async platformPaymentAccount(auth: AuthContext): Promise<CurrentPaymentAccount> {
+    const [row] = await this.deps.db.transaction((tx) =>
+      tx.query<PaymentAccountRow>(
+        `SELECT account_name, bank_name, account_number, instructions FROM billing.current_payment_account($1)`,
+        [auth.sessionId],
+      ),
+    );
+    return toPaymentAccount(row ?? null);
+  }
+
+  async setPaymentAccount(
+    auth: AuthContext,
+    body: SetPaymentAccountRequest,
+    ctx: RequestContext,
+  ): Promise<void> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<{ outcome: string }>(
+        `SELECT outcome FROM billing.set_payment_account($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          auth.sessionId,
+          body.accountName,
+          body.bankName,
+          body.accountNumber,
+          body.instructions,
+          ctx.ip,
+          ctx.userAgent,
+          ctx.requestId,
+        ],
+      );
+      return row!;
+    });
+    if (r.outcome === 'ok') return;
+    if (r.outcome === 'forbidden')
+      throw await this.refused(auth, 'billing.payment_account_set', 'platform.billing.account', null, ctx);
+    throw new AppError(400, 'VALIDATION_ERROR', 'Give the account name, bank and ten-digit account number');
   }
 
   /** A refusal by the database alone (a permission withdrawn between the two checks), recorded best effort. */

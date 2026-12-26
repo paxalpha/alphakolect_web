@@ -114,6 +114,10 @@ describe('the merchant permission descriptions (O13)', () => {
         description: 'Read platform audit history, including recorded access refusals.',
       },
       {
+        identifier: 'platform.billing.account',
+        description: 'Say where businesses pay AlphaKolect: the account and instructions',
+      },
+      {
         identifier: 'platform.billing.custom_price',
         description: 'Set the price of a business with 21 or more agents',
       },

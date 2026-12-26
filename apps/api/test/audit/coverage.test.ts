@@ -1700,6 +1700,38 @@ const CASES: Case[] = [
     },
   })),
   {
+    pair: 'billing.payment_account_set/success',
+    status: 204,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      // a number of this request's own, so that the change is one and is seen
+      const accountNumber = String(Date.now()).slice(-10);
+      const res = await fx
+        .call(admin.token, 'put', '/v1/platform/billing/payment-account', {
+          accountName: 'Synthetic AlphaKolect',
+          bankName: 'Synthetic Bank',
+          accountNumber,
+          instructions: '',
+        })
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: null,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'billing_payment_account',
+          target_id: null,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM billing.payment_account WHERE account_number = $1`, [
+            accountNumber,
+          ])) === 1,
+      };
+    },
+  },
+  {
     pair: 'billing.notice_resent/success',
     status: 204,
     run: async (rid) => {

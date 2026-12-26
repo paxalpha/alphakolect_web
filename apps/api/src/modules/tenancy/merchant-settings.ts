@@ -75,7 +75,7 @@ export class MerchantSettingsService {
   constructor(private readonly deps: { db: Db; audit: Pick<AuditLog, 'recordBestEffort'> }) {}
 
   /** Any member: their own membership, business and effective permissions, as of this request. */
-  async currentMembership(tenant: TenantContext): Promise<CurrentMembership> {
+  async currentMembership(tenant: TenantContext, restricted: boolean): Promise<CurrentMembership> {
     const own = await withTenant(this.deps.db, tenant, (tx) => repo.ownMembership(tx));
     // validate_session established both on this request; absent only if changed in between.
     if (!own) throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
@@ -87,6 +87,7 @@ export class MerchantSettingsService {
       merchant: { merchantId: own.merchant_id, name: own.merchant_name, status: own.merchant_status },
       // Resolved by the database on this request (P5.2) — never cached, never from the token.
       permissions: [...tenant.permissions].sort(),
+      restricted,
     };
   }
 

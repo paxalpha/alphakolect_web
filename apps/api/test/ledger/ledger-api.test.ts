@@ -14,6 +14,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createTestApp, TEST_WEB_ORIGIN } from '../support/app.js';
 import { expectError, tenancyFixtures } from '../support/tenancy.js';
+import { lagosDay } from '../support/date.js';
 
 // P6 through the real app and database (docs/architecture/P6_IMPLEMENTATION_PLAN.md §5): the chart with balances, the
 // business's own accounts, manual entries and their reversal under an Idempotency-Key (TA-6), statements, entries and
@@ -24,7 +25,7 @@ const { app, auth } = await createTestApp();
 const { owner, business, member, call, auditFor } = tenancyFixtures(app, auth);
 
 const CSRF = 'csrf-token-for-the-test';
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => lagosDay();
 const key = () => `key-${randomBytes(8).toString('hex')}`;
 
 /** A POST as the web app makes it, with an Idempotency-Key. */
@@ -284,7 +285,7 @@ describe('manual journal entries (TA-6)', () => {
   it('refuses a future date and another business’s account', async () => {
     const bk = await books();
     const other = await books();
-    const tomorrow = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const tomorrow = lagosDay(1);
     expectError(
       await postWithKey(bk.b.owner.token, '/v1/merchant/ledger/entries', key(), {
         ...capitalIn(bk, '1'),

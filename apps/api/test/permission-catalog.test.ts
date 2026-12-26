@@ -1,4 +1,4 @@
-import { PERMISSIONS } from '@alphakolect/contracts';
+import { KEPT_WHEN_RESTRICTED, PERMISSIONS } from '@alphakolect/contracts';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -19,6 +19,13 @@ describe('contracts PERMISSIONS = the catalog', () => {
       `SELECT identifier FROM identity.permission_catalog WHERE status = 'active'`,
     );
     expect(rows.map((r) => r.identifier).sort()).toEqual([...PERMISSIONS].sort());
+  });
+
+  it('lists exactly the permissions a restricted business keeps', async () => {
+    const { rows } = await owner.query<{ identifier: string }>(
+      `SELECT identifier FROM identity.permission_catalog WHERE kept_when_restricted`,
+    );
+    expect(rows.map((r) => r.identifier).sort()).toEqual([...KEPT_WHEN_RESTRICTED].sort());
   });
 
   it('lists each identifier once', () => {

@@ -12,6 +12,7 @@ const A = FIXTURE.A.merchantId;
 const NOT_RUNNING = '55000';
 const PURGE = 'jobs.purge_terminal';
 const TASKS = [
+  'billing.restrict_overdue',
   'jobs.purge_dedupe_keys',
   'jobs.purge_reminder_state',
   PURGE,
@@ -83,7 +84,28 @@ describe('the schedule', () => {
     expect(rows).toEqual(TASKS.map((task) => ({ task, scheduled: true })));
   });
 
+  it('has an arm in the scheduler for every task in the catalog, on or off', async () => {
+    // A migration that replaces the scheduler's function must carry every arm: this fails if one is dropped.
+    for (const task of TASKS) {
+      const token = '00000000-0000-0000-0000-000000000002';
+      await owner.query('BEGIN');
+      try {
+        await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [task]);
+        await owner.query(
+          `UPDATE jobs.schedules SET lease_until = now() + interval '1 minute', lease_token = $2 WHERE task = $1`,
+          [task, token],
+        );
+        const { rows } = await owner.query(`SELECT * FROM jobs.run_scheduled_task($1, $2, 1)`, [task, token]);
+        expect(rows[0]?.outcome, task).not.toBe('stale');
+      } finally {
+        await owner.query('ROLLBACK');
+      }
+    }
+  });
+
   it('gives each due task to one claimer, and a disabled or waiting one to none', async () => {
+    // The restriction ships switched off (review 73.3), so it is one of the disabled ones.
+    const off = [PURGE, 'billing.restrict_overdue'];
     await owner.query(`UPDATE jobs.task_catalog SET enabled = false WHERE task = $1`, [PURGE]);
     try {
       const claimed = [
@@ -98,7 +120,7 @@ describe('the schedule', () => {
           .slice(0, 4)
           .map((c) => c?.task)
           .sort(),
-      ).toEqual(TASKS.filter((t) => t !== PURGE));
+      ).toEqual(TASKS.filter((t) => !off.includes(t)));
       expect(claimed[4]).toBeUndefined();
     } finally {
       await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [PURGE]);

@@ -9,7 +9,8 @@ import {
   LoanReversalList,
 } from '@alphakolect/contracts';
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { describe, expect, inject, it } from 'vitest';
 import { createTestApp } from '../support/app.js';
 import { uniquePhone } from '../support/customers.js';
 import { ledgerResources } from '../support/ledger.js';
@@ -603,5 +604,69 @@ describe('repaying a loan', () => {
     expectError(await confirmUndo(second.token, confirmationId), 409, 'INSUFFICIENT_CASH');
     await putCash(b, '10000');
     expect((await confirmUndo(second.token, confirmationId)).status).toBe(200);
+  });
+});
+
+/** What the customer's page lists under withdrawals and moves. */
+const historyAmounts = async (b: Business, customerId: string) => {
+  const res = await call(b.owner.token, 'get', `/v1/merchant/customers/${customerId}/savings/movements`);
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  return (res.body.items as { amount: { amountMinor: string } }[]).map((m) => m.amount.amountMinor);
+};
+
+describe('P14 proof: savings used for a loan show in the customer’s savings history', () => {
+  it('a repayment from savings is listed there', async () => {
+    const { b, loanId, customerId } = await disbursed('13000');
+    await repaid(b, loanId, '10000', 'savings');
+    expect(await historyAmounts(b, customerId)).toContain('10000');
+  });
+
+  it('the charge taken from savings at disbursement is listed there', async () => {
+    const { b, customerId } = await disbursed('13000');
+    expect(await historyAmounts(b, customerId)).toContain('2000');
+  });
+});
+
+/** Resolves once a backend waits on a lock that `pid` holds; fails if none ever does. */
+async function someoneWaitsOn(pid: number) {
+  for (let i = 0; i < 200; i += 1) {
+    const { rows } = await owner.query(
+      `SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))`,
+      [pid],
+    );
+    if (rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('nothing waited on the held row');
+}
+
+describe('P14 proof: a customer leaves the confirmer’s branch while a repayment reversal is confirmed', () => {
+  it('the confirmer of the old branch is refused and nothing is mirrored', async () => {
+    const { b, loanId, customerId } = await disbursed();
+    const there = await staffWith(b, ['merchant.loans.reverse'], b.branchId);
+    const made = await repaid(b, loanId, '10000');
+    const { confirmationId } = ConfirmationAccepted.parse((await askUndo(b.owner.token, loanId, made)).body);
+    const branch = await call(b.owner.token, 'post', '/v1/merchant/branches', { name: 'Elsewhere' });
+    expect(branch.status, JSON.stringify(branch.body)).toBe(201);
+    const before = await balances(b.merchantId);
+
+    // The move holds the customer's row until it commits, as customers.update_customer does.
+    const mover = new pg.Client({ connectionString: inject('ownerDatabaseUrl') });
+    await mover.connect();
+    try {
+      const { rows } = await mover.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      await mover.query('BEGIN');
+      await mover.query(`UPDATE customers.customers SET branch_id = $2 WHERE id = $1`, [
+        customerId,
+        branch.body.branchId,
+      ]);
+      const confirming = confirmUndo(there.token, confirmationId).then((res) => res);
+      await someoneWaitsOn(rows[0]!.pid);
+      await mover.query('COMMIT');
+      expectError(await confirming, 404, 'NOT_FOUND');
+    } finally {
+      await mover.end();
+    }
+    expect(await balances(b.merchantId)).toEqual(before);
   });
 });

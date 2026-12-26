@@ -143,6 +143,9 @@ export const JournalEntry = z
     source: z.object({ type: z.string(), id: z.string() }).nullable(),
     reversesEntryId: Id.nullable(),
     reversedByEntryId: Id.nullable(),
+    belongsToMonth: z.string().nullable().meta({
+      description: 'For a reversal, the month (YYYY-MM) of the entry it reverses: the month it corrects',
+    }),
     /** The identity that posted it; null for the system. */
     createdBy: Id.nullable(),
     createdAt: Timestamp,
@@ -348,7 +351,7 @@ export const postJournalEntry = defineEndpoint({
     ...forbidden('merchant.ledger.post'),
     ...idempotency,
     422: error(
-      'UNBALANCED_ENTRY — the debits do not equal the credits; INSUFFICIENT_BALANCE — an account that may not go below zero would; ACCOUNT_NOT_POSTABLE — an unknown or archived account, or a control account (post to its sub-accounts)',
+      'UNBALANCED_ENTRY — the debits do not equal the credits; INSUFFICIENT_BALANCE — an account that may not go below zero would; ACCOUNT_NOT_POSTABLE — an unknown or archived account, or a control account (post to its sub-accounts); PERIOD_CLOSED — the month of that date is closed',
     ),
   },
 });
@@ -420,5 +423,56 @@ export const getProfitAndLoss = defineEndpoint({
     200: { description: 'Income, expenses and the net profit', schema: ProfitAndLoss },
     400: error('VALIDATION_ERROR — an inverted period'),
     ...forbidden('merchant.ledger.read'),
+  },
+});
+
+/** A calendar month, YYYY-MM. */
+export const LedgerMonth = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+  .meta({ id: 'LedgerMonth', description: 'A calendar month (YYYY-MM), West Africa Time' });
+
+export const LedgerPeriods = z
+  .object({
+    closedThrough: LedgerDate.nullable().meta({
+      description: 'Nothing is dated on or before this day; null while no month has been closed',
+    }),
+    nextMonth: LedgerMonth.meta({ description: 'The oldest month still open: the one to close next' }),
+    nextMonthHasEnded: z.boolean(),
+  })
+  .meta({ id: 'LedgerPeriods', description: 'Which months of the books are closed' });
+export type LedgerPeriods = z.infer<typeof LedgerPeriods>;
+
+export const ClosePeriodRequest = z.object({ month: LedgerMonth }).meta({ id: 'ClosePeriodRequest' });
+export type ClosePeriodRequest = z.infer<typeof ClosePeriodRequest>;
+
+export const getLedgerPeriods = defineEndpoint({
+  id: 'getLedgerPeriods',
+  method: 'get',
+  path: '/v1/merchant/ledger/periods',
+  authorization: read,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Which months are closed, and the month to close next',
+  request: {},
+  responses: {
+    200: { description: 'The periods', schema: LedgerPeriods },
+    ...forbidden('merchant.ledger.read'),
+  },
+});
+
+export const closeLedgerPeriod = defineEndpoint({
+  id: 'closeLedgerPeriod',
+  method: 'post',
+  path: '/v1/merchant/ledger/period-closes',
+  authorization: { class: 'permission', permission: 'merchant.periods.close', branchScope: 'merchant_wide' },
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Close a month: nothing more is dated into it. Oldest first, once it has ended',
+  request: { body: ClosePeriodRequest },
+  responses: {
+    200: { description: 'Closed (or already closed)', schema: LedgerPeriods },
+    ...forbidden('merchant.periods.close'),
+    409: error('PERIOD_NOT_ENDED — the month has not ended; PERIOD_OUT_OF_ORDER — an earlier month is open'),
   },
 });

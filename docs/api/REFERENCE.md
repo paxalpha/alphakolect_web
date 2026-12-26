@@ -443,6 +443,7 @@ The caller’s own membership and effective permissions, as of this request
 | `branchId` | [Id](#id) or null | yes |  |
 | `merchant` | [MerchantProfile](#merchantprofile) | yes |  |
 | `permissions` | list of string | yes |  |
+| `restricted` | boolean | yes |  |
 
 ### CurrentSession
 

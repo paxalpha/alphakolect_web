@@ -89,7 +89,13 @@ export type PostingOutcome =
   | 'key_reused'
   | 'not_found'
   | 'not_reversible'
-  | 'is_reversal';
+  | 'is_reversal'
+  | 'period_closed';
+export type Periods = { closed_through: string | null; next_month: string; next_has_ended: boolean };
+export type ClosedPeriod = {
+  outcome: 'ok' | 'replayed' | 'forbidden' | 'invalid' | 'not_ended' | 'out_of_order';
+};
+
 export type Posting = {
   outcome: PostingOutcome;
   entry_id: string | null;
@@ -208,6 +214,27 @@ export const ledgerRepository = {
         ctx.userAgent,
         ctx.requestId,
       ],
+    );
+    return row!;
+  },
+
+  /** ledger.read_periods: none for a member who may not read the books. */
+  async periods(tx: TenantTx): Promise<Periods | undefined> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<Periods>(
+      `SELECT closed_through::text AS closed_through, to_char(next_month, 'YYYY-MM') AS next_month, next_has_ended
+         FROM ledger.read_periods($1)`,
+      [sessionId],
+    );
+    return row;
+  },
+
+  /** ledger.close_period: decided and recorded in the database. */
+  async closePeriod(tx: TenantTx, month: string, ctx: RequestContext): Promise<ClosedPeriod> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<ClosedPeriod>(
+      `SELECT outcome FROM ledger.close_period($1, $2::date, $3, $4, $5)`,
+      [sessionId, `${month}-01`, ctx.ip, ctx.userAgent, ctx.requestId],
     );
     return row!;
   },

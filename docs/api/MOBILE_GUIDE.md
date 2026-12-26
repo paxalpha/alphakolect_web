@@ -1,19 +1,83 @@
 # AlphaKolect API: guide for the agent and customer apps
 
-For the developer of the two phone apps. The full contract is [`packages/contracts/openapi/v1.json`](../../packages/contracts/openapi/v1.json) (OpenAPI); this guide is the part the apps need and what the contract alone does not say.
+For the developer of the two phone apps: an **agent** app (field staff record cash) and a **customer** app (savers see their savings). AlphaKolect is used by businesses in Nigeria that collect savings.
 
-Every request and answer below is checked against the contract on each change. All names, numbers and tokens are made up.
+| File | What it is |
+|---|---|
+| This guide | How the calls are used, and what the contract alone does not say |
+| [`mobile.v1.json`](mobile.v1.json) | The contract: OpenAPI 3.1, only what the apps may call. Generate your client from it |
+| [`REFERENCE.md`](REFERENCE.md) | The same contract as a page to read |
 
-**No server is running this API yet.** You will be given the base URL when one is. All paths begin `/v1`; `GET /v1/health` answers without signing in.
+Every request and answer below is checked against the contract on each change. All names, numbers and tokens in them are made up.
+
+**No server is running this API for you yet.** Run it on your machine, or use a mock of it. You will be given a base URL when there is one.
+
+## Start in ten minutes
+
+### Without the code: a mock server
+
+A mock made from the contract answers with data of the right shape. It needs Node.js only.
+
+```bash
+cd docs/api
+npx --yes @stoplight/prism-cli@5.16.0 mock mobile.v1.json --port 4010
+```
+
+It checks what you send and whether a token is there, and nothing else: no sessions, no idempotency, made-up values. Ask for an error with the header `Prefer: code=401`.
+
+### The real API, on your machine
+
+You need the repository, Node.js 24, pnpm 11 and Docker. Commands are for bash (on Windows, Git Bash), from the repository's root.
+
+```bash
+pnpm install
+cp infrastructure/.env.example infrastructure/.env
+```
+
+Put a password of your own, at least 16 characters, after every `=` in `infrastructure/.env`. Then:
+
+```bash
+docker compose -f infrastructure/compose.yaml up -d --wait
+set -a; . infrastructure/.env; set +a
+DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:5436/alphakolect" pnpm --filter @alphakolect/db migrate:deploy
+pnpm --filter "@alphakolect/api..." run build
+pnpm --filter @alphakolect/api secrets:local
+printf 'WEB_ORIGINS=http://localhost:3000\nPAYMENT_PROVIDER=disabled\nCUSTOMER_APP_INVITATIONS=on\n' >> apps/api/.env
+pnpm --filter @alphakolect/api start
+```
+
+In a second terminal, make your test accounts:
+
+```bash
+node apps/web/demo/phone-apps.mjs
+```
+
+It prints one line with a new business, an **agent** and a **customer** (email and password for each), and the business's owner. The customer is the agent's, is on a package (any amount from ₦500.00), and has one approved collection and one waiting. Everything is invented. Run it again for another business; more than 10 runs an hour are refused.
+
+- The API is at `http://127.0.0.1:4000`. From an Android emulator use `http://10.0.2.2:4000`; from a phone, your computer's address. It listens on every network interface, so stay on a network you trust.
+- Every email the API sends is caught at `http://127.0.0.1:8025`. Nothing leaves your machine.
 
 ## 0. The basics
 
+- All paths begin `/v1`.
 - JSON in, JSON out. Send `Content-Type: application/json` with a body. Bodies are limited to 100 KB.
 - Signed-in calls send `Authorization: Bearer <accessToken>`. The apps use no cookies and no CSRF header. Never send a token in a URL.
 - Money is a string of whole kobo (`"150000"` is ₦1,500.00), never a number. The currency is always `NGN`.
 - Ids are UUIDs. Times are UTC, ISO 8601. Dates are `YYYY-MM-DD`.
 - A list answers `items` and `nextCursor`. Send `cursor=<nextCursor>` for the next page, until it is `null`. `limit` is 1 to 100 (default 50). A cursor belongs to one list and its filters. Lists are **oldest first**.
 - Every answer carries an `x-request-id` header. Record it with any failure you report.
+
+`GET /v1/health` answers without signing in:
+
+```http
+GET /v1/health
+```
+
+```http
+HTTP/1.1 200
+
+{ "status": "ok" }
+```
 
 ## 1. The agent app
 
@@ -399,7 +463,7 @@ HTTP/1.1 200
 
 ## 2. The customer app
 
-A customer signs in after accepting their business's invitation. **Invitations are not in use yet**: the link in the email has no page or app to open it. Build the screens below; they can be tried once invitations are switched on.
+A customer signs in after accepting their business's invitation. **Businesses cannot invite real customers yet**: the link in the email has no page or app to open it. On your machine the test-account script invites one and accepts for them.
 
 ### 2.1 Accept an invitation
 
@@ -635,14 +699,51 @@ Sign-in and password calls are limited per network address and per email (or per
 
 | Contract | Date | What changed |
 |---|---|---|
-| `48a1cd8ab068` | 2026-12-26 | First version of this guide |
+| `362aa4772d22` | 2026-12-26 | First version of this guide |
 
-## 4. Not available yet
+## 4. What you can rely on
 
-- **Loans and investments**: the business's web app has some of this; the phone apps have nothing.
-- **Payments** of any kind, including paying into savings from a phone. Cash only.
-- **Offline work**: there is no syncing. The app may hold collections until it has a connection and send each with its own key (1.7); it cannot look up customers or check amounts offline, and each is dated when it arrives.
-- **Customer invitations** (section 2). Opening the email link in your app also needs the web address to publish your app’s identifiers (Apple and Android app links). Send us those identifiers.
-- **Notices and push messages** in the apps.
-- **For agents**: the list of branches; a customer's package and daily amount; the list of hand-ins; why a collection was cancelled.
-- **For customers**: withdrawals and moves into target savings; the name of their package; why a collection was cancelled.
+**Stable** means: only additions from now on (new optional request fields, new fields in answers, new error codes, new operations). **May change** means: ask before building on it. A change that would break a client fails the project's build (3.3).
+
+| Operation | State |
+|---|---|
+| `GET /v1/health` | stable |
+| `POST /v1/auth/agent/login` | stable |
+| `POST /v1/auth/agent/login/select` | stable |
+| `POST /v1/auth/agent/refresh` | stable |
+| `POST /v1/auth/customer/login` | stable |
+| `POST /v1/auth/customer/login/select` | stable |
+| `POST /v1/auth/customer/refresh` | stable |
+| `POST /v1/auth/customer/invitation/accept` | stable |
+| `GET /v1/auth/session` | stable |
+| `POST /v1/auth/logout` | stable |
+| `POST /v1/auth/password/forgot` | stable |
+| `POST /v1/auth/password/change` | stable |
+| `GET /v1/agent/membership` | stable |
+| `GET /v1/agent/customers` | stable |
+| `POST /v1/agent/customers` | stable |
+| `POST /v1/agent/collections` | stable |
+| `GET /v1/agent/collections` | stable |
+| `GET /v1/customer/me` | stable |
+| `GET /v1/customer/savings` | stable |
+| `GET /v1/customer/savings/collections` | stable |
+
+The **link in the invitation email** may change: how it opens your app is not decided. Rate limits and the wording of messages may change too.
+
+### Not built
+
+Do not invent shapes for these: each will be added to the contract first.
+
+| What | State |
+|---|---|
+| A customer's own withdrawals and moves into target savings (read) | Coming, after the web application |
+| An agent's own hand-ins and their state (read) | Coming, after the web application |
+| Loans, investments, payments (including paying into savings from a phone) | Coming |
+| For agents: the list of branches; a customer's package and daily amount; why a collection was cancelled | Not built |
+| For customers: the name of their package; why a collection was cancelled | Not built |
+| Cancelling a collection from the agent app | Not built: staff of the business cancel (1.8) |
+| Notices in the apps, push messages | Not built |
+| Resetting a password inside the app | Not built: the emailed link opens a web page (1.5) |
+| Offline sync | Not built: the app may hold collections until it has a connection and send each with its own key (1.7). It cannot look up customers or check amounts offline, and each is dated when it arrives |
+
+Opening the invitation link in your app also needs the web address to publish your app's identifiers (Apple and Android app links). Send us those identifiers.

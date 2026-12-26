@@ -55,7 +55,8 @@ export function find(
 }
 
 export const fences = [...guide.matchAll(/^```([^\n]*)\n([\s\S]*?)\n```$/gm)];
-export const messages = fences.map((m) => parse(m[2]!));
+// The `bash` blocks are the getting-started commands; CI's web workflow runs the same steps.
+export const messages = fences.filter((m) => m[1] === 'http').map((m) => parse(m[2]!));
 export const exchanges: { request: Request; response: Response }[] = [];
 let last: Request | undefined;
 for (const message of messages) {

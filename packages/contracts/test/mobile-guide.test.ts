@@ -10,13 +10,12 @@ import {
   messages,
   shown,
 } from '../scripts/mobile-guide.js';
-import { endpoints, type EndpointContract } from '../src/index.js';
+import { forApps } from '../scripts/mobile-contract.js';
+import type { EndpointContract } from '../src/index.js';
 
 // docs/api/MOBILE_GUIDE.md is handed to the developer of the phone apps (TARGET_ARCHITECTURE OPEN-16). Every request
 // and answer it shows is checked here against the contract, every operation made for the apps must be shown, and a
 // change to the shape or error codes of anything shown needs a row in its "what changed" table.
-
-const all: EndpointContract[] = Object.values(endpoints);
 
 /** The keys of `sent` that the schema did not keep: fields the contract does not have. */
 function unknownFields(sent: unknown, kept: unknown, at: string): string[] {
@@ -40,7 +39,8 @@ const secured = (e: EndpointContract) => e.security?.includes('bearer') ?? false
 
 describe('the mobile guide', () => {
   it('has no example that goes unchecked', () => {
-    expect(fences.map((m) => m[1])).toEqual(fences.map(() => 'http'));
+    // Commands may be shown; a request or an answer is shown only as `http`, so it cannot slip past the checks.
+    expect(fences.filter((m) => m[1] !== 'http' && (m[1] !== 'bash' || m[2]!.includes('{"')))).toEqual([]);
     expect(guide.split('```').length - 1).toBe(fences.length * 2);
     expect(messages[0]?.kind).toBe('request');
     const answered = new Set(exchanges.map((e) => e.request));
@@ -99,13 +99,21 @@ describe('the mobile guide', () => {
   });
 
   it('shows every operation made for the apps, succeeding', () => {
-    const forApps = all.filter((e) => /^\/v1\/(auth\/)?(agent|customer)\//.test(e.path));
     const succeeded = new Set(
       exchanges
         .filter((e) => e.response.status < 300)
         .map((e) => find(e.request.method, e.request.path).endpoint.id),
     );
     expect(forApps.filter((e) => !succeeded.has(e.id)).map((e) => e.id)).toEqual([]);
+  });
+
+  it('says for every operation of the apps whether it is stable', () => {
+    const rows = [
+      ...guide.matchAll(/^\| `(GET|POST|PUT|PATCH|DELETE) (\/v1\/[^`]+)` \| (stable|may change) \|$/gm),
+    ];
+    expect(rows.map((r) => `${r[1]!.toLowerCase()} ${r[2]}`).sort()).toEqual(
+      forApps.map((e) => `${e.method} ${e.path}`).sort(),
+    );
   });
 
   it('names only operations that exist', () => {

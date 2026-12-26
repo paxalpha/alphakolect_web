@@ -1,9 +1,9 @@
-# P14's walk through the web app, for looking at. It runs only on its own branch and keeps the pictures.
+# P14's walk through the web app, for looking at. It runs only on the throwaway branches apps/web/walk/run-on.sh makes.
 name: Walk (screenshots)
 
 on:
   push:
-    branches: [walk/p14-web]
+    branches: ['walk/run-*']
 
 permissions:
   contents: read

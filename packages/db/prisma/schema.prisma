@@ -1390,6 +1390,16 @@ model BillingPaymentAccount {
   @@schema("billing")
 }
 
+/// P10: whether the scheduler issues invoices as they fall due: one row.
+model BillingAutomaticIssuing {
+  id        Int       @id @default(1) @db.SmallInt
+  enabled   Boolean   @default(false)
+  updatedAt DateTime? @map("updated_at") @db.Timestamptz(6)
+
+  @@map("automatic_issuing")
+  @@schema("billing")
+}
+
 /// P10: a business's subscription, one for a business. Reached only through definer functions.
 model BillingSubscription {
   id            String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid

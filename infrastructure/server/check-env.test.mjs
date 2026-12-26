@@ -208,3 +208,28 @@ test('the recovery file gets a new passphrase that is not printed, and is never 
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('a managed database is accepted only at its named address, over verified TLS, and never through a proxy', () => {
+  const host = 'db.pilot.example.test';
+  const managed = { ...good, PILOT_DB_HOST: host, PILOT_DB_PORT: '5432' };
+  const verified = '?sslmode=verify-full&sslrootcert=/etc/alphakolect-pilot/db-ca.pem';
+  assert.deepEqual(environmentProblems({ ...managed, DATABASE_URL: address(host, 5432, verified) }), []);
+  const refused = [
+    [address(host, 5432), /sslmode=verify-full/],
+    [address(host, 5432, '?sslmode=require'), /sslmode=verify-full/],
+    [address(host, 5432, '?sslmode=verify-full&sslmode=disable'), /sslmode=verify-full/],
+    [address(host, 5432, '?sslmode=verify-full&uselibpqcompat=true'), /how TLS is checked/],
+    [address('other.example.test', 5432, verified), /not at PILOT_DB_HOST/],
+    [address('127.0.0.1', 5432, verified), /not at PILOT_DB_HOST/],
+    [address(host, 6432, verified), /pooler's port/],
+    [address(host, 5432, `${verified}&host=elsewhere`), /carries the parameter host/],
+  ];
+  for (const [url, why] of refused) {
+    const problems = environmentProblems({ ...managed, DATABASE_URL: url }).join('\n');
+    assert.match(problems, why, url);
+    assert.ok(!problems.includes(PASSWORD), 'a password was repeated');
+  }
+  const proxy = 'app.proxy-abc123.eu-west-1.rds.example.test';
+  const throughProxy = { ...managed, PILOT_DB_HOST: proxy, DATABASE_URL: address(proxy, 5432, verified) };
+  assert.match(environmentProblems(throughProxy).join(), /names a pooler host/);
+});

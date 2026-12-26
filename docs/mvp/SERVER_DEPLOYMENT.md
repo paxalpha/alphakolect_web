@@ -148,6 +148,8 @@ curl -fsSI http://127.0.0.1:13000/ | head -n 1
 
 The first administrator is created with the API's own script (`pnpm --filter @alphakolect/api admin:bootstrap`, read the head of `apps/api/scripts/bootstrap-super-admin.ts` for what it asks); do it the same way, from the shell that holds `api.env`.
 
+**The scheduler and the relay** are installed after this, on their own database roles: `docs/operations/BACKGROUND_SERVICES.md`.
+
 ### 3.1 No payments worker, no webhook
 
 Payments are disabled (`PAYMENT_PROVIDER=disabled`), so **the payments worker is not installed**. Its unit is kept for later in `infrastructure/server/systemd/later/`, outside the files the install step copies; with payments disabled the worker ends with status 78, and the unit tells systemd not to restart it on 78. **No webhook is registered at Paystack** while payments are disabled, and no Paystack key is put on the server.

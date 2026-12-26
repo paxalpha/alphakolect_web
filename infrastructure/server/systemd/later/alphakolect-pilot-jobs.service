@@ -6,9 +6,16 @@
 Description=AlphaKolect pilot scheduler
 After=network-online.target docker.service
 Wants=network-online.target
+# Keep trying: a database that is away for a while must not leave the service stopped for good.
+StartLimitIntervalSec=0
 
 [Service]
-Type=simple
+# The process says when it has checked its settings and role, and that it is alive while it waits between passes
+# (apps/api/src/platform/supervision.ts). A pass that hangs stops the signals, and it is restarted.
+Type=notify
+NotifyAccess=all
+WatchdogSec=300
+TimeoutStartSec=90
 User=akpilot
 Group=akpilot
 WorkingDirectory=/opt/alphakolect-pilot/current/apps/api

@@ -533,7 +533,8 @@ BEGIN
   PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
   -- The asker is held too: what they may do is judged below and must not change before this commits.
   PERFORM tenancy.lock_memberships(ARRAY[v_asker], ARRAY[v_actor]);
-  SELECT mm.role_id INTO v_asker_role FROM tenancy.merchant_memberships mm WHERE mm.id = v_asker;
+  SELECT mm.role_id INTO v_asker_role FROM tenancy.merchant_memberships mm
+   WHERE mm.id = v_asker AND mm.merchant_id = v_merchant;
   PERFORM tenancy.lock_roles(ARRAY[v_actor_role, v_asker_role], NULL);
   IF tenancy.assert_authority(p_session_id, 'merchant.periods.reopen.confirm') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden';

@@ -95,4 +95,35 @@ export const RULES: Rules = {
     'Your business is restored',
     'Nothing is owed. You can use the business as before.',
   ),
+  // the words are fixed, so a rejection's reason is read on the Subscription page
+  'billing.payment.confirmed.v1': fixed(
+    'owner',
+    'merchant.members.manage',
+    'Your payment was confirmed',
+    'Open Subscription to see your invoices and what is still owed.',
+  ),
+  'billing.payment.rejected.v1': fixed(
+    'owner',
+    'merchant.members.manage',
+    'A payment was not accepted',
+    'Open Subscription to read why, and to report it again.',
+  ),
+  'billing.charge.coming.v1': fixed(
+    'owner',
+    'merchant.members.manage',
+    'Your next subscription charge is coming',
+    'It will be billed within seven days. Open Subscription to see the date and the expected amount.',
+  ),
+  'billing.price.changed.v1': fixed(
+    'owner',
+    'merchant.members.manage',
+    'Subscription prices have changed',
+    'Open Subscription to see the prices and when they start.',
+  ),
+  'billing.payment.submitted.v1': fixed(
+    'team',
+    'platform.billing.verify',
+    'A payment is waiting',
+    'Open Billing to confirm or reject it.',
+  ),
 };

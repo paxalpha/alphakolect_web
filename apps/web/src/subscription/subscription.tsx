@@ -9,6 +9,7 @@ import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { myLastDay } from './last-day';
 import { PaymentForm, paymentMethods, paymentStatuses } from './payment-form';
+import { PriceOutlook } from './price-outlook';
 import { PayTo, WhereToPay } from './where-to-pay';
 
 // The business's own billing page (P10): its trial, next billing date, amount owed and invoices. Payment is made
@@ -28,6 +29,7 @@ export function Subscription() {
         <>
           <Summary />
           <WhereToPay />
+          <PriceOutlook />
           <Invoices />
           <Payments />
         </>

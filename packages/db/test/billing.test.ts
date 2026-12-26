@@ -1365,11 +1365,16 @@ describe('the owner is told once of each thing about the subscription', () => {
     const late = await invoiceFrom(b.merchantId, 8);
     await restrictOverdue();
     await queueNotices();
-    expect(await queuedFor(b.merchantId)).toEqual(['billing.subscription.restricted']);
+    expect(await queuedFor(b.merchantId)).toEqual([
+      'billing.payment.confirmed',
+      'billing.subscription.restricted',
+    ]);
     expect(await decide(b.admin, (await submit(b.session, late)).id!, 'confirmed')).toBe('ok');
     await queueNotices();
     await queueNotices();
     expect(await queuedFor(b.merchantId)).toEqual([
+      'billing.payment.confirmed',
+      'billing.payment.confirmed',
       'billing.subscription.restored',
       'billing.subscription.restricted',
     ]);
@@ -1622,11 +1627,16 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
           [merchantId],
         )
       ).rows.map((r) => r.type as string);
+    // each had paid an earlier invoice, which is now told too
     expect(await shownTo(waiting.merchantId)).toEqual([
       'billing.invoice.cancelled',
       'billing.invoice.issued',
+      'billing.payment.confirmed',
     ]);
-    expect(await shownTo(never.merchantId)).toEqual(['billing.invoice.cancelled']);
+    expect(await shownTo(never.merchantId)).toEqual([
+      'billing.invoice.cancelled',
+      'billing.payment.confirmed',
+    ]);
     await restrictOverdue();
     for (const b of [waiting, never]) {
       expect(await statusOf(b.merchantId)).toBe('active');
@@ -2161,5 +2171,125 @@ describe('issuing by itself', () => {
     }
     const { rows } = await owner.query(`SELECT enabled FROM billing.automatic_issuing`);
     expect(rows).toEqual([{ enabled: false }]);
+  });
+});
+
+describe('what the business and the team are told about money and price', () => {
+  beforeAll(() => resetOutbox(owner));
+  afterAll(() => clearOutbox(owner));
+
+  /** The events queued under this kind for this subject, with whose they are. */
+  const eventsOf = async (kind: string, subject: string) =>
+    (
+      await owner.query(`SELECT event_name, merchant_id FROM jobs.outbox_events WHERE subject_ref = $1`, [
+        `billing:${kind}:${subject}`,
+      ])
+    ).rows;
+  const nameUuid = async (words: string) => (await one(`SELECT md5($1)::uuid AS id`, [words])).id as string;
+
+  it('a waiting payment, to the team, with no business on the event', async () => {
+    const b = await invoiced();
+    const { id } = await submit(b.session, b.invoiceId);
+    await queueNotices();
+    await queueNotices();
+    expect(await eventsOf('payment_submitted', id!)).toEqual([
+      { event_name: 'billing.payment.submitted', merchant_id: null },
+    ]);
+  });
+
+  it('a payment confirmed or rejected, to the business, once', async () => {
+    const b = await invoiced();
+    const first = (await submit(b.session, b.invoiceId)).id!;
+    expect(await decide(b.admin, first, 'rejected', 'Not received')).toBe('ok');
+    await queueNotices();
+    const second = (await submit(b.session, b.invoiceId)).id!;
+    expect(await decide(b.admin, second, 'confirmed')).toBe('ok');
+    await queueNotices();
+    await queueNotices();
+    expect(await eventsOf('payment_rejected', first)).toEqual([
+      { event_name: 'billing.payment.rejected', merchant_id: b.merchantId },
+    ]);
+    expect(await eventsOf('payment_confirmed', second)).toEqual([
+      { event_name: 'billing.payment.confirmed', merchant_id: b.merchantId },
+    ]);
+    // a payment decided before the sweep reached it is not announced as waiting
+    expect(await eventsOf('payment_submitted', second)).toEqual([]);
+  });
+
+  it('the coming charge, once for each date, in the seven days before it', async () => {
+    const b = await invoiced();
+    const due = async (days: number) => {
+      await owner.query(
+        `UPDATE billing.subscriptions SET next_invoice_on = util.wat_date() + $2::int WHERE merchant_id = $1`,
+        [b.merchantId, days],
+      );
+      await queueNotices();
+      return (
+        await one(
+          `SELECT md5(id::text || ':' || next_invoice_on::text)::uuid AS subject FROM billing.subscriptions
+            WHERE merchant_id = $1`,
+          [b.merchantId],
+        )
+      ).subject as string;
+    };
+    expect(await eventsOf('charge_coming', await due(8))).toEqual([]);
+    const soon = await due(7);
+    await queueNotices();
+    expect(await eventsOf('charge_coming', soon)).toEqual([
+      { event_name: 'billing.charge.coming', merchant_id: b.merchantId },
+    ]);
+    expect(await eventsOf('charge_coming', await due(1))).toHaveLength(1);
+  });
+
+  it('a price change when it is set, to those it can reach', async () => {
+    const b = await invoiced();
+    expect(await setPrice(b.admin, b.merchantId, 9000000)).toBe('ok');
+    const custom = (
+      await one(`SELECT id FROM billing.custom_prices WHERE merchant_id = $1 ORDER BY set_at DESC LIMIT 1`, [
+        b.merchantId,
+      ])
+    ).id as string;
+    const subscription = (
+      await one(`SELECT id FROM billing.subscriptions WHERE merchant_id = $1`, [b.merchantId])
+    ).id as string;
+    // a band price set after the business subscribed, and one from before it
+    const plan = async (daysAgo: number, months: number) =>
+      (
+        await one(
+          `INSERT INTO billing.plans (min_agents, max_agents, price_minor, effective_from, created_at)
+           VALUES (1, 3, 600000, util.wat_date() + $2::int, now() - make_interval(days => $1)) RETURNING id`,
+          [daysAgo, 40 + months],
+        )
+      ).id as string;
+    const newer = await plan(0, 1);
+    const older = await plan(30, 2);
+    try {
+      await queueNotices();
+      await queueNotices();
+      expect(await eventsOf('price_changed', custom)).toEqual([
+        { event_name: 'billing.price.changed', merchant_id: b.merchantId },
+      ]);
+      expect(await eventsOf('price_changed', await nameUuid(`${newer}:${subscription}`))).toHaveLength(1);
+      expect(await eventsOf('price_changed', await nameUuid(`${older}:${subscription}`))).toEqual([]);
+    } finally {
+      // these prices are not for other tests
+      await owner.query(`ALTER TABLE billing.plans DISABLE TRIGGER ALL`);
+      await owner.query(`DELETE FROM billing.plans WHERE id = ANY ($1)`, [[newer, older]]);
+      await owner.query(`ALTER TABLE billing.plans ENABLE TRIGGER ALL`);
+    }
+  });
+
+  it('what will be charged, shown to those who see the subscription', async () => {
+    const b = await invoiced();
+    const none = await member(b, 'staff');
+    const charge = async (session: string) =>
+      (await owner.query(`SELECT * FROM billing.merchant_next_charge($1)`, [session])).rows;
+    expect(await charge(b.session)).toMatchObject([{ agents: 0, expected_minor: '500000' }]);
+    await activeAgents(b, 4);
+    expect(await charge(b.session)).toMatchObject([{ agents: 4, expected_minor: '1000000' }]);
+    expect(await charge(none.session)).toEqual([]);
+    const { rows } = await owner.query(`SELECT * FROM billing.merchant_plans($1)`, [b.session]);
+    expect(rows.length).toBeGreaterThanOrEqual(4);
+    expect((await owner.query(`SELECT * FROM billing.merchant_plans($1)`, [none.session])).rows).toEqual([]);
   });
 });

@@ -19,6 +19,9 @@ export type PaymentAccountRow = {
   instructions: string;
 };
 
+export type NextChargeRow = { next_on: string; agents: number; expected_minor: string | null };
+export type PlanRow = { min_agents: number; max_agents: number; price_minor: string; effective_from: string };
+
 export type InvoiceFields = {
   id: string;
   billing_on: string;
@@ -79,6 +82,21 @@ export const billingRepository = {
       [sessionId],
     );
     return row ?? null;
+  },
+
+  /** billing.merchant_next_charge and merchant_plans: what will be charged. */
+  async priceOutlook(tx: TenantTx): Promise<{ next: NextChargeRow | null; plans: PlanRow[] }> {
+    const { sessionId } = scopeOf(tx);
+    const [next] = await tx.query<NextChargeRow>(
+      `SELECT next_on::text AS next_on, agents, expected_minor FROM billing.merchant_next_charge($1)`,
+      [sessionId],
+    );
+    const plans = await tx.query<PlanRow>(
+      `SELECT min_agents, max_agents, price_minor, effective_from::text AS effective_from
+         FROM billing.merchant_plans($1)`,
+      [sessionId],
+    );
+    return { next: next ?? null, plans };
   },
 
   /** billing.merchant_invoices: a page, newest first. */

@@ -7,6 +7,7 @@ import type {
   PageQuery,
   BillingNoticeProblemList,
   CurrentPaymentAccount,
+  PriceOutlook,
   AutomaticIssuing,
   SetPaymentAccountRequest,
   InvoiceCancellationList,
@@ -216,6 +217,23 @@ export class BillingService {
         nextInvoiceOn: row.next_invoice_on,
         owed: money(row.owed_minor),
       },
+    };
+  }
+
+  async priceOutlook(tenant: TenantContext): Promise<PriceOutlook> {
+    const { next, plans } = await withTenant(this.deps.db, tenant, (tx) => repo.priceOutlook(tx));
+    return {
+      nextCharge: next && {
+        billingOn: next.next_on,
+        agents: next.agents,
+        expected: next.expected_minor === null ? null : money(next.expected_minor),
+      },
+      prices: plans.map((p) => ({
+        minAgents: p.min_agents,
+        maxAgents: p.max_agents,
+        price: money(p.price_minor),
+        effectiveFrom: p.effective_from,
+      })),
     };
   }
 

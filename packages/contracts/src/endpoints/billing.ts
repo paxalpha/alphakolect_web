@@ -176,6 +176,29 @@ export const PlatformPaymentList = z
   .meta({ id: 'PlatformPaymentList', description: 'Newest first' });
 export type PlatformPaymentList = z.infer<typeof PlatformPaymentList>;
 
+export const PriceOutlook = z
+  .object({
+    /** If the next invoice were made with today's agents; null without a subscription. */
+    nextCharge: z
+      .object({
+        billingOn: LedgerDate,
+        agents: z.number().int(),
+        /** null while a price has still to be agreed. */
+        expected: Money.nullable(),
+      })
+      .nullable(),
+    prices: z.array(
+      z.object({
+        minAgents: z.number().int(),
+        maxAgents: z.number().int(),
+        price: Money,
+        effectiveFrom: LedgerDate,
+      }),
+    ),
+  })
+  .meta({ id: 'PriceOutlook', description: 'What a business will be charged' });
+export type PriceOutlook = z.infer<typeof PriceOutlook>;
+
 export const AutomaticIssuing = z
   .object({ enabled: z.boolean() })
   .meta({ id: 'AutomaticIssuing', description: 'Whether invoices are issued as they fall due' });
@@ -738,5 +761,19 @@ export const setAutomaticIssuing = defineEndpoint({
     204: { description: 'Saved' },
     400: error('VALIDATION_ERROR'),
     ...forbidden('platform.billing.manage'),
+  },
+});
+
+export const getPriceOutlook = defineEndpoint({
+  id: 'getPriceOutlook',
+  method: 'get',
+  path: '/v1/merchant/subscription/price-outlook',
+  authorization: merchantRead,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'The expected next charge and the prices by number of agents',
+  responses: {
+    200: { description: 'The outlook', schema: PriceOutlook },
+    ...forbidden('merchant.subscription.read'),
   },
 });

@@ -976,6 +976,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['billing.automatic_issuing', 'audit.audit_events'],
   },
   'billing.automatic_issuing_state': { class: 'reader' },
+  'billing.merchant_next_charge': { class: 'reader' },
+  'billing.merchant_plans': { class: 'reader' },
   'billing.platform_list_subscriptions': {
     class: 'operation',
     planned: ['A1:S'],

@@ -155,6 +155,7 @@ export const PLATFORM_OPERATIONS = [
   ['put', '/v1/platform/billing/payment-account', 'setBillingPaymentAccount'],
   ['get', '/v1/platform/billing/automatic-issuing', 'getAutomaticIssuing'],
   ['put', '/v1/platform/billing/automatic-issuing', 'setAutomaticIssuing'],
+  ['get', '/v1/merchant/subscription/price-outlook', 'getPriceOutlook'],
   ['get', '/v1/platform/staff', 'listPlatformStaff'],
   ['get', '/v1/platform/staff/permission-catalogue', 'listPlatformStaffPermissionCatalogue'],
   ['put', '/v1/platform/staff/{platformMembershipId}/permissions/editor', 'editPlatformStaffPermissions'],

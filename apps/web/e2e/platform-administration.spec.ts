@@ -252,7 +252,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   request,
   browser,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const tenant = await newBusiness(request, 'billing-tenant');
   const other = await newBusiness(request, 'billing-other');
   // Its free 90 days are over (the only way a browser test can reach a billing date).

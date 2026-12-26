@@ -29,6 +29,11 @@ for _ in $(seq 1 60); do
   docker info > /dev/null 2>&1 && break
   sleep 2
 done
+if ! docker info > /dev/null 2>&1; then
+  echo "Docker did not start inside this container. Its log ends:" >&2
+  sudo tail -n 40 /tmp/dockerd.log >&2 || true
+  exit 1
+fi
 docker compose -f infrastructure/compose.yaml up -d --wait
 
 migrator="postgresql://alphakolect_migrator:$(value DB_MIGRATOR_PASSWORD)@127.0.0.1:5436/alphakolect"

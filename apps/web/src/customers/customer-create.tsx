@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { useAgents } from '../people/agents';
 import { useMembership } from '../session/signed-in';
@@ -23,6 +23,13 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
   const [message, setMessage] = useState<string>();
 
   if (own === null && branches.isPending) return <Loading what="branches" />;
+  if (own === null && branches.error instanceof ApiError && branches.error.status === 403)
+    return (
+      <p role="alert">
+        Adding a customer needs a branch to put them in, and your role cannot see the branches. Ask a business
+        owner for branch read permission.
+      </p>
+    );
   if (own === null && branches.isError)
     return <Failure error={branches.error} retry={() => void branches.refetch()} />;
   const open = branches.data?.items.filter((branch) => branch.status === 'active') ?? [];
@@ -50,6 +57,8 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
             branchId,
             fullName: text('fullName'),
             phone: text('phone'),
+            email: text('email') || undefined,
+            nickname: text('nickname') || undefined,
             address: text('address') || undefined,
             agentMembershipId: text('agentMembershipId') || undefined,
           },
@@ -73,6 +82,14 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
         <label>
           Phone
           <input name="phone" type="tel" maxLength={24} autoComplete="off" />
+        </label>
+        <label>
+          Email (optional)
+          <input name="email" type="email" maxLength={254} autoComplete="off" />
+        </label>
+        <label>
+          Nickname (optional)
+          <input name="nickname" maxLength={60} autoComplete="off" />
         </label>
         <label>
           Address (optional)

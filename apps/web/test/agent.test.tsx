@@ -196,6 +196,47 @@ describe('the agent’s page', () => {
     expect(screen.getByLabelText('Password')).toBeTruthy();
   });
 
+  const twoBusinesses = ok({
+    status: 'membership_selection_required',
+    selectionToken: 'choose-1',
+    memberships: [
+      { selectionId: 'm-a', merchantName: 'Synthetic A' },
+      { selectionId: 'm-b', merchantName: 'Synthetic B' },
+    ],
+  });
+
+  it('lets an agent of two businesses choose one, then holds that session', async () => {
+    desk({
+      'POST /v1/auth/agent/login': twoBusinesses,
+      'POST /v1/auth/agent/login/select': ok({ accessToken: 'tok-b' }),
+    });
+    show();
+    type('Email', 'agent@example.test');
+    type('Password', 'synthetic password');
+    press('Sign in');
+    fireEvent.click(await screen.findByRole('button', { name: 'Synthetic B' }));
+    await screen.findByRole('button', { name: 'Sign out' });
+    expect(calls('POST /v1/auth/agent/login/select')[0]!.body).toEqual({
+      selectionToken: 'choose-1',
+      selectionId: 'm-b',
+    });
+    expect(calls('GET /v1/agent/membership')[0]!.authorization).toBe('Bearer tok-b');
+  });
+
+  it('goes back to the password when the choice has expired', async () => {
+    desk({
+      'POST /v1/auth/agent/login': twoBusinesses,
+      'POST /v1/auth/agent/login/select': refuse(401, 'INVALID_OR_EXPIRED_TOKEN'),
+    });
+    show();
+    type('Email', 'agent@example.test');
+    type('Password', 'synthetic password');
+    press('Sign in');
+    fireEvent.click(await screen.findByRole('button', { name: 'Synthetic A' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Sign in again/);
+    expect(screen.getByLabelText('Password')).toBeTruthy();
+  });
+
   it('signs out through the server and reloads the page', async () => {
     desk();
     await signIn();

@@ -89,6 +89,36 @@ export type RemittanceWrite = {
     | 'package_changed';
 } & { [K in keyof RemittanceFields]: RemittanceFields[K] | null };
 
+const OPENING_FIELDS = `id, customer_id, wallet, amount_minor::text AS amount_minor, reason, entry_id,
+  created_at, reversed_at, reversal_reason, replaces_id`;
+export type OpeningFields = {
+  id: string;
+  customer_id: string;
+  wallet: 'savings' | 'target_savings';
+  amount_minor: string;
+  reason: string | null;
+  entry_id: string;
+  created_at: Date;
+  reversed_at: Date | null;
+  reversal_reason: string | null;
+  replaces_id: string | null;
+};
+/** savings.record_opening_balance and savings.reverse_opening_balance. */
+export type OpeningWrite = {
+  outcome:
+    | 'ok'
+    | 'replayed'
+    | 'key_reused'
+    | 'forbidden'
+    | 'invalid'
+    | 'invalid_status'
+    | 'not_found'
+    | 'already_recorded'
+    | 'wallet_in_use'
+    | 'already_reversed'
+    | 'insufficient_balance';
+} & Partial<OpeningFields>;
+
 export type MovementKind = 'savings_withdrawal' | 'target_withdrawal' | 'to_target';
 export type MovementFields = {
   id: string;
@@ -386,5 +416,43 @@ export const savingsRepository = {
          FROM savings.self_collections($1, $2, $3::timestamptz, $4)`,
       [sessionId, page.limit, page.after?.at ?? null, page.after?.id ?? null],
     );
+  },
+
+  async openingBalances(tx: TenantTx, customerId: string): Promise<OpeningFields[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<OpeningFields>(`SELECT ${OPENING_FIELDS} FROM savings.list_opening_balances($1, $2)`, [
+      sessionId,
+      customerId,
+    ]);
+  },
+
+  async recordOpening(
+    tx: TenantTx,
+    customerId: string,
+    input: { wallet: string; amountMinor: string; reason: string },
+    idempotencyKey: string,
+    ctx: RequestContext,
+  ): Promise<OpeningWrite> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<OpeningWrite>(
+      `SELECT outcome, ${OPENING_FIELDS}
+         FROM savings.record_opening_balance($1, $2, $3, $4::bigint, $5, $6, $7, $8, $9)`,
+      [sessionId, customerId, input.wallet, input.amountMinor, input.reason, idempotencyKey, ...audit(ctx)],
+    );
+    return row!;
+  },
+
+  async reverseOpening(
+    tx: TenantTx,
+    openingBalanceId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<OpeningWrite> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<OpeningWrite>(
+      `SELECT outcome, ${OPENING_FIELDS} FROM savings.reverse_opening_balance($1, $2, $3, $4, $5, $6)`,
+      [sessionId, openingBalanceId, reason, ...audit(ctx)],
+    );
+    return row!;
   },
 } satisfies Record<string, (tx: TenantTx, ...args: never[]) => Promise<unknown>>;

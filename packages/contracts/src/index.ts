@@ -13,6 +13,7 @@ import {
   replyPlatformSupportTicket,
   setPlatformSupportTicketStatus,
 } from './endpoints/support.js';
+import { listDeadEvents, listScheduledTasks, requeueDeadEvent } from './endpoints/jobs.js';
 import {
   listAnnouncements,
   listFaqs,
@@ -95,10 +96,12 @@ import {
   updateRole,
 } from './endpoints/merchant.js';
 import {
+  closeLedgerPeriod,
   createLedgerAccount,
   getAccountStatement,
   getBalanceSheet,
   getJournalEntry,
+  getLedgerPeriods,
   getProfitAndLoss,
   getTrialBalance,
   listLedgerAccounts,
@@ -113,6 +116,9 @@ import {
   createSavingsPackage,
   createTargetTransfer,
   createWithdrawal,
+  createOpeningBalance,
+  listOpeningBalances,
+  reverseOpeningBalance,
   enrolCustomer,
   getCustomerSavings,
   getCustomerSelfSavings,
@@ -175,6 +181,12 @@ import {
   recordBillingPayment,
   rejectBillingPayment,
   submitSubscriptionPayment,
+  confirmInvoiceCancellation,
+  declineInvoiceCancellation,
+  listInvoiceCancellations,
+  requestInvoiceCancellation,
+  listBillingNoticeProblems,
+  resendBillingNotice,
 } from './endpoints/billing.js';
 import {
   createPlatformStaff,
@@ -207,6 +219,7 @@ export * from './endpoints/payments.js';
 export * from './endpoints/billing.js';
 export * from './endpoints/notifications.js';
 export * from './endpoints/support.js';
+export * from './endpoints/jobs.js';
 export * from './endpoints/announcements.js';
 export { HealthResponse, getHealth } from './endpoints/health.js';
 
@@ -231,6 +244,9 @@ export const endpoints = {
   getPlatformSupportTicket,
   replyPlatformSupportTicket,
   setPlatformSupportTicketStatus,
+  listDeadEvents,
+  listScheduledTasks,
+  requeueDeadEvent,
   createBillingPrice,
   getMerchantSubscription,
   issueBillingInvoices,
@@ -247,6 +263,12 @@ export const endpoints = {
   recordBillingPayment,
   rejectBillingPayment,
   submitSubscriptionPayment,
+  confirmInvoiceCancellation,
+  declineInvoiceCancellation,
+  listInvoiceCancellations,
+  requestInvoiceCancellation,
+  listBillingNoticeProblems,
+  resendBillingNotice,
   listNotifications,
   getUnreadNotificationCount,
   markNotificationRead,
@@ -315,6 +337,8 @@ export const endpoints = {
   getJournalEntry,
   postJournalEntry,
   reverseJournalEntry,
+  getLedgerPeriods,
+  closeLedgerPeriod,
   getTrialBalance,
   getBalanceSheet,
   getProfitAndLoss,
@@ -357,6 +381,9 @@ export const endpoints = {
   enrolCustomer,
   getCustomerSavings,
   listSavingsMovements,
+  listOpeningBalances,
+  createOpeningBalance,
+  reverseOpeningBalance,
   listCollections,
   cancelCollection,
   listRemittances,

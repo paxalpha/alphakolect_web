@@ -170,7 +170,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'ledger.post_manual_entry': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '14:NKU', '+15'],
+    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '13:S', '14:NKU', '+15'],
     writes: [
       'util.idempotency_records',
       'ledger.journal_entries',
@@ -178,6 +178,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'ledger.balance_projection',
       'audit.audit_events',
     ],
+  },
+  // period close: the ledger's row against a manual entry dating into the month, every projection against a posting
+  'ledger.close_period': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '13:NKU', '14:NKU'],
+    writes: ['ledger.ledgers', 'audit.audit_events'],
   },
   'ledger.reverse_entry': {
     class: 'operation',
@@ -249,11 +255,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'customers.anonymise_customer': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '14:S', '16:NKU', '16:W', '16:W'],
+    planned: ['2:S', 'A3:NKU', '7:S', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
     writes: [
       'customers.customers',
       'customers.assignments',
       'customers.app_invitations',
+      'savings.opening_balances',
       'audit.audit_events',
     ],
   },
@@ -332,6 +339,28 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'ledger.journal_lines',
       'ledger.balance_projection',
       'savings.movements',
+      'audit.audit_events',
+    ],
+  },
+  'savings.record_opening_balance': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '14:NKU', '+15', '+17'],
+    writes: [
+      'ledger.journal_entries',
+      'ledger.journal_lines',
+      'ledger.balance_projection',
+      'savings.opening_balances',
+      'audit.audit_events',
+    ],
+  },
+  'savings.reverse_opening_balance': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '14:NKU', '17:NKU', '+15'],
+    writes: [
+      'ledger.journal_entries',
+      'ledger.journal_lines',
+      'ledger.balance_projection',
+      'savings.opening_balances',
       'audit.audit_events',
     ],
   },
@@ -845,6 +874,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'ledger.statement_balances': { class: 'reader' },
   'ledger.read_entry': { class: 'reader' },
   'ledger.account_movements': { class: 'reader' },
+  'ledger.first_open_month': { class: 'reader' },
+  'ledger.read_periods': { class: 'reader' },
   'ledger.verify_projections': { class: 'reader' },
   // P7: the customer reads, the phone normalisation and P8's current-agent lookup
   'customers.normalise_phone': { class: 'reader' },
@@ -857,6 +888,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'customers.customer_result': { class: 'reader' },
   // P8: the savings reads and the commands' answers
   'savings.package_result': { class: 'reader' },
+  'savings.opening_balance_result': { class: 'reader' },
+  'savings.verify_opening_balances': { class: 'reader' },
   'savings.collection_result': { class: 'reader' },
   // ── P11: investments, first slice — as the loans, the investment rows are category 21 ──
   'investments.create_product': {
@@ -929,6 +962,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'savings.list_collections': { class: 'reader' },
   'savings.list_remittances': { class: 'reader' },
   'savings.list_movements': { class: 'reader' },
+  'savings.list_opening_balances': { class: 'reader' },
   'savings.agent_collections': { class: 'reader' },
   'savings.self_collections': { class: 'reader' },
   'savings.collection_branch': { class: 'reader' },
@@ -989,7 +1023,19 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     class: 'operation',
     // the payment and its invoice are updated under the subscription every payment command queues on
     planned: ['A1:S', '2:S', '19:NKU', '19:W', '19:W'],
-    writes: ['billing.payments', 'billing.invoices', 'audit.audit_events'],
+    writes: [
+      'billing.payments',
+      'billing.invoices',
+      'billing.subscriptions',
+      'billing.standing_changes',
+      'audit.audit_events',
+    ],
+  },
+  // it passes over a held subscription rather than wait for it, so it waits for nothing
+  'billing.restrict_overdue': {
+    class: 'operation',
+    planned: [],
+    writes: ['billing.subscriptions', 'billing.standing_changes', 'audit.audit_events'],
   },
   'billing.platform_list_payments': {
     class: 'operation',
@@ -1002,9 +1048,71 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.merchant_invoices': { class: 'reader' },
   'billing.next_billing_date': { class: 'reader' },
   'billing.active_agents': { class: 'reader' },
+  'billing.request_cancellation': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '19:NKU', '+19'],
+    writes: ['billing.invoice_cancellations', 'audit.audit_events'],
+  },
+  'billing.decide_cancellation': {
+    class: 'operation',
+    // the request and its invoice are updated under the subscription every payment command queues on
+    planned: ['A1:S', '2:S', '19:NKU', '19:W', '19:W'],
+    writes: [
+      'billing.invoice_cancellations',
+      'billing.invoices',
+      'billing.subscriptions',
+      'billing.standing_changes',
+      'audit.audit_events',
+    ],
+  },
+  // one new subject a call: the event (27), then the record that it was queued; with nothing to queue, one delivery
+  'billing.queue_next_notice': {
+    class: 'operation',
+    planned: ['27:NKU', '+27', '+19'],
+    writes: [
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'billing.queued_notices',
+      'billing.notice_deliveries',
+    ],
+  },
+  'billing.record_notice_shown_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
+  'billing.record_failure_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
+  'billing.last_day_to_pay': { class: 'reader' },
+  'billing.notice_state': { class: 'reader' },
+  'billing.platform_list_notice_problems': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  // the subscription every payment command queues on, then the event it adds
+  'billing.resend_notice': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '19:NKU', '27:NKU', '+27', '+19'],
+    writes: [
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'billing.notice_resends',
+      'audit.audit_events',
+    ],
+  },
+  'billing.platform_list_cancellations': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  // the two records of a restoration, for a caller that holds the subscription
+  'billing.record_restoration_locked': {
+    class: 'locked',
+    writes: ['billing.standing_changes', 'audit.audit_events'],
+  },
   'billing.lock_subscriptions': { class: 'helper' },
+  'billing.is_restricted': { class: 'reader' },
 
   // ── trigger functions (L4) ──
+  'billing.protect_cancellation': { class: 'trigger' },
   'billing.protect_history': { class: 'trigger' },
   'billing.protect_invoice': { class: 'trigger' },
   'billing.protect_invoice_status': { class: 'trigger' },
@@ -1176,8 +1284,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // P12: the relay's dispatch (26, the event at 27, then the notices at 28)
   'jobs.record_event_dispatched': {
     class: 'operation',
-    planned: ['26:S', '27:NKU', '+28'],
-    writes: ['notifications.notifications', 'jobs.outbox_events'],
+    planned: ['26:S', '27:NKU', '+28', '+19'],
+    writes: ['notifications.notifications', 'billing.notice_deliveries', 'jobs.outbox_events'],
   },
   // P12: the scheduler and the relay's hold and release (category 26, then what the task takes)
   'jobs.relay_hold': {
@@ -1205,7 +1313,21 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'support.announcements',
       'support.tickets',
       'support.messages',
+      'billing.subscriptions',
+      'billing.standing_changes',
       'audit.audit_events',
+    ],
+  },
+  // P10: the notice sweep's own entry (the schedule row, then the event it adds)
+  'jobs.run_notice_task': {
+    class: 'operation',
+    planned: ['26:NKU', '27:NKU', '+27', '+19'],
+    writes: [
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'billing.queued_notices',
+      'billing.notice_deliveries',
     ],
   },
   'jobs.record_schedule_run': {
@@ -1214,6 +1336,34 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['jobs.schedules'],
   },
   'jobs.purge_reminder_state': { class: 'reader' },
+  // failed work made visible: the failure is written like a success; the report skips locked rows
+  'jobs.record_schedule_failure': {
+    class: 'operation',
+    planned: ['26:NKU'],
+    writes: ['jobs.schedules'],
+  },
+  'jobs.report_dead_events': {
+    class: 'operation',
+    planned: [],
+    writes: ['jobs.outbox_events'],
+  },
+  // a dead event back in the queue: the reader's membership, the event's business, the relay's state, then the event
+  'jobs.requeue_dead_event': {
+    class: 'operation',
+    planned: ['A1:S', '2:S', '26:S', '27:NKU'],
+    writes: ['jobs.outbox_events', 'audit.audit_events'],
+  },
+  // the platform team's reads, each recorded under the reader's membership lock
+  'jobs.list_dead_events': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
+  'jobs.list_scheduled_tasks': {
+    class: 'operation',
+    planned: ['A1:S'],
+    writes: ['audit.audit_events'],
+  },
 };
 
 /**
@@ -1275,6 +1425,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'customers.read_self',
   'identity.session_authority',
   'ledger.account_movements',
+  'ledger.read_periods',
   'ledger.list_accounts',
   'ledger.read_account',
   'ledger.read_entry',
@@ -1294,6 +1445,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'savings.customer_savings',
   'savings.list_collections',
   'savings.list_movements',
+  'savings.list_opening_balances',
   'savings.list_packages',
   'savings.list_remittances',
   'savings.self_collections',
@@ -1312,6 +1464,8 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
     'a platform read, cross-tenant by design: platform.support.read; counts that name no business or ticket (P12)',
   'support.list_staff_tickets':
     'a platform read, cross-tenant by design: platform.support.read under the reader’s lock, and recorded (P12)',
+  'jobs.list_dead_events':
+    'a platform read, cross-tenant by design: platform.jobs.read under the reader’s lock, and recorded (P12)',
   'support.get_staff_ticket':
     'a platform read of one ticket of any business: platform.support.read under the reader’s lock, and recorded (P12)',
   'billing.platform_list_subscriptions':
@@ -1321,6 +1475,10 @@ export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
   'billing.platform_list_unbilled':
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'billing.platform_list_payments':
+    'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
+  'billing.platform_list_cancellations':
+    'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
+  'billing.platform_list_notice_problems':
     'a platform read, cross-tenant by design: platform.billing.read under the reader’s lock, and recorded (P10)',
   'notifications.list_notifications':
     'a person’s own notices: joined to the session’s identity, audience and business (none for platform staff, so IS NOT DISTINCT FROM); notification-reads.test.ts shows another business’s session sees none',
@@ -1358,6 +1516,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'the permissions of a membership session_authority or assert_authority has already resolved from the session',
   'identity.second_factor_required':
     'whether a membership must sign in with a second factor; called by the session and sign-in definer functions with a membership they already hold',
+  'ledger.first_open_month':
+    'the month to close next, of a ledger ledger.read_periods or ledger.close_period took from the session’s business',
   'ledger.verify_projections':
     'the operator’s nightly check of every projection against its lines (§3.4, P12): all businesses by design',
   'customers.customer_result':
@@ -1374,12 +1534,22 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'an application command’s answer: the application the command holds and wrote, returned by that definer command',
   'loans.product_result':
     'a product command’s answer: the product the command holds and wrote, returned by that definer command',
+  'savings.opening_balance_result':
+    'an opening balance command’s answer: the row the command holds and wrote, returned by that definer command',
+  'savings.verify_opening_balances':
+    'the operator’s check of every business’s standing openings against what was posted to 3200: all businesses by design',
   'savings.package_result':
     'a package command’s answer: the package the command holds and wrote, returned by that definer command',
   'savings.collection_result':
     'a collection command’s answer: the collection the command holds and wrote, returned by that definer command',
   'savings.summary_of':
     'a customer’s savings summary, called by the savings reads once they have resolved the customer from the session',
+  'billing.is_restricted':
+    'whether one business is restricted, asked for the business already resolved from a session',
+  'billing.last_day_to_pay':
+    'the last day to pay one invoice, asked for an invoice the caller has already chosen: the billing reads and sweeps',
+  'billing.notice_state':
+    'what became of one invoice’s notice, asked by the team’s invoice list for a row it is returning',
   'billing.active_agents':
     'the billable agents of one business at a billing date (BR-10.6a), called only by billing.issue_invoices for the business it holds',
   'ledger.assert_entry_balanced':
@@ -1394,6 +1564,8 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
  */
 export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.support_queue_read/success': 'support.list_staff_tickets',
+  'platform.dead_events_read/success': 'jobs.list_dead_events',
+  'platform.scheduled_tasks_read/success': 'jobs.list_scheduled_tasks',
   'platform.support_ticket_read/success': 'support.get_staff_ticket',
   'platform.grant_catalogue_read/success': 'identity.read_platform_grant_catalogue',
   'platform.merchant_list_read/success': 'tenancy.platform_list_merchants',
@@ -1407,6 +1579,8 @@ export const SENSITIVE_READS: Readonly<Record<string, string>> = {
   'platform.billing_invoices_read/success': 'billing.platform_list_invoices',
   'platform.billing_unbilled_read/success': 'billing.platform_list_unbilled',
   'platform.billing_payments_read/success': 'billing.platform_list_payments',
+  'platform.billing_cancellations_read/success': 'billing.platform_list_cancellations',
+  'platform.billing_notices_read/success': 'billing.platform_list_notice_problems',
 };
 
 /**
@@ -1503,4 +1677,10 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   // P10: the agents a business is billed for, and the owner whose confirmed email starts its trial (subject checks)
   "billing.active_agents: mm.kind = 'agent'",
   "billing.start_subscription: mm.kind = 'owner'",
+  // P10: whom the subscription notice is for, and whether it was shown to them (subject checks, not authority)
+  "billing.notice_state: mm.kind = 'owner'",
+  "billing.platform_list_notice_problems: mm.kind = 'owner'",
+  "billing.queue_next_notice: mm.kind = 'owner'",
+  "billing.resend_notice: mm.kind = 'owner'",
+  "billing.record_notice_shown_locked: mm.kind = 'owner'",
 ];

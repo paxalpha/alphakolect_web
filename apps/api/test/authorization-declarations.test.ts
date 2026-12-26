@@ -90,6 +90,8 @@ const FROZEN: Record<string, unknown> = {
   postJournalEntry: perm('merchant.ledger.post'),
   reverseJournalEntry: perm('merchant.ledger.post'),
   getTrialBalance: perm('merchant.ledger.read'),
+  getLedgerPeriods: perm('merchant.ledger.read'),
+  closeLedgerPeriod: perm('merchant.periods.close'),
   getBalanceSheet: perm('merchant.ledger.read'),
   getProfitAndLoss: perm('merchant.ledger.read'),
   // P7: customers (plan §4; the owner's answers): branch-scoped for the business; the agent's own (self); the
@@ -141,6 +143,9 @@ const FROZEN: Record<string, unknown> = {
   listRemittances: bperm('merchant.savings.read'),
   createRemittance: perm('merchant.remittances.approve'),
   createWithdrawal: bperm('merchant.withdrawals.create'),
+  listOpeningBalances: perm('merchant.savings.opening'),
+  createOpeningBalance: perm('merchant.savings.opening'),
+  reverseOpeningBalance: perm('merchant.savings.opening'),
   createTargetTransfer: bperm('merchant.withdrawals.create'),
   setTargetGoal: bperm('merchant.withdrawals.create'),
   recordCollection: SELF,
@@ -175,6 +180,12 @@ const FROZEN: Record<string, unknown> = {
   listBillingPayments: perm('platform.billing.read'),
   confirmBillingPayment: perm('platform.billing.verify'),
   rejectBillingPayment: perm('platform.billing.verify'),
+  requestInvoiceCancellation: perm('platform.billing.record'),
+  listInvoiceCancellations: perm('platform.billing.read'),
+  confirmInvoiceCancellation: perm('platform.billing.verify'),
+  declineInvoiceCancellation: perm('platform.billing.verify'),
+  listBillingNoticeProblems: perm('platform.billing.read'),
+  resendBillingNotice: perm('platform.billing.manage'),
   // P12: the caller's own in-app notices
   listNotifications: SELF,
   getUnreadNotificationCount: SELF,
@@ -191,6 +202,10 @@ const FROZEN: Record<string, unknown> = {
   getPlatformSupportTicket: perm('platform.support.read'),
   replyPlatformSupportTicket: perm('platform.support.manage'),
   setPlatformSupportTicketStatus: perm('platform.support.manage'),
+  // failed background work
+  listDeadEvents: perm('platform.jobs.read'),
+  listScheduledTasks: perm('platform.jobs.read'),
+  requeueDeadEvent: perm('platform.jobs.requeue'),
   // P12: announcements and FAQs
   listAnnouncements: perm('merchant.support.read'),
   listFaqs: perm('merchant.support.read'),
@@ -203,11 +218,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 166 operations, one class each', () => {
+  it('declare exactly the frozen route map: 180 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(166);
+    expect(Object.keys(declared)).toHaveLength(180);
     expect(declared).toEqual(FROZEN);
   });
 

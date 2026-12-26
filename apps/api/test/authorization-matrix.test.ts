@@ -207,6 +207,7 @@ const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
   entryId: (w) => w.ledger.entryId,
   customerId: (w) => w.customerId,
   packageId: (w) => w.savings.packageId,
+  openingBalanceId: (w) => w.savings.openingBalanceId,
   productId: (w) => w.loans.productId,
   applicationId: (w) => w.loans.applicationId,
   investmentProductId: (w) => w.investments.productId,
@@ -220,6 +221,9 @@ const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
   announcementId: () => '01900000-0000-7000-8000-00000000beef',
   faqId: () => '01900000-0000-7000-8000-00000000beef',
   paymentId: (w) => w.billing.paymentId,
+  invoiceId: (w) => w.billing.invoiceId,
+  cancellationId: (w) => w.billing.cancellationId,
+  eventId: () => '01900000-0000-7000-8000-00000000beef',
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...ledgerBodies,
@@ -257,6 +261,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   assignMember: (w) => ({ roleId: w.roleId, branchId: null }),
   createInvitation: () => ({ email: uniqueEmail('matrix'), kind: 'agent' }),
   deactivateMerchant: () => ({ reason: 'matrix test' }),
+  requeueDeadEvent: () => ({ reason: 'matrix test' }),
   createPlatformStaff: () => ({ email: uniqueEmail('matrix-staff'), role: 'support' }),
   setPlatformStaffPermissions: () => ({ permissions: [] }),
   editPlatformStaffPermissions: () => ({ permissions: [], expectedPermissions: [] }),

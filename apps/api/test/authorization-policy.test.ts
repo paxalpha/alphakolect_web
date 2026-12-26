@@ -85,6 +85,22 @@ describe('decide (§4, §7.6)', () => {
     expect(decide(actor(), MERCHANT_WIDE('platform.merchants.read'))).toEqual(refused);
   });
 
+  it('says the business is restricted for what the restriction withholds, and only that', () => {
+    const restricted = actor({ permissions: ['merchant.branches.read'], restricted: true });
+    expect(decide(restricted, MERCHANT_WIDE('merchant.branches.manage'))).toEqual({
+      allowed: false,
+      status: 402,
+      reason: 'restricted',
+    });
+    expect(decide(restricted, MERCHANT_WIDE('merchant.branches.read'))).toEqual({ allowed: true });
+    // A read the actor never held is the ordinary refusal: the restriction takes no read away.
+    expect(decide(restricted, MERCHANT_WIDE('merchant.ledger.read'))).toEqual({
+      allowed: false,
+      status: 403,
+      reason: 'missing_permission',
+    });
+  });
+
   it('a merchant-wide endpoint is not narrowed by a branch restriction — even one to an archived branch', () => {
     const required = MERCHANT_WIDE('merchant.branches.read');
     expect(decide(actor(), required)).toEqual({ allowed: true });
@@ -161,6 +177,7 @@ describe('the middleware (synthetic endpoints)', () => {
     branchStatus: null,
     permissions: ['merchant.branches.read'],
     transport: 'cookie',
+    restricted: false,
   });
 
   function appWith(deps: AuthorizeDeps, auth: AuthContext | null = AUTH) {
@@ -341,6 +358,7 @@ const PARAMS: Record<string, (w: World) => string> = {
   entryId: (w) => w.ledger.entryId,
   customerId: (w) => w.customerId,
   packageId: (w) => w.savings.packageId,
+  openingBalanceId: (w) => w.savings.openingBalanceId,
   productId: (w) => w.loans.productId,
   applicationId: (w) => w.loans.applicationId,
   investmentProductId: (w) => w.investments.productId,
@@ -354,6 +372,9 @@ const PARAMS: Record<string, (w: World) => string> = {
   announcementId: () => '01900000-0000-7000-8000-00000000beef',
   faqId: () => '01900000-0000-7000-8000-00000000beef',
   paymentId: (w) => w.billing.paymentId,
+  invoiceId: (w) => w.billing.invoiceId,
+  cancellationId: (w) => w.billing.cancellationId,
+  eventId: () => '01900000-0000-7000-8000-00000000beef',
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...ledgerBodies,
@@ -390,6 +411,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   assignMember: (w) => ({ roleId: w.roleId, branchId: null }),
   createInvitation: () => ({ email: uniqueEmail('policy'), kind: 'agent' }),
   deactivateMerchant: () => ({ reason: 'policy test' }),
+  requeueDeadEvent: () => ({ reason: 'policy test' }),
   createPlatformStaff: () => ({ email: uniqueEmail('policy-staff'), role: 'support' }),
   setPlatformStaffPermissions: () => ({ permissions: [] }),
   editPlatformStaffPermissions: () => ({ permissions: [], expectedPermissions: [] }),

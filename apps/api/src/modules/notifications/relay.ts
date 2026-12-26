@@ -25,12 +25,38 @@ type Claimed = {
   payload: Record<string, unknown>;
 };
 
+/**
+ * An event that kills its worker every time is marked dead by the claim, which returns only what it claimed: ask for
+ * those not yet reported, and say which they are.
+ */
+async function logExhausted(db: Db, logger: RelayLogger): Promise<void> {
+  const dead = await db.query<{ event_id: string; event_name: string; schema_version: number }>(
+    'SELECT event_id, event_name, schema_version FROM jobs.report_dead_events($1)',
+    [BATCH],
+  );
+  for (const event of dead)
+    logger.error(
+      {
+        eventId: event.event_id,
+        event: `${event.event_name}.v${event.schema_version}`,
+        code: 'attempts_exhausted',
+      },
+      'An event is dead',
+    );
+}
+
 /** Returns how many events were claimed. */
 export async function runRelayPass(db: Db, rules: Rules, logger: RelayLogger): Promise<number> {
   const claimed = await db.query<Claimed>(
     'SELECT event_id, lease_token, event_name, schema_version, payload FROM jobs.claim_events($1, $2)',
     [BATCH, LEASE_SECONDS],
   );
+  // Only a log line depends on this: what was claimed is dispatched even when it fails, or the claim's attempt is lost.
+  try {
+    await logExhausted(db, logger);
+  } catch (err) {
+    logger.error({ err }, 'Dead events could not be reported');
+  }
   for (const event of claimed) {
     const name = `${event.event_name}.v${event.schema_version}`;
     let code = 'render_failed';
@@ -68,7 +94,10 @@ export async function runRelayPass(db: Db, rules: Rules, logger: RelayLogger): P
           event.lease_token,
           code,
         ]);
-        logger.error({ event: name, code, result: row!.r }, 'An event could not be dispatched');
+        logger.error(
+          { eventId: event.event_id, event: name, code, result: row!.r },
+          'An event could not be dispatched',
+        );
       } catch (err) {
         logger.error({ err, event: name, code }, 'An event could not be dispatched or returned');
       }

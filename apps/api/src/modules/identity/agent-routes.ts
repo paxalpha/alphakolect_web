@@ -38,7 +38,9 @@ const tokensOf = (issued: IssuedSession): AgentTokens => ({
  * What the agent routes need from the business side: the agent's own membership. Declared here, so that identity does
  * not depend on tenancy (TA-10); the composition root passes tenancy's settings service, which satisfies it.
  */
-export type MembershipReader = { currentMembership(tenant: TenantContext): Promise<CurrentMembership> };
+export type MembershipReader = {
+  currentMembership(tenant: TenantContext, restricted: boolean): Promise<CurrentMembership>;
+};
 
 export function agentHandlers({
   identity,
@@ -95,7 +97,10 @@ export function agentHandlers({
   };
 
   const getAgentMembership: RequestHandler = async (req, res) => {
-    const body: CurrentMembership = await settings.currentMembership(tenantContextOf(req.auth));
+    const body: CurrentMembership = await settings.currentMembership(
+      tenantContextOf(req.auth),
+      req.auth?.restricted === true,
+    );
     res.json(body);
   };
 

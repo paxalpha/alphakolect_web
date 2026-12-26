@@ -18,6 +18,9 @@ const MESSAGES: Record<string, string> = {
   NETWORK: 'The server could not be reached. Check that it is running and try again.',
   UNAUTHENTICATED: 'Your session has ended. Sign in again.',
   FORBIDDEN: 'Your account is not allowed to do this.',
+  SUBSCRIPTION_SUSPENDED:
+    'Your subscription payment is overdue. You can still see your records and report a payment.',
+  MERCHANT_SUSPENDED: 'This business cannot be used at the moment. Please contact the company.',
   NOT_FOUND: 'This record was not found.',
   PHONE_TAKEN: 'Another customer already has this phone number.',
   EMAIL_IN_USE: 'This email address is already used.',
@@ -35,8 +38,15 @@ const MESSAGES: Record<string, string> = {
   INVALID_AMOUNT: 'The amount is not acceptable.',
   CODE_TAKEN: 'An account already uses this code.',
   SYSTEM_ACCOUNT: 'The system manages this account.',
+  OPENING_BALANCE_EXISTS:
+    'This wallet already has an opening balance. Reverse that one first if it is wrong.',
+  WALLET_HAS_HISTORY:
+    'This wallet already has entries, so an opening balance cannot be added to it. Nothing was recorded.',
   UNBALANCED_ENTRY: 'The journal entry must have equal debits and credits.',
   ALREADY_REVERSED: 'This entry was already reversed. Reload it to view the reversal.',
+  PERIOD_CLOSED: 'The month of that date is closed. Use a later date.',
+  PERIOD_NOT_ENDED: 'That month has not ended yet.',
+  PERIOD_OUT_OF_ORDER: 'Close the earlier months first, oldest first.',
   NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',
   ACCOUNT_NOT_POSTABLE:
     'A journal line uses an account that cannot accept postings. Choose an active posting account.',

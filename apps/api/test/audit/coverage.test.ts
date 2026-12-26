@@ -68,6 +68,15 @@ const webPost = (jar: Jar, path: string) =>
     .set(CSRF_HEADER, jar.csrf);
 
 const one = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
+/** A customer made by the real command, so with the wallet accounts an opening balance posts to. */
+const walletCustomer = async (sessionId: string, branchId: string) =>
+  (
+    await one(`SELECT id FROM customers.create_customer($1, $2, 'Saver', $3, NULL, NULL, NULL, NULL)`, [
+      sessionId,
+      branchId,
+      uniquePhone(),
+    ])
+  ).id as string;
 const count = async (sql: string, params: unknown[]) => Number((await one(sql, params))?.n ?? 0);
 const SUPPORT_TICKET = { category: 'other', subject: 'Coverage ticket', message: 'A question' };
 async function supportTicket() {
@@ -116,6 +125,12 @@ const paymentIs = async (invoiceId: string, status: string) =>
     invoiceId,
     status,
   ])) === 1;
+
+const cancellationIs = async (invoiceId: string, status: string) =>
+  (await count(
+    `SELECT count(*)::int AS n FROM billing.invoice_cancellations WHERE invoice_id = $1 AND status = $2`,
+    [invoiceId, status],
+  )) === 1;
 
 /** A person with a password and no membership. */
 async function person(tag: string) {
@@ -206,6 +221,11 @@ const ownerActor = (b: Awaited<ReturnType<typeof fx.business>>) => ({
   actor_audience: 'merchant',
   actor_membership_id: b.owner.membershipId,
 });
+/** The month `ago` months before this one in Lagos, YYYY-MM. */
+const lagosMonth = (ago: number) => {
+  const now = new Date(Date.now() + 3_600_000);
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - ago, 1)).toISOString().slice(0, 7);
+};
 const asOwner = (
   b: Awaited<ReturnType<typeof fx.business>>,
   method: 'post' | 'patch' | 'put',
@@ -1263,6 +1283,30 @@ const CASES: Case[] = [
       };
     },
   },
+  {
+    pair: 'ledger.period_closed/success',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const l = await ledgerResources(owner, b.merchantId);
+      const month = lagosMonth(1);
+      // An entry dated last month makes it the month to close.
+      await asOwner(b, 'post', '/v1/merchant/ledger/entries', markerRequestId('cov-setup'), {
+        ...ledgerBodies.postJournalEntry(l),
+        effectiveDate: `${month}-01`,
+      }).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      const res = await asOwner(b, 'post', '/v1/merchant/ledger/period-closes', rid, { month });
+      const ledgerId = (await one(`SELECT id FROM ledger.ledgers WHERE merchant_id = $1`, [b.merchantId]))
+        .id as string;
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'ledger', target_id: ledgerId },
+        changed: async () =>
+          (await one(`SELECT closed_through FROM ledger.ledgers WHERE id = $1`, [ledgerId]))
+            .closed_through !== null,
+      };
+    },
+  },
   ...(['posted', 'reversed'] as const).map((step): Case => ({
     pair: step === 'posted' ? 'ledger.manual_entry_posted/success' : 'ledger.entry_reversed/success',
     status: 201,
@@ -1723,6 +1767,179 @@ const CASES: Case[] = [
       };
     },
   })),
+  {
+    pair: 'billing.notice_resent/success',
+    status: 204,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      await owner.query(
+        `INSERT INTO billing.queued_notices (merchant_id, kind, subject_id) VALUES ($1, 'invoice_issued', $2)`,
+        [b.merchantId, b.invoiceId],
+      );
+      await owner.query(
+        `INSERT INTO billing.notice_deliveries (merchant_id, invoice_id, outcome) VALUES ($1, $2, 'failed')`,
+        [b.merchantId, b.invoiceId],
+      );
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/invoices/${b.invoiceId}/notice-resends`)
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM billing.notice_resends WHERE invoice_id = $1`, [
+            b.invoiceId,
+          ])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'billing.cancellation_requested/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/invoices/${b.invoiceId}/cancellations`, {
+          reason: 'Issued twice',
+        })
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: () => cancellationIs(b.invoiceId, 'requested'),
+      };
+    },
+  },
+  ...(['confirmed', 'declined'] as const).map((decision) => ({
+    pair:
+      decision === 'confirmed'
+        ? ('billing.invoice_cancelled/success' as const)
+        : ('billing.cancellation_declined/success' as const),
+    status: 204,
+    run: async (rid: string) => {
+      const b = await invoicedBusiness();
+      const second = await fx.platformAdmin();
+      const asked = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/invoices/${b.invoiceId}/cancellations`, {
+          reason: 'Issued twice',
+        })
+        .expect(201);
+      const action = decision === 'confirmed' ? 'confirm' : 'decline';
+      const res = await fx
+        .call(
+          second.token,
+          'post',
+          `/v1/platform/billing/cancellations/${asked.body.cancellationId}/${action}`,
+        )
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: second.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: second.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: () => cancellationIs(b.invoiceId, decision),
+      };
+    },
+  })),
+  {
+    pair: 'billing.restored/success',
+    status: 204,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      const claimed = await asOwner(
+        b,
+        'post',
+        '/v1/merchant/subscription/payments',
+        `${rid}-claim`,
+        claimOf(b),
+      )
+        .set('Idempotency-Key', `${rid}-claim`)
+        .expect(201);
+      // Restricted, as the scheduler leaves a business whose invoice is overdue.
+      await owner.query(`UPDATE billing.subscriptions SET status = 'suspended' WHERE merchant_id = $1`, [
+        b.merchantId,
+      ]);
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/payments/${claimed.body.paymentId}/confirm`)
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: async () =>
+          (await one(`SELECT status FROM billing.subscriptions WHERE merchant_id = $1`, [b.merchantId]))
+            .status === 'active',
+      };
+    },
+  },
+  {
+    pair: 'platform.dead_event_requeued/success',
+    status: 204,
+    run: async (rid: string) => {
+      const b = await invoicedBusiness();
+      // a dead event of this business, as the relay would have left it
+      const { id } = await one(
+        `INSERT INTO jobs.outbox_events (event_name, schema_version, merchant_id, subject_ref, sequence, dedupe_key,
+                                         occurred_on, payload, state, attempts, error_code, terminal_at, created_epoch)
+         SELECT name, schema_version, $1::uuid, 'coverage-subject', 1, 'coverage-' || $2::text, '2026-12-23', '{}',
+                'dead', 6, 'render_failed', now(), 1
+           FROM jobs.event_types WHERE scope = 'tenant' ORDER BY name LIMIT 1
+         RETURNING id`,
+        [b.merchantId, rid],
+      );
+      await owner.query(`SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state))`);
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/jobs/dead-events/${id}/requeue`)
+        .set('X-Request-ID', rid)
+        .send({ reason: 'The rule is fixed' });
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'outbox_event',
+          target_id: id,
+        },
+        changed: async () => {
+          const done =
+            (await count(
+              `SELECT count(*)::int AS n FROM jobs.outbox_events WHERE id = $1 AND state = 'pending'`,
+              [id],
+            )) === 1;
+          // the database is shared with other suites: leave no event behind
+          await owner.query(`DELETE FROM jobs.outbox_events WHERE id = $1`, [id]);
+          return done;
+        },
+      };
+    },
+  },
   // ── loans (P11): pattern A, each command's definer function ──────────────────────────────────
   {
     pair: 'loans.product_created/success',
@@ -2103,6 +2320,59 @@ const CASES: Case[] = [
     },
   },
   {
+    pair: 'savings.opening_balance_recorded/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const customerId = await walletCustomer(b.owner.sessionId, b.branchId);
+      const res = await asOwner(b, 'post', `/v1/merchant/customers/${customerId}/opening-balances`, rid, {
+        wallet: 'savings',
+        amountMinor: '1000',
+        reason: 'Passbook balance',
+      }).set('Idempotency-Key', `cover-${randomBytes(8).toString('hex')}`);
+      return {
+        res,
+        expected: {
+          ...ownerActor(b),
+          target_type: 'savings_opening_balance',
+          target_id: res.body.openingBalanceId ?? null,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*) AS n FROM savings.opening_balances WHERE customer_id = $1`, [
+            customerId,
+          ])) === 1,
+      };
+    },
+  },
+  {
+    pair: 'savings.opening_balance_reversed/success',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const customerId = await walletCustomer(b.owner.sessionId, b.branchId);
+      const openingId = (
+        await one(`SELECT id FROM savings.record_opening_balance($1, $2, 'savings', 1000, 'Passbook', $3)`, [
+          b.owner.sessionId,
+          customerId,
+          `cover-${randomBytes(8).toString('hex')}`,
+        ])
+      ).id as string;
+      const res = await asOwner(b, 'post', `/v1/merchant/opening-balances/${openingId}/reversal`, rid, {
+        reason: 'Recorded by mistake',
+      });
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'savings_opening_balance', target_id: openingId },
+        changed: async () =>
+          (
+            await one(`SELECT reversed_at IS NOT NULL AS done FROM savings.opening_balances WHERE id = $1`, [
+              openingId,
+            ])
+          ).done === true,
+      };
+    },
+  },
+  {
     pair: 'savings.target_goal_set/success',
     status: 200,
     run: async (rid) => {
@@ -2136,6 +2406,7 @@ const DATABASE_COVERED = [
   'platform.purge_report_delivered/success',
   'platform.purge_report_requested/success',
   'platform.purge_report_lost/success',
+  'billing.restricted/success', // written by the scheduler's task, without a request: billing.test.ts (db)
   'platform.purge_report_copy_destroyed/success',
   'platform.purge_export_discarded/success',
   'platform.purge_report_confirmed/success',

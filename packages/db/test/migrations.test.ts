@@ -37,11 +37,16 @@ const TABLES = [
   'audit.purge_run_pages',
   'audit.purge_runs',
   'billing.custom_prices',
+  'billing.invoice_cancellations',
   'billing.invoices',
   'billing.lifecycle_history',
+  'billing.notice_deliveries',
+  'billing.notice_resends',
   'billing.payments',
   'billing.periods',
   'billing.plans',
+  'billing.queued_notices',
+  'billing.standing_changes',
   'billing.subscriptions',
   'customers.app_invitations',
   'customers.assignments',
@@ -89,6 +94,7 @@ const TABLES = [
   'savings.cycles',
   'savings.enrolments',
   'savings.movements',
+  'savings.opening_balances',
   'savings.packages',
   'savings.remittances',
   'savings.target_goals',
@@ -155,6 +161,38 @@ describe('migrations from zero (P1 exit criterion)', () => {
     },
     CLI_TIMEOUT_MS,
   );
+
+  it('takes no financial date from the server clock: every one is util.wat_date(), the Lagos day', async () => {
+    // For the hour after midnight in Lagos the server is still on the day before. This also fails when a later
+    // migration replaces a function from an older copy.
+    const server = String.raw`\m(current_date|localtimestamp)\M|(now\(\)|current_timestamp)::date`;
+    const functions = await owner.query(
+      `SELECT n.nspname || '.' || p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = ANY($1) AND p.prosrc ~* $2 ORDER BY 1`,
+      [MODULE_SCHEMAS, server],
+    );
+    const defaults = await owner.query(
+      `SELECT table_schema || '.' || table_name || '.' || column_name AS name FROM information_schema.columns
+        WHERE table_schema = ANY($1) AND column_default ~* $2 ORDER BY 1`,
+      [MODULE_SCHEMAS, server],
+    );
+    expect([...functions.rows, ...defaults.rows]).toEqual([]);
+  });
+
+  it('writes the journal in one function, which refuses a closed month: every posting path ends there', async () => {
+    // A later migration that adds a writer, or replaces the posting core from an older copy, fails here.
+    const writers = await owner.query(
+      `SELECT n.nspname || '.' || p.proname AS name, p.prosrc FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = ANY($1) AND p.prosrc ~* $2 ORDER BY 1`,
+      [MODULE_SCHEMAS, String.raw`INSERT\s+INTO\s+"?ledger"?\."?journal_(entries|lines)`],
+    );
+    expect(writers.rows.map((r) => r.name)).toEqual(['ledger.post_entry_locked']);
+    expect(writers.rows[0].prosrc).toMatch(
+      /p_effective_date <= \(SELECT l\.closed_through FROM ledger\.ledgers/,
+    );
+    expect(writers.rows[0].prosrc).toContain("'period_closed'");
+  });
 
   it('created one schema per module (TARGET_ARCHITECTURE §19)', async () => {
     const { rows } = await owner.query(

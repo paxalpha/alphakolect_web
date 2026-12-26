@@ -291,6 +291,7 @@ describe('the relay’s role (§20.6)', () => {
     expect(rows.map((r) => r.fn)).toEqual([
       'jobs.claim_events',
       'jobs.record_event_dispatched',
+      'jobs.report_dead_events',
       'jobs.retry_event',
     ]);
     for (const sql of [

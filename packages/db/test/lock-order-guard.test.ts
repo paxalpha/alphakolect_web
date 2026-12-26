@@ -197,7 +197,14 @@ describe('enforcing mode (R34): no finding at all', () => {
       'audit.purge_run_pages(run_id, page_no)',
       'audit.purge_runs(run_id)',
       // P10: one price for a band and date, one subscription for a business, one invoice for a billing date
+      // one open and one confirmed cancellation for an invoice
+      'billing.invoice_cancellations(invoice_id) partial',
+      'billing.invoice_cancellations(invoice_id) partial',
       'billing.invoices(subscription_id, billing_on)',
+      // one kept outcome for each attempt, one shown for an invoice; one resend for each attempt
+      'billing.notice_deliveries(invoice_id) partial',
+      'billing.notice_deliveries(invoice_id, attempt)',
+      'billing.notice_resends(invoice_id, attempt)',
       // one waiting and one confirmed payment for an invoice, one use of a reference, one payment for a key
       'billing.payments(invoice_id) partial',
       'billing.payments(invoice_id) partial',
@@ -205,6 +212,8 @@ describe('enforcing mode (R34): no finding at all', () => {
       'billing.payments(submitted_by_identity_id, idem_key)',
       'billing.periods(subscription_id, billing_on)',
       'billing.plans(min_agents, effective_from)',
+      // one queued notice for each fact and kind
+      'billing.queued_notices(kind, subject_id)',
       'billing.subscriptions(merchant_id)',
       // P7: the customers' unique keys — a link, an agent, a sign-in and a phone number per business
       'customers.app_invitations(customer_id) partial',
@@ -262,6 +271,10 @@ describe('enforcing mode (R34): no finding at all', () => {
       'savings.cycles(customer_id, number)',
       'savings.enrolments(customer_id)',
       'savings.movements(merchant_id, made_by_membership_id, idem_key)',
+      // the owner's opening balances: one standing per wallet, and the request's key
+      'savings.opening_balances(customer_id, wallet) partial',
+      'savings.opening_balances(merchant_id, recorded_by_membership_id, idem_key)',
+      'savings.opening_balances(replaces_id)',
       'savings.packages(merchant_id, <expr>) partial',
       'savings.target_goals(customer_id)',
       // P5.5 step 4: the branch and role writers insert under the one-active-name rule (merchant_id, lower(name))

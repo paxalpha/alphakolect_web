@@ -1,4 +1,10 @@
-import { endpoints, ErrorResponse, getHealth, PAYMENTS_UNAVAILABLE } from '@alphakolect/contracts';
+import {
+  CUSTOMER_APP_UNAVAILABLE,
+  endpoints,
+  ErrorResponse,
+  getHealth,
+  PAYMENTS_UNAVAILABLE,
+} from '@alphakolect/contracts';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { unavailablePaymentHandlers } from '../src/modules/payments/routes.js';
@@ -9,16 +15,18 @@ import { tenancyFixtures } from './support/tenancy.js';
 // document and the typed client are generated from).
 
 const { app } = await createTestApp();
-const off = await createTestApp({ paymentProvider: null });
+const off = await createTestApp({ paymentProvider: null, customerApp: false });
 const { business, platformAdmin, call } = tenancyFixtures(off.app, off.auth);
 
 // A status an operation can answer and does not declare would be invisible to every client of the contract. With payments
-// disabled, every payment operation answers 503: the contract must say so, for exactly those operations.
+// disabled, every payment operation answers 503, and so does the invitation to a customer app that does not exist yet: the
+// contract must say so, for exactly those operations.
 describe('payments switched off: every answer is declared by the contract', () => {
   const declaring = Object.entries(endpoints).filter(([, e]) => 503 in e.responses);
 
   it('exactly the operations that can answer unavailable declare it', () => {
-    expect(declaring.map(([id]) => id).sort()).toEqual(Object.keys(unavailablePaymentHandlers()).sort());
+    const unavailable = [...Object.keys(unavailablePaymentHandlers()), 'inviteCustomerToApp'];
+    expect(declaring.map(([id]) => id).sort()).toEqual(unavailable.sort());
   });
 
   it('what each of them answers is a status it declares, in the declared shape', async () => {
@@ -47,7 +55,8 @@ describe('payments switched off: every answer is declared by the contract', () =
       const declared = (endpoint.responses as Record<number, { schema?: typeof ErrorResponse }>)[res.status];
       expect(declared, `${id} answered ${res.status}, which its contract does not declare`).toBeDefined();
       expect(declared!.schema!.safeParse(res.body).success, JSON.stringify(res.body)).toBe(true);
-      expect([id, res.status, res.body.error?.code]).toEqual([id, 503, PAYMENTS_UNAVAILABLE]);
+      const code = id === 'inviteCustomerToApp' ? CUSTOMER_APP_UNAVAILABLE : PAYMENTS_UNAVAILABLE;
+      expect([id, res.status, res.body.error?.code]).toEqual([id, 503, code]);
     }
   });
 });

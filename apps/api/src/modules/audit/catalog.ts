@@ -196,6 +196,7 @@ export const AUDIT_CATALOG = [
     effectiveDate: { type: 'string', max: 10 },
   }),
   atomicA('ledger.entry_reversed', { entryId: uuid, reversalId: uuid }),
+  atomicA('ledger.period_closed', { month: { type: 'string', max: 7 } }),
   atomicA('ledger.capital_debited', ledgerDebit),
   atomicA('ledger.income_debited', ledgerDebit),
   // customers (P7): identifiers, statuses and field names only — never a customer's personal details (TA-14)
@@ -230,6 +231,19 @@ export const AUDIT_CATALOG = [
   }),
   atomicA('savings.money_moved', {
     kind: { type: 'string', max: 32 },
+    amountMinor: { type: 'string', max: 20 },
+  }),
+  atomicA('savings.opening_balance_recorded', {
+    customerId: uuid,
+    wallet: { type: 'string', max: 16 },
+    amountMinor: { type: 'string', max: 20 },
+    replacesId: uuid,
+    replacedAmountMinor: { type: 'string', max: 20 },
+    reversalEntryId: uuid,
+  }),
+  atomicA('savings.opening_balance_reversed', {
+    customerId: uuid,
+    wallet: { type: 'string', max: 16 },
     amountMinor: { type: 'string', max: 20 },
   }),
   atomicA('savings.target_goal_set', {
@@ -321,10 +335,27 @@ export const AUDIT_CATALOG = [
   }),
   atomicA('billing.payment_confirmed', { amountMinor: { type: 'string', max: 20 } }),
   atomicA('billing.payment_rejected', { reason: { type: 'string', max: 200 } }),
+  atomicA('billing.restricted', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.restored', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.cancellation_requested', {
+    billingOn: { type: 'string', max: 10 },
+    reason: { type: 'string', max: 200 },
+  }),
+  atomicA('billing.invoice_cancelled', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.cancellation_declined', { billingOn: { type: 'string', max: 10 } }),
+  sensitiveRead('platform.billing_cancellations_read', { limit: { type: 'integer' }, continued: flag }),
+  atomicA('billing.notice_resent', { billingOn: { type: 'string', max: 10 }, attempt: { type: 'integer' } }),
+  sensitiveRead('platform.billing_notices_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.billing_payments_read', { limit: { type: 'integer' }, continued: flag }),
   // sensitive reads (P5.7): the platform team's view of the businesses, one event per page
   sensitiveRead('platform.support_queue_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.support_ticket_read', {}),
+  sensitiveRead('platform.dead_events_read', { limit: { type: 'integer' }, continued: flag }),
+  sensitiveRead('platform.scheduled_tasks_read', {}),
+  atomicA('platform.dead_event_requeued', {
+    reason: { type: 'string', max: 200 },
+    errorCode: { type: 'string', max: 64 },
+  }),
   sensitiveRead('platform.merchant_list_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.merchant_members_read', { limit: { type: 'integer' }, continued: flag }),
   sensitiveRead('platform.grant_catalogue_read', {}),
@@ -405,6 +436,7 @@ export const AUDIT_CATALOG = [
   bestEffort('ledger.account_updated', 'denied', denial),
   bestEffort('ledger.manual_entry_posted', 'denied', denial),
   bestEffort('ledger.entry_reversed', 'denied', denial),
+  bestEffort('ledger.period_closed', 'denied', denial),
   ...(
     [
       'customer.created',
@@ -435,6 +467,13 @@ export const AUDIT_CATALOG = [
   bestEffort('billing.payment_confirmed', 'denied', { reason }),
   bestEffort('billing.payment_rejected', 'denied', { reason }),
   bestEffort('platform.billing_payments_read', 'denied', { reason }),
+  bestEffort('billing.cancellation_requested', 'denied', { reason }),
+  bestEffort('billing.invoice_cancelled', 'denied', { reason }),
+  bestEffort('billing.cancellation_declined', 'denied', { reason }),
+  bestEffort('platform.billing_cancellations_read', 'denied', { reason }),
+  bestEffort('billing.notice_resent', 'denied', { reason }),
+  bestEffort('platform.billing_notices_read', 'denied', { reason }),
+  bestEffort('platform.dead_event_requeued', 'denied', { reason }),
   ...(
     [
       'savings.package_created',
@@ -444,6 +483,8 @@ export const AUDIT_CATALOG = [
       'savings.remittance_approved',
       'savings.money_moved',
       'savings.target_goal_set',
+      'savings.opening_balance_recorded',
+      'savings.opening_balance_reversed',
     ] as const
   ).map((identifier) => bestEffort(identifier, 'denied', denial)),
   ...(

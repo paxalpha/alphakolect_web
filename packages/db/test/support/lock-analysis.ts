@@ -72,6 +72,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'savings.collections': 17,
   'savings.remittances': 17,
   'savings.movements': 17,
+  'savings.opening_balances': 17,
   // P11: a business's own loan products and applications, after the customer (16) whose application they are.
   'loans.products': 20,
   'loans.applications': 20,
@@ -102,6 +103,11 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'billing.custom_prices': 19,
   'billing.periods': 19,
   'billing.payments': 19,
+  'billing.standing_changes': 19,
+  'billing.invoice_cancellations': 19,
+  'billing.queued_notices': 19,
+  'billing.notice_deliveries': 19,
+  'billing.notice_resends': 19,
   // P12 Batch 1 (§12.1.2): relay state precedes outbox waits.
   'jobs.relay_state': 26,
   'jobs.schedules': 26,

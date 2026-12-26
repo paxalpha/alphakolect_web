@@ -44,12 +44,14 @@ INSERT INTO jobs.event_types (name, schema_version, scope, owner_module, payload
   VALUES ('harness.rehearsal', 1, 'tenant', 'harness', '{}');
 SELECT jobs.enqueue_event('harness.rehearsal', 1, (SELECT id FROM tenancy.merchants), 'r:1', 1, 'r-1', '2026-12-23', '{}');
 SQL
+# Events are compared value by value without the empty ones, so that a column a later migration adds (empty on these
+# rows) does not count, while any value changed, cleared or filled in still does.
 snapshot() {
   psql_super <<'SQL'
 SELECT 'identities', count(*), md5(string_agg(i::text, ',' ORDER BY i.id)) FROM identity.identities i;
 SELECT 'merchants', count(*), md5(string_agg(m::text, ',' ORDER BY m.id)) FROM tenancy.merchants m;
 SELECT 'memberships', count(*), md5(string_agg(m::text, ',' ORDER BY m.id)) FROM tenancy.merchant_memberships m;
-SELECT 'events', count(*), md5(string_agg(e::text, ',' ORDER BY e.id)) FROM jobs.outbox_events e;
+SELECT 'events', count(*), md5(string_agg(jsonb_strip_nulls(to_jsonb(e))::text, ',' ORDER BY e.id)) FROM jobs.outbox_events e;
 SELECT 'keys', count(*), md5(string_agg(k::text, ',' ORDER BY k.event_id)) FROM jobs.dedupe_keys k;
 SELECT 'relay', state, epoch FROM jobs.relay_state;
 SQL

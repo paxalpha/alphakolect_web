@@ -141,6 +141,9 @@ const FROZEN: Record<string, unknown> = {
   listRemittances: bperm('merchant.savings.read'),
   createRemittance: perm('merchant.remittances.approve'),
   createWithdrawal: bperm('merchant.withdrawals.create'),
+  listOpeningBalances: perm('merchant.savings.opening'),
+  createOpeningBalance: perm('merchant.savings.opening'),
+  reverseOpeningBalance: perm('merchant.savings.opening'),
   createTargetTransfer: bperm('merchant.withdrawals.create'),
   setTargetGoal: bperm('merchant.withdrawals.create'),
   recordCollection: SELF,
@@ -204,11 +207,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 166 operations, one class each', () => {
+  it('declare exactly the frozen route map: 169 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(166);
+    expect(Object.keys(declared)).toHaveLength(169);
     expect(declared).toEqual(FROZEN);
   });
 

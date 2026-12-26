@@ -3,6 +3,8 @@
 [Unit]
 Description=AlphaKolect pilot base backup to the off-machine store
 After=docker.service
+# Not while a database recovery is open (docs/operations/CONTINUOUS_RECOVERY.md section 5).
+AssertPathExists=!/var/lib/alphakolect-recovery/open
 
 [Service]
 Type=oneshot

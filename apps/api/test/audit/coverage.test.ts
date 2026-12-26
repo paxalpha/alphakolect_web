@@ -2494,6 +2494,7 @@ const COVERED_PAIRS = [...new Set(CASES.map((c) => c.pair))];
 const DATABASE_COVERED = [
   'platform.super_admin_bootstrapped/success',
   'platform.second_factor_reset/success', // the operator reset: second-factor-reset.test.ts (db)
+  'customer.anonymisation_repeated/success', // the operator, after a restore: customers.test.ts (db)
   'platform.authorization_containment_set/success', // P5.5 step 6: containment.test.ts (db)
   'platform.audit_purged/success',
   'platform.request_metadata_cleared/success',

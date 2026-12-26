@@ -32,8 +32,11 @@ thresholds 50 %, 90 %, 100 %, and finish. It sends email; it does not stop anyth
 | Region and zone       | `europe-west1` (Belgium), zone `europe-west1-b`                                             |
 | Machine configuration | Series **E2**, machine type **Custom**: **2** vCPU, **4** GB                                |
 | OS and storage        | **Change**: Ubuntu, **Ubuntu 26.04 LTS**, x86/64 (not "Minimal", not Arm), size **40** GB   |
+| OS and storage → disk type | **Balanced persistent disk**                                                             |
+| Data protection       | **No backups**: staging holds invented data only, and snapshots cost money                  |
 | Networking            | tick **Allow HTTP traffic**; leave **Allow HTTPS traffic** unticked (step 5 does it)        |
 | Networking → network interface → External IPv4 address | **Reserve static external IP address**, name it `staging` |
+| Everything else       | leave as offered; install nothing, and add no startup script and no control panel           |
 
 Press **Create**. Note the **External IP**. Do not pick `e2-medium`: it has the same 4 GB but only half of each
 processor. The disk is encrypted without asking.
@@ -89,6 +92,37 @@ running, press **Web Preview** and choose port `8080`:
 ```sh
 gcloud compute ssh alphakolect-staging --zone=europe-west1-b --tunnel-through-iap -- -N -L 8080:127.0.0.1:8025
 ```
+
+## What it costs after the trial
+
+Estimates for Belgium, before tax, running all month. **The figure beside Create, and then Billing → Reports, are the
+real ones.**
+
+| What                                  | A month, about |
+| ------------------------------------- | -------------- |
+| The machine (E2, 2 processors, 4 GB)  | US$47          |
+| The 40 GB disk                        | US$4 to 5      |
+| The fixed address                     | US$4           |
+| Testers' traffic                      | under US$1     |
+| **Together**                          | **US$55 to 60** |
+
+That is about US$170 for the trial's 90 days, inside the US$300. The address is Google's published US$0.005 an hour
+([network prices](https://cloud.google.com/vpc/network-pricing#ipaddress)); the other two are worked from unit rates
+and not quoted by Google in this form ([machine prices](https://cloud.google.com/products/compute/pricing/general-purpose),
+[disk prices](https://cloud.google.com/compute/disks-image-pricing)). **Stopping** the machine stops its charge only: the
+disk and the address are still billed, the unused address at a higher rate.
+
+## Delete everything
+
+1. **IAM & Admin** → **Manage resources**, tick `alphakolect-staging`, press **Delete**, type the project ID and press
+   **Shut down**. The machine, its disk, the address and the firewall rules go with the project. Google keeps it for
+   30 days, in which it can be restored; then it is gone
+   ([Google's page](https://docs.cloud.google.com/resource-manager/docs/delete-restore-projects)).
+2. If nothing else uses the account: **Billing** → **Account management** → **Close billing account**, so that no charge
+   can follow. Google warns that a project can still be charged up to the end of the billing month.
+3. Remove the **A** record for the staging name where your DNS is managed, so that the name does not lead to whoever
+   gets the address next.
+4. Delete the test webhook in your chat tool, and the staging entries in your password manager.
 
 ## Before the trial ends
 

@@ -437,6 +437,29 @@ jobs:
           grep -qE '^[0-9T:+-]+ GET /v1/health 200 ' "$RUNNER_TEMP/access.log"
           if grep -qE 'zzplanted|127\.0\.0\.1' "$RUNNER_TEMP/access.log"; then echo "::error::the log says who called"; exit 1; fi
 
+      - name: Requests that fail leave no address in any log of the proxy
+        run: |
+          CERT=/etc/alphakolect-pilot/tls/fullchain.pem
+          # From an address of its own, so that a single occurrence anywhere is the caller's.
+          from=127.0.0.77
+          pilot() { curl -s -o /dev/null -w '%{http_code}' --interface $from --cacert "$CERT" --resolve pilot.test:443:127.0.0.1 "$@"; }
+          # Each of these makes nginx write an error message naming the caller, at its usual levels: a body that is too
+          # large, a file that is not there on port 80, a burst of sign-ins, and a web app that is not listening.
+          head -c 2000000 /dev/zero > "$RUNNER_TEMP/large"
+          test "$(pilot --data-binary @"$RUNNER_TEMP/large" 'https://pilot.test/v1/health?q=zzfailed')" = 413
+          test "$(curl -s -o /dev/null -w '%{http_code}' --interface $from -H 'Host: pilot.test' \
+            'http://127.0.0.1/.well-known/acme-challenge/absent?q=zzfailed')" = 404
+          for i in $(seq 1 25); do pilot -X POST 'https://pilot.test/v1/auth/login?q=zzfailed'; echo; done | grep -q 503
+          sudo sed -i "s/127.0.0.1:$WEBP/127.0.0.1:9/" /etc/nginx/snippets/alphakolect-pilot-proxy.conf && sudo nginx -s reload
+          sleep 2
+          test "$(pilot 'https://pilot.test/?q=zzfailed')" = 502
+          sudo sed -i "s/127.0.0.1:9/127.0.0.1:$WEBP/" /etc/nginx/snippets/alphakolect-pilot-proxy.conf && sudo nginx -s reload
+          sleep 2
+          # The failures are on record, by path and result, and nothing says who made them.
+          sudo grep -q ' 413 ' /var/log/nginx/alphakolect-pilot.access.log
+          sudo grep -q ' 502 ' /var/log/nginx/alphakolect-pilot.access.log
+          if sudo grep -rE "127\.0\.0\.77|zzfailed" /var/log/nginx/; then echo "::error::a log of the proxy says who called"; exit 1; fi
+
       - name: Only the proxy can reach the pilot's own ports
         run: node infrastructure/ops/check-loopback.mjs --ports $WEBP,14000,15436 --require $WEBP,14000,15436
 

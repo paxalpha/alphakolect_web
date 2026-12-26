@@ -3894,6 +3894,58 @@
         }
       }
     },
+    "/v1/merchant/subscription/price-outlook": {
+      "get": {
+        "operationId": "getPriceOutlook",
+        "summary": "The expected next charge and the prices by number of agents",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.subscription.read",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The outlook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceOutlook"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.subscription.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/notifications": {
       "get": {
         "operationId": "listNotifications",
@@ -18503,6 +18555,84 @@
         ],
         "additionalProperties": false,
         "description": "Where a business pays AlphaKolect by transfer"
+      },
+      "PriceOutlook": {
+        "type": "object",
+        "properties": {
+          "nextCharge": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "billingOn": {
+                    "$ref": "#/components/schemas/LedgerDate"
+                  },
+                  "agents": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "expected": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/Money"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "billingOn",
+                  "agents",
+                  "expected"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "minAgents": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "maxAgents": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "price": {
+                  "$ref": "#/components/schemas/Money"
+                },
+                "effectiveFrom": {
+                  "$ref": "#/components/schemas/LedgerDate"
+                }
+              },
+              "required": [
+                "minAgents",
+                "maxAgents",
+                "price",
+                "effectiveFrom"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "nextCharge",
+          "prices"
+        ],
+        "additionalProperties": false,
+        "description": "What a business will be charged"
       },
       "NotificationList": {
         "type": "object",

@@ -90,11 +90,13 @@ model Merchant {
 /// A business's books (one per business), or the platform's (TA-1: owner_kind 'platform', no business; one
 /// platform ledger, a partial unique index). Reached only through definer functions (TA-3).
 model Ledger {
-  id         String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
-  merchantId String?  @unique @map("merchant_id") @db.Uuid
-  ownerKind  String   @default("merchant") @map("owner_kind")
-  currency   String   @default("NGN") @db.Char(3)
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id            String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId    String?   @unique @map("merchant_id") @db.Uuid
+  ownerKind     String    @default("merchant") @map("owner_kind")
+  currency      String    @default("NGN") @db.Char(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// The last day of the last closed month: nothing is dated on or before it.
+  closedThrough DateTime? @map("closed_through") @db.Date
 
   merchant       Merchant?      @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   accounts       Account[]

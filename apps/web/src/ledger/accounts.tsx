@@ -20,7 +20,7 @@ export function LedgerAccounts() {
     <>
       <h1>Ledger</h1>
       <nav aria-label="Ledger actions">
-        <a href="/ledger/reports">Ledger reports</a>
+        <a href="/ledger/reports">Ledger reports</a> <a href="/ledger/periods">Months</a>
         {mayPost ? (
           <p>
             <a href="/ledger/entries/new">Post journal entry</a>

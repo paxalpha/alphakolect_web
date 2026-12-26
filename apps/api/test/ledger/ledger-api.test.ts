@@ -7,6 +7,7 @@ import {
   JournalEntry,
   LedgerAccount,
   LedgerAccountList,
+  LedgerPeriods,
   ProfitAndLoss,
   TrialBalance,
 } from '@alphakolect/contracts';
@@ -591,5 +592,77 @@ describe('a control account’s statement and a template entry’s version (§3.
       (await call(bk.b.owner.token, 'get', `/v1/merchant/ledger/entries/${entryId}`)).body,
     );
     expect(read).toMatchObject({ entryType: 'collection.live', templateVersion: 1 });
+  });
+});
+
+describe('period close (PERIOD_CLOSE_CONTRACT.md)', () => {
+  /** The month `ago` months before this one in Lagos, YYYY-MM. */
+  const month = (ago: number) => {
+    const now = new Date(Date.now() + 3_600_000);
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - ago, 1)).toISOString().slice(0, 7);
+  };
+  const post = (bk: Books, date: string) =>
+    postWithKey(bk.b.owner.token, '/v1/merchant/ledger/entries', key(), {
+      ...capitalIn(bk, '100'),
+      effectiveDate: date,
+    });
+  const close = (token: string, m: string) =>
+    call(token, 'post', '/v1/merchant/ledger/period-closes', { month: m });
+
+  it('the owner closes an ended month; nothing more is dated into it, and a reversal names it', async () => {
+    const bk = await books();
+    const original = await post(bk, `${month(1)}-15`);
+    expect(original.status).toBe(201);
+    const open = await call(bk.b.owner.token, 'get', '/v1/merchant/ledger/periods');
+    expect(LedgerPeriods.parse(open.body)).toEqual({
+      closedThrough: null,
+      nextMonth: month(1),
+      nextMonthHasEnded: true,
+    });
+    // The current month has not ended; a month before the first that holds anything is not the next to close.
+    expectError(await close(bk.b.owner.token, month(0)), 409, 'PERIOD_NOT_ENDED');
+    expectError(await close(bk.b.owner.token, month(2)), 409, 'PERIOD_OUT_OF_ORDER');
+
+    const closed = await close(bk.b.owner.token, month(1));
+    expect(closed.status).toBe(200);
+    expect(LedgerPeriods.parse(closed.body)).toMatchObject({
+      nextMonth: month(0),
+      nextMonthHasEnded: false,
+    });
+    expect(await auditFor(closed)).toEqual([
+      expect.objectContaining({ action: 'ledger.period_closed', summary: { month: month(1) } }),
+    ]);
+    const again = await close(bk.b.owner.token, month(1));
+    expect(again.body).toEqual(closed.body);
+    expect(await auditFor(again)).toEqual([]);
+    expectError(await close(bk.b.owner.token, month(0)), 409, 'PERIOD_NOT_ENDED');
+    expectError(await close(bk.b.owner.token, '2026-13'), 400, 'VALIDATION_ERROR');
+
+    expectError(await post(bk, `${month(1)}-20`), 422, 'PERIOD_CLOSED');
+    expect((await post(bk, `${month(0)}-01`)).status).toBe(201);
+    const reversed = await postWithKey(
+      bk.b.owner.token,
+      `/v1/merchant/ledger/entries/${original.body.entryId}/reversal`,
+      key(),
+      {},
+    );
+    expect(reversed.status).toBe(201);
+    const read = await call(bk.b.owner.token, 'get', `/v1/merchant/ledger/entries/${reversed.body.entryId}`);
+    expect(JournalEntry.parse(read.body).belongsToMonth).toBe(month(1));
+  });
+
+  it('is the owner’s alone', async () => {
+    const bk = await books();
+    const staff = await member(bk.b, 'staff');
+    const grant = await owner.query(`SELECT outcome FROM tenancy.set_role_permissions($1, $2, $3)`, [
+      bk.b.owner.sessionId,
+      bk.b.roleId,
+      ['merchant.ledger.read', 'merchant.ledger.post'],
+    ]);
+    expect(grant.rows[0].outcome).toBe('ok');
+    expect((await post(bk, `${month(1)}-01`)).status).toBe(201);
+    expectError(await close(staff.token, month(1)), 403, 'FORBIDDEN');
+    const seen = await call(staff.token, 'get', '/v1/merchant/ledger/periods');
+    expect(seen.status).toBe(200);
   });
 });

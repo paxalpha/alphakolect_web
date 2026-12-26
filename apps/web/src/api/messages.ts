@@ -44,6 +44,9 @@ const MESSAGES: Record<string, string> = {
     'This wallet already has entries, so an opening balance cannot be added to it. Nothing was recorded.',
   UNBALANCED_ENTRY: 'The journal entry must have equal debits and credits.',
   ALREADY_REVERSED: 'This entry was already reversed. Reload it to view the reversal.',
+  PERIOD_CLOSED: 'The month of that date is closed. Use a later date.',
+  PERIOD_NOT_ENDED: 'That month has not ended yet.',
+  PERIOD_OUT_OF_ORDER: 'Close the earlier months first, oldest first.',
   NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',
   ACCOUNT_NOT_POSTABLE:
     'A journal line uses an account that cannot accept postings. Choose an active posting account.',

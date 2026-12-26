@@ -193,6 +193,7 @@ export const AUDIT_CATALOG = [
     effectiveDate: { type: 'string', max: 10 },
   }),
   atomicA('ledger.entry_reversed', { entryId: uuid, reversalId: uuid }),
+  atomicA('ledger.period_closed', { month: { type: 'string', max: 7 } }),
   atomicA('ledger.capital_debited', ledgerDebit),
   atomicA('ledger.income_debited', ledgerDebit),
   // customers (P7): identifiers, statuses and field names only — never a customer's personal details (TA-14)
@@ -432,6 +433,7 @@ export const AUDIT_CATALOG = [
   bestEffort('ledger.account_updated', 'denied', denial),
   bestEffort('ledger.manual_entry_posted', 'denied', denial),
   bestEffort('ledger.entry_reversed', 'denied', denial),
+  bestEffort('ledger.period_closed', 'denied', denial),
   ...(
     [
       'customer.created',

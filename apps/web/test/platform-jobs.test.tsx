@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createApiClient } from '@alphakolect/contracts/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BackgroundWork } from '../src/platform/jobs';
 
@@ -15,7 +15,7 @@ vi.mock('../src/api/client', () => ({
       baseUrl: 'http://web.test',
       fetch: async (request: Request) => {
         const [status, body] = await answer(new URL(request.url).pathname);
-        return new Response(JSON.stringify(body), {
+        return new Response(status === 204 ? null : JSON.stringify(body), {
           status,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -89,5 +89,24 @@ describe('the background work screen', () => {
     // the two sections fail on their own: wait for both, not for the first
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(2));
     expect(screen.queryByText('No dead events.')).toBeNull();
+  });
+});
+
+describe('putting a dead event back', () => {
+  it('sends the reason and says the event is waiting again', async () => {
+    const posted: string[] = [];
+    answer = async (path) => {
+      if (path.endsWith('/requeue')) {
+        posted.push(path);
+        return [204, null];
+      }
+      return [200, path.endsWith('/dead-events') ? { items: [event], nextCursor: null } : { items: [task] }];
+    };
+    show();
+    const reason = await screen.findByLabelText('Reason');
+    fireEvent.change(reason, { target: { value: 'The rule is fixed' } });
+    fireEvent.submit(screen.getByRole('form', { name: `Put back event ${event.id}` }));
+    expect(await screen.findByText('The event is waiting to be delivered again.')).toBeTruthy();
+    expect(posted).toEqual([`/v1/platform/jobs/dead-events/${event.id}/requeue`]);
   });
 });

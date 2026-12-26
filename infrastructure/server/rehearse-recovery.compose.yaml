@@ -1,0 +1,32 @@
+# CI ONLY (rehearse-recovery.sh): a local S3-compatible store, with TLS as a real one has, standing in for the
+# off-machine store. Its certificate is made by the rehearsal and discarded with it.
+name: alphakolect-pilot
+
+services:
+  recovery-store:
+    image: versity/versitygw:v1.12.0
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        mkdir -p /data/pilot-recovery &&
+        exec versitygw --port :7070 --access "$$KEY" --secret "$$SECRET"
+        --cert /certs/store.crt --key /certs/store.key posix /data
+    environment:
+      KEY: ${RECOVERY_S3_KEY:?}
+      SECRET: ${RECOVERY_S3_KEY_SECRET:?}
+    volumes:
+      - ${REHEARSAL_CERTS:?}:/certs:ro
+      - recovery-store-data:/data
+
+  postgres:
+    environment:
+      PGBACKREST_REPO1_STORAGE_CA_FILE: /etc/pgbackrest/store-ca.crt
+    volumes:
+      - ${REHEARSAL_CERTS:?}/store.crt:/etc/pgbackrest/store-ca.crt:ro
+    depends_on:
+      recovery-store:
+        condition: service_started
+
+volumes:
+  recovery-store-data:

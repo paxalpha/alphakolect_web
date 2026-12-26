@@ -213,6 +213,7 @@ const FROZEN: Record<string, unknown> = {
   // failed background work
   listDeadEvents: perm('platform.jobs.read'),
   listScheduledTasks: perm('platform.jobs.read'),
+  requeueDeadEvent: perm('platform.jobs.requeue'),
   // P12: announcements and FAQs
   listAnnouncements: perm('merchant.support.read'),
   listFaqs: perm('merchant.support.read'),
@@ -225,11 +226,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 187 operations, one class each', () => {
+  it('declare exactly the frozen route map: 188 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(187);
+    expect(Object.keys(declared)).toHaveLength(188);
     expect(declared).toEqual(FROZEN);
   });
 

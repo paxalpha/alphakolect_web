@@ -496,6 +496,103 @@ describe('reopening a month takes a second person', () => {
     expect(await closedThrough(b)).toBe(await day(1, -1));
   });
 
+  /** Two branches of `b`, and a confirmer held to the first. */
+  async function branched(b: Business) {
+    const branch = async (name: string) =>
+      (
+        await one(`INSERT INTO tenancy.branches (merchant_id, name) VALUES ($1, $2) RETURNING id`, [
+          b.merchantId,
+          name,
+        ])
+      ).id as string;
+    const here = await branch('Here');
+    const there = await branch('There');
+    const second = await staff(b, ['merchant.ledger.read', CONFIRM]);
+    await owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+      second.membershipId,
+      here,
+    ]);
+    const archive = () =>
+      owner.query(`UPDATE tenancy.branches SET status = 'archived', archived_at = now() WHERE id = $1`, [
+        here,
+      ]);
+    return { here, there, second, archive };
+  }
+
+  it('one reach rule: a member held to another branch, or to an archived one, is no second person', async () => {
+    const b = await closedBusiness();
+    const { here, there, second, archive } = await branched(b);
+    const reach = (branchId: string | null) =>
+      one(
+        `SELECT tenancy.member_may($1, $2, $3) AS may,
+                tenancy.two_people_exist($4, 'merchant.periods.close', $2, $3) AS two`,
+        [second.membershipId, CONFIRM, branchId, b.merchantId],
+      );
+    expect(await reach(here)).toEqual({ may: true, two: true });
+    expect(await reach(there)).toEqual({ may: false, two: false });
+    // Something that belongs to no branch is not narrowed.
+    expect(await reach(null)).toEqual({ may: true, two: true });
+    await archive();
+    expect(await reach(here)).toEqual({ may: false, two: false });
+  });
+
+  it('judges who confirms, and whether anybody else could, for the branch of what is asked about', async () => {
+    const b = await closedBusiness();
+    const { here, there, second, archive } = await branched(b);
+    const asked = await ask(b.session, await day(2));
+    const asker = (
+      await one(`SELECT requested_by_membership_id AS id FROM tenancy.confirmation_requests WHERE id = $1`, [
+        asked.confirmation_id,
+      ])
+    ).id as string;
+    const judge = (actor: string, branchId: string) =>
+      one(`SELECT * FROM tenancy.judge_confirmation($1, $2, $3, $4)`, [
+        b.merchantId,
+        actor,
+        asked.confirmation_id,
+        branchId,
+      ]);
+    expect(await judge(second.membershipId, here)).toEqual({ outcome: 'ok', second_person: true });
+    expect(await judge(second.membershipId, there)).toEqual({ outcome: 'not_found', second_person: null });
+    expect(await judge(asker, here)).toEqual({ outcome: 'second_person_needed', second_person: null });
+    expect(await judge(asker, there)).toEqual({ outcome: 'ok', second_person: false });
+    await archive();
+    expect(await judge(asker, here)).toEqual({ outcome: 'ok', second_person: false });
+    expect(await status(asked.confirmation_id)).toBe('waiting');
+  });
+
+  it('the reason of a request about a customer goes when the customer’s details are removed', async () => {
+    const b = await closedBusiness();
+    const branchId = (
+      await one(`INSERT INTO tenancy.branches (merchant_id, name) VALUES ($1, 'Main') RETURNING id`, [
+        b.merchantId,
+      ])
+    ).id as string;
+    const customerId = (
+      await one(
+        `INSERT INTO customers.customers (merchant_id, branch_id, full_name, phone)
+         VALUES ($1, $2, 'Ada Obi', '+2348030000000') RETURNING id`,
+        [b.merchantId, branchId],
+      )
+    ).id as string;
+    const asked = await ask(b.session, await day(2), 'Ada Obi paid in cash');
+    await owner.query(`UPDATE tenancy.confirmation_requests SET about_customer_id = $2 WHERE id = $1`, [
+      asked.confirmation_id,
+      customerId,
+    ]);
+    const removed = await call(`SELECT outcome FROM customers.anonymise_customer($1, $2)`, [
+      b.session,
+      customerId,
+    ]);
+    expect(removed.outcome).toBe('ok');
+    expect(
+      await one(`SELECT reason, status FROM tenancy.confirmation_requests WHERE id = $1`, [
+        asked.confirmation_id,
+      ]),
+    ).toEqual({ reason: "Removed with the customer's details", status: 'stale' });
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('decided');
+  });
+
   it('an owner who takes the permission away to act alone leaves that in the record', async () => {
     const b = await closedBusiness();
     const second = await staff(b, ['merchant.ledger.read', CONFIRM]);

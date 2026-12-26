@@ -1,11 +1,18 @@
-import type { DeadEventList, PageQuery, ScheduledTaskList } from '@alphakolect/contracts';
+import type {
+  DeadEventList,
+  PageQuery,
+  RequeueDeadEventRequest,
+  ScheduledTaskList,
+} from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
+import { refusalMessage } from '../../platform/authorization.js';
+import type { AuditLog } from '../audit/audit-log.js';
 import type { Db } from '../../platform/db.js';
 import { AppError } from '../../platform/errors.js';
 import { decodeCursor, pageOf, type Positioned } from '../../platform/pagination.js';
 
 // /v1/platform/jobs (contracts: packages/contracts/src/endpoints/jobs.ts). The policy middleware checks the session's
-// permission; the database checks it again under its lock and records the look before it returns anything.
+// permission; the database checks it again under its lock, and records the look or the act in the same transaction.
 
 const FAILED_AT = `to_char(failed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS position_at`;
 
@@ -39,7 +46,15 @@ const refuse = (outcome: string | undefined) => {
   if (outcome === 'forbidden') throw new AppError(403, 'FORBIDDEN', "You don't have permission to do this.");
 };
 
-export function jobsHandlers({ db }: { db: Db }) {
+/** What the database answers when a dead event cannot go back. */
+const NOT_REQUEUED: Readonly<Record<string, string>> = {
+  not_dead: 'This event is not dead: it was already put back, or delivered',
+  relay_held: 'Delivery is on hold: put it back once it has been released',
+  quarantined: 'This event was set aside by a recovery and cannot be put back',
+  delivered: 'This event was already delivered',
+};
+
+export function jobsHandlers({ db, audit }: { db: Db; audit: Pick<AuditLog, 'recordBestEffort'> }) {
   const listDeadEvents: RequestHandler = async (req, res) => {
     const query = req.query as unknown as PageQuery;
     const after = decodeCursor(query.cursor, 'listDeadEvents');
@@ -88,5 +103,40 @@ export function jobsHandlers({ db }: { db: Db }) {
     res.json(body);
   };
 
-  return { listDeadEvents, listScheduledTasks };
+  const requeueDeadEvent: RequestHandler = async (req, res) => {
+    const eventId = String(req.params.eventId);
+    const { reason } = req.body as RequeueDeadEventRequest;
+    const [row] = await db.query<{ outcome: string }>(
+      'SELECT outcome FROM jobs.requeue_dead_event($1, $2, $3, $4, $5, $6)',
+      [req.auth!.sessionId, eventId, reason, ...context(req)],
+    );
+    const outcome = row!.outcome;
+    if (outcome === 'ok') {
+      res.status(204).end();
+      return;
+    }
+    if (outcome === 'forbidden') {
+      await audit.recordBestEffort({
+        action: 'platform.dead_event_requeued',
+        outcome: 'denied',
+        merchantId: null,
+        actorIdentityId: req.auth!.identityId,
+        actorAudience: req.auth!.audience,
+        actorMembershipId: req.auth!.membershipId,
+        targetType: 'outbox_event',
+        targetId: eventId,
+        ip: req.ip ?? 'unknown',
+        userAgent: req.get('user-agent') ?? null,
+        requestId: String(req.id),
+        summary: { reason: 'forbidden' },
+      });
+      throw new AppError(403, 'FORBIDDEN', refusalMessage('platform.jobs.requeue'));
+    }
+    if (outcome === 'not_found') throw new AppError(404, 'NOT_FOUND', 'Event not found');
+    const refusal = NOT_REQUEUED[outcome];
+    if (refusal) throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', refusal);
+    throw new AppError(400, 'VALIDATION_ERROR', 'Putting an event back needs a reason');
+  };
+
+  return { listDeadEvents, listScheduledTasks, requeueDeadEvent };
 }

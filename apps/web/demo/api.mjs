@@ -78,6 +78,7 @@ export async function newOwnerSession(email, password) {
   return {
     factor: { secret, recoveryCodes: confirmed.answer.recoveryCodes },
     post: (path, body, expect = 201) => call('POST', path, { body, headers, expect }).then((r) => r.answer),
+    put: (path, body, expect = 200) => call('PUT', path, { body, headers, expect }).then((r) => r.answer),
     end: () => call('POST', '/v1/auth/logout', { headers, expect: 204 }),
   };
 }

@@ -5,8 +5,8 @@ import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
 import { giveSecondFactor } from './support/second-factor.js';
 
 // The switches for loans and investments: per business, off until the operator switches them on
-// (tenancy.set_product_access). Off means nobody of the business holds any permission of the product, its owner
-// included.
+// (tenancy.set_product_access). Never switched on, nobody of the business holds any permission of the product, its owner
+// included; switched off again, nothing new is taken on and what exists is still seen through.
 
 let app: pg.Client;
 let op: pg.Client; // the operator (migrator connection)
@@ -122,9 +122,23 @@ describe('the product switches', () => {
     expect(await createProduct(other.owner)).toBe('forbidden');
 
     expect(await set(b.merchantId, 'loans', false, 'Pause')).toBe('ok');
+    // Nothing new: no product, application, approval or disbursement. What exists is still read.
+    for (const permission of ['manage', 'apply', 'approve', 'disburse'])
+      expect(await held(b.owner, 'loans')).not.toContain(`merchant.loans.${permission}`);
+    expect(await held(b.owner, 'loans')).toContain('merchant.loans.read');
+    expect(await held(b.staff, 'loans')).toEqual(['merchant.loans.read']);
+    expect(await createProduct(b.owner)).toBe('forbidden');
+    // Switched on again, everything is back.
+    expect(await set(b.merchantId, 'loans', true, 'Resume')).toBe('ok');
+    expect(await createProduct(b.owner)).toBe('ok');
+  });
+
+  it('a business never switched on holds nothing, however often the switch is set off', async () => {
+    const b = await business();
+    expect(await set(b.merchantId, 'loans', false, 'Not yet')).toBe('ok');
+    expect(await set(b.merchantId, 'loans', false, 'Still not')).toBe('ok');
     expect(await held(b.owner, 'loans')).toEqual([]);
     expect(await held(b.staff, 'loans')).toEqual([]);
-    expect(await createProduct(b.owner)).toBe('forbidden');
   });
 
   it('are the operator’s alone, and need a product, a state, a reason and a business', async () => {

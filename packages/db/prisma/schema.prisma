@@ -869,6 +869,7 @@ model Customer {
   openingBalances        SavingsOpeningBalance[]
   loans                  Loan[]
   loanRepayments         LoanRepayment[]
+  confirmationRequests   ConfirmationRequest[]
 
   @@unique([merchantId, id], map: "customers_merchant_id_id_key")
   @@index([merchantId, branchId, createdAt, id], map: "customers_merchant_branch_idx")
@@ -1716,6 +1717,7 @@ model Schedule {
   lastFailureAt DateTime? @map("last_failure_at") @db.Timestamptz(6)
   lastErrorCode String?   @map("last_error_code")
   consecutiveFailures Int @default(0) @map("consecutive_failures")
+  failedLeaseToken    String? @map("failed_lease_token") @db.Uuid
 
   catalog TaskCatalog @relation(fields: [task], references: [task], onDelete: Restrict, onUpdate: Restrict, map: "schedules_task_fkey")
 
@@ -2005,6 +2007,7 @@ model ConfirmationRequest {
   subjectType             String    @map("subject_type")
   subjectId               String    @map("subject_id")
   reason                  String
+  aboutCustomerId         String?   @map("about_customer_id") @db.Uuid
   facts                   Json
   requestedByMembershipId String    @map("requested_by_membership_id") @db.Uuid
   requestedAt             DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
@@ -2015,6 +2018,7 @@ model ConfirmationRequest {
   secondPerson            Boolean?  @map("second_person")
 
   merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_merchant_fkey")
+  aboutCustomer Customer?          @relation(fields: [merchantId, aboutCustomerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_about_customer_fkey")
   requestedBy MerchantMembership  @relation("ConfirmationAskedBy", fields: [merchantId, requestedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_requested_by_fkey")
   decidedBy   MerchantMembership? @relation("ConfirmationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_decided_by_fkey")
 
@@ -2029,6 +2033,7 @@ model ProductAccess {
   merchantId String   @map("merchant_id") @db.Uuid
   product    String
   enabled    Boolean
+  firstEnabledAt DateTime? @map("first_enabled_at") @db.Timestamptz(6)
   updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "product_access_merchant_fkey")

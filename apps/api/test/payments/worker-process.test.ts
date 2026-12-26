@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { connectionUrl, createTestDatabase, dropTestDatabase, migrateDeploy } from '@alphakolect/db/testing';
@@ -97,6 +97,28 @@ const passesOf = (lines: Started['lines']) =>
   lines.filter((l) => l.msg === 'Worker pass completed').map((l) => l.pass as number);
 
 describe.skipIf(!posix)('the worker process (Linux)', () => {
+  it('refuses another role’s connection, with 78', { timeout: 90_000 }, () => {
+    const result = spawnSync(
+      process.execPath,
+      ['--conditions=@alphakolect/source', '--import', 'tsx', 'src/worker.ts'],
+      {
+        cwd: apiDir,
+        env: {
+          PATH: process.env.PATH ?? '',
+          HOME: process.env.HOME ?? '',
+          DATABASE_URL: connectionUrl('app', database),
+          WORKER_DATABASE_URL: connectionUrl('app', database),
+          AUTH_SIGNING_JWK: signingKey,
+          MFA_ENCRYPTION_KEY: `worker-process:${randomBytes(32).toString('base64')}`,
+        },
+        encoding: 'utf8',
+        timeout: 60_000,
+      },
+    );
+    expect(result.status).toBe(78);
+    expect(result.stderr).toContain('must connect as alphakolect_worker');
+  });
+
   it(
     'runs successive passes, says so, and ends cleanly on SIGTERM with its connections closed',
     { timeout: 90_000 },

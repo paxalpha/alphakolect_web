@@ -820,7 +820,7 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
 
   // After a restore the removal is repeated by the operator (recovery.sh complete): it must leave what the product's own
   // removal leaves.
-  it('repeated after a restore, it leaves what the owner’s removal leaves, and waits while money is left', async () => {
+  it('[coverage customer.anonymisation_repeated/success] repeated after a restore, it leaves what the owner’s removal leaves, and waits while money is left', async () => {
     const b = await business();
     const agent = await member(b, 'agent');
     const details = () => ({
@@ -885,6 +885,35 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
     expect((await one(`SELECT status FROM customers.customers WHERE id = $1`, [holding.id])).status).toBe(
       'active',
     );
+  });
+
+  it("[coverage customer.anonymisation_repeated/success] with that pair's insert failing, nothing is removed", async () => {
+    const b = await business();
+    const c = await create(b.session, b.branchA, { email: email('kept') });
+    const before = await one(`SELECT full_name, email, status FROM customers.customers WHERE id = $1`, [
+      c.id,
+    ]);
+    // A test-only trigger, dropped afterwards (the database tests run one file at a time).
+    await owner.query(
+      `CREATE FUNCTION audit.test_fail_repeat() RETURNS trigger LANGUAGE plpgsql AS $fn$
+       BEGIN
+         IF NEW.action = 'customer.anonymisation_repeated' THEN
+           RAISE EXCEPTION 'injected audit storage failure' USING ERRCODE = 'XX000';
+         END IF;
+         RETURN NEW;
+       END $fn$`,
+    );
+    try {
+      await owner.query(
+        `CREATE TRIGGER test_fail_repeat BEFORE INSERT ON audit.audit_events FOR EACH ROW EXECUTE FUNCTION audit.test_fail_repeat()`,
+      );
+      await expectSqlState(owner.query(`SELECT customers.repeat_anonymisation($1)`, [c.id]), 'XX000');
+      expect(
+        await one(`SELECT full_name, email, status FROM customers.customers WHERE id = $1`, [c.id]),
+      ).toEqual(before);
+    } finally {
+      await owner.query(`DROP FUNCTION audit.test_fail_repeat() CASCADE`);
+    }
   });
 
   const issue = (s: string, customerId: string, token: string) =>

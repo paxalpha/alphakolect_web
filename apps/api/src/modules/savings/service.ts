@@ -14,6 +14,7 @@ import type {
   Money,
   PageQuery,
   Permission,
+  MyBranch,
   Remittance,
   RemittanceList,
   RemittanceListQuery,
@@ -362,6 +363,30 @@ export class SavingsService {
       repo.remittances(tx, query.agentMembershipId ?? null, { limit: query.limit, after }),
     );
     return pageOf(rows, query.limit, scope, toRemittance);
+  }
+
+  /** The branch the caller is limited to; the database decides it, and whether its agents are theirs to see. */
+  async myBranch(tenant: TenantContext): Promise<MyBranch> {
+    const rows = await withTenant(this.deps.db, tenant, (tx) => repo.myBranch(tx));
+    const [branch] = rows;
+    if (!branch) throw new AppError(404, 'NOT_FOUND', 'You are not limited to an active branch');
+    return {
+      branchId: branch.branch_id,
+      name: branch.branch_name,
+      agents: branch.may_list_agents
+        ? rows.flatMap((row) =>
+            row.agent_membership_id
+              ? [
+                  {
+                    membershipId: row.agent_membership_id,
+                    displayName: row.agent_display_name,
+                    email: row.agent_email!,
+                  },
+                ]
+              : [],
+          )
+        : null,
+    };
   }
 
   async approveRemittance(

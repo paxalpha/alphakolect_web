@@ -78,6 +78,7 @@ model Merchant {
   investmentProducts     InvestmentProduct[]
   investmentApplications InvestmentApplication[]
   openingBalances        SavingsOpeningBalance[]
+  confirmationRequests   ConfirmationRequest[]
 
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
   @@map("merchants")
@@ -806,6 +807,8 @@ model MerchantMembership {
   investmentApplicationsDecided   InvestmentApplication[] @relation("InvestmentApplicationDecidedBy")
   openingsRecorded                SavingsOpeningBalance[] @relation("OpeningRecordedBy")
   openingsReversed                SavingsOpeningBalance[] @relation("OpeningReversedBy")
+  confirmationsAsked              ConfirmationRequest[]   @relation("ConfirmationAskedBy")
+  confirmationsDecided            ConfirmationRequest[]   @relation("ConfirmationDecidedBy")
 
   @@unique([merchantId, id])
   @@unique([merchantId, identityId])
@@ -1979,4 +1982,31 @@ model InvestmentApplication {
   @@index([customerId, createdAt, id], map: "applications_customer_idx")
   @@map("applications")
   @@schema("investments")
+}
+
+/// A sensitive command waiting for a second person (SECOND_PERSON_RULE.md). Written by the database functions alone.
+/// One waits at most per thing (confirmation_requests_one_waiting, a partial unique index in the migration).
+model ConfirmationRequest {
+  id                      String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId              String    @map("merchant_id") @db.Uuid
+  kind                    String
+  subjectType             String    @map("subject_type")
+  subjectId               String    @map("subject_id")
+  reason                  String
+  facts                   Json
+  requestedByMembershipId String    @map("requested_by_membership_id") @db.Uuid
+  requestedAt             DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  expiresAt               DateTime  @map("expires_at") @db.Timestamptz(6)
+  status                  String    @default("waiting")
+  decidedByMembershipId   String?   @map("decided_by_membership_id") @db.Uuid
+  decidedAt               DateTime? @map("decided_at") @db.Timestamptz(6)
+  secondPerson            Boolean?  @map("second_person")
+
+  merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_merchant_fkey")
+  requestedBy MerchantMembership  @relation("ConfirmationAskedBy", fields: [merchantId, requestedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_requested_by_fkey")
+  decidedBy   MerchantMembership? @relation("ConfirmationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_decided_by_fkey")
+
+  @@unique([merchantId, id], map: "confirmation_requests_merchant_id_id_key")
+  @@map("confirmation_requests")
+  @@schema("tenancy")
 }

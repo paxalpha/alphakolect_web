@@ -476,3 +476,119 @@ export const closeLedgerPeriod = defineEndpoint({
     409: error('PERIOD_NOT_ENDED — the month has not ended; PERIOD_OUT_OF_ORDER — an earlier month is open'),
   },
 });
+
+// Reopening a month needs a second person (SECOND_PERSON_RULE.md): the owner asks, someone else confirms, and the owner
+// confirms their own request only when the business has nobody else who may.
+
+export const PeriodReopenRequest = z
+  .object({ month: LedgerMonth, reason: z.string().trim().min(1).max(500) })
+  .meta({ id: 'PeriodReopenRequest' });
+export type PeriodReopenRequest = z.infer<typeof PeriodReopenRequest>;
+
+export const ConfirmationAccepted = z
+  .object({ confirmationId: Id })
+  .meta({ id: 'ConfirmationAccepted', description: 'The request a command concerned' });
+export type ConfirmationAccepted = z.infer<typeof ConfirmationAccepted>;
+
+export const PeriodReopenRequestList = z
+  .object({
+    items: z.array(
+      z.object({
+        confirmationId: Id,
+        month: LedgerMonth,
+        reason: z.string(),
+        requestedByMembershipId: Id,
+        requestedAt: Timestamp,
+        expiresAt: Timestamp,
+        mine: z.boolean().meta({ description: 'The caller asked for it' }),
+        mayConfirm: z.boolean(),
+        wouldBeAlone: z
+          .boolean()
+          .meta({ description: 'The caller may confirm their own request: nobody else can be found' }),
+      }),
+    ),
+  })
+  .meta({ id: 'PeriodReopenRequestList', description: 'The requests waiting to be confirmed' });
+export type PeriodReopenRequestList = z.infer<typeof PeriodReopenRequestList>;
+
+const confirmReopen = {
+  class: 'permission',
+  permission: 'merchant.periods.reopen.confirm',
+  branchScope: 'merchant_wide',
+} as const;
+const askReopen = {
+  class: 'permission',
+  permission: 'merchant.periods.close',
+  branchScope: 'merchant_wide',
+} as const;
+
+export const listPeriodReopenRequests = defineEndpoint({
+  id: 'listPeriodReopenRequests',
+  method: 'get',
+  path: '/v1/merchant/ledger/period-reopen-requests',
+  authorization: confirmReopen,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Requests to reopen a month that are waiting',
+  request: {},
+  responses: {
+    200: { description: 'The requests', schema: PeriodReopenRequestList },
+    ...forbidden('merchant.periods.reopen.confirm'),
+  },
+});
+
+export const requestPeriodReopen = defineEndpoint({
+  id: 'requestPeriodReopen',
+  method: 'post',
+  path: '/v1/merchant/ledger/period-reopen-requests',
+  authorization: askReopen,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Ask to reopen the latest closed month. Posts nothing until it is confirmed',
+  request: { headers: IdempotencyKeyHeader, body: PeriodReopenRequest },
+  responses: {
+    201: { description: 'Asked (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    ...forbidden('merchant.periods.close'),
+    409: error(
+      'PERIOD_NOT_LATEST — only the latest closed month is reopened; CONFIRMATION_WAITING — it was asked already; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS',
+    ),
+  },
+});
+
+export const confirmPeriodReopen = defineEndpoint({
+  id: 'confirmPeriodReopen',
+  method: 'post',
+  path: '/v1/merchant/ledger/period-reopen-requests/{confirmationId}/confirmation',
+  authorization: confirmReopen,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Confirm a reopening someone else asked for: the month is open again',
+  request: { params: z.object({ confirmationId: Id }), headers: IdempotencyKeyHeader },
+  responses: {
+    200: { description: 'Reopened (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    403: error(
+      'FORBIDDEN — the caller does not hold merchant.periods.reopen.confirm; SECOND_PERSON_NEEDED — someone else must confirm',
+    ),
+    404: error('NOT_FOUND — no such request in this business'),
+    409: error(
+      'CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED — no longer as asked, ask again; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS',
+    ),
+  },
+});
+
+export const withdrawPeriodReopen = defineEndpoint({
+  id: 'withdrawPeriodReopen',
+  method: 'post',
+  path: '/v1/merchant/ledger/period-reopen-requests/{confirmationId}/withdrawal',
+  authorization: askReopen,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Withdraw a waiting request',
+  request: { params: z.object({ confirmationId: Id }) },
+  responses: {
+    200: { description: 'Withdrawn (or already withdrawn)', schema: ConfirmationAccepted },
+    ...forbidden('merchant.periods.close'),
+    404: error('NOT_FOUND — no such request in this business'),
+    409: error('CONFIRMATION_DECIDED — it is no longer waiting'),
+  },
+});

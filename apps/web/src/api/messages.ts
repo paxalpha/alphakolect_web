@@ -47,6 +47,12 @@ const MESSAGES: Record<string, string> = {
   PERIOD_CLOSED: 'The month of that date is closed. Use a later date.',
   PERIOD_NOT_ENDED: 'That month has not ended yet.',
   PERIOD_OUT_OF_ORDER: 'Close the earlier months first, oldest first.',
+  PERIOD_NOT_LATEST: 'Only the latest closed month can be reopened.',
+  CONFIRMATION_WAITING: 'This was already asked and is waiting to be confirmed.',
+  CONFIRMATION_DECIDED: 'That request is no longer waiting.',
+  CONFIRMATION_EXPIRED: 'That request has expired. Ask again.',
+  CONFIRMATION_CHANGED: 'Things are no longer as they were asked. Ask again.',
+  SECOND_PERSON_NEEDED: 'Someone else must confirm this request.',
   NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',
   ACCOUNT_NOT_POSTABLE:
     'A journal line uses an account that cannot accept postings. Choose an active posting account.',

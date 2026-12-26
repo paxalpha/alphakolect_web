@@ -196,10 +196,13 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'InvitationService.revoke',
       // P6: the ledger's commands — each one call of its planned operation (the account read back after creation)
       'LedgerService.closePeriod',
+      'LedgerService.confirmReopen',
       'LedgerService.createAccount',
       'LedgerService.postEntry',
+      'LedgerService.requestReopen',
       'LedgerService.reverseEntry',
       'LedgerService.updateAccount',
+      'LedgerService.withdrawReopen',
       // P11: the loan commands — each one call of its planned operation (a submission reads its schedule back)
       'LoansService.cancel',
       'LoansService.createProduct',

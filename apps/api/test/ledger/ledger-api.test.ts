@@ -8,6 +8,7 @@ import {
   LedgerAccount,
   LedgerAccountList,
   LedgerPeriods,
+  PeriodReopenRequestList,
   ProfitAndLoss,
   TrialBalance,
 } from '@alphakolect/contracts';
@@ -664,5 +665,93 @@ describe('period close (PERIOD_CLOSE_CONTRACT.md)', () => {
     expectError(await close(staff.token, month(1)), 403, 'FORBIDDEN');
     const seen = await call(staff.token, 'get', '/v1/merchant/ledger/periods');
     expect(seen.status).toBe(200);
+  });
+
+  it('is reopened by two people, or by the owner alone when there is nobody else', async () => {
+    const bk = await books();
+    const staff = await member(bk.b, 'staff');
+    const grant = async (permissions: string[]) => {
+      const set = await owner.query(`SELECT outcome FROM tenancy.set_role_permissions($1, $2, $3)`, [
+        bk.b.owner.sessionId,
+        bk.b.roleId,
+        permissions,
+      ]);
+      expect(set.rows[0].outcome).toBe('ok');
+    };
+    await grant(['merchant.ledger.read', 'merchant.periods.reopen.confirm']);
+    const path = '/v1/merchant/ledger/period-reopen-requests';
+    const ask = (k: string, m = month(1)) =>
+      postWithKey(bk.b.owner.token, path, k, { month: m, reason: 'A receipt was missed' });
+    const confirm = (token: string, id: string, k = key()) =>
+      postWithKey(token, `${path}/${id}/confirmation`, k, {});
+
+    expect((await post(bk, `${month(1)}-10`)).status).toBe(201);
+    expectError(await ask(key()), 409, 'PERIOD_NOT_LATEST');
+    expect((await close(bk.b.owner.token, month(1))).status).toBe(200);
+
+    const k = key();
+    const asked = await ask(k);
+    expect(asked.status).toBe(201);
+    expect((await ask(k)).body).toEqual(asked.body);
+    expectError(await ask(key()), 409, 'CONFIRMATION_WAITING');
+    const id = asked.body.confirmationId as string;
+    expect(await auditFor(asked)).toEqual([
+      expect.objectContaining({
+        action: 'confirmation.requested',
+        summary: { kind: 'ledger.period_reopen', subject: month(1) },
+      }),
+    ]);
+    const list = await call(staff.token, 'get', path);
+    expect(PeriodReopenRequestList.parse(list.body).items).toEqual([
+      expect.objectContaining({
+        confirmationId: id,
+        month: month(1),
+        reason: 'A receipt was missed',
+        mine: false,
+        mayConfirm: true,
+        wouldBeAlone: false,
+      }),
+    ]);
+
+    expectError(await confirm(bk.b.owner.token, id), 403, 'SECOND_PERSON_NEEDED');
+    const confirmKey = key();
+    const confirmed = await confirm(staff.token, id, confirmKey);
+    expect(confirmed.status).toBe(200);
+    expect((await confirm(staff.token, id, confirmKey)).body).toEqual(confirmed.body);
+    expectError(await confirm(staff.token, id), 409, 'CONFIRMATION_DECIDED');
+    expect((await post(bk, `${month(1)}-12`)).status).toBe(201);
+
+    // Nobody else may: the owner confirms their own request.
+    expect((await close(bk.b.owner.token, month(1))).status).toBe(200);
+    await grant(['merchant.ledger.read']);
+    const alone = (await ask(key())).body.confirmationId as string;
+    const own = await confirm(bk.b.owner.token, alone);
+    expect(own.status).toBe(200);
+    expect(await auditFor(own)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'ledger.period_reopened',
+          summary: { month: month(1), secondPerson: false },
+        }),
+      ]),
+    );
+    expectError(await confirm(staff.token, alone), 403, 'FORBIDDEN');
+  });
+
+  it('a request can be withdrawn', async () => {
+    const bk = await books();
+    expect((await post(bk, `${month(1)}-10`)).status).toBe(201);
+    expect((await close(bk.b.owner.token, month(1))).status).toBe(200);
+    const path = '/v1/merchant/ledger/period-reopen-requests';
+    const asked = await postWithKey(bk.b.owner.token, path, key(), { month: month(1), reason: 'Mistake' });
+    const id = asked.body.confirmationId as string;
+    const withdrawn = await call(bk.b.owner.token, 'post', `${path}/${id}/withdrawal`);
+    expect(withdrawn.status).toBe(200);
+    expect((await call(bk.b.owner.token, 'post', `${path}/${id}/withdrawal`)).status).toBe(200);
+    expectError(
+      await postWithKey(bk.b.owner.token, `${path}/${id}/confirmation`, key(), {}),
+      409,
+      'CONFIRMATION_DECIDED',
+    );
   });
 });

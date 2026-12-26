@@ -54,8 +54,13 @@ async function setUp(name: string) {
   }).set('Idempotency-Key', `matrix-${randomBytes(8).toString('hex')}`);
   expect(ticket.status).toBe(201);
   const ledger = await ledgerResources(owner, b.merchantId);
-  // An entry in a long-ended month: the month closeLedgerPeriod's sample closes.
+  // A long-ended month with an entry, closed: closing it again answers as closed, and it is the latest closed month
+  // that requestPeriodReopen's sample asks to reopen, whichever of the two runs first.
   await fixtureEntry(owner, b.merchantId, ledger, '2020-01-15');
+  const closed = await owner.query(`SELECT outcome FROM ledger.close_period($1, '2020-01-01')`, [
+    b.owner.sessionId,
+  ]);
+  expect(closed.rows[0].outcome).toBe('ok');
   return {
     ...b,
     ticketId: ticket.body.id as string,
@@ -89,6 +94,7 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   investmentProductId: (t) => t.investments.productId,
   investmentApplicationId: (t) => t.investments.applicationId,
   collectionId: (t) => t.savings.collectionId,
+  confirmationId: (t) => t.ledger.confirmationId,
   receiptId: (t) => t.payments.receiptId,
   transactionId: (t) => t.payments.transactionId,
   findingId: (t) => t.payments.findingId,

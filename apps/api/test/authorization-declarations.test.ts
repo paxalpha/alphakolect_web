@@ -92,6 +92,10 @@ const FROZEN: Record<string, unknown> = {
   getTrialBalance: perm('merchant.ledger.read'),
   getLedgerPeriods: perm('merchant.ledger.read'),
   closeLedgerPeriod: perm('merchant.periods.close'),
+  listPeriodReopenRequests: perm('merchant.periods.reopen.confirm'),
+  requestPeriodReopen: perm('merchant.periods.close'),
+  confirmPeriodReopen: perm('merchant.periods.reopen.confirm'),
+  withdrawPeriodReopen: perm('merchant.periods.close'),
   getBalanceSheet: perm('merchant.ledger.read'),
   getProfitAndLoss: perm('merchant.ledger.read'),
   // P7: customers (plan §4; the owner's answers): branch-scoped for the business; the agent's own (self); the
@@ -209,11 +213,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 171 operations, one class each', () => {
+  it('declare exactly the frozen route map: 175 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(171);
+    expect(Object.keys(declared)).toHaveLength(175);
     expect(declared).toEqual(FROZEN);
   });
 

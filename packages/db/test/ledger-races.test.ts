@@ -184,6 +184,16 @@ const postOn = async (c: pg.Client, ledgerId: string, json: string) =>
       [ledgerId, key(), json],
     )
   ).rows[0] as { outcome: string; entry_id: string };
+/** An entry posted as the table owner, dated `date`. */
+const postedOn = async (ledgerId: string, date: string, json: string) =>
+  expect(
+    (
+      await owner.query(
+        `SELECT outcome FROM ledger.post_entry($1, $2, 'test', $3, 'Race', NULL, NULL, $4, NULL, NULL)`,
+        [ledgerId, key(), date, json],
+      )
+    ).rows[0],
+  ).toEqual({ outcome: 'ok' });
 const reverseOn = async (c: pg.Client, ledgerId: string, entryId: string) =>
   (
     await c.query(`SELECT * FROM ledger.post_reversal($1, $2, $3, CURRENT_DATE, NULL, NULL, NULL)`, [
@@ -390,5 +400,65 @@ describe('the ledger’s races, staged (P6 §6)', () => {
       [b.ledgerId],
     );
     expect(rows[0].n).toBe(1 + RUNS);
+  });
+
+  it(`S-7: two confirmations of one reopening at once — the month is reopened once (${RUNS} runs)`, async () => {
+    const b = await business();
+    const cash = await account(b.ledgerId, '1000');
+    const capital = await account(b.ledgerId, '3000');
+    const month = (
+      await owner.query(
+        `SELECT to_char(date_trunc('month', util.wat_date()) - interval '1 month', 'YYYY-MM-DD') AS d`,
+      )
+    ).rows[0].d as string;
+    await postedOn(b.ledgerId, month, lines(cash, capital, '100'));
+    const confirmers = [
+      await staff(b, ['merchant.periods.reopen.confirm']),
+      await staff(b, ['merchant.periods.reopen.confirm']),
+    ];
+    const claimed = async (s: string, operation: string) => {
+      const k = key();
+      const fp = hash();
+      await a1.query(`SELECT * FROM util.claim_idempotency($1, $2, $3, $4)`, [s, operation, k, fp]);
+      return { k, fp };
+    };
+    for (let i = 0; i < RUNS; i++) {
+      expect(
+        (await a1.query(`SELECT outcome FROM ledger.close_period($1, $2)`, [b.session, month])).rows[0],
+      ).toEqual({ outcome: 'ok' });
+      const ask = await claimed(b.session, 'ledger.period_reopen_request');
+      const id = (
+        await a1.query(
+          `SELECT confirmation_id AS id FROM ledger.request_period_reopen($1, $2, $3, $4, 'Race')`,
+          [b.session, ask.k, ask.fp, month],
+        )
+      ).rows[0].id as string;
+      const claims = [
+        await claimed(confirmers[0]!, 'ledger.period_reopen_confirm'),
+        await claimed(confirmers[1]!, 'ledger.period_reopen_confirm'),
+      ] as const;
+      const confirm = async (c: pg.Client, n: 0 | 1) =>
+        (
+          await c.query(`SELECT outcome FROM ledger.confirm_period_reopen($1, $2, $3, $4)`, [
+            confirmers[n],
+            id,
+            claims[n].k,
+            claims[n].fp,
+          ])
+        ).rows[0].outcome as string;
+      const second = await race(
+        a1,
+        a2,
+        pid.a2,
+        async (c) => expect(await confirm(c, 0)).toBe('ok'),
+        (c) => confirm(c, 1),
+      );
+      expect(second).toBe('decided');
+    }
+    const { rows } = await owner.query(
+      `SELECT count(*)::int AS n FROM audit.audit_events WHERE merchant_id = $1 AND action = 'ledger.period_reopened'`,
+      [b.merchantId],
+    );
+    expect(rows[0].n).toBe(RUNS);
   });
 });

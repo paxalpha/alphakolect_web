@@ -375,6 +375,18 @@ const EXPECTED: Record<string, Grantee[]> = {
   'ledger.first_open_month(uuid)': OWNER_ONLY,
   'ledger.read_periods(uuid)': APP,
   'ledger.close_period(uuid, date, text, text, text)': APP,
+  'ledger.request_period_reopen(uuid, text, text, date, text, text, text, text)': APP,
+  'ledger.confirm_period_reopen(uuid, uuid, text, text, text, text, text)': APP,
+  'tenancy.confirmation_permissions(text)': OWNER_ONLY,
+  'tenancy.is_owner(uuid)': OWNER_ONLY,
+  'tenancy.member_permissions(uuid)': OWNER_ONLY,
+  'tenancy.two_people_exist(uuid, text, text, uuid, uuid[])': OWNER_ONLY,
+  'tenancy.open_confirmation(uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text)': OWNER_ONLY,
+  'tenancy.take_confirmation(uuid, uuid, uuid, text, uuid, uuid[])': OWNER_ONLY,
+  'tenancy.set_aside_confirmation(uuid)': OWNER_ONLY,
+  'tenancy.complete_confirmation(uuid, uuid, uuid, text, text, text)': OWNER_ONLY,
+  'tenancy.withdraw_confirmation(uuid, uuid, text, text, text)': APP,
+  'tenancy.list_confirmations(uuid)': APP,
   // util — id default and RLS helper run as the querying role; the rate limiter is a request path
   'util.current_merchant_id()': APP,
   // P6 (TA-6): a command's key is claimed and released in its own transaction

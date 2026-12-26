@@ -35,6 +35,7 @@ const status16 = { type: 'string', max: 16 } as const;
 const uuid = { type: 'string', max: 36 } as const;
 const nullableUuid = { type: 'string', max: 36, nullable: true } as const;
 const flag = { type: 'boolean' } as const;
+const confirmationKind = { type: 'string', max: 40 } as const;
 /** A timestamp as the database writes it (to_char … 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'). */
 const instant = { type: 'string', max: 40 } as const;
 const denial = { reason, kind } as const;
@@ -194,6 +195,16 @@ export const AUDIT_CATALOG = [
   }),
   atomicA('ledger.entry_reversed', { entryId: uuid, reversalId: uuid }),
   atomicA('ledger.period_closed', { month: { type: 'string', max: 7 } }),
+  atomicA('ledger.period_reopened', { month: { type: 'string', max: 7 }, secondPerson: flag }),
+  // a second person for the sensitive commands (SECOND_PERSON_RULE.md), whatever the command
+  atomicA('confirmation.requested', { kind: confirmationKind, subject: confirmationKind }),
+  atomicA('confirmation.confirmed', {
+    kind: confirmationKind,
+    subject: confirmationKind,
+    askedByMembershipId: uuid,
+    secondPerson: flag,
+  }),
+  atomicA('confirmation.withdrawn', { kind: confirmationKind, subject: confirmationKind }),
   atomicA('ledger.capital_debited', ledgerDebit),
   atomicA('ledger.income_debited', ledgerDebit),
   // customers (P7): identifiers, statuses and field names only — never a customer's personal details (TA-14)
@@ -421,6 +432,9 @@ export const AUDIT_CATALOG = [
   bestEffort('ledger.manual_entry_posted', 'denied', denial),
   bestEffort('ledger.entry_reversed', 'denied', denial),
   bestEffort('ledger.period_closed', 'denied', denial),
+  bestEffort('confirmation.requested', 'denied', denial),
+  bestEffort('confirmation.confirmed', 'denied', denial),
+  bestEffort('confirmation.withdrawn', 'denied', denial),
   ...(
     [
       'customer.created',

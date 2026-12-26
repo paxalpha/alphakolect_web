@@ -6,7 +6,7 @@ import { unwrap } from '../api/errors';
 import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
 import { JournalReverse } from './journal-reverse';
-import { monthName } from './periods';
+import { monthName } from './month-name';
 import { Failure, Loading } from '../ui/states';
 
 export function JournalEntry({ entryId }: { entryId: string }) {

@@ -13,7 +13,7 @@
 | Membership | Rule |
 |---|---|
 | Business **owner** | **must**: forced to enrol at the next sign-in; the session can only enrol until then |
-| **Administrator** staff: an active role holding any of `merchant.members.manage`, `merchant.invitations.manage`, `merchant.roles.manage`, `merchant.branches.manage`, `merchant.profile.update`, `merchant.ledger.manage`, `merchant.ledger.post`, `merchant.customers.anonymise`, `merchant.remittances.approve`, `merchant.withdrawals.create`, `merchant.wallet.classify`, `merchant.savings.opening`, `merchant.periods.close` (owner only) | **must**, the same way. These change who has access, what the books say, or approve money records |
+| **Administrator** staff: an active role holding any of `merchant.members.manage`, `merchant.invitations.manage`, `merchant.roles.manage`, `merchant.branches.manage`, `merchant.profile.update`, `merchant.ledger.manage`, `merchant.ledger.post`, `merchant.customers.anonymise`, `merchant.remittances.approve`, `merchant.withdrawals.create`, `merchant.wallet.classify`, `merchant.savings.opening`, `merchant.periods.close` (owner only), `merchant.periods.reopen.confirm` | **must**, the same way. These change who has access, what the books say, or approve money records |
 | Other staff | **may** enrol; once enrolled they are challenged like anyone else |
 | Agents, customers | no change |
 

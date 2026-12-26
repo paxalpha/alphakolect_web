@@ -176,6 +176,34 @@ export const PlatformPaymentList = z
   .meta({ id: 'PlatformPaymentList', description: 'Newest first' });
 export type PlatformPaymentList = z.infer<typeof PlatformPaymentList>;
 
+export const PaymentAccount = z
+  .object({
+    accountName: z.string(),
+    bankName: z.string(),
+    accountNumber: z.string(),
+    instructions: z.string(),
+  })
+  .meta({ id: 'PaymentAccount', description: 'Where a business pays AlphaKolect by transfer' });
+export const CurrentPaymentAccount = z
+  .object({
+    /** null until AlphaKolect's team has set one. */
+    account: PaymentAccount.nullable(),
+  })
+  .meta({ id: 'CurrentPaymentAccount' });
+export type CurrentPaymentAccount = z.infer<typeof CurrentPaymentAccount>;
+export const SetPaymentAccountRequest = z
+  .object({
+    accountName: z.string().trim().min(1).max(100),
+    bankName: z.string().trim().min(1).max(100),
+    accountNumber: z
+      .string()
+      .trim()
+      .regex(/^[0-9]{10}$/, 'a ten-digit account number'),
+    instructions: z.string().trim().max(500),
+  })
+  .meta({ id: 'SetPaymentAccountRequest' });
+export type SetPaymentAccountRequest = z.infer<typeof SetPaymentAccountRequest>;
+
 export const BillingNoticeProblem = z
   .object({
     invoiceId: Id,
@@ -252,7 +280,8 @@ const platform = (
     | 'platform.billing.custom_price'
     | 'platform.billing.manage'
     | 'platform.billing.record'
-    | 'platform.billing.verify',
+    | 'platform.billing.verify'
+    | 'platform.billing.account',
 ) => ({ class: 'permission', permission, branchScope: 'merchant_wide' }) as const;
 const forbidden = (permission: string) => ({
   403: error(`FORBIDDEN — the caller does not hold ${permission}`),
@@ -630,5 +659,49 @@ export const resendBillingNotice = defineEndpoint({
       'INVALID_LIFECYCLE_TRANSITION — the notice has not failed, the invoice is not to be paid, or there is no ' +
         'active owner',
     ),
+  },
+});
+
+export const getSubscriptionPaymentAccount = defineEndpoint({
+  id: 'getSubscriptionPaymentAccount',
+  method: 'get',
+  path: '/v1/merchant/subscription/payment-account',
+  authorization: merchantRead,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Where to pay AlphaKolect',
+  responses: {
+    200: { description: 'The account, if one is set', schema: CurrentPaymentAccount },
+    ...forbidden('merchant.subscription.read'),
+  },
+});
+
+export const getBillingPaymentAccount = defineEndpoint({
+  id: 'getBillingPaymentAccount',
+  method: 'get',
+  path: '/v1/platform/billing/payment-account',
+  authorization: platform('platform.billing.read'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'The account businesses are told to pay',
+  responses: {
+    200: { description: 'The account, if one is set', schema: CurrentPaymentAccount },
+    ...forbidden('platform.billing.read'),
+  },
+});
+
+export const setBillingPaymentAccount = defineEndpoint({
+  id: 'setBillingPaymentAccount',
+  method: 'put',
+  path: '/v1/platform/billing/payment-account',
+  authorization: platform('platform.billing.account'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Say where businesses pay: words shown to them, recorded with what they replaced',
+  request: { body: SetPaymentAccountRequest },
+  responses: {
+    204: { description: 'Saved' },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('platform.billing.account'),
   },
 });

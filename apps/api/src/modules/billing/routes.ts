@@ -6,7 +6,7 @@ import type {
   PaymentClaimRequest,
   RejectPaymentRequest,
   StartSubscriptionRequest,
-  type SetPaymentAccountRequest,
+  SetPaymentAccountRequest,
 } from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
 import type { RequestContext } from '../../platform/request-context.js';

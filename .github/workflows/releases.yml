@@ -1,7 +1,12 @@
 # Versioned releases (docs/operations/RELEASES_AND_STAGING.md). A tag v* builds one archive, kept with its checksum, to be
 # installed unchanged on staging and then on production. Every pull request rehearses an upgrade of a database with data,
 # a rollback and a staging environment beside production. Synthetic data only; nothing is deployed from here.
+#
+# Run by hand, it builds the archive of one commit of main to be downloaded from the run's page. It publishes no GitHub
+# release.
 name: Releases
+# Empty (the default title) for every run that names no commit.
+run-name: ${{ inputs.commit && format('Release archive of {0}', inputs.commit) || '' }}
 
 on:
   push:
@@ -9,6 +14,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: 'The commit of main to build (all 40 characters). Empty: the latest.'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -25,6 +35,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Take the commit named, and only one that is on main
+        if: inputs.commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "::error::give all 40 characters of the commit"; exit 1; }
+          git merge-base --is-ancestor "$COMMIT" origin/main ||
+            { echo "::error::that commit is not on main"; exit 1; }
+          git checkout -q --detach "$COMMIT"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -37,6 +58,17 @@ jobs:
         run: |
           if [[ $GITHUB_REF == refs/tags/v* ]]; then export RELEASE_VERSION=$GITHUB_REF_NAME; fi
           bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
+      - name: Say what was built
+        run: |
+          {
+            echo "Built from commit \`$(git rev-parse HEAD)\`."
+            echo
+            echo "Download **release** under Artifacts, below. It holds:"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP"/release/*.sha256
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -46,6 +78,8 @@ jobs:
 
   rehearsal:
     name: Upgrade with data, rollback, and staging beside production
+    # A run made to download an archive is that and nothing more: the rehearsal ran when the commit reached main.
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

@@ -7,14 +7,33 @@
 #   recovery.sh info                what the store holds
 #   recovery.sh restore [--target "YYYY-MM-DD HH:MM:SS+00"]
 #                                   replace the data directory from the store: the latest point, or a chosen time
+#   recovery.sh removals <list>     from the list written before a restore, what has come back since
 #
-# It reads database.env and recovery.env from ALPHAKOLECT_ETC (default /etc/alphakolect-pilot).
+# It reads database.env and recovery.env from ALPHAKOLECT_ETC (default /etc/alphakolect-pilot). A restore writes its
+# lists of removals (ids only) to ALPHAKOLECT_REMOVALS_DIR (default /var/backups/alphakolect-removals).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 etc=${ALPHAKOLECT_ETC:-/etc/alphakolect-pilot}
 stanza=alphakolect
 restoring=alphakolect-pilot-restore
+removals=${ALPHAKOLECT_REMOVALS_DIR:-/var/backups/alphakolect-removals}
+before=""
+
+# A restore brings back what was removed after the point restored to (CONTINUOUS_RECOVERY.md section 5), so it is listed
+# from the database as it was: customers whose personal details were removed, and every ticket, to see which were deleted.
+# A database with no business in it is refused: an empty one would read as "nothing was removed".
+read -r -d '' removed_sql <<'SQL' || true
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM tenancy.merchants) THEN RAISE EXCEPTION 'no business in this database'; END IF;
+END $$;
+SELECT 'customer', merchant_id, id, to_char(anonymised_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+  FROM customers.customers WHERE status = 'anonymised';
+SELECT to_regclass('support.tickets') IS NOT NULL AS tickets \gset
+\if :tickets
+SELECT 'ticket', merchant_id, id, '-' FROM support.tickets;
+\endif
+SQL
 
 fail() { echo "FAILED: $*" >&2; exit 1; }
 
@@ -38,19 +57,68 @@ refuse_while_in_use() {
   [ "$clients" = 0 ] || fail "$clients application connections are open: stop the API, web, scheduler and relay first"
 }
 
-keep_and_empty_data_directory() {
-  compose run --rm --no-deps -T -u root postgres bash -euc '
+keep_data_directory() {
+  compose run --rm --no-deps -T -u root -e KEEP="$1" postgres bash -euc '
     data=/var/lib/postgresql/data
     if [ -n "$(ls -A "$data")" ]; then
-      keep=/var/lib/postgresql/aside/$(date -u +%Y%m%d-%H%M%S)
-      mkdir -p "$keep"
-      cp -a "$data/." "$keep/"
-      find "$data" -mindepth 1 -delete
-      echo "the data directory as it was is kept in the aside volume: ${keep##*/}"
+      mkdir -p "/var/lib/postgresql/aside/$KEEP"
+      cp -a "$data/." "/var/lib/postgresql/aside/$KEEP/"
+      echo "the data directory as it was is kept in the aside volume: $KEEP"
     fi
+  '
+}
+
+empty_data_directory() {
+  compose run --rm --no-deps -T -u root postgres bash -euc '
+    data=/var/lib/postgresql/data
+    find "$data" -mindepth 1 -delete
     chown postgres:postgres "$data"
     chmod 700 "$data"
   '
+}
+
+# The data directory as it was is started for this alone: no port, a local socket, nothing archived. It cannot be read
+# when there is none (a new machine), when it is damaged, or when an earlier restore of it did not finish.
+read_removals() {
+  compose run --rm --no-deps -T -u postgres -e REMOVED_SQL="$removed_sql" postgres bash -euc '
+    data=/var/lib/postgresql/data
+    [ -f "$data/PG_VERSION" ]
+    [ ! -e "$data/recovery.signal" ]
+    rm -f "$data/postmaster.pid"
+    pg_ctl -D "$data" -o "-c listen_addresses= -k /tmp -c archive_mode=off" -w -t 600 -l /tmp/removals.log start >/dev/null
+    trap "pg_ctl -D $data -m fast -w stop >/dev/null" EXIT
+    printf "%s\n" "$REMOVED_SQL" | psql -XqAt -F " " -v ON_ERROR_STOP=1 -h /tmp -U alphakolect -d alphakolect
+  '
+}
+
+list_removed() {
+  (umask 077 && mkdir -p "$removals")
+  before=$removals/before-$1.txt
+  if (umask 077 && read_removals >"$before" 2>"$removals/before-$1.log"); then
+    rm -f "$removals/before-$1.log"
+  else
+    rm -f "$before"
+    before=""
+    echo "WARNING: the database as it was could not be read, so what was removed after the restore point is NOT LISTED."
+    echo "  See CONTINUOUS_RECOVERY.md section 5. Lists from earlier attempts, if any, are in $removals"
+  fi
+}
+
+# Of what had been removed, what the database in the named container holds again: ids only.
+came_back() {
+  {
+    echo 'CREATE TEMP TABLE was (kind text, merchant_id uuid, id uuid, removed_at text);'
+    echo "COPY was FROM STDIN WITH (DELIMITER ' ');"
+    cat "$2"
+    echo '\.'
+    echo "SELECT 'customer', c.merchant_id, c.id, w.removed_at FROM was w JOIN customers.customers c ON c.id = w.id
+      WHERE w.kind = 'customer' AND c.status <> 'anonymised';"
+    echo "SELECT to_regclass('support.tickets') IS NOT NULL AS tickets \\gset"
+    echo '\if :tickets'
+    echo "SELECT 'ticket', t.merchant_id, t.id, '-' FROM support.tickets t
+      WHERE NOT EXISTS (SELECT 1 FROM was w WHERE w.kind = 'ticket' AND w.id = t.id);"
+    echo '\endif'
+  } | docker exec -i "$1" psql -XqAt -F ' ' -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect
 }
 
 # The restored database is first started with NO published port, so that nothing can reach it until it is made safe:
@@ -88,6 +156,15 @@ recover_then_make_safe() {
     sql_in "$restoring" "SELECT jobs.relay_hold('the database was restored')" >/dev/null
     echo "the relay is HELD: release it only after the steps in CONTINUOUS_RECOVERY.md"
   fi
+  if [ -n "$before" ] && [ "$(sql_in "$restoring" "SELECT to_regclass('customers.customers') IS NOT NULL")" = t ]; then
+    local redo=${before/before-/redo-}
+    (umask 077 && came_back "$restoring" "$before" >"$redo")
+    if [ -s "$redo" ]; then
+      echo "REDO: $(wc -l <"$redo") removal(s) came back with the restore. Ids only, in $redo"
+    else
+      echo "nothing that had been removed came back"
+    fi
+  fi
   docker stop -t 60 "$restoring" >/dev/null
   docker rm "$restoring" >/dev/null
 }
@@ -102,7 +179,11 @@ restore() {
   fi
   refuse_while_in_use
   compose stop postgres >/dev/null
-  keep_and_empty_data_directory
+  local stamp
+  stamp=$(date -u +%Y%m%d-%H%M%S)
+  keep_data_directory "$stamp"
+  list_removed "$stamp"
+  empty_data_directory
   compose run --rm --no-deps -T -u postgres postgres pgbackrest --stanza="$stanza" "${options[@]}" restore
   recover_then_make_safe
   compose up -d --wait postgres
@@ -125,9 +206,13 @@ case "${1:-}" in
     pgbr --type="$type" backup
     ;;
   info) pgbr info ;;
+  removals)
+    [ -f "${2:-}" ] || fail "give a list written before a restore, such as $removals/before-TIME.txt"
+    came_back alphakolect-pilot-postgres "$2"
+    ;;
   restore)
     shift
     restore "$@"
     ;;
-  *) fail "use: recovery.sh up | init | backup [full|diff] | info | restore [--target TIME]" ;;
+  *) fail "use: recovery.sh up | init | backup [full|diff] | info | restore [--target TIME] | removals <list>" ;;
 esac

@@ -15,7 +15,7 @@ WRITE_SECONDS=${WRITE_SECONDS:-150}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/recovery.XXXXXX")
-export ALPHAKOLECT_ETC=$work/etc REHEARSAL_CERTS=$work/certs
+export ALPHAKOLECT_ETC=$work/etc REHEARSAL_CERTS=$work/certs ALPHAKOLECT_REMOVALS_DIR=$work/removals
 export RECOVERY_COMPOSE_EXTRA=$here/rehearse-recovery.compose.yaml
 mkdir -p "$ALPHAKOLECT_ETC" "$REHEARSAL_CERTS"
 recovery() { bash "$here/recovery.sh" "$@"; }
@@ -121,9 +121,11 @@ docker volume rm alphakolect-pilot_pilot-postgres16-data >/dev/null
 echo "the database container and its data volume are destroyed"
 
 echo "── restore to the latest point, and bring the API back ──"
-recovery restore
+recovery restore | tee "$work/first-restore"
 start_api
 back_at=$(now)
+# With the data gone there is nothing to list removals from, and the restore says so.
+grep -q 'NOT LISTED' "$work/first-restore"
 
 acked=$(wc -l <"$work/acked")
 last_acked=$(tail -n 1 "$work/acked" | cut -d'|' -f2)
@@ -145,6 +147,20 @@ test "$(sql "SELECT count(*) FROM identity.sessions WHERE revoke_reason = 'datab
 echo "after the restore: the relay is held, and the session that was live is ended"
 
 echo "── point in time: a destructive change, then back to the moment before it ──"
+# Removals to follow through the restore: one customer's details removed before the chosen time, another's after it,
+# and a ticket deleted after it.
+remove_details() {
+  sql "UPDATE customers.customers SET full_name = 'Removed customer', phone = NULL, email = NULL, address = NULL,
+         nickname = NULL, identity_id = NULL, status = 'anonymised', deactivated_at = NULL, anonymised_at = now()
+       WHERE id = '$1'" >/dev/null
+}
+removed_before=$(sql "SELECT id FROM customers.customers ORDER BY id LIMIT 1")
+removed_after=$(sql "SELECT id FROM customers.customers ORDER BY id OFFSET 1 LIMIT 1")
+test -n "$removed_after"
+ticket=$(sql "INSERT INTO support.tickets (merchant_id, opened_by, category, idem_key, subject)
+  SELECT merchant_id, identity_id, 'other', 'rehearsal-ticket', 'Synthetic ticket'
+  FROM tenancy.merchant_memberships LIMIT 1 RETURNING id")
+remove_details "$removed_before"
 recovery backup full
 sql "INSERT INTO drill.probe DEFAULT VALUES" >/dev/null
 keep=$(sql "SELECT max(n) FROM drill.probe")
@@ -152,6 +168,8 @@ sleep 2
 target=$(sql "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")
 sleep 2
 sql "DELETE FROM drill.probe; CREATE TABLE drill.after_the_mistake (n int)"
+remove_details "$removed_after"
+sql "DELETE FROM support.tickets WHERE id = '$ticket'" >/dev/null
 recovery init >/dev/null # its check sends the segment that holds the mistake, and proves it arrived
 
 # It refuses while the application is connected.
@@ -165,9 +183,23 @@ grep -q 'application connections are open' "$work/refused"
 wait "$client" || true
 
 damaged_at=$(now)
-recovery restore --target "$target"
+recovery restore --target "$target" | tee "$work/second-restore"
 start_api
 took=$(seconds "$damaged_at" "$(now)")
+# What came back is listed, by id: the later removal and the deleted ticket, and not the removal the restore kept.
+grep -q 'REDO: 2 removal' "$work/second-restore"
+redo=$(cat "$ALPHAKOLECT_REMOVALS_DIR"/redo-*.txt)
+grep -q "^customer [0-9a-f-]* $removed_after " <<<"$redo"
+grep -q "^ticket [0-9a-f-]* $ticket " <<<"$redo"
+if grep -q "$removed_before" <<<"$redo"; then echo "::error::a removal that was kept is listed to redo"; exit 1; fi
+test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_before'")" = anonymised
+test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" != anonymised
+# The same from the command, against the running database; and done again, the customer leaves the list.
+list=$(ls "$ALPHAKOLECT_REMOVALS_DIR"/before-*.txt | tail -n 1)
+test "$(recovery removals "$list" | wc -l)" = 2
+remove_details "$removed_after"
+test "$(recovery removals "$list" | grep -c '^customer ')" = 0
+echo "RESULT removals: what came back was listed by id, and nothing that stayed removed"
 test "$(sql "SELECT max(n) FROM drill.probe")" = "$keep"
 test "$(sql "SELECT to_regclass('drill.after_the_mistake') IS NULL")" = t
 echo "RESULT point in time: restored to $target, nothing before it lost, the later change gone; ${took} s"

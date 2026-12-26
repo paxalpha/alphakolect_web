@@ -309,6 +309,12 @@ fi
 [ -f "$archive" ] && [ -f "$archive.sha256" ] || fail "the release and its .sha256 must both be there; nothing was changed"
 archive=$(realpath "$archive")
 (cd "$(dirname "$archive")" && sha256sum --quiet -c "$(basename "$archive").sha256") || fail "the archive is damaged or changed"
+# It installs; it does not upgrade. An upgrade takes a backup first (the guide's step 20).
+if [ -L "$base/current" ]; then
+  offered=$(tar -xzOf "$archive" release/RELEASE_VERSION)
+  [ "$(basename "$(readlink "$base/current")")" = "$offered" ] ||
+    fail "another release already runs here: upgrade it as step 20 of STAGING_INSTALL.md says; nothing was changed"
+fi
 ask
 
 # From here on the machine is changed. The marker lets a second run know its own web server from another's.

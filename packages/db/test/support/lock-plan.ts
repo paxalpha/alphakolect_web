@@ -941,7 +941,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.create_price': {
     class: 'operation',
     planned: ['A1:S', '19:NKU', '+19'],
-    writes: ['billing.plans', 'audit.audit_events'],
+    writes: ['billing.plans', 'audit.audit_events', 'billing.queued_notices'],
   },
   'billing.start_subscription': {
     class: 'operation',

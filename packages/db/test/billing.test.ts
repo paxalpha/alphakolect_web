@@ -2221,6 +2221,31 @@ describe('issuing by itself', () => {
     expect(await billedOf(b.merchantId)).toHaveLength(1);
   });
 
+  it('lets no date that cannot be priced hold the others back, even one business a run', async () => {
+    const admin = await platformMember('super_admin');
+    expect(await automatic(admin, true)).toBe('ok');
+    await runTask(ISSUE); // whatever earlier tests left due
+    // made first, so first by id: a custom price, and a waiting date no price covers for its agents
+    const stuck = await business(100);
+    expect(await start(admin, stuck.merchantId)).toBe('ok');
+    await owner.query(
+      `UPDATE billing.subscriptions SET next_invoice_on = '2099-01-01' WHERE merchant_id = $1`,
+      [stuck.merchantId],
+    );
+    expect(await setPrice(admin, stuck.merchantId, 9000000)).toBe('ok');
+    await owner.query(
+      `INSERT INTO billing.periods (merchant_id, subscription_id, billing_on, outcome, reason, decided_as_of)
+       SELECT merchant_id, id, '2025-01-01', 'unbilled', 'awaiting_price', now()
+         FROM billing.subscriptions WHERE merchant_id = $1`,
+      [stuck.merchantId],
+    );
+    const next = await business(100);
+    await overdue(admin, next.merchantId, 5);
+    expect((await one(`SELECT billing.issue_due(1) AS n`)).n).toBe(1);
+    expect(await billedOf(next.merchantId)).toHaveLength(1);
+    expect(await billedOf(stuck.merchantId)).toEqual([]);
+  });
+
   it('is switched only by those who may issue', async () => {
     const b = await due();
     const reader = await platformMember('support', ['platform.billing.read']);

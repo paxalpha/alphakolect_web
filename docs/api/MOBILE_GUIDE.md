@@ -226,3 +226,173 @@ Content-Type: application/json
 ```http
 HTTP/1.1 204
 ```
+
+### 1.6 Find a customer
+
+The agent sees only the customers assigned to them. `search` matches name, nickname or phone digits. Numbers are stored as `+234…`, so **drop a leading 0 before searching** by phone (`8031234567`, not `08031234567`).
+
+```http
+GET /v1/agent/customers?search=8031234567&limit=20
+Authorization: Bearer eyJ.example.access
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "items": [
+    {
+      "customerId": "01900000-0000-7000-8000-000000000010",
+      "branchId": "01900000-0000-7000-8000-000000000020",
+      "fullName": "Ngozi Example",
+      "phone": "+2348031234567",
+      "email": null,
+      "address": null,
+      "nickname": "Mama Ngozi",
+      "status": "active",
+      "createdAt": "2026-12-01T08:30:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+An agent may add a customer, who is then theirs. `branchId` is required, and **the API has no way yet for an agent to list branches** (section 4): use the `branchId` of the agent's other customers.
+
+```http
+POST /v1/agent/customers
+Authorization: Bearer eyJ.example.access
+Content-Type: application/json
+
+{ "branchId": "01900000-0000-7000-8000-000000000020", "fullName": "Emeka Example", "phone": "0803 765 4321" }
+```
+
+```http
+HTTP/1.1 201
+
+{
+  "customerId": "01900000-0000-7000-8000-000000000011",
+  "branchId": "01900000-0000-7000-8000-000000000020",
+  "fullName": "Emeka Example",
+  "phone": "+2348037654321",
+  "email": null,
+  "address": null,
+  "nickname": null,
+  "status": "active",
+  "createdAt": "2026-12-26T09:00:00.000Z"
+}
+```
+
+This call takes no key. If its answer is lost, sending it again cannot make a second customer: the phone number is unique in the business, so a repeat answers below. Search for the number to find the one already made.
+
+```http
+HTTP/1.1 409
+
+{ "error": { "code": "PHONE_TAKEN", "message": "Another customer of the business has this phone number", "requestId": "3f1c0b7e-1d0a-4b52-9d43-0c8d6b1b2a12" } }
+```
+
+A new customer cannot be collected from until the business puts them on a savings package.
+
+### 1.7 Record a collection
+
+Send an `Idempotency-Key` of your own: 8 to 200 printable characters with no spaces (a random UUID is good). **One key for one collection, made and saved on the device before the first send.**
+
+```http
+POST /v1/agent/collections
+Authorization: Bearer eyJ.example.access
+Content-Type: application/json
+Idempotency-Key: example-collection-0001
+
+{ "customerId": "01900000-0000-7000-8000-000000000010", "amountMinor": "100000" }
+```
+
+```http
+HTTP/1.1 201
+
+{
+  "collectionId": "01900000-0000-7000-8000-000000000030",
+  "customerId": "01900000-0000-7000-8000-000000000010",
+  "packageId": "01900000-0000-7000-8000-000000000040",
+  "amount": { "amountMinor": "100000", "currency": "NGN" },
+  "days": 1,
+  "collectedOn": "2026-12-26",
+  "status": "recorded",
+  "createdAt": "2026-12-26T09:05:00.000Z",
+  "approvedAt": null,
+  "cancelledAt": null
+}
+```
+
+On a fixed package the amount must be the daily amount or a multiple of it (up to 31 days); `days` says how many. On a flexible package it must be at least the minimum, and `days` is `null`. **The API does not yet tell an agent a customer's package or amount** (section 4).
+
+**When you do not know the outcome** (no answer, a timeout, a `500` or a gateway error): the collection may or may not be recorded. Send **the same key with the same customer and amount** again, waiting longer between tries, until you get an answer. It can only be recorded once:
+
+- recorded the first time: you get `201` with that collection as it is **now** (it may already be `approved` or `cancelled`);
+- not recorded: it is recorded now.
+
+The key is kept with the collection, so this works hours later, after a new sign-in, and if the customer has since moved to another agent. Never make a new key for a collection you have already sent. Show it as "sending" until you have an answer, and never as recorded.
+
+**When the server refuses** (`400`, `404`, `409`, `422`), nothing was recorded: show the reason and do not repeat the same request.
+
+```http
+HTTP/1.1 422
+
+{ "error": { "code": "INVALID_AMOUNT", "message": "The amount is not the package’s amount or a multiple of it, or is below its minimum", "requestId": "3f1c0b7e-1d0a-4b52-9d43-0c8d6b1b2a13" } }
+```
+
+```http
+HTTP/1.1 422
+
+{ "error": { "code": "NOT_ENROLLED", "message": "The customer is not on a package", "requestId": "3f1c0b7e-1d0a-4b52-9d43-0c8d6b1b2a14" } }
+```
+
+```http
+HTTP/1.1 404
+
+{ "error": { "code": "NOT_FOUND", "message": "Customer not found", "requestId": "3f1c0b7e-1d0a-4b52-9d43-0c8d6b1b2a15" } }
+```
+
+```http
+HTTP/1.1 409
+
+{ "error": { "code": "IDEMPOTENCY_KEY_REUSED", "message": "This Idempotency-Key was used with another request", "requestId": "3f1c0b7e-1d0a-4b52-9d43-0c8d6b1b2a16" } }
+```
+
+`IDEMPOTENCY_KEY_REUSED` is a fault in the app: the key belongs to an earlier collection with another customer or amount. `INVALID_LIFECYCLE_TRANSITION` means the customer is no longer active.
+
+A collection is dated by the server when it arrives, not when the cash was taken.
+
+### 1.8 Cancelling
+
+**An agent cannot cancel a collection.** Staff of the business cancel one recorded by mistake, before they approve it; it then shows as `cancelled`. The reason is not shown to the agent. Ask the agent to confirm the customer and amount before the first send.
+
+### 1.9 Cash and hand-ins
+
+The agent hands the cash to the business, which approves the collections it covers. The app reads the outcome: `recorded` is cash still to hand in or not yet approved, `approved` is covered by a hand-in, `cancelled` was withdrawn. There is no list of the hand-ins themselves yet (section 4).
+
+```http
+GET /v1/agent/collections?status=recorded
+Authorization: Bearer eyJ.example.access
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "items": [
+    {
+      "collectionId": "01900000-0000-7000-8000-000000000030",
+      "customerId": "01900000-0000-7000-8000-000000000010",
+      "packageId": "01900000-0000-7000-8000-000000000040",
+      "amount": { "amountMinor": "100000", "currency": "NGN" },
+      "days": 1,
+      "collectedOn": "2026-12-26",
+      "status": "recorded",
+      "createdAt": "2026-12-26T09:05:00.000Z",
+      "approvedAt": null,
+      "cancelledAt": null
+    }
+  ],
+  "nextCursor": null
+}
+```

@@ -19,6 +19,20 @@ export type PaymentAccountRow = {
   instructions: string;
 };
 
+export type InvoiceDocumentRow = {
+  number: string | null;
+  business_name: string;
+  billing_on: string;
+  period_end: string;
+  agents_counted: number;
+  amount_minor: string;
+  status: 'issued' | 'paid' | 'void';
+  issued_at: Date;
+  last_pay_on: string | null;
+  paid_on: Date | null;
+  paid_method: 'bank_transfer' | 'cash' | null;
+  paid_reference: string | null;
+};
 export type NextChargeRow = { next_on: string; agents: number; expected_minor: string | null };
 export type PlanRow = { min_agents: number; max_agents: number; price_minor: string; effective_from: string };
 
@@ -31,6 +45,7 @@ export type InvoiceFields = {
   status: 'issued' | 'paid' | 'void';
   created_at: Date;
   last_pay_on: string | null;
+  number: string | null;
 };
 export type InvoiceRow = InvoiceFields & Positioned;
 
@@ -84,6 +99,18 @@ export const billingRepository = {
     return row ?? null;
   },
 
+  /** billing.merchant_invoice: one invoice with its confirmed payment, or nothing. */
+  async invoiceDocument(tx: TenantTx, invoiceId: string): Promise<InvoiceDocumentRow | null> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<InvoiceDocumentRow>(
+      `SELECT number, business_name, billing_on::text AS billing_on, period_end::text AS period_end, agents_counted,
+              amount_minor, status, issued_at, last_pay_on::text AS last_pay_on, paid_on, paid_method, paid_reference
+         FROM billing.merchant_invoice($1, $2)`,
+      [sessionId, invoiceId],
+    );
+    return row ?? null;
+  },
+
   /** billing.merchant_next_charge and merchant_plans: what will be charged. */
   async priceOutlook(tx: TenantTx): Promise<{ next: NextChargeRow | null; plans: PlanRow[] }> {
     const { sessionId } = scopeOf(tx);
@@ -108,7 +135,7 @@ export const billingRepository = {
     const { sessionId } = scopeOf(tx);
     return tx.query<InvoiceRow>(
       `SELECT id, billing_on::text AS billing_on, period_end::text AS period_end, agents_counted, amount_minor, status,
-              created_at, last_pay_on::text AS last_pay_on, ${POSITION_AT}
+              created_at, last_pay_on::text AS last_pay_on, number, ${POSITION_AT}
          FROM billing.merchant_invoices($1, $2, $3::timestamptz, $4)`,
       [sessionId, limit, after?.at ?? null, after?.id ?? null],
     );

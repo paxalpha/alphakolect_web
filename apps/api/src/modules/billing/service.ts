@@ -8,6 +8,7 @@ import type {
   BillingNoticeProblemList,
   CurrentPaymentAccount,
   PriceOutlook,
+  InvoiceDocument,
   AutomaticIssuing,
   SetPaymentAccountRequest,
   InvoiceCancellationList,
@@ -52,8 +53,12 @@ const toPaymentAccount = (r: PaymentAccountRow | null): CurrentPaymentAccount =>
       : null,
 });
 
+// A number as it is stored: a bigint, far below what a double holds exactly.
+const invoiceNumber = (n: string | null) => (n === null ? null : Number(n));
+
 const toInvoice = (r: InvoiceFields) => ({
   invoiceId: r.id,
+  number: invoiceNumber(r.number),
   billingOn: r.billing_on,
   periodEnd: r.period_end,
   agentsCounted: r.agents_counted,
@@ -217,6 +222,26 @@ export class BillingService {
         nextInvoiceOn: row.next_invoice_on,
         owed: money(row.owed_minor),
       },
+    };
+  }
+
+  async invoiceDocument(tenant: TenantContext, invoiceId: string): Promise<InvoiceDocument> {
+    const r = await withTenant(this.deps.db, tenant, (tx) => repo.invoiceDocument(tx, invoiceId));
+    if (!r) throw new AppError(404, 'NOT_FOUND', 'Invoice not found');
+    return {
+      number: invoiceNumber(r.number),
+      businessName: r.business_name,
+      billingOn: r.billing_on,
+      periodEnd: r.period_end,
+      agentsCounted: r.agents_counted,
+      amount: money(r.amount_minor),
+      status: r.status,
+      issuedAt: r.issued_at.toISOString(),
+      lastPayOn: r.last_pay_on,
+      receipt:
+        r.paid_on && r.paid_method && r.paid_reference !== null
+          ? { paidAt: r.paid_on.toISOString(), method: r.paid_method, reference: r.paid_reference }
+          : null,
     };
   }
 
@@ -480,7 +505,7 @@ export class BillingService {
       tx.query<InvoiceListRow>(
         `SELECT outcome, id, merchant_id, merchant_name, billing_on::text AS billing_on,
                 period_end::text AS period_end, agents_counted, amount_minor, status, created_at,
-                last_pay_on::text AS last_pay_on, warning, ${POSITION_AT}
+                last_pay_on::text AS last_pay_on, warning, number, ${POSITION_AT}
            FROM billing.platform_list_invoices($1, $2, $3::timestamptz, $4, $5, $6, $7)`,
         [
           auth.sessionId,

@@ -160,7 +160,12 @@ export function billingHandlers({ billing: service }: { billing: BillingService 
     res.json(await service.priceOutlook(tenant(req)));
   };
 
+  const getMerchantInvoice: RequestHandler = async (req, res) => {
+    res.json(await service.invoiceDocument(tenant(req), String(req.params.invoiceId)));
+  };
+
   return {
+    getMerchantInvoice,
     getPriceOutlook,
     getAutomaticIssuing,
     setAutomaticIssuing,

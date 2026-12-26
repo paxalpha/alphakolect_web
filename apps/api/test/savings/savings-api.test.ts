@@ -409,4 +409,43 @@ describe('the customer’s own savings (BR-5.6)', () => {
     );
     expect(list.items.map((i) => i.status)).toEqual(['recorded']);
   });
+
+  it('shows a customer nothing of another customer, of the same business or another (BR-3.1)', async () => {
+    const mine = await saver();
+    const theirs = await saver();
+    const neighbour = await call(mine.b.owner.token, 'post', '/v1/merchant/customers', {
+      branchId: mine.b.branchId,
+      fullName: 'Chi Obi',
+      phone: uniquePhone(),
+      agentMembershipId: mine.agent.membershipId,
+    });
+    const neighbourId = neighbour.body.customerId as string;
+    await call(mine.b.owner.token, 'put', `/v1/merchant/customers/${neighbourId}/enrolment`, {
+      packageId: mine.packageId,
+    });
+    await record(mine.agent.token, mine.customerId, '100000');
+    await record(mine.agent.token, neighbourId, '200000');
+    await record(theirs.agent.token, theirs.customerId, '300000');
+    const identityId = (
+      await owner.query(`INSERT INTO identity.identities (email) VALUES ($1) RETURNING id`, [
+        uniqueEmail('cu'),
+      ])
+    ).rows[0].id as string;
+    await owner.query(`UPDATE customers.customers SET identity_id = $2 WHERE id = $1`, [
+      mine.customerId,
+      identityId,
+    ]);
+    const own = await token(identityId, 'customer', mine.customerId);
+    const savings = CustomerSavings.parse((await bearer('get', '/v1/customer/savings', own.token)).body);
+    expect(savings).toMatchObject({
+      customerId: mine.customerId,
+      awaitingConfirmation: { amountMinor: '100000' },
+    });
+    const list = CustomerCollectionList.parse(
+      (await bearer('get', '/v1/customer/savings/collections', own.token)).body,
+    );
+    expect(list.items.map((i) => i.amount.amountMinor)).toEqual(['100000']);
+    const me = await bearer('get', '/v1/customer/me', own.token);
+    expect(me.body).toMatchObject({ customerId: mine.customerId });
+  });
 });

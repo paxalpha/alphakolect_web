@@ -83,6 +83,8 @@ export type AppDeps = {
   mfaEncryption: { current: EncryptionKey; previous?: EncryptionKey | undefined };
   /** D14: CAPTCHA hook for signup (P15). */
   signupGuard?: SignupGuard;
+  /** Whether customers can be invited to their app (CUSTOMER_APP_INVITATIONS). Off unless said. */
+  customerApp?: boolean;
   /** How a request gets its id: the server's own, always (§8.6). Only the tests' app passes another. */
   requestId?: RequestIdSource;
 };
@@ -97,6 +99,7 @@ export function createApp({
   email,
   webAppUrl,
   signupGuard,
+  customerApp = false,
   mfaEncryption,
   requestId = serverRequestId,
 }: AppDeps): Express {
@@ -166,7 +169,15 @@ export function createApp({
     webAppUrl,
   });
   const settings = new MerchantSettingsService({ db, audit });
-  const customers = new CustomerService({ db, identity: auth.identity, audit, limiter, mailer, webAppUrl });
+  const customers = new CustomerService({
+    db,
+    identity: auth.identity,
+    audit,
+    limiter,
+    mailer,
+    webAppUrl,
+    customerApp,
+  });
   const savings = new SavingsService({ db, audit });
   const loans = new LoansService({ db, audit });
   const investments = new InvestmentsService({ db, audit });

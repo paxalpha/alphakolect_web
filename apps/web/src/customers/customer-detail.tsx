@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { CollectionList } from '../collections/collection-list';
 
 import { InvestmentApplications } from '../investments/applications';
@@ -40,6 +40,19 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
 
   if (!mayReadCustomer) return <p role="alert">Your account is not allowed to view this customer.</p>;
   if (customer.isPending) return <Loading what="the customer" />;
+  // Nothing to try again: no such address, or a customer of a branch this person is not in.
+  if (
+    customer.error instanceof ApiError &&
+    (customer.error.status === 404 || customer.error.code === 'VALIDATION_ERROR')
+  )
+    return (
+      <>
+        <h1>Customer not found</h1>
+        <p>
+          <a href="/customers">All customers</a>
+        </p>
+      </>
+    );
   if (customer.isError) return <Failure error={customer.error} retry={() => void customer.refetch()} />;
   const { data } = customer;
 

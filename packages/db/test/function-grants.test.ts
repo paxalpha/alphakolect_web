@@ -226,6 +226,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'loans.confirm_write_off_reversal(uuid, uuid, text, text, text, text, text)': APP,
   'loans.list_write_off_requests(uuid)': APP,
   'loans.write_off_branch(uuid, uuid)': APP,
+  'loans.loan_default(uuid, uuid)': APP,
+  'loans.list_write_offs(uuid, uuid)': APP,
   'loans.list_loans(uuid, uuid, uuid, uuid, text, integer, timestamp with time zone, uuid)': APP,
   'loans.loan_schedule(uuid, uuid)': APP,
   'loans.list_reversal_requests(uuid)': APP,

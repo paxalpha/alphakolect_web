@@ -746,6 +746,39 @@ AS $function$
    WHERE s.audience = 'merchant';
 $function$;
 
+-- The mark a defaulted loan carries (a settled or written-off one keeps it), under the same reach as the list of loans.
+CREATE FUNCTION loans.loan_default(p_session_id uuid, p_loan_id uuid)
+ RETURNS TABLE(marked_at timestamp with time zone, marked_by_membership_id uuid, reason text, mine boolean)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT l.defaulted_at, l.defaulted_by_membership_id, l.default_reason, l.defaulted_by_membership_id = s.membership_id
+    FROM identity.session_authority(p_session_id) s
+    JOIN loans.loans l ON l.merchant_id = s.merchant_id AND l.id = p_loan_id AND l.defaulted_at IS NOT NULL
+    JOIN customers.customers c ON c.merchant_id = s.merchant_id AND c.id = l.customer_id
+   WHERE s.audience = 'merchant' AND 'merchant.loans.read' = ANY (s.permissions)
+     AND (s.branch_id IS NULL OR (c.branch_id = s.branch_id AND s.branch_status = 'active'));
+$function$;
+
+-- A loan's write-offs, oldest first.
+CREATE FUNCTION loans.list_write_offs(p_session_id uuid, p_loan_id uuid)
+ RETURNS TABLE(id uuid, number integer, principal_minor bigint, interest_minor bigint,
+               written_off_at timestamp with time zone, written_off_on date, reversed_at timestamp with time zone)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT x.id, x.number, x.principal_minor, x.interest_minor, x.written_off_at, x.written_off_on, x.reversed_at
+    FROM identity.session_authority(p_session_id) s
+    JOIN loans.loans l ON l.merchant_id = s.merchant_id AND l.id = p_loan_id
+    JOIN customers.customers c ON c.merchant_id = s.merchant_id AND c.id = l.customer_id
+    JOIN loans.write_offs x ON x.merchant_id = s.merchant_id AND x.loan_id = l.id
+   WHERE s.audience = 'merchant' AND 'merchant.loans.read' = ANY (s.permissions)
+     AND (s.branch_id IS NULL OR (c.branch_id = s.branch_id AND s.branch_status = 'active'))
+   ORDER BY x.number;
+$function$;
+
 -- Repayments reach a defaulted loan too; reversing one returns a settled loan to defaulted while the mark stands.
 CREATE OR REPLACE FUNCTION loans.repay(p_session_id uuid, p_idempotency_key text, p_fingerprint text, p_loan_id uuid, p_amount_minor bigint, p_source text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, repayment_id uuid)
@@ -1182,6 +1215,8 @@ REVOKE ALL ON FUNCTION loans.request_write_off_reversal(uuid, text, text, uuid, 
 REVOKE ALL ON FUNCTION loans.confirm_write_off_reversal(uuid, uuid, text, text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION loans.list_write_off_requests(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION loans.write_off_branch(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION loans.loan_default(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION loans.list_write_offs(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION loans.mark_defaulted(uuid, text, text, uuid, text, text, text, text) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.correct_default(uuid, text, text, uuid, text, text, text, text) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.request_write_off(uuid, text, text, uuid, text, text, text, text) TO alphakolect_app;
@@ -1190,3 +1225,5 @@ GRANT EXECUTE ON FUNCTION loans.request_write_off_reversal(uuid, text, text, uui
 GRANT EXECUTE ON FUNCTION loans.confirm_write_off_reversal(uuid, uuid, text, text, text, text, text) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.list_write_off_requests(uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.write_off_branch(uuid, uuid) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION loans.loan_default(uuid, uuid) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION loans.list_write_offs(uuid, uuid) TO alphakolect_app;

@@ -1,9 +1,11 @@
 import type {
   LoanCancellationRequest,
+  LoanDefaultRequest,
   LoanListQuery,
   LoanRepaymentRequest,
   LoanRepaymentReversalRequest,
   LoanReversalRequest,
+  LoanWriteOffRequest,
 } from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
 import type { RequestContext } from '../../platform/request-context.js';
@@ -83,6 +85,48 @@ export function loanMoneyHandlers({ loanMoney: service }: { loanMoney: LoanMoney
     res.json(await service.confirmRepaymentReversal(tenant(req), key(req), reversalId(req), contextOf(req)));
   };
 
+  const recordLoanDefault: RequestHandler = async (req, res) => {
+    const body = req.body as LoanDefaultRequest;
+    res.json(await service.markDefaulted(tenant(req), key(req), loanId(req), body, contextOf(req)));
+  };
+
+  const correctLoanDefault: RequestHandler = async (req, res) => {
+    const body = req.body as LoanDefaultRequest;
+    res.json(await service.correctDefault(tenant(req), key(req), loanId(req), body, contextOf(req)));
+  };
+
+  const writeOffRequestId = (req: Request) => String(req.params.writeOffRequestId);
+
+  const requestLoanWriteOff: RequestHandler = async (req, res) => {
+    const body = req.body as LoanWriteOffRequest;
+    res
+      .status(201)
+      .json(await service.requestWriteOff(tenant(req), key(req), loanId(req), body, contextOf(req)));
+  };
+
+  const listLoanWriteOffRequests: RequestHandler = async (req, res) => {
+    res.json(await service.waitingWriteOffs(tenant(req)));
+  };
+
+  const confirmLoanWriteOff: RequestHandler = async (req, res) => {
+    res.json(await service.confirmWriteOff(tenant(req), key(req), writeOffRequestId(req), contextOf(req)));
+  };
+
+  const withdrawLoanWriteOff: RequestHandler = async (req, res) => {
+    res.json(await service.withdrawWriteOff(tenant(req), writeOffRequestId(req), contextOf(req)));
+  };
+
+  const requestLoanWriteOffReversal: RequestHandler = async (req, res) => {
+    const body = req.body as LoanReversalRequest;
+    res
+      .status(201)
+      .json(await service.requestWriteOffReversal(tenant(req), key(req), loanId(req), body, contextOf(req)));
+  };
+
+  const confirmLoanWriteOffReversal: RequestHandler = async (req, res) => {
+    res.json(await service.confirmWriteOffReversal(tenant(req), key(req), reversalId(req), contextOf(req)));
+  };
+
   return {
     listLoans,
     getLoan,
@@ -96,5 +140,13 @@ export function loanMoneyHandlers({ loanMoney: service }: { loanMoney: LoanMoney
     recordLoanRepayment,
     requestLoanRepaymentReversal,
     confirmLoanRepaymentReversal,
+    recordLoanDefault,
+    correctLoanDefault,
+    requestLoanWriteOff,
+    listLoanWriteOffRequests,
+    confirmLoanWriteOff,
+    withdrawLoanWriteOff,
+    requestLoanWriteOffReversal,
+    confirmLoanWriteOffReversal,
   };
 }

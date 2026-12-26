@@ -2,12 +2,16 @@ import type {
   ConfirmationAccepted,
   Loan,
   LoanAccepted,
+  LoanDefaultRequest,
   LoanDetail,
   LoanList,
   LoanListQuery,
   LoanRepaymentAccepted,
   LoanRepaymentRequest,
   LoanReversalList,
+  LoanReversalRequest,
+  LoanWriteOffList,
+  LoanWriteOffRequest,
   Money,
   Permission,
 } from '@alphakolect/contracts';
@@ -54,6 +58,12 @@ const toLoan = (r: LoanFields): Loan => ({
   closedAt: r.closed_at ? iso(r.closed_at) : null,
 });
 
+const REVERSAL_KIND: Record<string, LoanReversalList['items'][number]['kind']> = {
+  'loans.disbursement_reversal': 'disbursement',
+  'loans.repayment_reversal': 'repayment',
+  'loans.write_off_reversal': 'write_off',
+};
+
 const loanNotFound = () => new AppError(404, 'NOT_FOUND', 'Loan not found');
 
 function refusal(outcome: Exclude<LoanCommandOutcome, 'ok' | 'forbidden'>, notFound: () => AppError) {
@@ -75,17 +85,26 @@ function refusal(outcome: Exclude<LoanCommandOutcome, 'ok' | 'forbidden'>, notFo
       return new AppError(409, 'INSUFFICIENT_SAVINGS', 'The customer’s savings cannot cover this');
     case 'overpayment':
       return new AppError(409, 'LOAN_OVERPAYMENT', 'That is more than is owed');
+    case 'second_person_needed':
+      return new AppError(403, 'SECOND_PERSON_NEEDED', 'Someone else must correct this default');
   }
 }
 
 type LoanCommand =
-  'loans.loan_opened' | 'loans.loan_cancelled' | 'loans.loan_disbursed' | 'loans.repayment_recorded';
+  | 'loans.loan_opened'
+  | 'loans.loan_cancelled'
+  | 'loans.loan_disbursed'
+  | 'loans.repayment_recorded'
+  | 'loans.loan_defaulted'
+  | 'loans.default_corrected';
 type Refused = LoanCommand | 'confirmation.requested' | 'confirmation.confirmed' | 'confirmation.withdrawn';
 const REFUSED: Record<Refused, { permission: Permission; targetType: string }> = {
   'loans.loan_opened': { permission: 'merchant.loans.disburse', targetType: 'loan_application' },
   'loans.loan_cancelled': { permission: 'merchant.loans.disburse', targetType: 'loan' },
   'loans.loan_disbursed': { permission: 'merchant.loans.disburse', targetType: 'loan' },
   'loans.repayment_recorded': { permission: 'merchant.loans.repay', targetType: 'loan' },
+  'loans.loan_defaulted': { permission: 'merchant.loans.default', targetType: 'loan' },
+  'loans.default_corrected': { permission: 'merchant.loans.default', targetType: 'loan' },
   'confirmation.requested': { permission: 'merchant.loans.reverse', targetType: 'loan' },
   'confirmation.confirmed': { permission: 'merchant.loans.reverse', targetType: 'confirmation_request' },
   'confirmation.withdrawn': { permission: 'merchant.loans.reverse', targetType: 'confirmation_request' },
@@ -119,6 +138,11 @@ export class LoanMoneyService {
         repo.reversalBranch(tx, String(req.params.reversalId)),
       ),
     });
+    const ofWriteOff: BranchResolver = async (req, auth) => ({
+      branchId: await withTenant(this.deps.db, tenantContextOf(auth as AuthContext), (tx) =>
+        repo.writeOffBranch(tx, String(req.params.writeOffRequestId)),
+      ),
+    });
     return {
       listLoans: own,
       getLoan: ofLoan,
@@ -132,6 +156,14 @@ export class LoanMoneyService {
       recordLoanRepayment: ofLoan,
       requestLoanRepaymentReversal: ofLoan,
       confirmLoanRepaymentReversal: ofReversal,
+      recordLoanDefault: ofLoan,
+      correctLoanDefault: ofLoan,
+      requestLoanWriteOff: ofLoan,
+      listLoanWriteOffRequests: own,
+      confirmLoanWriteOff: ofWriteOff,
+      withdrawLoanWriteOff: ofWriteOff,
+      requestLoanWriteOffReversal: ofLoan,
+      confirmLoanWriteOffReversal: ofReversal,
     };
   }
 
@@ -160,8 +192,27 @@ export class LoanMoneyService {
       if (!row) throw loanNotFound();
       const schedule = await repo.schedule(tx, loanId);
       const repayments = await repo.repayments(tx, loanId);
+      const mark = await repo.defaultMark(tx, loanId);
+      const writeOffs = await repo.writeOffs(tx, loanId);
       return {
         ...toLoan(row),
+        defaultMark: mark
+          ? {
+              markedAt: iso(mark.marked_at),
+              markedByMembershipId: mark.marked_by_membership_id,
+              reason: mark.reason,
+              mine: mark.mine,
+            }
+          : null,
+        writeOffs: writeOffs.map((w) => ({
+          writeOffId: w.id,
+          number: w.number,
+          principal: money(w.principal_minor),
+          interest: money(w.interest_minor),
+          writtenOffAt: iso(w.written_off_at),
+          writtenOffOn: w.written_off_on,
+          reversedAt: w.reversed_at ? iso(w.reversed_at) : null,
+        })),
         repayments: repayments.map((r) => ({
           repaymentId: r.id,
           number: r.number,
@@ -336,7 +387,7 @@ export class LoanMoneyService {
     return {
       items: rows.map((r) => ({
         reversalId: r.id,
-        kind: r.kind === 'loans.repayment_reversal' ? ('repayment' as const) : ('disbursement' as const),
+        kind: REVERSAL_KIND[r.kind]!,
         repaymentId: r.repayment_id,
         amount: money(r.amount_minor),
         loanId: r.loan_id,
@@ -385,6 +436,168 @@ export class LoanMoneyService {
     throw confirmationRefusal(result.outcome);
   }
 
+  async markDefaulted(
+    tenant: TenantContext,
+    key: string,
+    loanId: string,
+    body: LoanDefaultRequest,
+    ctx: RequestContext,
+  ): Promise<LoanAccepted> {
+    const claim: Claim = {
+      operation: 'loans.default',
+      key,
+      fingerprint: fingerprintOf('loans.default', loanId, body),
+    };
+    return this.keyed(
+      tenant,
+      claim,
+      () => withTenant(this.deps.db, tenant, (tx) => repo.markDefaulted(tx, claim, loanId, body.reason, ctx)),
+      loanNotFound,
+      () => this.refused(tenant, 'loans.loan_defaulted', loanId, ctx),
+    );
+  }
+
+  async correctDefault(
+    tenant: TenantContext,
+    key: string,
+    loanId: string,
+    body: LoanDefaultRequest,
+    ctx: RequestContext,
+  ): Promise<LoanAccepted> {
+    const claim: Claim = {
+      operation: 'loans.default_correction',
+      key,
+      fingerprint: fingerprintOf('loans.default_correction', loanId, body),
+    };
+    return this.keyed(
+      tenant,
+      claim,
+      () =>
+        withTenant(this.deps.db, tenant, (tx) => repo.correctDefault(tx, claim, loanId, body.reason, ctx)),
+      loanNotFound,
+      () => this.refused(tenant, 'loans.default_corrected', loanId, ctx),
+    );
+  }
+
+  async requestWriteOff(
+    tenant: TenantContext,
+    key: string,
+    loanId: string,
+    body: LoanWriteOffRequest,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const claim: Claim = {
+      operation: 'loans.write_off_request',
+      key,
+      fingerprint: fingerprintOf('loans.write_off_request', loanId, body),
+    };
+    return keyedConfirmation(
+      this.deps.idempotency,
+      tenant,
+      claim,
+      () =>
+        withTenant(this.deps.db, tenant, (tx) => repo.requestWriteOff(tx, claim, loanId, body.reason, ctx)),
+      () => this.refused(tenant, 'confirmation.requested', loanId, ctx, 'merchant.loans.write_off'),
+    );
+  }
+
+  async confirmWriteOff(
+    tenant: TenantContext,
+    key: string,
+    requestId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const claim: Claim = {
+      operation: 'loans.write_off_confirm',
+      key,
+      fingerprint: fingerprintOf('loans.write_off_confirm', requestId, {}),
+    };
+    return keyedConfirmation(
+      this.deps.idempotency,
+      tenant,
+      claim,
+      () => withTenant(this.deps.db, tenant, (tx) => repo.confirmWriteOff(tx, claim, requestId, ctx)),
+      () => this.refused(tenant, 'confirmation.confirmed', requestId, ctx, 'merchant.loans.write_off'),
+    );
+  }
+
+  async waitingWriteOffs(tenant: TenantContext): Promise<LoanWriteOffList> {
+    const rows = await withTenant(this.deps.db, tenant, (tx) => repo.waitingWriteOffs(tx));
+    return {
+      items: rows.map((r) => ({
+        writeOffRequestId: r.id,
+        loanId: r.loan_id,
+        reference: r.reference,
+        customerId: r.customer_id,
+        amount: money(r.amount_minor),
+        reason: r.reason,
+        requestedByMembershipId: r.requested_by_membership_id,
+        requestedAt: iso(r.requested_at),
+        expiresAt: iso(r.expires_at),
+        mine: r.mine,
+        mayConfirm: r.may_confirm,
+        wouldBeAlone: r.would_be_alone,
+      })),
+    };
+  }
+
+  async withdrawWriteOff(
+    tenant: TenantContext,
+    requestId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const result = await withTenant(this.deps.db, tenant, (tx) => repo.withdraw(tx, requestId, ctx));
+    if (result.outcome === 'ok' || result.outcome === 'replayed') return { confirmationId: requestId };
+    if (result.outcome === 'forbidden')
+      throw await this.refused(tenant, 'confirmation.withdrawn', requestId, ctx, 'merchant.loans.write_off');
+    throw confirmationRefusal(result.outcome);
+  }
+
+  async requestWriteOffReversal(
+    tenant: TenantContext,
+    key: string,
+    loanId: string,
+    body: LoanReversalRequest,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const claim: Claim = {
+      operation: 'loans.write_off_reversal_request',
+      key,
+      fingerprint: fingerprintOf('loans.write_off_reversal_request', loanId, body),
+    };
+    return keyedConfirmation(
+      this.deps.idempotency,
+      tenant,
+      claim,
+      () =>
+        withTenant(this.deps.db, tenant, (tx) =>
+          repo.requestWriteOffReversal(tx, claim, loanId, body.reason, ctx),
+        ),
+      () => this.refused(tenant, 'confirmation.requested', loanId, ctx),
+    );
+  }
+
+  async confirmWriteOffReversal(
+    tenant: TenantContext,
+    key: string,
+    reversalId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const claim: Claim = {
+      operation: 'loans.write_off_reversal_confirm',
+      key,
+      fingerprint: fingerprintOf('loans.write_off_reversal_confirm', reversalId, {}),
+    };
+    return keyedConfirmation(
+      this.deps.idempotency,
+      tenant,
+      claim,
+      () =>
+        withTenant(this.deps.db, tenant, (tx) => repo.confirmWriteOffReversal(tx, claim, reversalId, ctx)),
+      () => this.refused(tenant, 'confirmation.confirmed', reversalId, ctx),
+    );
+  }
+
   /** Run a loan command once per Idempotency-Key: a retry gets the first answer, a refusal frees the key. */
   private async keyed(
     tenant: TenantContext,
@@ -426,6 +639,7 @@ export class LoanMoneyService {
     action: Refused,
     targetId: string,
     ctx: RequestContext,
+    needed?: Permission,
   ): Promise<AppError> {
     const { permission, targetType } = REFUSED[action];
     await this.deps.audit.recordBestEffort({
@@ -442,6 +656,6 @@ export class LoanMoneyService {
       requestId: ctx.requestId,
       summary: { reason: 'forbidden' },
     });
-    return new AppError(403, 'FORBIDDEN', refusalMessage(permission));
+    return new AppError(403, 'FORBIDDEN', refusalMessage(needed ?? permission));
   }
 }

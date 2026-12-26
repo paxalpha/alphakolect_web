@@ -1883,6 +1883,61 @@ const CASES: Case[] = [
     },
   },
   // ── loans (P11): pattern A, each command's definer function ──────────────────────────────────
+  // A default, its correction, a write-off and its reversal: the owner is the only one who may, so acts alone.
+  ...(
+    [
+      'loans.loan_defaulted',
+      'loans.default_corrected',
+      'loans.loan_written_off',
+      'loans.write_off_reversed',
+    ] as const
+  ).map((identifier): Case => ({
+    pair: `${identifier}/success`,
+    status: 200,
+    run: async (rid) => {
+      const { b, loanId } = await loanWaiting(true);
+      const send = (path: string, id: string, body?: object) =>
+        asOwner(b, 'post', path, id, body).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      const setUp = (path: string, body?: object) => send(path, markerRequestId('cov-setup'), body);
+      const reason = { reason: 'Nothing paid for months' };
+      const loan = `/v1/merchant/loans/${loanId}`;
+      await setUp(`${loan}/disbursement`);
+      let res;
+      if (identifier === 'loans.loan_defaulted') {
+        res = await send(`${loan}/default`, rid, reason);
+      } else if (identifier === 'loans.default_corrected') {
+        await setUp(`${loan}/default`, reason);
+        res = await send(`${loan}/default-correction`, rid, { reason: 'Marked on the wrong loan' });
+      } else {
+        const asked = await setUp(`${loan}/write-off-requests`, reason);
+        const confirmation = `/v1/merchant/loan-write-off-requests/${asked.body.confirmationId}/confirmation`;
+        if (identifier === 'loans.loan_written_off') {
+          res = await send(confirmation, rid);
+        } else {
+          await setUp(confirmation);
+          const back = await setUp(`${loan}/write-off-reversal-requests`, {
+            reason: 'They are paying again',
+          });
+          res = await send(
+            `/v1/merchant/loan-write-off-reversal-requests/${back.body.confirmationId}/confirmation`,
+            rid,
+          );
+        }
+      }
+      const after = {
+        'loans.loan_defaulted': 'defaulted',
+        'loans.default_corrected': 'active',
+        'loans.loan_written_off': 'written_off',
+        'loans.write_off_reversed': 'active',
+      }[identifier];
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'loan', target_id: loanId },
+        changed: async () =>
+          (await one(`SELECT status FROM loans.loans WHERE id = $1`, [loanId])).status === after,
+      };
+    },
+  })),
   ...(['recorded', 'reversed'] as const).map((step): Case => ({
     pair: `loans.repayment_${step}/success`,
     status: step === 'recorded' ? 201 : 200,

@@ -19,6 +19,11 @@ export type LoanResources = {
    * it is answered as changed.
    */
   reversalId: string;
+  /**
+   * A waiting request to write off a loan of its own, asked by the submitter, who may no longer ask: confirming it is
+   * answered as changed.
+   */
+  writeOffRequestId: string;
 };
 
 /** Switch a product on for a business, as an operator does: both are off until then. */
@@ -108,7 +113,39 @@ export async function loanResources(
       [merchantId, loanId, submitter],
     )
   ).id as string;
-  return { productId, applicationId, applicantId, loanId, reversalId };
+  // One request at most waits for a loan, so the write-off request has a loan of its own.
+  const secondApprovedId = (
+    await one(
+      `INSERT INTO loans.applications
+         (merchant_id, customer_id, product_id, product_name, interest_rate_bp, frequency, installments, charge_minor,
+          principal_minor, interest_minor, total_minor, submitted_by_membership_id, idem_key, status,
+          decided_by_membership_id, decided_at, decision_reason)
+       SELECT merchant_id, customer_id, product_id, product_name, interest_rate_bp, frequency, installments,
+              charge_minor, principal_minor, interest_minor, total_minor, submitted_by_membership_id, idem_key || '-w',
+              'approved', decided_by_membership_id, now(), 'Matrix'
+         FROM loans.applications WHERE id = $1 RETURNING id`,
+      [approvedId],
+    )
+  ).id as string;
+  const writeOffLoanId = (
+    await one(
+      `INSERT INTO loans.loans
+         (merchant_id, application_id, customer_id, reference, principal_minor, interest_minor, total_minor,
+          charge_minor, frequency, installments, opened_by_membership_id)
+       VALUES ($1, $2, $3, $4, 100000, 10000, 110000, 0, 'weekly', 4, $5) RETURNING id`,
+      [merchantId, secondApprovedId, applicantId, randomBytes(4).toString('hex').toUpperCase(), submitter],
+    )
+  ).id as string;
+  const writeOffRequestId = (
+    await one(
+      `INSERT INTO tenancy.confirmation_requests
+         (merchant_id, kind, subject_type, subject_id, reason, facts, requested_by_membership_id, expires_at)
+       VALUES ($1, 'loans.write_off', 'loan', $2, 'Matrix', '{"paidMinor": "0"}', $3, now() + interval '1 day')
+       RETURNING id`,
+      [merchantId, writeOffLoanId, submitter],
+    )
+  ).id as string;
+  return { productId, applicationId, applicantId, loanId, reversalId, writeOffRequestId };
 }
 
 /** Valid request bodies of the loan commands. */
@@ -137,6 +174,10 @@ export const loanBodies = {
     repaymentId: '0190a1b2-0000-7000-8000-000000000000',
     reason: 'Matrix',
   }),
+  recordLoanDefault: () => ({ reason: 'Matrix' }),
+  correctLoanDefault: () => ({ reason: 'Matrix' }),
+  requestLoanWriteOff: () => ({ reason: 'Matrix' }),
+  requestLoanWriteOffReversal: () => ({ reason: 'Matrix' }),
 };
 
 /** The business's loan rows, for the snapshots that prove a refused call changed nothing. */
@@ -146,5 +187,6 @@ export const LOANS_SNAPSHOT_SQL = `
   'loanInstallments', (SELECT count(*) FROM loans.application_installments i WHERE i.merchant_id = $1),
   'loans', (SELECT json_agg(l ORDER BY l.id) FROM loans.loans l WHERE l.merchant_id = $1),
   'loanSchedules', (SELECT count(*) FROM loans.installments i WHERE i.merchant_id = $1),
+  'loanWriteOffs', (SELECT count(*) FROM loans.write_offs w WHERE w.merchant_id = $1),
   'loanReversals', (SELECT json_agg(r ORDER BY r.id) FROM tenancy.confirmation_requests r
                      WHERE r.merchant_id = $1 AND r.kind LIKE 'loans.%')`;

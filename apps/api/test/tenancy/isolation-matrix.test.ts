@@ -93,6 +93,7 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   applicationId: (t) => t.loans.applicationId,
   loanId: (t) => t.loans.loanId,
   reversalId: (t) => t.loans.reversalId,
+  writeOffRequestId: (t) => t.loans.writeOffRequestId,
   investmentProductId: (t) => t.investments.productId,
   investmentApplicationId: (t) => t.investments.applicationId,
   collectionId: (t) => t.savings.collectionId,

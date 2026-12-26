@@ -22,7 +22,13 @@ export type IdempotentOperation =
   | 'loans.disbursement_reversal_confirm'
   | 'loans.repayment'
   | 'loans.repayment_reversal_request'
-  | 'loans.repayment_reversal_confirm';
+  | 'loans.repayment_reversal_confirm'
+  | 'loans.default'
+  | 'loans.default_correction'
+  | 'loans.write_off_request'
+  | 'loans.write_off_confirm'
+  | 'loans.write_off_reversal_request'
+  | 'loans.write_off_reversal_confirm';
 
 export type Claim = { key: string; fingerprint: string; operation: IdempotentOperation };
 

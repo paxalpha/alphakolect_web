@@ -138,6 +138,14 @@ const FROZEN: Record<string, unknown> = {
   recordLoanRepayment: bperm('merchant.loans.repay'),
   requestLoanRepaymentReversal: bperm('merchant.loans.reverse'),
   confirmLoanRepaymentReversal: bperm('merchant.loans.reverse'),
+  recordLoanDefault: bperm('merchant.loans.default'),
+  correctLoanDefault: bperm('merchant.loans.default'),
+  requestLoanWriteOff: bperm('merchant.loans.write_off'),
+  listLoanWriteOffRequests: bperm('merchant.loans.write_off'),
+  confirmLoanWriteOff: bperm('merchant.loans.write_off'),
+  withdrawLoanWriteOff: bperm('merchant.loans.write_off'),
+  requestLoanWriteOffReversal: bperm('merchant.loans.reverse'),
+  confirmLoanWriteOffReversal: bperm('merchant.loans.reverse'),
   // P11: investments — products business-wide, applications branch-scoped
   listInvestmentProducts: perm('merchant.investments.read'),
   createInvestmentProduct: perm('merchant.investments.manage'),
@@ -225,11 +233,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 187 operations, one class each', () => {
+  it('declare exactly the frozen route map: 195 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(187);
+    expect(Object.keys(declared)).toHaveLength(195);
     expect(declared).toEqual(FROZEN);
   });
 

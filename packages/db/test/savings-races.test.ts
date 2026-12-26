@@ -7,6 +7,7 @@ import { giveSecondFactor } from './support/second-factor.js';
 // The savings races (P8 plan §5; TA-13), staged and repeated 50 times each, as lock-races.test.ts stages P5's: the
 // first transaction holds its footprint, the second is shown to wait for it (pg_locks) before the first commits, and
 // the second's outcome is then the one the plan requires. A deadlock (40P01) or any other error fails.
+// Last, the billing restriction against a collection (P10; review 73.2), in both orders.
 
 const RUNS = 50;
 
@@ -14,19 +15,21 @@ let a1: pg.Client;
 let a2: pg.Client;
 let watcher: pg.Client;
 let owner: pg.Client;
+let blocker: pg.Client;
 const pid = { a2: 0 };
 const pidOf = async (c: pg.Client) => (await c.query(`SELECT pg_backend_pid() AS pid`)).rows[0].pid as number;
 beforeAll(async () => {
-  [a1, a2, watcher, owner] = await Promise.all([
+  [a1, a2, watcher, owner, blocker] = await Promise.all([
     connectAs('app'),
     connectAs('app'),
+    connectAs('migrator'),
     connectAs('migrator'),
     connectAs('migrator'),
   ]);
   pid.a2 = await pidOf(a2);
 });
 afterAll(async () => {
-  await Promise.all([a1, a2, watcher, owner].map((c) => c.end()));
+  await Promise.all([a1, a2, watcher, owner, blocker].map((c) => c.end()));
 });
 
 const hash = () => createHash('sha256').update(randomBytes(32)).digest('hex');
@@ -145,6 +148,7 @@ async function business() {
     ])
   ).rows[0].id as string;
   return {
+    merchantId: s.merchant_id as string,
     ownerSession,
     managerSession: manager.session,
     agent: () => person('agent'),
@@ -403,6 +407,65 @@ describe('opening balances, staged: twice at once (ledger controls stage 2)', ()
       expect(second.outcome).toBe('already_reversed');
       expect(await savingsOf(customer)).toBe(0);
       expect(await posted(customer)).toBe(2);
+    }
+  });
+});
+
+/** Give a business a subscription with one invoice past its last day, as the schedule would find it. */
+async function overdue(merchantId: string) {
+  await owner.query(
+    `WITH s AS (
+       INSERT INTO billing.subscriptions (merchant_id, status, trial_ends_on, anchor_day, next_invoice_on)
+       VALUES ($1, 'active', '2026-01-01', 1, '2099-01-01') RETURNING id, merchant_id)
+     INSERT INTO billing.invoices (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
+     SELECT merchant_id, id, util.wat_date() - 8, util.wat_date() + 19, 0, 500000 FROM s`,
+    [merchantId],
+  );
+}
+const restrict = () => owner.query(`SELECT billing.restrict_overdue(5000)`);
+const unrestrict = (merchantId: string) =>
+  owner.query(`UPDATE billing.subscriptions SET status = 'active' WHERE merchant_id = $1`, [merchantId]);
+const isRestricted = async (merchantId: string) =>
+  (await owner.query(`SELECT billing.is_restricted($1) AS r`, [merchantId])).rows[0].r as boolean;
+const collectionsOf = async (customer: string) =>
+  (await owner.query(`SELECT count(*)::int AS n FROM savings.collections WHERE customer_id = $1`, [customer]))
+    .rows[0].n as number;
+
+describe('a restriction against a collection, staged (P10; review 73.2)', () => {
+  it(`a collection already past its check finishes, though the restriction commits first (${RUNS} runs)`, async () => {
+    const b = await business();
+    const agent = await b.agent();
+    await overdue(b.merchantId);
+    for (let i = 0; i < RUNS; i++) {
+      await unrestrict(b.merchantId);
+      const customer = await b.customer(agent.membershipId);
+      // Holds the customer's row, which the command takes after it has asked about the restriction.
+      await blocker.query('BEGIN');
+      await blocker.query(`SELECT 1 FROM customers.customers WHERE id = $1 FOR UPDATE`, [customer]);
+      const pending = record(a2, agent.session, customer, 10_000);
+      await waitsForALock(pid.a2);
+      await restrict(); // does not wait for the command
+      expect(await isRestricted(b.merchantId)).toBe(true);
+      await blocker.query('COMMIT');
+      expect((await pending).outcome).toBe('ok');
+      expect((await record(a1, agent.session, customer, 10_000)).outcome).toBe('forbidden');
+      expect(await collectionsOf(customer)).toBe(1);
+    }
+  });
+
+  it(`a collection checked after the restriction commits is refused, whenever its transaction began (${RUNS} runs)`, async () => {
+    const b = await business();
+    const agent = await b.agent();
+    await overdue(b.merchantId);
+    for (let i = 0; i < RUNS; i++) {
+      await unrestrict(b.merchantId);
+      const customer = await b.customer(agent.membershipId);
+      await a2.query('BEGIN');
+      await a2.query('SELECT 1');
+      await restrict();
+      expect((await record(a2, agent.session, customer, 10_000)).outcome).toBe('forbidden');
+      await a2.query('COMMIT');
+      expect(await collectionsOf(customer)).toBe(0);
     }
   });
 });

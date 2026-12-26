@@ -26,7 +26,7 @@ export async function withIssuing<T>(db: pg.Client, run: () => Promise<T>): Prom
 
 /**
  * A business with a subscription and two unpaid invoices: one to claim a payment against, one that already carries a
- * claim somebody else made. Never due again, so no test that issues invoices adds to it.
+ * claim somebody else made. Never due again and never overdue, so no test that issues invoices adds to it and no scheduled pass restricts it.
  */
 export async function billingResources(db: pg.Client, merchantId: string) {
   const id = async (sql: string, params: unknown[]) => (await db.query(sql, params)).rows[0].id as string;
@@ -42,7 +42,7 @@ export async function billingResources(db: pg.Client, merchantId: string) {
        VALUES ($1, $2, $3::date, $3::date + 27, 0, 500000) RETURNING id`,
       [merchantId, subscriptionId, billingOn],
     );
-  const invoiceId = await invoice('2026-02-01');
+  const invoiceId = await invoice('2099-02-01');
   const paymentId = await id(
     `INSERT INTO billing.payments
        (merchant_id, invoice_id, amount_minor, method, reference, idem_key, submitted_by_identity_id,
@@ -50,7 +50,7 @@ export async function billingResources(db: pg.Client, merchantId: string) {
      VALUES ($1, $2, 500000, 'cash', upper(gen_random_uuid()::text), gen_random_uuid()::text, gen_random_uuid(),
              'merchant')
      RETURNING id`,
-    [merchantId, await invoice('2026-03-01')],
+    [merchantId, await invoice('2099-03-01')],
   );
   return { invoiceId, paymentId };
 }

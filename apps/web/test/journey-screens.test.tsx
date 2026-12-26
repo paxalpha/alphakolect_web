@@ -294,3 +294,47 @@ describe('remittance', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/Nothing was approved/);
   });
 });
+
+describe('a business restricted for an overdue invoice', () => {
+  const restricted = (permissions: string[]) => ({
+    'GET /v1/merchant/membership': ok({
+      kind: 'owner',
+      branchId: null,
+      merchant: { name: 'Synthetic A' },
+      permissions,
+      restricted: true,
+    }),
+    'GET /v1/merchant/subscription': ok({
+      subscription: {
+        status: 'suspended',
+        trialEndsOn: '2026-01-01',
+        nextInvoiceOn: '2099-01-01',
+        owed: naira('500000'),
+      },
+    }),
+  });
+
+  it('is told so on every screen, with what it owes and where to report it', async () => {
+    show(<p>Any screen</p>, restricted(['merchant.subscription.read', 'merchant.subscription.pay']));
+    const notice = await screen.findByRole('region', { name: 'Payment overdue' });
+    expect(notice.textContent).toMatch(/records/);
+    await vi.waitFor(() => expect(notice.textContent).toMatch(/5,000\.00/));
+    expect(screen.getByRole('link', { name: 'Go to your subscription' }).getAttribute('href')).toBe(
+      '/subscription',
+    );
+    expect(screen.getByRole('link', { name: 'Contact us' }).getAttribute('href')).toBe('/contact');
+  });
+
+  it('sends a member who cannot see the subscription to the owner, and asks for no amount', async () => {
+    show(<p>Any screen</p>, restricted([]));
+    const notice = await screen.findByRole('region', { name: 'Payment overdue' });
+    expect(notice.textContent).toMatch(/Ask the business owner/);
+    expect(calls('GET /v1/merchant/subscription')).toHaveLength(0);
+  });
+
+  it('says nothing to a business that is not restricted', async () => {
+    show(<p>Any screen</p>, {});
+    await screen.findByText('Any screen');
+    expect(screen.queryByRole('region', { name: 'Payment overdue' })).toBeNull();
+  });
+});

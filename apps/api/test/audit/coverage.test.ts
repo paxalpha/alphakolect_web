@@ -1702,6 +1702,43 @@ const CASES: Case[] = [
       };
     },
   })),
+  {
+    pair: 'billing.restored/success',
+    status: 204,
+    run: async (rid) => {
+      const b = await invoicedBusiness();
+      const claimed = await asOwner(
+        b,
+        'post',
+        '/v1/merchant/subscription/payments',
+        `${rid}-claim`,
+        claimOf(b),
+      )
+        .set('Idempotency-Key', `${rid}-claim`)
+        .expect(201);
+      // Restricted, as the scheduler leaves a business whose invoice is overdue.
+      await owner.query(`UPDATE billing.subscriptions SET status = 'suspended' WHERE merchant_id = $1`, [
+        b.merchantId,
+      ]);
+      const res = await fx
+        .call(b.admin.token, 'post', `/v1/platform/billing/payments/${claimed.body.paymentId}/confirm`)
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: b.merchantId,
+          actor_identity_id: b.admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: b.admin.membershipId,
+          target_type: 'billing_invoice',
+          target_id: b.invoiceId,
+        },
+        changed: async () =>
+          (await one(`SELECT status FROM billing.subscriptions WHERE merchant_id = $1`, [b.merchantId]))
+            .status === 'active',
+      };
+    },
+  },
   // ── loans (P11): pattern A, each command's definer function ──────────────────────────────────
   {
     pair: 'loans.product_created/success',
@@ -2168,6 +2205,7 @@ const DATABASE_COVERED = [
   'platform.purge_report_delivered/success',
   'platform.purge_report_requested/success',
   'platform.purge_report_lost/success',
+  'billing.restricted/success', // written by the scheduler's task, without a request: billing.test.ts (db)
   'platform.purge_report_copy_destroyed/success',
   'platform.purge_export_discarded/success',
   'platform.purge_report_confirmed/success',

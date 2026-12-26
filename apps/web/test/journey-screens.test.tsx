@@ -53,7 +53,7 @@ const customer = {
   status: 'active',
 };
 
-function show(under: React.ReactNode, routes: Record<string, () => Answer>) {
+function show(under: React.ReactNode, routes: Record<string, (url?: URL) => Answer>) {
   server.routes = {
     'GET /v1/merchant/membership': ok({
       kind: 'owner',

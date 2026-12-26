@@ -65,7 +65,7 @@ Recheck any line when the server, the database or the people change.
 
 | Gate | Evidence | Where it is | Signs | Name, date |
 | ---- | -------- | ----------- | ----- | ---------- |
-| Alerts reach a person | The web service stopped for four minutes: alert and "resolved" arrived on the phones of the two on call. The monitor's timer stopped: the outside heartbeat paged them | This record, with who is on call | Operator, Lead | |
+| Alerts reach a person | The web service stopped for four minutes: alert and "resolved" arrived on the phones of the two on call. The monitor's timer stopped: the outside heartbeat paged them. `monitor.mjs --test-alert` printed `CONFIRMED` for each destination (`MONITORING.md`) | This record, with who is on call | Operator, Lead | |
 | Audit and sign-in failures alert | Monitoring's rehearsal green (part of G7); the monitor is installed and watches the API | Operations run; `systemctl list-timers` | Lead | |
 | Logs hold nothing about callers | Lines of the proxy's access log show no address and no user agent, and carry the request id; the **error** log was read, since it can name an address when a request fails; no error-tracking service is installed | What was seen, not the log lines | Operator | |
 | Backups expire | Every copy is kept 35 days at most: database backups, the away copy's expiry rule, the server's own files; the `aside` copy left by any restore is deleted | The settings, copied here | Operator, Lead | |

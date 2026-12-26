@@ -53,6 +53,18 @@ systemctl enable --now alphakolect-pilot-monitor.timer
 Then **prove it reaches a person**: stop the web service for four minutes, and confirm the alert and the "resolved"
 message arrive on the owner's own phone. Do this before the first real record.
 
+## Proving that an alert reaches a person
+
+One command, on the server, after `monitor.env` is filled in and again whenever a destination changes:
+
+```sh
+sudo -u akpilot /opt/alphakolect-pilot/tools/node/bin/node --env-file=/etc/alphakolect-pilot/monitor.env /opt/alphakolect-pilot/current/infrastructure/server/monitor.mjs --test-alert
+```
+
+It sends a test to every destination set, each with its own code, and waits up to 15 minutes. The person who receives
+them types the codes back. Only then does it print `CONFIRMED`, with the time: copy that line into the release record. A
+wrong or missing code ends in `NOT CONFIRMED`.
+
 ## When an alert arrives
 
 | It says                     | Look at                                                                                  |
@@ -73,3 +85,9 @@ proxy logs method, path and status, with no address, user agent or query string.
 passwords, addresses, tokens, cookies and query strings and finds it in no journal, database log or alert. Not covered:
 the web app's own log under real use, the proxy's error log (nginx writes the caller's address in some errors and its
 format cannot be changed), and the server's SSH and system logs.
+
+The proxy writes no error message about a request: nginx would put the caller's address and request line in it, so its
+error log is set to `emerg` for the pilot's site, and both of the site's server blocks use the access log format without
+addresses. A request that failed shows there as 4xx or 5xx, and the API's log says why. **Not covered:** the server's
+own shared nginx logs for connections that never reach the pilot's site, and another proxy (the Caddy example).
+

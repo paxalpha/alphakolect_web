@@ -695,6 +695,7 @@ DECLARE
   v_asker_branch uuid;
   v_taken record;
   v_judged record;
+  v_line record;
   v_ledger uuid;
   v_accounts uuid[];
   v_entry uuid;
@@ -750,8 +751,10 @@ BEGIN
   END IF;
   PERFORM ledger.lock_projections(NULL, v_accounts);
   PERFORM 1 FROM customers.customers c WHERE c.id = v_loan.customer_id FOR SHARE;
-  PERFORM 1 FROM savings.movements m
-    WHERE m.merchant_id = v_merchant AND m.loan_id = v_loan.id ORDER BY m.id FOR NO KEY UPDATE;
+  FOR v_line IN SELECT m.id FROM savings.movements m
+                 WHERE m.merchant_id = v_merchant AND m.loan_id = v_loan.id ORDER BY m.id LOOP
+    PERFORM 1 FROM savings.movements m WHERE m.id = v_line.id FOR NO KEY UPDATE;
+  END LOOP;
   PERFORM 1 FROM loans.loans l WHERE l.id = v_loan.id FOR NO KEY UPDATE;
   SELECT * INTO v_loan FROM loans.loans l WHERE l.id = v_loan.id;
   -- Again, now that the customer is held: the branch may have changed while this waited.

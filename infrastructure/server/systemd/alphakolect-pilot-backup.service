@@ -11,6 +11,8 @@ Group=akpilot
 Environment=ALPHAKOLECT_COMPOSE_FILE=/opt/alphakolect-pilot/current/infrastructure/server/compose.yaml
 Environment=ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env
 Environment=ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key
+# Only for a managed database (MANAGED_DATABASE.md): ALPHAKOLECT_DATABASE_URL, the migrator's address.
+EnvironmentFile=-/etc/alphakolect-pilot/managed-db.env
 WorkingDirectory=/opt/alphakolect-pilot/current
 ExecStart=/opt/alphakolect-pilot/tools/node/bin/node infrastructure/ops/backup.mjs --out /var/backups/alphakolect-pilot --keep 35
 NoNewPrivileges=true

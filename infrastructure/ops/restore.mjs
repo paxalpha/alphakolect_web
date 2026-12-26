@@ -4,6 +4,8 @@
 //
 // A rehearsal restores into alphakolect_restore, beside the working database. After a lost disk, start a fresh compose
 // volume (which creates the roles and an empty alphakolect) and restore with --database alphakolect.
+// On a managed database (ALPHAKOLECT_DATABASE_URL) the database must already exist, made and set up by the
+// administrator (docs/operations/MANAGED_DATABASE.md): the migrator may not create one.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -16,6 +18,7 @@ import {
   databaseName,
   decryptFile,
   inDatabase,
+  isManaged,
   options,
   passphrase,
   query,
@@ -37,7 +40,11 @@ run(() => {
     throw new OperationError(`the checksum of ${basename(file)} does not match: do not restore it`);
   const secret = passphrase();
 
-  const exists = query('postgres', `SELECT 1 FROM pg_database WHERE datname = '${database}'`).trim() === '1';
+  // A managed database is asked from one the role may connect to.
+  const from = isManaged ? 'alphakolect' : 'postgres';
+  const exists = query(from, `SELECT 1 FROM pg_database WHERE datname = '${database}'`).trim() === '1';
+  if (isManaged && !exists)
+    throw new OperationError(`database ${database} does not exist: the administrator creates it first`);
   if (exists) {
     const tables = query(
       database,
@@ -66,7 +73,8 @@ run(() => {
       inside,
     ]);
     // Database-level privileges are not part of a dump of one database: apply them as a new database gets them.
-    inDatabase([
+    // (A managed one had them applied by the administrator when it was made.)
+    if (!isManaged) inDatabase([
       'psql',
       '-X',
       '-q',

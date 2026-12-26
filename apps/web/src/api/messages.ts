@@ -18,6 +18,9 @@ const MESSAGES: Record<string, string> = {
   NETWORK: 'The server could not be reached. Check that it is running and try again.',
   UNAUTHENTICATED: 'Your session has ended. Sign in again.',
   FORBIDDEN: 'Your account is not allowed to do this.',
+  SUBSCRIPTION_SUSPENDED:
+    'Your subscription payment is overdue. You can still see your records and report a payment.',
+  MERCHANT_SUSPENDED: 'This business cannot be used at the moment. Please contact the company.',
   NOT_FOUND: 'This record was not found.',
   PHONE_TAKEN: 'Another customer already has this phone number.',
   EMAIL_IN_USE: 'This email address is already used.',

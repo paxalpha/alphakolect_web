@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
+import { lagosDay } from './date.js';
 
 // The ledger's resources for tests that call every endpoint of the registry (the authorization matrix, the policy
 // test, the isolation matrix; P6): a business's cash and capital accounts and one entry, made as the table owner (the
@@ -58,7 +59,7 @@ export const ledgerBodies = {
     type: 'expense',
   }),
   postJournalEntry: (l: LedgerResources) => ({
-    effectiveDate: new Date().toISOString().slice(0, 10),
+    effectiveDate: lagosDay(),
     narrative: 'Matrix entry',
     lines: [
       { accountId: l.accountId, side: 'debit', amountMinor: '1' },

@@ -1,0 +1,30 @@
+# P-25 occurrence-1: excerpt of the failed log, attempt 1 of run 46228214842
+# Source: gh run view 46228214842 --attempt 1 --log-failed (ANSI codes removed; lines around the first TypeError; nothing else altered)
+# Head and times: see run-metadata.txt
+
+2026-11-29T05:17:00.9728971Z apps/api test:    ✓ the purge command’s connection > a transaction left idle for a minute is ended by the database, and its connection with it  60015ms
+2026-11-29T05:17:01.0010548Z apps/api test: ⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+2026-11-29T05:17:01.0011618Z apps/api test:  FAIL  test/locks/transaction-classes.test.ts [ test/locks/transaction-classes.test.ts ]
+2026-11-29T05:17:01.0025657Z apps/api test: TypeError: Cannot read properties of null (reading 'indexOf')
+2026-11-29T05:17:01.0027161Z apps/api test:  ❯ parse ../../packages/db/test/support/lock-analysis.ts:452:26
+2026-11-29T05:17:01.0220224Z apps/api test:     450|   const problems: string[] = [];
+2026-11-29T05:17:01.0221791Z apps/api test:     451|   if (f.lang !== 'sql' && f.lang !== 'plpgsql') problems.push(`languag…
+2026-11-29T05:17:01.0223054Z apps/api test:     452|   const startTag = f.def.indexOf('$function$');
+2026-11-29T05:17:01.0224355Z apps/api test:        |                          ^
+2026-11-29T05:17:01.0228508Z apps/api test:     453|   const endTag = f.def.lastIndexOf('$function$');
+2026-11-29T05:17:01.0232304Z apps/api test:     454|   const body = startTag >= 0 && endTag > startTag ? f.def.slice(startT…
+2026-11-29T05:17:01.0237563Z apps/api test:  ❯ analyse ../../packages/db/test/support/lock-analysis.ts:661:17
+2026-11-29T05:17:01.0241093Z apps/api test:  ❯ rulesFor test/locks/transaction-classes.test.ts:41:20
+2026-11-29T05:17:01.0242264Z apps/api test:  ❯ test/locks/transaction-classes.test.ts:79:11
+2026-11-29T05:17:01.0242910Z apps/api test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+2026-11-29T05:17:01.0243991Z apps/api test:  Test Files  1 failed | 61 passed (62)
+2026-11-29T05:17:01.0244906Z apps/api test:       Tests  2085 passed | 19 skipped (2104)
+2026-11-29T05:17:01.0245584Z apps/api test:    Start at  05:15:09
+2026-11-29T05:17:01.0246650Z apps/api test:    Duration  111.44s (transform 2.06s, setup 0ms, collect 20.87s, tests 224.90s, environment 10ms, prepare 4.37s)
+2026-11-29T05:17:01.0269921Z apps/api test: ::error file=/home/runner/work/alphakolect_web/alphakolect_web/packages/db/test/support/lock-analysis.ts,title=test/locks/transaction-classes.test.ts,line=452,column=26::TypeError: Cannot read properties of null (reading 'indexOf')%0A ❯ parse ../../packages/db/test/support/lock-analysis.ts:452:26%0A ❯ analyse ../../packages/db/test/support/lock-analysis.ts:661:17%0A ❯ rulesFor test/locks/transaction-classes.test.ts:41:20%0A ❯ test/locks/transaction-classes.test.ts:79:11%0A%0A
+2026-11-29T05:17:01.1004569Z apps/api test: Failed
+2026-11-29T05:17:01.1187699Z /home/runner/work/alphakolect_web/alphakolect_web/apps/api:
+2026-11-29T05:17:01.1188761Z [ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL] @alphakolect/api@0.0.0 test: `pnpm --filter @alphakolect/contracts client:generate && vitest run`
+2026-11-29T05:17:01.1189276Z Exit status 1
+2026-11-29T05:17:01.1574974Z [ELIFECYCLE] Test failed. See above for more details.
+2026-11-29T05:17:01.1752998Z ##[error]Process completed with exit code 1.

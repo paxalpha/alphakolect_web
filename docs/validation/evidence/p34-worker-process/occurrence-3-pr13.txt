@@ -1,0 +1,14 @@
+# P-34 occurrence-3-pr13: excerpt of the CI log of run 47224772069
+# Source: gh run view 47224772069 --log (ANSI codes removed; the worker-process results, any failure lines and the test totals; nothing else altered). Read 4 December 2026.
+# head 7e10da9e9273bc820e9915fba42478c22ce915de branch feat/p9-paystack attempt 1 conclusion failure created 2026-12-03T23:10:13Z
+
+2026-12-03T23:11:56.7775362Z packages/db test:  Test Files  49 passed (49)
+2026-12-03T23:11:56.7779317Z packages/db test:       Tests  938 passed (938)
+2026-12-03T23:13:47.7352480Z apps/api test:    × the worker process (Linux) > runs successive passes, says so, and ends cleanly on SIGTERM with its connections closed 2958ms
+2026-12-03T23:13:47.7354747Z apps/api test:    ✓ the worker process (Linux) > stays alive between passes past the pool’s idle time, and SIGTERM while it waits ends it at once, not after the interval  20453ms
+2026-12-03T23:14:26.4949961Z apps/api test:  FAIL  test/payments/worker-process.test.ts > the worker process (Linux) > runs successive passes, says so, and ends cleanly on SIGTERM with its connections closed
+2026-12-03T23:14:26.4971102Z apps/api test: AssertionError: expected 6 to be less than 5
+2026-12-03T23:14:26.4972476Z apps/api test:  ❯ test/payments/worker-process.test.ts:118:51
+2026-12-03T23:14:26.5086492Z apps/api test:  Test Files  1 failed | 65 passed (66)
+2026-12-03T23:14:26.5089060Z apps/api test:       Tests  1 failed | 2207 passed | 3 skipped (2211)
+2026-12-03T23:14:26.5133373Z apps/api test: ::error file=/home/runner/work/alphakolect_web/alphakolect_web/apps/api/test/payments/worker-process.test.ts,title=test/payments/worker-process.test.ts > the worker process (Linux) > runs successive passes%2C says so%2C and ends cleanly on SIGTERM with its connections closed,line=118,column=51::AssertionError: expected 6 to be less than 5%0A ❯ test/pay

@@ -1,0 +1,26 @@
+# P-34 occurrence 1: excerpt of the failed log, attempt 1 of run 47019141939 (PR #14)
+# Source: gh run view 47019141939 --log-failed (ANSI codes removed; the failure block and the test totals; nothing else altered). Read 3 December 2026.
+# run 47019141939: head 938b8c5fceb83391d71724174255f8628c8ab729 branch feat/p10-billing-paystack attempts 1 conclusion failure started 2026-12-03T02:22:15Z
+
+2026-12-03T02:26:03.9878819Z apps/api test:  FAIL  test/payments/worker-process.test.ts > the worker process (Linux) > runs successive passes, says so, and ends cleanly on SIGTERM with its connections closed
+2026-12-03T02:26:03.9897709Z apps/api test: AssertionError: expected 6 to be less than 5
+2026-12-03T02:26:03.9898674Z apps/api test:  ❯ test/payments/worker-process.test.ts:118:51
+2026-12-03T02:26:03.9931403Z apps/api test:     116|       expect(messages).toContain('Worker stopping');
+2026-12-03T02:26:03.9933327Z apps/api test:     117|       expect(messages).toContain('Worker stopped: its database connect…
+2026-12-03T02:26:03.9934815Z apps/api test:     118|       expect(messages.indexOf('Worker stopping')).toBeLessThan(
+2026-12-03T02:26:03.9936025Z apps/api test:        |                                                   ^
+2026-12-03T02:26:03.9948892Z apps/api test:     119|         messages.indexOf('Worker stopped: its database connections are…
+2026-12-03T02:26:03.9949770Z apps/api test:     120|       );
+2026-12-03T02:26:03.9950540Z apps/api test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+2026-12-03T02:26:03.9951371Z apps/api test:  Test Files  1 failed | 65 passed (66)
+2026-12-03T02:26:03.9952520Z apps/api test:       Tests  1 failed | 2167 passed | 3 skipped (2171)
+2026-12-03T02:26:03.9953436Z apps/api test:    Start at  02:23:56
+2026-12-03T02:26:03.9954370Z apps/api test:    Duration  127.88s (transform 2.28s, setup 0ms, collect 24.25s, tests 303.41s, environment 13ms, prepare 5.42s)
+2026-12-03T02:26:03.9976497Z apps/api test: ::error file=/home/runner/work/alphakolect_web/alphakolect_web/apps/api/test/payments/worker-process.test.ts,title=test/payments/worker-process.test.ts > the worker process (Linux) > runs successive passes%2C says so%2C and ends cleanly on SIGTERM with its connections closed,line=118,column=51::AssertionError: expected 6 to be less than 5%0A ❯ test/payments/worker-process.test.ts:118:51%0A%0A
+...
+2026-12-03T02:23:21.8846320Z packages/contracts test:  Test Files  8 passed (8)
+2026-12-03T02:23:21.8847906Z packages/contracts test:       Tests  105 passed (105)
+2026-12-03T02:23:54.8237752Z packages/db test:  Test Files  48 passed (48)
+2026-12-03T02:23:54.8244119Z packages/db test:       Tests  914 passed (914)
+2026-12-03T02:26:03.9951371Z apps/api test:  Test Files  1 failed | 65 passed (66)
+2026-12-03T02:26:03.9952520Z apps/api test:       Tests  1 failed | 2167 passed | 3 skipped (2171)

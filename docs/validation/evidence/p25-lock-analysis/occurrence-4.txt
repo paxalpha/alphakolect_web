@@ -1,0 +1,23 @@
+# P-25 occurrence-4: excerpt of the failed log, attempt 1 of run 47417774581 (PR #22, feat/mvp-sprint)
+# Source: gh run view 47417774581 --log-failed (ANSI codes removed; the failure block and totals). Head 61a2e8ca67011a0f156b49c7fe35ea3fa38dd389. Read 5 December 2026.
+
+2026-12-04T20:26:03.5662607Z apps/api test: TypeError: Cannot read properties of null (reading 'indexOf')
+2026-12-04T20:26:03.5672467Z apps/api test:  ❯ parse ../../packages/db/test/support/lock-analysis.ts:452:26
+2026-12-04T20:26:03.5941965Z apps/api test:     450|   const problems: string[] = [];
+2026-12-04T20:26:03.5944106Z apps/api test:     451|   if (f.lang !== 'sql' && f.lang !== 'plpgsql') problems.push(`languag…
+2026-12-04T20:26:03.5946864Z apps/api test:     452|   const startTag = f.def.indexOf('$function$');
+2026-12-04T20:26:03.5950223Z apps/api test:        |                          ^
+2026-12-04T20:26:03.5953754Z apps/api test:     453|   const endTag = f.def.lastIndexOf('$function$');
+2026-12-04T20:26:03.5955637Z apps/api test:     454|   const body = startTag >= 0 && endTag > startTag ? f.def.slice(startT…
+2026-12-04T20:26:03.5957479Z apps/api test:  ❯ analyse ../../packages/db/test/support/lock-analysis.ts:661:17
+2026-12-04T20:26:03.5958975Z apps/api test:  ❯ rulesFor test/locks/transaction-classes.test.ts:41:20
+2026-12-04T20:26:03.5960418Z apps/api test:  ❯ test/locks/transaction-classes.test.ts:79:11
+2026-12-04T20:26:03.5961910Z apps/api test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+2026-12-04T20:26:03.5963267Z apps/api test:  Test Files  1 failed | 61 passed (62)
+2026-12-04T20:26:03.5974998Z apps/api test:       Tests  2085 passed | 19 skipped (2104)
+2026-12-04T20:26:03.6008443Z apps/api test: ::error file=/home/runner/work/alphakolect_web/alphakolect_web/packages/db/test/support/lock-analysis.ts,title=test/locks/transaction-classes.test.ts,line=452,column=26::TypeError: Cannot read properties of null (reading 'indexOf')%0A ❯ parse ../../packages/db/test/support/lock-analysis.ts:452:26%0A ❯ analyse ../../packages/db/test/support/lock-analysis.ts:661:17%0A ❯ rulesFor test/locks/transaction-classes.test.ts:41:20%0A ❯ test/locks/transaction-classes.test.ts:79:11%0A%0A
+2026-12-04T20:26:03.7383851Z apps/api test: Failed
+2026-12-04T20:26:03.7573524Z /home/runner/work/alphakolect_web/alphakolect_web/apps/api:
+2026-12-04T20:26:03.7575026Z [ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL] @alphakolect/api@0.0.0 test: `pnpm --filter @alphakolect/contracts client:generate && vitest run`
+2026-12-04T20:26:03.7575653Z Exit status 1
+2026-12-04T20:26:03.8047802Z [ELIFECYCLE] Test failed. See above for more details.

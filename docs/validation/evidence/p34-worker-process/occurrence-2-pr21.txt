@@ -1,0 +1,19 @@
+# P-34 occurrence-2-pr21: excerpt of the CI log of run 47224462197
+# Source: gh run view 47224462197 --log (ANSI codes removed; the worker-process results, any failure lines and the test totals; nothing else altered). Read 4 December 2026.
+# head e90a72cf2203bdbe70519923308d55130f5eae79 branch proposal/p9-f11-repro attempt 1 conclusion failure created 2026-12-03T23:08:13Z
+
+2026-12-03T23:10:01.1332098Z packages/db test:  Test Files  49 passed (49)
+2026-12-03T23:10:01.1334772Z packages/db test:       Tests  938 passed (938)
+2026-12-03T23:11:48.7642176Z apps/api test:    × the worker process (Linux) > runs successive passes, says so, and ends cleanly on SIGTERM with its connections closed 2661ms
+2026-12-03T23:11:48.7644763Z apps/api test:    × the worker process (Linux) > F-11: writes its last two lines in order even while the thread pool is busy 10462ms
+2026-12-03T23:11:48.7646433Z apps/api test:    ✓ the worker process (Linux) > stays alive between passes past the pool’s idle time, and SIGTERM while it waits ends it at once, not after the interval  20269ms
+2026-12-03T23:12:20.1546577Z apps/api test:  FAIL  test/payments/worker-process.test.ts > the worker process (Linux) > runs successive passes, says so, and ends cleanly on SIGTERM with its connections closed
+2026-12-03T23:12:20.1560642Z apps/api test: AssertionError: expected 6 to be less than 5
+2026-12-03T23:12:20.1561896Z apps/api test:  ❯ test/payments/worker-process.test.ts:125:51
+2026-12-03T23:12:20.1671190Z apps/api test:  FAIL  test/payments/worker-process.test.ts > the worker process (Linux) > F-11: writes its last two lines in order even while the thread pool is busy
+2026-12-03T23:12:20.1673220Z apps/api test: AssertionError: expected 4 to be less than 3
+2026-12-03T23:12:20.1674386Z apps/api test:  ❯ test/payments/worker-process.test.ts:150:51
+2026-12-03T23:12:20.1683594Z apps/api test:  Test Files  1 failed | 65 passed (66)
+2026-12-03T23:12:20.1685005Z apps/api test:       Tests  2 failed | 2207 passed | 3 skipped (2212)
+2026-12-03T23:12:20.1690466Z apps/api test: ::error file=/home/runner/work/alphakolect_web/alphakolect_web/apps/api/test/payments/worker-process.test.ts,title=test/payments/worker-process.test.ts > the worker process (Linux) > runs successive passes%2C says so%2C and ends cleanly on SIGTERM with its connections closed,line=125,column=51::AssertionError: expected 6 to be less than 5%0A ❯ test/pay
+2026-12-03T23:12:20.1696861Z apps/api test: ::error file=/home/runner/work/alphakolect_web/alphakolect_web/apps/api/test/payments/worker-process.test.ts,title=test/payments/worker-process.test.ts > the worker process (Linux) > F-11%3A writes its last two lines in order even while the thread pool is busy,line=150,column=51::AssertionError: expected 4 to be less than 3%0A ❯ test/payments/worker-pr

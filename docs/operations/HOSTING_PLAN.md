@@ -16,19 +16,20 @@ at most 5 minutes of activity lost and service back within 1 hour (`docs/archite
 server cannot take over from itself. A managed database does it without the team building and watching replication.
 Other managed providers were not compared.
 
-## 2. It is not what the repository installs today
+## 2. What a managed database changes
 
-The runbooks and rehearsals are for **one server** that runs the database itself. Before the managed database can be
-used:
+The runbooks were written for **one server** that runs the database itself. `MANAGED_DATABASE.md` holds the steps that
+differ. CI rehearses them against a PostgreSQL with TLS only and no superuser; **no real service has been tried**.
 
-| Change needed                                                                                                   | Why                                                                 |
-| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Create the database roles without a superuser (`packages/db/sql/bootstrap/roles.sql`)                            | A managed database gives no superuser (expected to fail; not tried) |
-| Let the start-up and release checks accept the database's own address, over verified TLS (`check-env.mjs`)       | Today they refuse any address but this machine, so the API will not start |
-| Keep refusing connection poolers: **do not use RDS Proxy**                                                       | Tenant isolation is proven on direct connections only (P-24)        |
-| Point monitoring and the backup scripts at the database instead of at a container (`monitor.mjs`, `infrastructure/ops/`) | They use `docker exec`                                          |
-| After a restore, list the removed personal details that came back (rule 11.3) | `recovery.sh` does it for a database on the server. A managed restore makes a new database beside the old one, so the list can be read from the old one; that tool is not written |
-| Rehearse a restore and a takeover on the real service, and time both                                             | CI cannot rehearse it; it needs the account                         |
+| Change                                                                                          | State                                                          |
+| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Create the database roles without a superuser                                                   | Done, rehearsed                                                |
+| Accept the database's own address, over verified TLS, and no other                              | Done, rehearsed                                                |
+| Keep refusing connection poolers: **do not use RDS Proxy**                                      | Refused at start where the name or port shows it (P-24)        |
+| Monitoring and the daily dump against the database instead of a container                       | Done, rehearsed. The provider's own alarms are still to be set |
+| After a restore, list the removed personal details that came back (rule 11.3)                   | Listing done, rehearsed                                        |
+| After a restore, end sessions, expire links and hold the relay, as `recovery.sh` does           | **Not scripted: close this before real records**               |
+| Rehearse a restore and a takeover on the real service, and time both                            | CI cannot; it needs the account                                |
 
 So there are two ways to a first day with real records:
 

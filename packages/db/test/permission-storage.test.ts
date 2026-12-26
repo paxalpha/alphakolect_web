@@ -81,6 +81,7 @@ const CATALOG: ReadonlyArray<readonly [string, 'merchant' | 'platform', boolean]
   ['platform.billing.manage', 'platform', true],
   ['merchant.subscription.pay', 'merchant', true],
   ['platform.billing.record', 'platform', true],
+  ['platform.billing.account', 'platform', true],
   ['platform.billing.verify', 'platform', true],
   ['platform.merchants.read', 'platform', true],
   ['platform.audit.read', 'platform', true],

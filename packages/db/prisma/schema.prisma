@@ -1400,6 +1400,15 @@ model BillingAutomaticIssuing {
   @@schema("billing")
 }
 
+/// P10: the last invoice number given: one row, held while invoices are issued.
+model BillingInvoiceCounter {
+  id         Int    @id @default(1) @db.SmallInt
+  lastNumber BigInt @default(0) @map("last_number")
+
+  @@map("invoice_counter")
+  @@schema("billing")
+}
+
 /// P10: a business's subscription, one for a business. Reached only through definer functions.
 model BillingSubscription {
   id            String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
@@ -1496,9 +1505,11 @@ model BillingInvoice {
   cancellations   BillingInvoiceCancellation[]
   deliveries      BillingNoticeDelivery[]
   resends         BillingNoticeResend[]
+  number          BigInt?
 
   @@unique([merchantId, id], map: "invoices_merchant_id_id_key")
   @@unique([subscriptionId, billingOn], map: "invoices_date_key")
+  @@unique([number], map: "invoices_number_key")
   @@index([createdAt, id], map: "invoices_created_idx")
   @@index([merchantId, createdAt, id], map: "invoices_merchant_created_idx")
   @@map("invoices")

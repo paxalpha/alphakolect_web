@@ -2509,8 +2509,9 @@ describe('the notice sweep at size', () => {
     let queued = 0;
     while (((await one(`SELECT billing.queue_next_notice() AS n`)).n as number) > 0) queued += 1;
     const took = Date.now() - started;
-    console.info(
-      `NOTICE SWEEP: ${queued} notices for 1,000 invoices in ${took} ms (${(took / queued).toFixed(1)} ms each)`,
+    // into the run's log, where the figure is read from
+    process.stdout.write(
+      `NOTICE SWEEP: ${queued} notices for 1,000 invoices in ${took} ms (${(took / queued).toFixed(1)} ms each)\n`,
     );
     expect(queued).toBeGreaterThanOrEqual(1000);
   }, 900_000);

@@ -2,6 +2,7 @@
 // It prints file names and counts only, never a value, and it never overwrites a file.
 //
 //   node infrastructure/server/make-secrets.mjs database --out /etc/alphakolect-pilot/database.env [--db-port 15436]
+//        [--db-host <managed database's name> --db-ca <its certificate authority's file>]
 //   node infrastructure/server/make-secrets.mjs api --database-env /etc/alphakolect-pilot/database.env \
 //        --out /etc/alphakolect-pilot/api.env --public-url https://pilot.example.org
 //   node infrastructure/server/make-secrets.mjs jobs|relay --database-env <database.env> --out <jobs.env|relay.env>
@@ -90,11 +91,21 @@ function databaseFile(path) {
 
 function address(database, role, passwordName) {
   if (!database[passwordName]) fail(`the database file has no ${passwordName}`);
-  return `postgresql://${role}:${database[passwordName]}@127.0.0.1:${database.PILOT_DB_PORT}/alphakolect`;
+  const host = database.PILOT_DB_HOST;
+  // A managed database: its own name, and TLS that checks the certificate against its authority.
+  const tls = host ? `?sslmode=verify-full&sslrootcert=${database.PILOT_DB_CA}` : '';
+  return `postgresql://${role}:${database[passwordName]}@${host || '127.0.0.1'}:${database.PILOT_DB_PORT}/alphakolect${tls}`;
 }
 
 if (kind === 'database') {
   const values = { ...Object.fromEntries(PASSWORDS.map((name) => [name, secret()])), PILOT_DB_PORT: dbPort };
+  if (found['db-host'] || found['db-ca']) {
+    if (!found['db-host'] || !found['db-ca']) fail('--db-host and --db-ca go together');
+    if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(found['db-host'])) fail('--db-host must be a host name');
+    if (!/^\/[A-Za-z0-9._/-]+$/.test(found['db-ca']) || !existsSync(found['db-ca']))
+      fail('--db-ca must be the full path of a file that exists, with no spaces');
+    Object.assign(values, { PILOT_DB_HOST: found['db-host'], PILOT_DB_CA: found['db-ca'] });
+  }
   create(found.out, fill(readFileSync(here('database.env.example'), 'utf8'), values));
   process.stdout.write(`wrote ${found.out}: ${PASSWORDS.length} passwords, mode 600\n`);
 } else if (kind === 'api') {
@@ -113,6 +124,7 @@ if (kind === 'database') {
   const values = {
     DATABASE_URL: databaseUrl,
     PILOT_DB_PORT: database.PILOT_DB_PORT,
+    PILOT_DB_HOST: database.PILOT_DB_HOST ?? '',
     AUTH_SIGNING_JWK: `'${JSON.stringify({ ...jwk, kid: `pilot-${new Date().toISOString().slice(0, 10)}` })}'`,
     MFA_ENCRYPTION_KEY: `pilot-1:${randomBytes(32).toString('base64')}`,
     WEB_ORIGINS: origin.origin,

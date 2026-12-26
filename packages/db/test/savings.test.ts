@@ -345,6 +345,26 @@ describe('cash collections (BR-3, 5.3, 5.6; D1)', () => {
     expect(await balance(customerId, '2100')).toBe(0);
   });
 
+  it('a recorded collection makes its agent active for billing, with no sign-in in the window (BR-10.6a)', async () => {
+    const { b, agent, customerId } = await saver();
+    const c = await record(agent.session, customerId, 100_000);
+    // the only sign-in is long before the window
+    await owner.query(`UPDATE identity.sessions SET created_at = now() - interval '40 days' WHERE id = $1`, [
+      agent.session,
+    ]);
+    const active = async (daysAfter: number) =>
+      (
+        await one(
+          `SELECT billing.active_agents($1, (created_at AT TIME ZONE 'Africa/Lagos')::date + $2::int) AS n
+             FROM savings.collections WHERE id = $3`,
+          [b.merchantId, daysAfter, c.id],
+        )
+      ).n;
+    expect(await active(1)).toBe(1);
+    expect(await active(15)).toBe(1);
+    expect(await active(16)).toBe(0);
+  });
+
   it('D1: an agent records only for their own customers now — a moved customer is refused at once', async () => {
     const { b, agent, customerId } = await saver();
     const other = await member(b, 'agent');

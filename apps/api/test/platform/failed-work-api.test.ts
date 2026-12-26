@@ -63,3 +63,31 @@ describe('failed background work', () => {
     }
   });
 });
+
+describe('putting a dead event back', () => {
+  const requeue = (token: string, id: string, reason?: string) =>
+    call(token, 'post', `${EVENTS}/${id}/requeue`).send(reason === undefined ? {} : { reason });
+
+  it('waits again once, and says so the second time', async () => {
+    await owner.query(`SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state))`);
+    const a = await business('Failed Work Ltd');
+    const admin = await platformAdmin();
+    const dead = await deadEvent(a.merchantId);
+    expect((await requeue(admin.token, dead.id, 'The rule is fixed')).status).toBe(204);
+    expectError(await requeue(admin.token, dead.id, 'Again'), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    const listed = await call(admin.token, 'get', `${EVENTS}?limit=100`);
+    expect(listed.body.items.map((e: { id: string }) => e.id)).not.toContain(dead.id);
+  });
+
+  it('needs a reason, an event that exists, and the permission', async () => {
+    const a = await business('Failed Work Ltd');
+    const admin = await platformAdmin();
+    const support = await platformAdmin('support');
+    const dead = await deadEvent(a.merchantId);
+    expectError(await requeue(admin.token, dead.id), 400, 'VALIDATION_ERROR');
+    expectError(await requeue(admin.token, dead.id, '   '), 400, 'VALIDATION_ERROR');
+    expectError(await requeue(admin.token, '01a29f53-ed07-7e58-81c7-000000000000', 'why'), 404, 'NOT_FOUND');
+    expectError(await requeue(support.token, dead.id, 'why'), 403, 'FORBIDDEN');
+    expectError(await requeue(a.owner.token, dead.id, 'why'), 403, 'WRONG_AUDIENCE');
+  });
+});

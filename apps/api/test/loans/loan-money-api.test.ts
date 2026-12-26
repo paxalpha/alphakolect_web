@@ -438,3 +438,21 @@ describe('P14 proof: a customer leaves the confirmer’s branch during the confi
     expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
   });
 });
+
+describe('P14 proof: the one who asked is moved out of the loan’s branch', () => {
+  it('the request no longer stands: confirming it is refused and nothing is mirrored', async () => {
+    const { b, loanId } = await disbursed();
+    const asker = await staffWith(b, ['merchant.loans.reverse'], b.branchId);
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const { confirmationId } = ConfirmationAccepted.parse((await askReversal(asker.token, loanId)).body);
+    await owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+      asker.membershipId,
+      await elsewhere(b),
+    ]);
+    // They could not ask now.
+    expectError(await askReversal(asker.token, loanId), 404, 'NOT_FOUND');
+
+    expectError(await confirm(second.token, confirmationId), 409, 'CONFIRMATION_CHANGED');
+    expect(await balances(b.merchantId)).toEqual(HANDED_OVER);
+  });
+});

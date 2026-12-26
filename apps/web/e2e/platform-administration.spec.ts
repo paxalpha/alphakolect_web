@@ -278,8 +278,8 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   const billing = section(page, 'Business billing');
   await billing.getByRole('button', { name: 'Start subscription' }).click();
   await expect(billing.getByRole('status')).toHaveText('The subscription was started.');
-  await billing.getByRole('button', { name: 'Start subscription' }).click();
-  await expect(billing.getByRole('alert')).toContainText('This already exists.');
+  await expect(billing).toContainText('Subscribed: Free trial.');
+  await expect(billing.getByRole('button', { name: 'Start subscription' })).toHaveCount(0);
   // A price of its own, for when it has 21 or more agents. Nothing is not a price.
   const custom = billing.getByRole('form', { name: 'Custom price' });
   await custom.getByLabel('Monthly price for 21 or more agents (NGN)').fill('0');

@@ -150,7 +150,7 @@ export type CustomerDeps = {
   limiter: RateLimiter;
   mailer: Pick<Mailer, 'dispatch'>;
   webAppUrl: string;
-  /** The customer's app does not exist yet, so no link to it is sent; only the tests of the link switch this on. */
+  /** CUSTOMER_APP_INVITATIONS. Off until there is an app for a link to lead to: nothing is sent. */
   customerApp: boolean;
 };
 

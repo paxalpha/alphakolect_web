@@ -186,6 +186,9 @@ const EnvSchema = z.object({
   // 'disabled' is payments switched off: no provider exists, every payment route answers unavailable, and the worker does
   // not start.
   PAYMENT_PROVIDER: z.enum(['fake', 'paystack', 'disabled']).default('fake'),
+  // Off unless said: the customer app is still being built, and an invitation to it leads nowhere without it. On, the
+  // business can invite a customer; off, the invitation answers 503 CUSTOMER_APP_UNAVAILABLE and nothing is sent.
+  CUSTOMER_APP_INVITATIONS: z.enum(['on', 'off']).default('off'),
   PAYSTACK_SECRET_KEY: z
     .string()
     .regex(/^sk_(test|live)_[A-Za-z0-9]{8,}$/, 'must be a Paystack secret key (sk_test_… or sk_live_…)')
@@ -286,6 +289,8 @@ export type Config = Readonly<{
   email: Readonly<{ smtpUrl: string; from: string }>;
   /** Origin of the web app, for links in emails. */
   webAppUrl: string;
+  /** Whether a business can invite its customers to the customer app. */
+  customerApp: boolean;
   payments: Readonly<{
     provider: 'fake' | 'paystack' | 'disabled';
     paystack?: Readonly<{
@@ -360,6 +365,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       from: e.MAIL_FROM ?? LOCAL_DEFAULTS.MAIL_FROM,
     }),
     webAppUrl: new URL(e.WEB_APP_URL ?? LOCAL_DEFAULTS.WEB_APP_URL).origin,
+    customerApp: e.CUSTOMER_APP_INVITATIONS === 'on',
     payments: Object.freeze({
       provider: e.PAYMENT_PROVIDER,
       ...(e.PAYMENT_PROVIDER === 'paystack'

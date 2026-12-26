@@ -52,8 +52,9 @@ CREATE TABLE tenancy.confirmation_requests (
   kind                       text NOT NULL,
   subject_type               text NOT NULL,
   subject_id                 text NOT NULL,
-  -- The asker's words.
+  -- The asker's words. Where they are about a customer, they go when the customer's details are removed.
   reason                     text NOT NULL,
+  about_customer_id          uuid,
   -- What the confirming command compares with what it finds: amounts and the state asked about.
   facts                      jsonb NOT NULL,
   requested_by_membership_id uuid NOT NULL,
@@ -67,6 +68,8 @@ CREATE TABLE tenancy.confirmation_requests (
   CONSTRAINT confirmation_requests_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT confirmation_requests_merchant_fkey FOREIGN KEY (merchant_id) REFERENCES tenancy.merchants (id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT confirmation_requests_about_customer_fkey FOREIGN KEY (merchant_id, about_customer_id)
+    REFERENCES customers.customers (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT confirmation_requests_requested_by_fkey FOREIGN KEY (merchant_id, requested_by_membership_id)
     REFERENCES tenancy.merchant_memberships (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT confirmation_requests_decided_by_fkey FOREIGN KEY (merchant_id, decided_by_membership_id)
@@ -89,9 +92,91 @@ CREATE POLICY confirmation_requests_readonly_all ON tenancy.confirmation_request
   FOR SELECT TO alphakolect_readonly USING (true);
 REVOKE ALL ON tenancy.confirmation_requests FROM alphakolect_app, alphakolect_readonly;
 -- The reasons are free text about people: reporting does not read them.
-GRANT SELECT (id, merchant_id, kind, subject_type, subject_id, facts, requested_by_membership_id, requested_at,
+GRANT SELECT (id, merchant_id, kind, subject_type, subject_id, about_customer_id, facts, requested_by_membership_id, requested_at,
               expires_at, status, decided_by_membership_id, decided_at, second_person)
   ON tenancy.confirmation_requests TO alphakolect_readonly;
+
+-- The command of P7 as of 20261224050300, with the requests about the customer cleared: their reasons are words about
+-- the customer.
+CREATE OR REPLACE FUNCTION customers.anonymise_customer(p_session_id uuid, p_customer_id uuid, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, branch_id uuid, full_name text, phone text, email text, address text, nickname text, status text, agent_membership_id uuid, app_access boolean, created_at timestamp with time zone, updated_at timestamp with time zone, deactivated_at timestamp with time zone, anonymised_at timestamp with time zone)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_customer customers.customers%ROWTYPE;
+  v_accounts uuid[];
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id
+    INTO v_merchant, v_actor, v_actor_identity, v_actor_role
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = p_customer_id AND c.merchant_id = v_merchant;
+  SELECT array_agg(a.id ORDER BY a.id) INTO v_accounts
+    FROM ledger.accounts a
+   WHERE a.merchant_id = v_merchant AND a.subject_type = 'customer' AND a.subject_id = v_customer.id;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  -- Requests about the customer, held in the lock order: they are confirmed, or cleared, not both.
+  PERFORM 1 FROM tenancy.confirmation_requests r
+    WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id ORDER BY r.id FOR NO KEY UPDATE;
+  PERFORM ledger.lock_projections(v_accounts, NULL);
+  PERFORM 1 FROM customers.customers c WHERE c.id = v_customer.id FOR NO KEY UPDATE;
+  IF tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = v_customer.id;
+  IF v_customer.id IS NULL THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('not_found', NULL);
+    RETURN;
+  END IF;
+  IF v_customer.status = 'anonymised' THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('invalid_status', NULL);
+    RETURN;
+  END IF;
+  -- Nothing left with the business: no savings to pay out, no loan still owed (Q9).
+  IF EXISTS (SELECT 1 FROM ledger.balance_projection p WHERE p.account_id = ANY (v_accounts) AND p.balance_minor <> 0)
+  THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('balance_not_zero', NULL);
+    RETURN;
+  END IF;
+  -- Irreversible: the details and the sign-in go; the record, its ids and every money row stay (BR-11.1). Its
+  -- sessions fail validation from now on (P7-8).
+  UPDATE customers.customers c
+     SET full_name = 'Removed customer', phone = NULL, email = NULL, address = NULL, nickname = NULL,
+         identity_id = NULL, status = 'anonymised', deactivated_at = NULL, anonymised_at = now(), updated_at = now()
+   WHERE c.id = v_customer.id;
+  UPDATE customers.assignments a SET ended_at = now(), ended_by_membership_id = v_actor
+   WHERE a.customer_id = v_customer.id AND a.ended_at IS NULL;
+  UPDATE customers.app_invitations a SET revoked_at = now()
+   WHERE a.customer_id = v_customer.id AND a.accepted_at IS NULL AND a.revoked_at IS NULL;
+  -- The owner's words about the customer go too; the amounts, who and when stay with the entries.
+  UPDATE savings.opening_balances o SET reason = NULL, reversal_reason = NULL
+   WHERE o.customer_id = v_customer.id;
+  -- And the reasons of requests about them. A waiting one could never be confirmed for a removed customer.
+  UPDATE tenancy.confirmation_requests r
+     SET reason = 'Removed with the customer''s details',
+         status = CASE WHEN r.status = 'waiting' THEN 'stale' ELSE r.status END,
+         decided_at = coalesce(r.decided_at, now())
+   WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'customer.anonymised', 'customer', v_customer.id::text,
+          'success', p_ip, left(p_user_agent, 512), p_request_id, '{}');
+  RETURN QUERY SELECT * FROM customers.customer_result('ok', v_customer.id);
+END
+$function$;
 
 -- Who may ask and who may confirm, for each kind: the one place that says so.
 CREATE FUNCTION tenancy.confirmation_permissions(p_kind text)
@@ -179,10 +264,10 @@ AS $function$
                   WHERE a.may_ask AND c.may_confirm AND c.id <> ALL (p_excluded));
 $function$;
 
--- Record a request. The caller has checked its own conditions and holds the asker's authority. A request that has
--- expired makes way; this is the caller's last waiting step (the insert is contested). Outcomes: 'ok',
--- 'already_waiting'.
-CREATE FUNCTION tenancy.open_confirmation(p_merchant_id uuid, p_actor_membership_id uuid, p_actor_identity_id uuid, p_kind text, p_subject_type text, p_subject_id text, p_reason text, p_facts jsonb, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+-- Record a request. The caller has checked its own conditions and holds the asker's authority, and the customer it is
+-- about, if any (p_about_customer_id). A request that has expired makes way; this is the caller's last waiting step (the
+-- insert is contested). Outcomes: 'ok', 'already_waiting'.
+CREATE FUNCTION tenancy.open_confirmation(p_merchant_id uuid, p_actor_membership_id uuid, p_actor_identity_id uuid, p_kind text, p_subject_type text, p_subject_id text, p_reason text, p_facts jsonb, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text, p_about_customer_id uuid DEFAULT NULL::uuid)
  RETURNS TABLE(outcome text, id uuid)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -207,9 +292,10 @@ BEGIN
   END IF;
   BEGIN
     INSERT INTO tenancy.confirmation_requests
-      (merchant_id, kind, subject_type, subject_id, reason, facts, requested_by_membership_id, expires_at)
-    VALUES (p_merchant_id, p_kind, p_subject_type, p_subject_id, btrim(p_reason), p_facts, p_actor_membership_id,
-            now() + interval '72 hours')
+      (merchant_id, kind, subject_type, subject_id, reason, about_customer_id, facts, requested_by_membership_id,
+       expires_at)
+    VALUES (p_merchant_id, p_kind, p_subject_type, p_subject_id, btrim(p_reason), p_about_customer_id, p_facts,
+            p_actor_membership_id, now() + interval '72 hours')
     RETURNING confirmation_requests.id INTO v_id;
   EXCEPTION WHEN unique_violation THEN
     RETURN QUERY SELECT 'already_waiting', NULL::uuid;
@@ -587,7 +673,7 @@ REVOKE ALL ON FUNCTION tenancy.member_permissions(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.reaches_branch(uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.member_may(uuid, text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.two_people_exist(uuid, text, text, uuid, uuid[]) FROM PUBLIC;
-REVOKE ALL ON FUNCTION tenancy.open_confirmation(uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION tenancy.open_confirmation(uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.take_confirmation(uuid, uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.judge_confirmation(uuid, uuid, uuid, uuid, uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION tenancy.set_aside_confirmation(uuid) FROM PUBLIC;

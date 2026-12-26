@@ -4,6 +4,7 @@ import { formatMoney } from '../src/money';
 import { section, signIn } from './support/browser';
 import { script, seed } from './support/demo';
 import { newBusiness, type Person } from './support/synthetic';
+import { lagosDay } from './support/date';
 
 // The sprint's one journey, on the built web app and API with synthetic data: staff create and enrol a customer, an
 // agent records a collection (by the demonstration script), staff approve the cash hand-in, and the customer's
@@ -221,7 +222,7 @@ test('from a new customer to an approved collection on their balance', async ({
   const latest = history.getByRole('row').filter({ hasText: 'savings.money_moved' }).first();
   await latest.getByText('Event details', { exact: true }).click();
   await expect(latest).toContainText('savings_withdrawal');
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date());
+  const today = lagosDay();
   await page.getByLabel('From (WAT)').fill(today);
   await page.getByLabel('To (WAT)').fill(today);
   await page.getByRole('button', { name: 'Show activity' }).click();

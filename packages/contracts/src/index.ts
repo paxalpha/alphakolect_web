@@ -11,6 +11,7 @@ import {
   replyPlatformSupportTicket,
   setPlatformSupportTicketStatus,
 } from './endpoints/support.js';
+import { listDeadEvents, listScheduledTasks } from './endpoints/jobs.js';
 import {
   listAnnouncements,
   listFaqs,
@@ -214,6 +215,7 @@ export * from './endpoints/payments.js';
 export * from './endpoints/billing.js';
 export * from './endpoints/notifications.js';
 export * from './endpoints/support.js';
+export * from './endpoints/jobs.js';
 export * from './endpoints/announcements.js';
 export { HealthResponse, getHealth } from './endpoints/health.js';
 
@@ -236,6 +238,8 @@ export const endpoints = {
   getPlatformSupportTicket,
   replyPlatformSupportTicket,
   setPlatformSupportTicketStatus,
+  listDeadEvents,
+  listScheduledTasks,
   createBillingPrice,
   getMerchantSubscription,
   issueBillingInvoices,

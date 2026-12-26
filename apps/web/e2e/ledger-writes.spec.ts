@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { call, heading, section, signIn } from './support/browser';
 import { newBusiness } from './support/synthetic';
+import { lagosDay } from './support/date';
 
 async function createAccount(page: Page, code: string, name: string, type: string) {
   await page.getByRole('button', { name: 'Add account', exact: true }).click();
@@ -52,7 +53,7 @@ test('manages accounts and safely retries a journal post and reversal', async ({
   await expect(chart.getByRole('row').filter({ hasText: '6911' })).toContainText('Synthetic office expense');
 
   await page.getByRole('link', { name: 'Post journal entry', exact: true }).click();
-  await page.getByLabel('Effective date').fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
+  await page.getByLabel('Effective date').fill(lagosDay(-1));
   await page.getByLabel('Narrative', { exact: true }).fill('Synthetic ledger entry');
   const debit = page.getByRole('group', { name: 'Line 1', exact: true });
   const credit = page.getByRole('group', { name: 'Line 2', exact: true });

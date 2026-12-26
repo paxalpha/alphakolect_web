@@ -198,6 +198,9 @@ const FROZEN: Record<string, unknown> = {
   getPlatformSupportTicket: perm('platform.support.read'),
   replyPlatformSupportTicket: perm('platform.support.manage'),
   setPlatformSupportTicketStatus: perm('platform.support.manage'),
+  // failed background work
+  listDeadEvents: perm('platform.jobs.read'),
+  listScheduledTasks: perm('platform.jobs.read'),
   // P12: announcements and FAQs
   listAnnouncements: perm('merchant.support.read'),
   listFaqs: perm('merchant.support.read'),

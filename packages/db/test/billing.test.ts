@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
@@ -775,5 +775,406 @@ describe('a different person decides', () => {
       owner.query(`UPDATE billing.invoices SET status = 'issued' WHERE id = $1`, [b.invoiceId]),
       SQLSTATE.restrictViolation,
     );
+  });
+});
+
+// Slice 3: an unpaid invoice restricts the business the day after it falls due, seven days after its billing date;
+// only confirmed payments of everything owed restore it. The scheduler restricts; it never restores.
+
+const RESTRICT = 'billing.restrict_overdue';
+const switchRestriction = (enabled: boolean) =>
+  owner.query(`UPDATE jobs.task_catalog SET enabled = $2 WHERE task = $1`, [RESTRICT, enabled]);
+/**
+ * Run the scheduler's task, as the scheduler does once the task is switched on. Returns how many businesses it
+ * restricted.
+ */
+async function restrictOverdue() {
+  const jobs = await connectAs('core_jobs');
+  try {
+    await switchRestriction(true);
+    await owner.query(`UPDATE jobs.schedules SET next_run_at = now() + interval '1 day' WHERE task <> $1`, [
+      RESTRICT,
+    ]);
+    await owner.query(
+      `UPDATE jobs.schedules SET next_run_at = now(), lease_until = NULL, lease_token = NULL WHERE task = $1`,
+      [RESTRICT],
+    );
+    const {
+      rows: [claimed],
+    } = await jobs.query(`SELECT * FROM jobs.claim_schedule(60)`);
+    expect(claimed.task).toBe(RESTRICT);
+    const {
+      rows: [run],
+    } = await jobs.query(`SELECT * FROM jobs.run_scheduled_task($1, $2, 5000)`, [
+      RESTRICT,
+      claimed.lease_token,
+    ]);
+    return run.processed as number;
+  } finally {
+    await switchRestriction(false);
+    await jobs.end();
+  }
+}
+/** Another issued invoice, billed `daysAgo` days ago. */
+async function invoiceFrom(merchantId: string, daysAgo: number) {
+  return (
+    await one(
+      `INSERT INTO billing.invoices
+         (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
+       SELECT s.merchant_id, s.id, util.wat_date() - $2::int, util.wat_date() - $2::int + 27, 0, 500000
+         FROM billing.subscriptions s WHERE s.merchant_id = $1
+       RETURNING id`,
+      [merchantId, daysAgo],
+    )
+  ).id as string;
+}
+const statusOf = async (merchantId: string) => (await subscriptionOf(merchantId))!.status as string;
+const changesOf = async (merchantId: string) =>
+  (
+    await owner.query(
+      `SELECT restricted, made_by, invoice_id, identity_id FROM billing.standing_changes
+        WHERE merchant_id = $1 ORDER BY changed_at, id`,
+      [merchantId],
+    )
+  ).rows;
+const recordedEvents = async (merchantId: string, action: string) =>
+  (
+    await one(`SELECT count(*)::int AS n FROM audit.audit_events WHERE merchant_id = $1 AND action = $2`, [
+      merchantId,
+      action,
+    ])
+  ).n as number;
+
+describe('an overdue invoice restricts the business (BR-10.4)', () => {
+  it('not while the task is switched off, which is how it ships (review 73.3)', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 30);
+    const jobs = await connectAs('core_jobs');
+    try {
+      await owner.query(
+        `UPDATE jobs.schedules SET next_run_at = now(), lease_until = NULL, lease_token = NULL`,
+      );
+      const claimed: string[] = [];
+      for (let next; (next = (await jobs.query(`SELECT * FROM jobs.claim_schedule(60)`)).rows[0]);)
+        claimed.push(next.task as string);
+      expect(claimed.length).toBeGreaterThan(0);
+      expect(claimed).not.toContain(RESTRICT);
+      // Nor by a lease it should never have been given.
+      const token = randomUUID();
+      await owner.query(
+        `UPDATE jobs.schedules SET lease_until = now() + interval '1 minute', lease_token = $2 WHERE task = $1`,
+        [RESTRICT, token],
+      );
+      await expectSqlState(
+        jobs.query(`SELECT * FROM jobs.run_scheduled_task($1, $2, 5000)`, [RESTRICT, token]),
+        SQLSTATE.checkViolation,
+      );
+    } finally {
+      await owner.query(`UPDATE jobs.schedules SET lease_until = NULL, lease_token = NULL`);
+      await jobs.end();
+    }
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect(await changesOf(b.merchantId)).toEqual([]);
+  });
+
+  it('not on the day it falls due, and from the day after', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 7);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('active');
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    expect(await changesOf(b.merchantId)).toEqual([
+      { restricted: true, made_by: 'schedule', invoice_id: late, identity_id: null },
+    ]);
+    expect(await recordedEvents(b.merchantId, 'billing.restricted')).toBe(1);
+  });
+
+  it('once: running it again changes and records nothing', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 30);
+    await restrictOverdue();
+    await restrictOverdue();
+    expect(await changesOf(b.merchantId)).toHaveLength(1);
+    expect(await recordedEvents(b.merchantId, 'billing.restricted')).toBe(1);
+  });
+
+  it('a claim waiting to be confirmed does not put it off, and reporting one restores nothing', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 8);
+    expect((await submit(b.session, late)).outcome).toBe('ok');
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    expect((await submit(b.session, b.invoiceId)).outcome).toBe('ok');
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+  });
+
+  it('a cancelled subscription is left alone', async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 8);
+    await owner.query(`UPDATE billing.subscriptions SET status = 'cancelled' WHERE merchant_id = $1`, [
+      b.merchantId,
+    ]);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('cancelled');
+    expect(await changesOf(b.merchantId)).toEqual([]);
+  });
+
+  it('the app cannot run it itself, and the history is only added to', async () => {
+    await expectSqlState(app.query(`SELECT billing.restrict_overdue(1)`), SQLSTATE.insufficientPrivilege);
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    for (const change of [
+      `UPDATE billing.standing_changes SET restricted = false WHERE merchant_id = $1`,
+      `DELETE FROM billing.standing_changes WHERE merchant_id = $1`,
+    ])
+      await expectSqlState(owner.query(change, [b.merchantId]), SQLSTATE.restrictViolation);
+  });
+});
+
+describe('only confirmed payment of everything owed restores it (BR-10.5, Q5)', () => {
+  it('not while any invoice is unpaid, and at once when the last is confirmed', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    const confirmer = await platformMember('super_admin');
+    const first = await submit(b.session, late);
+    expect(await decide(confirmer, first.id!, 'confirmed')).toBe('ok');
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    const second = await submit(b.session, b.invoiceId);
+    expect(await decide(confirmer, second.id!, 'confirmed')).toBe('ok');
+    expect(await statusOf(b.merchantId)).toBe('active');
+    const changes = await changesOf(b.merchantId);
+    expect(changes).toHaveLength(2);
+    expect(changes[1]).toMatchObject({ restricted: false, made_by: 'team', invoice_id: b.invoiceId });
+    expect(changes[1]!.identity_id).not.toBeNull();
+    expect(await recordedEvents(b.merchantId, 'billing.restored')).toBe(1);
+  });
+
+  it('a rejection restores nothing', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    const { id } = await submit(b.session, late);
+    expect(await decide(b.admin, id!, 'rejected', 'Not received')).toBe('ok');
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    expect(await changesOf(b.merchantId)).toHaveLength(1);
+  });
+});
+
+describe('the restriction’s activity event', () => {
+  const events = (merchantId: string) =>
+    owner.query(
+      `SELECT actor_identity_id, actor_audience, actor_membership_id, target_type, target_id, outcome, summary
+         FROM audit.audit_events WHERE merchant_id = $1 AND action = 'billing.restricted'`,
+      [merchantId],
+    );
+
+  it('[coverage billing.restricted/success] one row, naming no person and the invoice, commits with the change', async () => {
+    const b = await invoiced();
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    expect((await events(b.merchantId)).rows).toEqual([
+      {
+        actor_identity_id: null,
+        actor_audience: null,
+        actor_membership_id: null,
+        target_type: 'billing_invoice',
+        target_id: late,
+        outcome: 'success',
+        summary: { billingOn: await plus(-8) },
+      },
+    ]);
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+  });
+
+  it("[coverage billing.restricted/success] with that pair's insert failing, nothing is restricted", async () => {
+    const b = await invoiced();
+    await invoiceFrom(b.merchantId, 8);
+    await owner.query('BEGIN');
+    try {
+      // A test-only trigger, created and dropped inside this transaction.
+      await owner.query(
+        `CREATE FUNCTION audit.test_fail_restriction() RETURNS trigger LANGUAGE plpgsql AS $fn$
+         BEGIN
+           IF NEW.action = 'billing.restricted' THEN
+             RAISE EXCEPTION 'injected audit storage failure' USING ERRCODE = 'XX000';
+           END IF;
+           RETURN NEW;
+         END $fn$`,
+      );
+      await owner.query(
+        `CREATE TRIGGER test_fail_restriction BEFORE INSERT ON audit.audit_events
+           FOR EACH ROW EXECUTE FUNCTION audit.test_fail_restriction()`,
+      );
+      await expectSqlState(owner.query(`SELECT billing.restrict_overdue(5000)`), 'XX000');
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect(await changesOf(b.merchantId)).toEqual([]);
+  });
+});
+
+describe('what a restricted business may still do (BR-10.4)', () => {
+  async function restricted() {
+    const b = await invoiced();
+    const agent = await member(b, 'agent');
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    return { ...b, agent, late };
+  }
+  const authorityOf = async (session: string) =>
+    (await app.query(`SELECT * FROM identity.session_authority($1)`, [session])).rows[0];
+  const may = async (session: string, permission: string) =>
+    (await one(`SELECT tenancy.assert_authority($1, $2) AS outcome`, [session, permission]))
+      .outcome as string;
+
+  it('keeps every merchant read, reporting a payment and contacting support, and no other change', async () => {
+    const { rows } = await owner.query(
+      `SELECT identifier FROM identity.permission_catalog
+        WHERE scope = 'merchant' AND status = 'active'
+          AND kept_when_restricted IS DISTINCT FROM
+              (identifier LIKE '%.read' OR identifier IN ('merchant.subscription.pay', 'merchant.support.create'))`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('resolves only those for its owner, in the resolver and in the re-check', async () => {
+    const b = await invoiced();
+    const before = await authorityOf(b.session);
+    expect(before.restricted).toBe(false);
+    await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    const after = await authorityOf(b.session);
+    expect(after.restricted).toBe(true);
+    expect(after.permissions).toEqual(
+      (before.permissions as string[]).filter(
+        (p) => p.endsWith('.read') || p === 'merchant.subscription.pay' || p === 'merchant.support.create',
+      ),
+    );
+    expect(await may(b.session, 'merchant.subscription.pay')).toBe('ok');
+    expect(await may(b.session, 'merchant.customers.read')).toBe('ok');
+    expect(await may(b.session, 'merchant.customers.manage')).toBe('forbidden');
+    expect(await may(b.session, 'merchant.roles.manage')).toBe('forbidden');
+  });
+
+  it('lets its owner and staff reach support as their roles allow, and its agents not at all', async () => {
+    const b = await invoiced();
+    const writer = await member(b, 'staff', ['merchant.support.read', 'merchant.support.create']);
+    const reader = await member(b, 'staff', ['merchant.support.read']);
+    const none = await member(b, 'staff');
+    const agent = await member(b, 'agent');
+    const open = async (session: string) =>
+      (await one(`SELECT outcome, ticket_id FROM support.open_ticket($1, 'other', 'Words', 'More', $2)`, [
+        session,
+        hash(),
+      ])) as { outcome: string; ticket_id: string | null };
+    const reply = async (session: string, ticketId: string) =>
+      (await one(`SELECT outcome FROM support.add_message($1, $2, 'Again', $3)`, [session, ticketId, hash()]))
+        .outcome as string;
+    const count = async (from: string, session: string) =>
+      (await one(`SELECT count(*)::int AS n FROM ${from}`, [session])).n as number;
+    const tickets = (session: string) => count(`support.list_tickets($1, NULL, NULL, 50)`, session);
+    await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+
+    // all on the owner connection and rolled back: announcements and FAQs are shared with other suites
+    await owner.query('BEGIN');
+    try {
+      await owner.query(
+        `SELECT support.publish_announcement($1, 'Words', 'More', ARRAY[$2::uuid], NULL, NULL, $3)`,
+        [b.admin, b.merchantId, hash()],
+      );
+      await owner.query(`SELECT support.set_faq($1, NULL, 'Why?', 'So.', 1, true, $2)`, [b.admin, hash()]);
+      for (const session of [b.session, writer.session]) {
+        const ticket = await open(session);
+        expect(ticket.outcome).toBe('ok');
+        expect(await reply(session, ticket.ticket_id!)).toBe('ok');
+      }
+      expect((await open(reader.session)).outcome).toBe('forbidden');
+      expect((await open(none.session)).outcome).toBe('forbidden');
+      expect((await open(agent.session)).outcome).toBe('forbidden');
+      for (const session of [b.session, writer.session, reader.session]) {
+        expect(await tickets(session)).toBeGreaterThan(0);
+        expect(await count(`support.list_announcements($1)`, session)).toBe(1);
+        expect(await count(`support.list_faqs($1)`, session)).toBeGreaterThan(0);
+      }
+      for (const session of [none.session, agent.session]) {
+        expect(await tickets(session)).toBe(0);
+        expect(await count(`support.list_announcements($1)`, session)).toBe(0);
+        expect(await count(`support.list_faqs($1)`, session)).toBe(0);
+      }
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+  });
+
+  it('still requires the owner’s second factor', async () => {
+    const b = await restricted();
+    const { required } = await one(
+      `SELECT identity.second_factor_required('merchant', v.membership_id) AS required
+         FROM identity.validate_session($1) v`,
+      [b.session],
+    );
+    expect(required).toBe(true);
+  });
+
+  it('refuses its agents a new customer and a collection', async () => {
+    const b = await restricted();
+    const added = await one(
+      `SELECT outcome FROM customers.agent_create_customer($1, $2, 'Bola Ade', '+2348030000001')`,
+      [b.agent.session, randomUUID()],
+    );
+    expect(added.outcome).toBe('forbidden');
+    const recorded = await one(`SELECT outcome FROM savings.record_collection($1, $2, 100, $3)`, [
+      b.agent.session,
+      randomUUID(),
+      hash(),
+    ]);
+    expect(recorded.outcome).toBe('forbidden');
+  });
+
+  it('restores it only when the last of several unpaid invoices is paid', async () => {
+    const b = await invoiced();
+    const older = await invoiceFrom(b.merchantId, 40);
+    const late = await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    const confirmer = await platformMember('super_admin');
+    const pay = async (invoiceId: string) => {
+      const { id } = await submit(b.session, invoiceId);
+      expect(await decide(confirmer, id!, 'confirmed')).toBe('ok');
+    };
+    // The oldest first, then the one that is not yet due: neither settles everything.
+    await pay(older);
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    await pay(b.invoiceId);
+    expect(await statusOf(b.merchantId)).toBe('suspended');
+    await pay(late);
+    expect(await statusOf(b.merchantId)).toBe('active');
+    expect((await changesOf(b.merchantId)).map((c) => c.restricted)).toEqual([true, false]);
+  });
+
+  it('gives everything back when it is restored, and never touches another business', async () => {
+    const neighbour = await invoiced();
+    const b = await restricted();
+    expect((await authorityOf(neighbour.session)).restricted).toBe(false);
+    const confirmer = await platformMember('super_admin');
+    for (const invoiceId of [b.late, b.invoiceId]) {
+      const { id } = await submit(b.session, invoiceId);
+      expect(await decide(confirmer, id!, 'confirmed')).toBe('ok');
+    }
+    const after = await authorityOf(b.session);
+    expect(after.restricted).toBe(false);
+    expect(after.permissions).toContain('merchant.customers.manage');
+    const added = await one(
+      `SELECT outcome FROM customers.agent_create_customer($1, $2, 'Bola Ade', '+2348030000001')`,
+      [b.agent.session, randomUUID()],
+    );
+    expect(added.outcome).toBe('invalid_branch');
   });
 });

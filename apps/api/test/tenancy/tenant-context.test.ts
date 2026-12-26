@@ -24,6 +24,7 @@ const auth = (overrides: Partial<AuthContext> = {}): AuthContext => ({
   branchStatus: null,
   permissions: Object.freeze(['merchant.branches.read', 'merchant.profile.read'] as const),
   transport: 'cookie',
+  restricted: false,
   ...overrides,
 });
 

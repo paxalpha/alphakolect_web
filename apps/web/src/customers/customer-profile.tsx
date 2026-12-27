@@ -84,7 +84,7 @@ export function CustomerProfile({ customer }: { customer: Schemas['Customer'] })
       </dl>
       {customer.removalRecordedAt === null ? (
         <p className="hint">
-          Details removed. Not final yet: the record outside this server is still being written.
+          Details removed on this server. Not final yet: there is no record of it outside this server so far.
         </p>
       ) : customer.removalRecordedAt ? (
         <p>Removal recorded outside this server.</p>

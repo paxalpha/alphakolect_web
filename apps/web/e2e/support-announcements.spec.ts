@@ -43,6 +43,16 @@ test('an announcement reaches the business it is for, and only that one', async 
   await team.getByLabel('Email').fill(admin.email);
   await team.getByLabel('Password').fill(a.password);
   await team.getByRole('button', { name: 'Sign in', exact: true }).click();
+  // A platform password alone moves no business: the second factor comes first.
+  await expect(team).toHaveURL(/\/platform\/login\/enrol$/);
+  const early = await call(
+    team,
+    'POST',
+    '/v1/platform/merchants/01900000-0000-7000-8000-000000000000/transfer-ownership',
+    {},
+  );
+  expect(early.status).toBe(403);
+  expect(early.body.error.code).toBe('MFA_ENROLLMENT_REQUIRED');
   await setUpFactor(team);
   await expect(team).toHaveURL(/\/platform$/);
   await team.goto('/platform/support/content');
@@ -136,12 +146,20 @@ test('an announcement reaches the business it is for, and only that one', async 
   await team.getByRole('button', { name: `View ${b.business}` }).click();
   const ownership = team.getByRole('region', { name: 'Ownership', exact: true });
   await ownership.getByLabel('New owner').selectOption({ label: heir.email });
+  const transfers: string[] = [];
+  team.on('request', (sent) => {
+    if (sent.url().endsWith('/transfer-ownership')) transfers.push(sent.method());
+  });
+  // The first press only says what will happen; nothing is sent until it is confirmed.
   await ownership.getByRole('button', { name: 'Transfer ownership' }).click();
+  await expect(ownership).toContainText(`${heir.email} will own the business.`);
+  expect(transfers).toEqual([]);
   await ownership.getByRole('button', { name: 'Confirm transfer of ownership' }).click();
   await expect(ownership.getByRole('status')).toContainText(`${heir.email} is now the owner.`);
   const members = team.getByRole('table', { name: 'Business members' });
   await expect(members.getByRole('row').filter({ hasText: heir.email })).toContainText('owner');
   await expect(members.getByRole('row').filter({ hasText: b.email })).toContainText('staff');
+  expect(transfers).toEqual(['POST']);
   await otherContext.close();
   await platformContext.close();
 });

@@ -104,6 +104,7 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   // Stage 2 of the ledger controls: opening balances are the owner's alone
   'merchant.savings.opening': OWNER_ONLY,
   'merchant.periods.close': OWNER_ONLY,
+  'merchant.periods.reopen.confirm': ASK_THE_OWNER,
   // P11: loans, all four grantable
   'merchant.loans.read': ASK_THE_OWNER,
   'merchant.loans.manage': ASK_THE_OWNER,
@@ -134,6 +135,7 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   'platform.billing.manage': ASK_A_SUPER_ADMIN,
   'merchant.subscription.pay': ASK_THE_OWNER,
   'platform.billing.record': ASK_A_SUPER_ADMIN,
+  'platform.billing.account': ASK_A_SUPER_ADMIN,
   'platform.billing.verify': ASK_A_SUPER_ADMIN,
   'platform.merchants.read': ASK_A_SUPER_ADMIN,
   'platform.audit.read': ASK_A_SUPER_ADMIN,

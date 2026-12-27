@@ -7,10 +7,8 @@ import { unwrap } from '../api/errors';
 import { useCan } from '../session/signed-in';
 import { Failure, Loading } from '../ui/states';
 import { useChange } from '../ui/use-change';
-
-const named = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-/** 'YYYY-MM' as a month a person reads. */
-export const monthName = (month: string) => named.format(new Date(`${month}-01T00:00:00Z`));
+import { monthName } from './month-name';
+import { PeriodReopen } from './period-reopen';
 
 export function LedgerPeriods() {
   const mayClose = useCan('merchant.periods.close');
@@ -52,7 +50,7 @@ export function LedgerPeriods() {
             <div role="group" aria-label="Confirm period close">
               <p>
                 After {monthName(periods.data.nextMonth)} is closed, nothing more can be dated into it. A
-                correction is dated the day it is made. Reopening a month is not offered yet.
+                correction is dated the day it is made. Reopening it takes a second person.
               </p>
               <button
                 type="button"
@@ -71,6 +69,9 @@ export function LedgerPeriods() {
             </button>
           )}
         </section>
+      ) : null}
+      {periods.isSuccess ? (
+        <PeriodReopen latestClosed={periods.data.closedThrough?.slice(0, 7) ?? null} />
       ) : null}
     </>
   );

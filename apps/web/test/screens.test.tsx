@@ -144,6 +144,19 @@ describe('behind sign-in', () => {
     expect(screen.queryByText('private')).toBeNull();
   });
 
+  it('says on the way to sign in that a session which was there has ended', async () => {
+    const cookie = vi.spyOn(document, 'cookie', 'get').mockReturnValue('__Secure-ak_csrf=synthetic');
+    server.answer = () => refusal(401, 'UNAUTHENTICATED');
+    const go = vi.fn();
+    show(
+      <SignedIn go={go}>
+        <p>private</p>
+      </SignedIn>,
+    );
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/login?ended'));
+    cookie.mockRestore();
+  });
+
   it('names the business the server answered with', async () => {
     server.answer = () => ({
       status: 200,

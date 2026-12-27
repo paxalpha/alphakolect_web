@@ -1,7 +1,13 @@
 # Versioned releases (docs/operations/RELEASES_AND_STAGING.md). A tag v* builds one archive, kept with its checksum, to be
 # installed unchanged on staging and then on production. Every pull request rehearses an upgrade of a database with data,
 # a rollback and a staging environment beside production. Synthetic data only; nothing is deployed from here.
+#
+# Run by hand, it builds the archive of one commit, on main or the head of a release candidate (release/...), to be
+# downloaded from the run's page. A commit whose checks are not all green is not built (release-gate.sh). It publishes
+# no GitHub release.
 name: Releases
+# Empty (the default title) for every run that names no commit.
+run-name: ${{ inputs.commit && format('Release archive of {0}', inputs.commit) || '' }}
 
 on:
   push:
@@ -9,12 +15,18 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Commit to build (all 40 characters): on main, or the head of a release/ branch. Empty: the head of the branch chosen above.'
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: releases-${{ github.ref }}
+  # A run made by hand for a download neither cancels the checks of main nor is cancelled by them.
+  group: releases-${{ github.ref }}-${{ github.event_name }}-${{ inputs.commit }}
   cancel-in-progress: true
 
 jobs:
@@ -23,8 +35,22 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # to read whether the commit's checks passed
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # The commit being built runs its own install and build: it is given no token.
+          persist-credentials: false
+      - name: Refuse a commit that is not a release, or whose checks did not all pass
+        env:
+          COMMIT: ${{ inputs.commit || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash infrastructure/server/release-gate.sh "$COMMIT"
+          git checkout -q --detach "$COMMIT"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -37,15 +63,29 @@ jobs:
         run: |
           if [[ $GITHUB_REF == refs/tags/v* ]]; then export RELEASE_VERSION=$GITHUB_REF_NAME; fi
           bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
+          echo "SHORT=$(git rev-parse --short=12 HEAD)" >>"$GITHUB_ENV"
+      - name: Say what was built
+        run: |
+          {
+            echo "Built from commit \`$(git rev-parse HEAD)\`, tree \`$(git rev-parse 'HEAD^{tree}')\`."
+            echo
+            echo "Download **alphakolect-release-$SHORT** under Artifacts, below. It holds:"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP"/release/*.sha256
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: release
+          name: alphakolect-release-${{ env.SHORT }}
           path: ${{ runner.temp }}/release
           if-no-files-found: error
           retention-days: 90
 
   rehearsal:
     name: Upgrade with data, rollback, and staging beside production
+    # A run made to download an archive is that and nothing more: the rehearsal ran when the commit reached main.
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -61,7 +101,7 @@ jobs:
       - name: The shell scripts are well formed
         run: >-
           shellcheck -S warning infrastructure/server/make-release.sh infrastructure/server/releases.sh
-          infrastructure/server/rehearse-release.sh
+          infrastructure/server/rehearse-release.sh infrastructure/server/release-gate.sh
 
       - name: Every migration states whether the release before can run after it
         run: node --test infrastructure/server/migration-safety.test.mjs

@@ -9,8 +9,8 @@ AssertPathExists=!/var/lib/alphakolect-recovery/open
 
 [Service]
 Type=simple
-User=akpilot
-Group=akpilot
+User=ak-api
+Group=ak-api
 WorkingDirectory=/opt/alphakolect-pilot/current/apps/api
 EnvironmentFile=/etc/alphakolect-pilot/api.env
 # Node 24 is kept under the pilot's own folder, so the server's own Node (if any) is never touched.

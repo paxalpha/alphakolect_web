@@ -42,7 +42,7 @@ export async function unwrap<T>(call: Promise<Result<T>>): Promise<T> {
     throw new ApiError(
       0,
       'NETWORK',
-      'The server could not be reached. Check that it is running and try again.',
+      'AlphaKolect could not be reached. Check your connection and try again.',
       undefined,
     );
   }

@@ -5,6 +5,7 @@
 //
 //   node infrastructure/server/monitor.mjs                # one look
 //   node infrastructure/server/monitor.mjs --test-alert   # send a test, and wait for a person to type its code
+//   node infrastructure/server/monitor.mjs --collect      # as root: write what only Docker can say to MONITOR_FACTS_FILE
 import { spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import {
@@ -20,7 +21,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { connect } from 'node:tls';
@@ -54,6 +55,9 @@ export function settingsFrom(env) {
     certDays: number('MONITOR_CERT_DAYS', 14),
     backupDir: env.MONITOR_BACKUP_DIR ?? '/var/backups/alphakolect-pilot',
     backupHours: number('MONITOR_BACKUP_HOURS', 26),
+    recordFile: env.MONITOR_RECORD_FILE ?? '/var/lib/alphakolect-recovery/recorded-at',
+    recordSeconds: number('MONITOR_RECORD_SECONDS', 900),
+    removalSeconds: number('MONITOR_REMOVAL_SECONDS', 600),
     archiving: (env.MONITOR_EXPECT_ARCHIVING || 'yes') !== 'no',
     archiveSeconds: number('MONITOR_ARCHIVE_SECONDS', 300),
     overdueSeconds: number('MONITOR_OVERDUE_SECONDS', 900),
@@ -66,6 +70,7 @@ export function settingsFrom(env) {
     emailFrom: env.ALERT_EMAIL_FROM ?? '',
     smtpUrl: env.ALERT_SMTP_URL ?? '',
     heartbeat: env.HEARTBEAT_URL ?? '',
+    factsFile: env.MONITOR_FACTS_FILE ?? '',
     confirmSeconds: number('ALERT_CONFIRM_SECONDS', 900),
     stateDir: env.STATE_DIRECTORY || env.MONITOR_STATE_DIR || '/var/lib/alphakolect-pilot-monitor',
   };
@@ -86,6 +91,12 @@ export function evaluate(facts, settings) {
   if (facts.api !== 200) add('api', `the API does not answer (${facts.api || 'no connection'})`, true);
   if (!facts.web || facts.web >= 500)
     add('web', `the web app does not answer (${facts.web || 'no connection'})`, true);
+
+  // Not steady: the age it is told by already allows for several missed writings.
+  if (settings.archiving && facts.removalRecordAge === null)
+    add('removal-record', 'the record of removals has never been written to the off-machine store');
+  else if (settings.archiving && facts.removalRecordAge > settings.recordSeconds)
+    add('removal-record', `the record of removals was last written ${hours(facts.removalRecordAge)} ago`);
 
   const db = facts.database;
   if (!db) add('database', 'the database does not answer', true);
@@ -108,6 +119,11 @@ export function evaluate(facts, settings) {
           add('base-backup', `the newest base backup in the store is ${hours(facts.baseBackupAge)} old`);
       }
     }
+    if (settings.archiving && db.removal_waiting > settings.removalSeconds)
+      add(
+        'removal-waiting',
+        `a removal has waited ${Math.round(db.removal_waiting / 60)} minutes to be recorded off this machine, and is not final`,
+      );
     if (has(settings, 'jobs') && db.overdue > settings.overdueSeconds)
       add('scheduler', `the scheduler is ${Math.round(db.overdue / 60)} minutes overdue`);
     if (db.dead_events > 0)
@@ -233,7 +249,12 @@ SELECT json_build_object(
   'failing', (SELECT coalesce(json_object_agg(f.task, f.times), '{}')
                 FROM (SELECT s.task, (to_jsonb(s) ->> 'consecutive_failures')::int AS times FROM jobs.schedules s) f
                WHERE f.times > 0),
-  'relay', (SELECT state FROM jobs.relay_state WHERE id = 1)
+  'relay', (SELECT state FROM jobs.relay_state WHERE id = 1),
+  -- How long the oldest removal has waited for its record off this machine. Read through JSON, so that a database from
+  -- before removals were marked still answers.
+  'removal_waiting', (SELECT coalesce(extract(epoch FROM now() - min(c.anonymised_at))::int, 0)
+                        FROM customers.customers c
+                       WHERE c.status = 'anonymised' AND to_jsonb(c) -> 'removal_recorded_at' = 'null'::jsonb)
 ) FROM pg_stat_archiver a;
 `;
 
@@ -285,6 +306,11 @@ function dailyBackupAge(settings, now) {
   return times.length ? now - Math.max(...times) : null;
 }
 
+// How long since recovery.sh last found the store holding the record of removals that the database calls for.
+function recordAge(settings, now) {
+  return existsSync(settings.recordFile) ? now - statSync(settings.recordFile).mtimeMs / 1000 : null;
+}
+
 function diskUse(path) {
   const s = statfsSync(path);
   // As df shows it: of what an ordinary user can use.
@@ -328,8 +354,37 @@ function unitLog(unit, settings) {
   return readLog(result.status === 0 ? result.stdout.split('\n') : []);
 }
 
+// What can be read only through Docker: counts and ages, nothing about anybody.
+function fromContainer(settings, now) {
+  // An empty or odd answer from Docker is no answer, not a reason to tell nobody anything.
+  const attempt = (read) => {
+    try {
+      return read(settings, now);
+    } catch {
+      process.stderr.write('what Docker printed could not be read\n');
+      return null;
+    }
+  };
+  const database = attempt(databaseFacts);
+  const baseBackup = settings.archiving && database?.archive_mode === 'on' ? attempt(baseBackupAge) : null;
+  return { at: now, database, baseBackupAge: baseBackup };
+}
+
+/** What --collect wrote. A file that is missing, unreadable or old counts as a database that does not answer. */
+export function collected(file, now) {
+  const nothing = { at: now, database: null, baseBackupAge: null };
+  try {
+    const facts = JSON.parse(readFileSync(file, 'utf8'));
+    return now - facts.at <= 300 ? facts : nothing;
+  } catch {
+    return nothing;
+  }
+}
+
 async function look(settings, now) {
-  const database = databaseFacts(settings);
+  const { database, baseBackupAge: baseBackup } = settings.factsFile
+    ? collected(settings.factsFile, now)
+    : fromContainer(settings, now);
   return {
     inactiveUnits: settings.units.filter(
       (unit) => run('systemctl', ['is-active', '--quiet', unit]).status !== 0,
@@ -337,9 +392,9 @@ async function look(settings, now) {
     api: await status(settings.apiUrl),
     web: await status(settings.webUrl),
     database,
-    baseBackupAge:
-      settings.archiving && database?.archive_mode === 'on' ? baseBackupAge(settings, now) : null,
+    baseBackupAge: baseBackup,
     dailyBackupAge: dailyBackupAge(settings, now),
+    removalRecordAge: recordAge(settings, now),
     disks: settings.diskPaths.map(diskUse),
     certDaysLeft: settings.tlsName ? await certificateDaysLeft(settings) : null,
     logs: Object.fromEntries(settings.units.map((unit) => [unit, unitLog(unit, settings)])),
@@ -454,6 +509,15 @@ async function testAlert(settings) {
   );
 }
 
+function collect(settings) {
+  mkdirSync(dirname(settings.factsFile), { recursive: true, mode: 0o755 });
+  // Gone first: if this collection fails, the look must not read the one before as this one.
+  rmSync(settings.factsFile, { force: true });
+  const facts = fromContainer(settings, Math.floor(Date.now() / 1000));
+  writeFileSync(`${settings.factsFile}.new`, JSON.stringify(facts), { mode: 0o644 });
+  renameSync(`${settings.factsFile}.new`, settings.factsFile);
+}
+
 async function main() {
   const settings = settingsFrom(process.env);
   const now = Math.floor(Date.now() / 1000);
@@ -478,5 +542,7 @@ async function main() {
   process.stdout.write(`looked: ${problems.length} problem(s), ${lines.length} line(s) told\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url))
-  await (process.argv.includes('--test-alert') ? testAlert(settingsFrom(process.env)) : main());
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--collect')) collect(settingsFrom(process.env));
+  else await (process.argv.includes('--test-alert') ? testAlert(settingsFrom(process.env)) : main());
+}

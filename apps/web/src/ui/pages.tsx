@@ -21,6 +21,18 @@ export function useCursorPages<T>(
   return { query, items: query.data?.pages.flatMap((page) => page.items) ?? [] };
 }
 
+/** Every page of a list, for a screen that must not act on, or add up, only part of it. */
+export async function allPages<T>(load: (cursor: string | undefined) => Promise<Page<T>>): Promise<T[]> {
+  const items: T[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await load(cursor);
+    items.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return items;
+}
+
 type Paging = {
   error: unknown;
   hasNextPage: boolean;

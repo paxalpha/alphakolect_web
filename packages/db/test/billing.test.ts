@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
 import { clearOutbox, hold, release, resetOutbox } from './support/outbox.js';
 import { giveSecondFactor } from './support/second-factor.js';
@@ -1917,5 +1917,263 @@ describe('seven days’ notice before a restriction (review 77.1)', () => {
     const expected = await one(`SELECT (util.wat_date() + 5)::text AS day`);
     expect(rows).toEqual([{ last_pay_on: expected.day }]);
     expect((await listed(b.admin, late))?.warning).toBe('shown');
+  });
+});
+
+describe('where businesses pay AlphaKolect', () => {
+  const words = { name: 'Synthetic AlphaKolect', bank: 'Synthetic Bank', words: 'Quote your business.' };
+  const propose = async (session: string, number: string, over: Partial<typeof words> = {}) => {
+    const w = { ...words, ...over };
+    return (await one(`SELECT outcome, change_id FROM billing.propose_payment_account($1, $2, $3, $4, $5)`, [
+      session,
+      w.name,
+      w.bank,
+      number,
+      w.words,
+    ])) as { outcome: string; change_id: string | null };
+  };
+  const confirm = async (session: string, changeId: string) =>
+    (await one(`SELECT outcome FROM billing.confirm_payment_account($1, $2)`, [session, changeId]))
+      .outcome as string;
+  const hide = async (session: string) =>
+    (await one(`SELECT outcome FROM billing.hide_payment_account($1)`, [session])).outcome as string;
+  const read = async (session: string) =>
+    (await owner.query(`SELECT account_number, hidden FROM billing.current_payment_account($1)`, [session]))
+      .rows;
+  const pending = async (session: string) =>
+    (await owner.query(`SELECT * FROM billing.proposed_payment_account($1)`, [session])).rows;
+  /** Propose as one person and confirm as another. */
+  async function set(first: string, second: string, number: string) {
+    const made = await propose(first, number);
+    expect(made.outcome).toBe('ok');
+    expect(await confirm(second, made.change_id!)).toBe('ok');
+  }
+  const two = async () => [await platformMember('super_admin'), await platformMember('super_admin')] as const;
+  const clear = async () => {
+    await owner.query(`ALTER TABLE billing.payment_account_changes DISABLE TRIGGER ALL`);
+    await owner.query(`DELETE FROM billing.payment_account_changes`);
+    await owner.query(`ALTER TABLE billing.payment_account_changes ENABLE TRIGGER ALL`);
+    await owner.query(`UPDATE billing.payment_account SET hidden = false, updated_at = NULL`);
+  };
+  beforeAll(() => resetOutbox(owner));
+  beforeEach(clear);
+  afterAll(async () => {
+    await clear();
+    await clearOutbox(owner);
+  });
+
+  it('shows nothing until a second person confirms the first account ever', async () => {
+    const b = await invoiced();
+    const [first, second] = await two();
+    const made = await propose(first, '0123456789');
+    expect(made.outcome).toBe('ok');
+    expect(await read(b.session)).toEqual([{ account_number: null, hidden: false }]);
+    expect(await confirm(first, made.change_id!)).toBe('same_person');
+    expect(await read(b.session)).toEqual([{ account_number: null, hidden: false }]);
+    expect(await confirm(second, made.change_id!)).toBe('ok');
+    expect(await read(b.session)).toEqual([{ account_number: '0123456789', hidden: false }]);
+  });
+
+  it('keeps showing the old account until the new one is confirmed, and keeps every version', async () => {
+    const b = await invoiced();
+    const [first, second] = await two();
+    await set(first, second, '0123456789');
+    const next = await propose(first, '9876543210');
+    expect(await read(b.session)).toEqual([{ account_number: '0123456789', hidden: false }]);
+    expect(await pending(second)).toMatchObject([{ account_number: '9876543210', proposed_by_you: false }]);
+    expect(await pending(first)).toMatchObject([{ proposed_by_you: true }]);
+    // a later proposal replaces the waiting one, which can then no longer be confirmed
+    const later = await propose(first, '1111111111');
+    expect(await confirm(second, next.change_id!)).toBe('not_proposed');
+    expect(await confirm(second, later.change_id!)).toBe('ok');
+    expect(await read(b.session)).toEqual([{ account_number: '1111111111', hidden: false }]);
+    const { rows } = await owner.query(
+      `SELECT account_number, status FROM billing.payment_account_changes ORDER BY proposed_at, id`,
+    );
+    expect(rows).toEqual([
+      { account_number: '0123456789', status: 'confirmed' },
+      { account_number: '9876543210', status: 'replaced' },
+      { account_number: '1111111111', status: 'confirmed' },
+    ]);
+    await expectSqlState(
+      owner.query(`UPDATE billing.payment_account_changes SET account_number = '2222222222'`),
+      SQLSTATE.restrictViolation,
+    );
+    await expectSqlState(
+      owner.query(`DELETE FROM billing.payment_account_changes`),
+      SQLSTATE.restrictViolation,
+    );
+  });
+
+  it('an explicit hide withdraws a proposal made while the account was already hidden', async () => {
+    const b = await invoiced();
+    const [first, second] = await two();
+    await set(first, second, '0123456789');
+    expect(await hide(first)).toBe('ok');
+    const later = await propose(second, '9876543210');
+    expect(await hide(first)).toBe('ok');
+    expect(await pending(first)).toEqual([]);
+    expect(await confirm(first, later.change_id!)).toBe('not_proposed');
+    expect(await read(b.session)).toEqual([{ account_number: null, hidden: true }]);
+    expect(
+      (
+        await one(
+          `SELECT summary->>'withdrawnChangeId' AS withdrawn FROM audit.audit_events
+            WHERE action = 'billing.payment_account_hidden' ORDER BY id DESC LIMIT 1`,
+        )
+      ).withdrawn,
+    ).toBe(later.change_id);
+  });
+
+  it('cannot be confirmed once its proposer may no longer propose', async () => {
+    const b = await invoiced();
+    const confirmer = await platformMember('super_admin');
+    const proposer = await platformMember('support', ['platform.billing.account']);
+    const made = await propose(proposer, '0123456789');
+    expect(made.outcome).toBe('ok');
+    await owner.query(
+      `DELETE FROM identity.platform_membership_grants g USING identity.sessions s
+        WHERE s.id = $1 AND g.platform_membership_id = s.platform_membership_id`,
+      [proposer],
+    );
+    expect(await confirm(confirmer, made.change_id!)).toBe('proposer_lapsed');
+    expect(await read(b.session)).toEqual([{ account_number: null, hidden: false }]);
+    // it still waits, to be replaced or hidden
+    expect(await pending(confirmer)).toMatchObject([{ account_number: '0123456789' }]);
+  });
+
+  it('is hidden at once by any one of them, and the waiting proposal goes with it', async () => {
+    const b = await invoiced();
+    const [first, second] = await two();
+    await set(first, second, '0123456789');
+    const waiting = await propose(second, '9876543210');
+    expect(await hide(first)).toBe('ok');
+    expect(await read(b.session)).toEqual([{ account_number: null, hidden: true }]);
+    expect(await pending(first)).toEqual([]);
+    expect(await confirm(first, waiting.change_id!)).toBe('not_proposed');
+    expect(await hide(first)).toBe('ok');
+    // shown again only by a proposal and a second person, the same account included
+    await set(first, second, '0123456789');
+    expect(await read(b.session)).toEqual([{ account_number: '0123456789', hidden: false }]);
+  });
+
+  it('[coverage billing.payment_account_proposed/success] records each step, with the old details', async () => {
+    const [first, second] = await two();
+    const recorded = async (action: string) =>
+      (
+        await owner.query(
+          `SELECT summary FROM audit.audit_events WHERE action = $1 AND outcome = 'success'
+            ORDER BY occurred_at DESC, id DESC LIMIT 1`,
+          [action],
+        )
+      ).rows[0]?.summary as Record<string, string | null>;
+    await set(first, second, '0123456789');
+    expect(await recorded('billing.payment_account_proposed')).toMatchObject({ accountNumber: '0123456789' });
+    expect(await recorded('billing.payment_account_confirmed')).toMatchObject({
+      accountNumber: '0123456789',
+      oldAccountNumber: null,
+    });
+    await set(first, second, '9876543210');
+    expect(await recorded('billing.payment_account_confirmed')).toMatchObject({
+      accountNumber: '9876543210',
+      oldAccountNumber: '0123456789',
+    });
+    expect(await hide(second)).toBe('ok');
+    expect(await recorded('billing.payment_account_hidden')).toMatchObject({ accountNumber: '9876543210' });
+  });
+
+  it('tells those with a billing permission of each proposal, confirmation and hiding', async () => {
+    const [first, second] = await two();
+    const count = async () =>
+      (
+        await owner.query(
+          `SELECT event_name, count(*)::int AS n FROM jobs.outbox_events
+            WHERE event_name LIKE 'billing.account.%' AND merchant_id IS NULL GROUP BY 1 ORDER BY 1`,
+        )
+      ).rows;
+    await owner.query(`DELETE FROM jobs.outbox_events WHERE event_name LIKE 'billing.account.%'`);
+    await set(first, second, '0123456789');
+    await hide(first);
+    expect(await count()).toEqual([
+      { event_name: 'billing.account.confirmed', n: 1 },
+      { event_name: 'billing.account.hidden', n: 1 },
+      { event_name: 'billing.account.proposed', n: 1 },
+    ]);
+  });
+
+  it('is changed only with its own permission, and only with a whole account', async () => {
+    const b = await invoiced();
+    const billing = await platformMember('support', ['platform.billing.read', 'platform.billing.manage']);
+    const keeper = await platformMember('support', ['platform.billing.account']);
+    const [first] = await two();
+    expect((await propose(billing, '0123456789')).outcome).toBe('forbidden');
+    expect((await propose(b.session, '0123456789')).outcome).toBe('forbidden');
+    const made = await propose(keeper, '0123456789');
+    expect(made.outcome).toBe('ok');
+    expect(await confirm(billing, made.change_id!)).toBe('forbidden');
+    expect(await hide(billing)).toBe('forbidden');
+    expect(await confirm(first, made.change_id!)).toBe('ok');
+    for (const [number, over] of [
+      ['123', {}],
+      ['01234-6789', {}],
+      ['0123456789', { name: ' ' }],
+      ['0123456789', { bank: '' }],
+      ['0123456789', { words: 'x'.repeat(501) }],
+    ] as const)
+      expect((await propose(keeper, number, over)).outcome).toBe('invalid');
+    expect((await propose(keeper, '0123456789')).outcome).toBe('unchanged');
+  });
+
+  it('is read by those who may see the subscription, restricted or not, and by no one else', async () => {
+    const b = await invoiced();
+    const reader = await member(b, 'staff', ['merchant.subscription.read']);
+    const other = await member(b, 'staff');
+    const agent = await member(b, 'agent');
+    const [first, second] = await two();
+    await set(first, second, '0123456789');
+    await invoiceFrom(b.merchantId, 8);
+    await restrictOverdue();
+    for (const session of [b.session, reader.session, first])
+      expect(await read(session)).toEqual([{ account_number: '0123456789', hidden: false }]);
+    for (const session of [other.session, agent.session]) expect(await read(session)).toEqual([]);
+    expect(await pending(b.session)).toEqual([]);
+  });
+
+  it("[coverage billing.payment_account_confirmed/success] with that pair's insert failing, nothing changes", async () => {
+    const b = await invoiced();
+    const [first, second] = await two();
+    const made = await propose(first, '0123456789');
+    await owner.query('BEGIN');
+    try {
+      // A test-only trigger, created and dropped inside this transaction.
+      await owner.query(
+        `CREATE FUNCTION audit.test_fail_account() RETURNS trigger LANGUAGE plpgsql AS $fn$
+         BEGIN
+           IF NEW.action = 'billing.payment_account_confirmed' THEN
+             RAISE EXCEPTION 'injected audit storage failure' USING ERRCODE = 'XX000';
+           END IF;
+           RETURN NEW;
+         END $fn$`,
+      );
+      await owner.query(
+        `CREATE TRIGGER test_fail_account BEFORE INSERT ON audit.audit_events
+           FOR EACH ROW EXECUTE FUNCTION audit.test_fail_account()`,
+      );
+      await expectSqlState(confirm(second, made.change_id!), 'XX000');
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    expect(await read(b.session)).toEqual([{ account_number: null, hidden: false }]);
+  });
+
+  it('[coverage billing.payment_account_hidden/success] is hidden even while the relay is held', async () => {
+    const [first, second] = await two();
+    await set(first, second, '0123456789');
+    await hold(owner);
+    try {
+      expect(await hide(first)).toBe('ok');
+    } finally {
+      await release(owner);
+    }
   });
 });

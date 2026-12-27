@@ -1,0 +1,10 @@
+[Unit]
+Description=Record removals off this machine every minute
+
+[Timer]
+OnCalendar=*:*:00
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

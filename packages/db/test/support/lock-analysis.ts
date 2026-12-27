@@ -45,6 +45,8 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'tenancy.roles': 7,
   'tenancy.branches': 8,
   'tenancy.role_permissions': 9,
+  // the product switches: one row per business and product, written by the operator under the business's row
+  'tenancy.product_access': 9,
   'identity.platform_membership_grants': 9,
   'identity.sessions': 10,
   // the activity record's rows: deleted by id by the purge only (Part 2, §8.6 item 12); nothing else locks them
@@ -53,6 +55,8 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   // posting and completed, already held, after it; then the ledger. A ledger's header goes with its accounts (written
   // once, at opening); lines with their entry (inserted only, under fresh keys).
   'util.idempotency_records': 12,
+  // a command waiting for a second person: its own record, held with the claim
+  'tenancy.confirmation_requests': 12,
   'ledger.ledgers': 13,
   'ledger.accounts': 13,
   'ledger.balance_projection': 14,
@@ -97,6 +101,8 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'support.faqs': 26,
   // P10: billing after payments; prices, then subscriptions, then invoices
   'billing.plans': 19,
+  'billing.payment_account': 19,
+  'billing.payment_account_changes': 19,
   'billing.subscriptions': 19,
   'billing.invoices': 19,
   'billing.lifecycle_history': 19,

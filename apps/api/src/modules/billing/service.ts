@@ -6,6 +6,9 @@ import type {
   Money,
   PageQuery,
   BillingNoticeProblemList,
+  CurrentPaymentAccount,
+  ProposePaymentAccountRequest,
+  PlatformPaymentAccount,
   InvoiceCancellationList,
   PaymentClaimRequest,
   PaymentList,
@@ -23,13 +26,38 @@ import { decodeCursor, pageOf, POSITION_AT, type Positioned } from '../../platfo
 import type { RequestContext } from '../../platform/request-context.js';
 import { withTenant, type TenantContext } from '../../platform/tenant.js';
 import type { AuditLog } from '../audit/index.js';
-import { billingRepository as repo, type InvoiceFields, type PaymentFields } from './repository.js';
+import {
+  billingRepository as repo,
+  type InvoiceFields,
+  type PaymentAccountRow,
+  type PaymentFields,
+} from './repository.js';
 
 // Billing by hand (P10 slice 1). The business's reads go through its session; a platform command is one call of one
 // billing.* function, which locks, checks the permission, writes and records in one transaction; the platform lists are
 // sensitive reads (the function records the read and returns the page). Nothing here charges anyone or posts to the books.
 
 const money = (amountMinor: string): Money => ({ amountMinor, currency: 'NGN' });
+
+const accountOf = (r: {
+  account_name: string | null;
+  bank_name: string | null;
+  account_number: string | null;
+  instructions: string | null;
+}) =>
+  r.account_name && r.bank_name && r.account_number
+    ? {
+        accountName: r.account_name,
+        bankName: r.bank_name,
+        accountNumber: r.account_number,
+        instructions: r.instructions ?? '',
+      }
+    : null;
+
+const toPaymentAccount = (r: PaymentAccountRow | null): CurrentPaymentAccount => ({
+  account: r ? accountOf(r) : null,
+  updating: r?.hidden ?? false,
+});
 
 const toInvoice = (r: InvoiceFields) => ({
   invoiceId: r.id,
@@ -173,6 +201,9 @@ type DeniedAction =
   | 'billing.cancellation_declined'
   | 'platform.billing_cancellations_read'
   | 'billing.notice_resent'
+  | 'billing.payment_account_proposed'
+  | 'billing.payment_account_confirmed'
+  | 'billing.payment_account_hidden'
   | 'platform.billing_notices_read';
 
 /** What a command answers: its outcome, and the id of what it made. */
@@ -195,6 +226,10 @@ export class BillingService {
         owed: money(row.owed_minor),
       },
     };
+  }
+
+  async paymentAccount(tenant: TenantContext): Promise<CurrentPaymentAccount> {
+    return toPaymentAccount(await withTenant(this.deps.db, tenant, (tx) => repo.paymentAccount(tx)));
   }
 
   async invoices(tenant: TenantContext, query: PageQuery): Promise<InvoiceList> {
@@ -748,6 +783,116 @@ export class BillingService {
       default:
         throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This notice has not failed');
     }
+  }
+
+  async platformPaymentAccount(auth: AuthContext): Promise<PlatformPaymentAccount> {
+    const { shown, waiting } = await this.deps.db.transaction(async (tx) => {
+      const [shown] = await tx.query<PaymentAccountRow>(
+        `SELECT account_name, bank_name, account_number, instructions, hidden
+           FROM billing.current_payment_account($1)`,
+        [auth.sessionId],
+      );
+      const [waiting] = await tx.query<{
+        change_id: string;
+        account_name: string;
+        bank_name: string;
+        account_number: string;
+        instructions: string;
+        proposed_at: Date;
+        proposed_by_you: boolean;
+      }>(
+        `SELECT change_id, account_name, bank_name, account_number, instructions, proposed_at, proposed_by_you
+           FROM billing.proposed_payment_account($1)`,
+        [auth.sessionId],
+      );
+      return { shown, waiting };
+    });
+    return {
+      ...toPaymentAccount(shown ?? null),
+      proposal: waiting
+        ? {
+            changeId: waiting.change_id,
+            account: accountOf(waiting)!,
+            proposedAt: waiting.proposed_at.toISOString(),
+            proposedByYou: waiting.proposed_by_you,
+          }
+        : null,
+    };
+  }
+
+  async proposePaymentAccount(
+    auth: AuthContext,
+    body: ProposePaymentAccountRequest,
+    ctx: RequestContext,
+  ): Promise<{ changeId: string }> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<{ outcome: string; change_id: string | null }>(
+        `SELECT outcome, change_id FROM billing.propose_payment_account($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          auth.sessionId,
+          body.accountName,
+          body.bankName,
+          body.accountNumber,
+          body.instructions,
+          ctx.ip,
+          ctx.userAgent,
+          ctx.requestId,
+        ],
+      );
+      return row!;
+    });
+    if (r.outcome === 'ok') return { changeId: r.change_id! };
+    if (r.outcome === 'forbidden')
+      throw await this.refused(
+        auth,
+        'billing.payment_account_proposed',
+        'platform.billing.account',
+        null,
+        ctx,
+      );
+    if (r.outcome === 'unchanged')
+      throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This is the account businesses see already');
+    throw new AppError(400, 'VALIDATION_ERROR', 'Give the account name, bank and ten-digit account number');
+  }
+
+  async confirmPaymentAccount(auth: AuthContext, changeId: string, ctx: RequestContext): Promise<void> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<{ outcome: string }>(
+        `SELECT outcome FROM billing.confirm_payment_account($1, $2, $3, $4, $5)`,
+        [auth.sessionId, changeId, ctx.ip, ctx.userAgent, ctx.requestId],
+      );
+      return row!;
+    });
+    const action = 'billing.payment_account_confirmed';
+    switch (r.outcome) {
+      case 'ok':
+        return;
+      case 'forbidden':
+        throw await this.refused(auth, action, 'platform.billing.account', changeId, ctx);
+      case 'same_person':
+        await this.refused(auth, action, 'platform.billing.account', changeId, ctx);
+        throw new AppError(403, 'FORBIDDEN', 'Someone else must confirm an account you proposed');
+      case 'proposer_lapsed':
+        throw new AppError(
+          409,
+          'INVALID_LIFECYCLE_TRANSITION',
+          'Whoever proposed it may no longer do so. Propose it again.',
+        );
+      default:
+        throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This proposal is no longer waiting');
+    }
+  }
+
+  async hidePaymentAccount(auth: AuthContext, ctx: RequestContext): Promise<void> {
+    const r = await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx.query<{ outcome: string }>(
+        `SELECT outcome FROM billing.hide_payment_account($1, $2, $3, $4)`,
+        [auth.sessionId, ctx.ip, ctx.userAgent, ctx.requestId],
+      );
+      return row!;
+    });
+    if (r.outcome !== 'ok')
+      throw await this.refused(auth, 'billing.payment_account_hidden', 'platform.billing.account', null, ctx);
   }
 
   /** A refusal by the database alone (a permission withdrawn between the two checks), recorded best effort. */

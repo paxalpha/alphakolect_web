@@ -2,6 +2,7 @@ import type {
   AgentCollection,
   AgentCollectionList,
   AgentCollectionListQuery,
+  AgentCollectionTotals,
   Collection,
   CollectionList,
   CollectionListQuery,
@@ -14,6 +15,7 @@ import type {
   Money,
   PageQuery,
   Permission,
+  MyBranch,
   Remittance,
   RemittanceList,
   RemittanceListQuery,
@@ -364,6 +366,30 @@ export class SavingsService {
     return pageOf(rows, query.limit, scope, toRemittance);
   }
 
+  /** The branch the caller is limited to; the database decides it, and whether its agents are theirs to see. */
+  async myBranch(tenant: TenantContext): Promise<MyBranch> {
+    const rows = await withTenant(this.deps.db, tenant, (tx) => repo.myBranch(tx));
+    const [branch] = rows;
+    if (!branch) throw new AppError(404, 'NOT_FOUND', 'You are not limited to an active branch');
+    return {
+      branchId: branch.branch_id,
+      name: branch.branch_name,
+      agents: branch.may_list_agents
+        ? rows.flatMap((row) =>
+            row.agent_membership_id
+              ? [
+                  {
+                    membershipId: row.agent_membership_id,
+                    displayName: row.agent_display_name,
+                    email: row.agent_email!,
+                  },
+                ]
+              : [],
+          )
+        : null,
+    };
+  }
+
   async approveRemittance(
     tenant: TenantContext,
     input: CreateRemittanceRequest,
@@ -593,6 +619,17 @@ export class SavingsService {
       repo.agentCollections(tx, query.status ?? null, { limit: query.limit, after }),
     );
     return pageOf(rows, query.limit, scope, toAgentCollection);
+  }
+
+  async agentCollectionTotals(tenant: TenantContext): Promise<AgentCollectionTotals> {
+    const row = await withTenant(this.deps.db, tenant, (tx) => repo.agentCollectionTotals(tx));
+    // validate_session established the agent on this request; absent only if it changed in between.
+    if (!row) throw unauthenticated();
+    return {
+      date: row.day,
+      today: { amount: money(row.today_minor), count: row.today_count },
+      waiting: { amount: money(row.waiting_minor), count: row.waiting_count },
+    };
   }
 
   // ── the customer audience (BR-5.6) ──

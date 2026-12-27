@@ -5,6 +5,7 @@ import type {
   BranchList,
   CreateCatalogItemRequest,
   CreateInvitationRequest,
+  DisplayNameRequest,
   CurrentMembership,
   DeactivateMerchantRequest,
   Invitation,
@@ -199,6 +200,14 @@ export function merchantHandlers({
     res.json(body);
   };
 
+  const nameMember: RequestHandler = async (req, res) => {
+    const { displayName } = req.body as DisplayNameRequest;
+    const body: Member = toMember(
+      await members.name(tenant(req), membershipId(req), displayName, contextOf(req)),
+    );
+    res.json(body);
+  };
+
   const deactivateMember: RequestHandler = async (req, res) => {
     const row = await members.change(tenant(req), membershipId(req), 'deactivate', null, contextOf(req));
     const body: Member = toMember(row);
@@ -240,6 +249,7 @@ export function merchantHandlers({
     listMembers,
     getMember,
     assignMember,
+    nameMember,
     deactivateMember,
     reactivateMember,
     getCurrentMembership,

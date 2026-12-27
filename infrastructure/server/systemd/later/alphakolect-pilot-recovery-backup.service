@@ -8,9 +8,12 @@ AssertPathExists=!/var/lib/alphakolect-recovery/open
 
 [Service]
 Type=oneshot
-User=akpilot
-Group=akpilot
+# As root, and only this: it reaches the database through Docker.
+User=root
+Group=root
 WorkingDirectory=/opt/alphakolect-pilot/current
 ExecStart=/usr/bin/bash /opt/alphakolect-pilot/current/infrastructure/server/recovery.sh backup
 NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
 SyslogIdentifier=alphakolect-pilot-recovery-backup

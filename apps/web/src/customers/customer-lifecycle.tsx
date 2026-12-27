@@ -131,6 +131,7 @@ export function CustomerLifecycle({ customer }: { customer: Schemas['Customer'] 
           ) : null}
           <button
             type="submit"
+            className={action === 'anonymise' ? 'danger' : undefined}
             disabled={
               !available(action) ||
               change.isPending ||
@@ -156,7 +157,7 @@ export function CustomerLifecycle({ customer }: { customer: Schemas['Customer'] 
             </button>
           ) : null}{' '}
           {available('anonymise') ? (
-            <button type="button" disabled={!ready} onClick={() => choose('anonymise')}>
+            <button type="button" className="danger" disabled={!ready} onClick={() => choose('anonymise')}>
               {WORDS.anonymise.title}
             </button>
           ) : null}

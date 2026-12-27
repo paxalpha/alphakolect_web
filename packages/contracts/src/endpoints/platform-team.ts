@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ErrorResponse, Id, PageQuery } from '../primitives.js';
 import { defineEndpoint } from '../registry.js';
 import { Email } from './auth.js';
-import { Member, MembershipStatus, Timestamp } from './merchant.js';
+import { DisplayName, DisplayNameRequest, Member, MembershipStatus, Timestamp } from './merchant.js';
 import { MerchantStatus } from './platform.js';
 
 // /v1/platform/staff — the AlphaKolect platform team (P5.7; TARGET_ARCHITECTURE ADR-16 §3.5, frozen contracts; P5 plan
@@ -25,6 +25,7 @@ export const PlatformStaffMember = z
   .object({
     platformMembershipId: Id,
     email: z.string(),
+    displayName: z.string().nullable(),
     role: PlatformStaffRole,
     status: MembershipStatus,
     /** The grantable platform permissions given to this person, sorted; none when created or reactivated. */
@@ -41,7 +42,7 @@ export const PlatformStaffList = z
 export type PlatformStaffList = z.infer<typeof PlatformStaffList>;
 
 export const CreatePlatformStaffRequest = z
-  .object({ email: Email, role: PlatformStaffRole })
+  .object({ email: Email, role: PlatformStaffRole, displayName: DisplayName.optional() })
   .meta({ id: 'CreatePlatformStaffRequest' });
 export type CreatePlatformStaffRequest = z.infer<typeof CreatePlatformStaffRequest>;
 
@@ -104,6 +105,23 @@ const lifecycleResponses = {
   ...notStaff,
   409: error('INVALID_LIFECYCLE_TRANSITION — already in that state'),
 };
+
+export const namePlatformStaff = defineEndpoint({
+  id: 'namePlatformStaff',
+  method: 'put',
+  path: '/v1/platform/staff/{platformMembershipId}/name',
+  authorization: staffManage,
+  audience: 'platform',
+  summary: 'Set or remove a staff member’s display name',
+  security: ['cookieSession'],
+  request: { params: StaffParams, body: DisplayNameRequest },
+  responses: {
+    200: { description: 'The staff member', schema: PlatformStaffMember },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden,
+    ...notStaff,
+  },
+});
 
 export const deactivatePlatformStaff = defineEndpoint({
   id: 'deactivatePlatformStaff',

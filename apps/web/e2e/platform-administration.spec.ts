@@ -105,14 +105,14 @@ test('platform admins manage businesses and audit history while read grants and 
   await details.getByRole('link', { name: 'Audit this business' }).click();
   await expect(page.getByLabel('Business reference')).toHaveValue(tenantId);
   const trail = page.getByRole('table', { name: 'Platform audit history' });
-  await expect(trail.getByRole('rowheader', { name: 'platform.merchant_reactivated' })).toBeVisible();
+  await expect(trail.getByRole('rowheader', { name: 'Merchant reactivated (platform)' })).toBeVisible();
   await page.getByLabel('Event identifier').fill('platform.merchant_deactivated');
   await page.getByRole('button', { name: 'Show activity' }).click();
-  const off = trail.getByRole('row').filter({ hasText: 'platform.merchant_deactivated' });
+  const off = trail.getByRole('row').filter({ hasText: 'Merchant deactivated (platform)' });
   await expect(off).toHaveCount(1);
   await off.getByText('Event details', { exact: true }).click();
   await expect(off).toContainText(reason);
-  await expect(trail.getByRole('rowheader', { name: 'platform.merchant_reactivated' })).toHaveCount(0);
+  await expect(trail.getByRole('rowheader', { name: 'Merchant reactivated (platform)' })).toHaveCount(0);
 
   const staff = person('platform-reader');
   const earlier = person('platform-earlier-staff');
@@ -127,6 +127,7 @@ test('platform admins manage businesses and audit history while read grants and 
   });
   await page.getByRole('link', { name: 'Platform staff' }).click();
   const add = section(page, 'Add platform staff');
+  await add.getByLabel('Name', { exact: true }).fill('Staff Member');
   await add.getByLabel('Email').fill(staff.email);
   const creation = page.waitForResponse(
     (res) => res.url().endsWith('/v1/platform/staff') && res.request().method() === 'POST',
@@ -226,18 +227,19 @@ test('platform admins manage businesses and audit history while read grants and 
   await expect(staffRow).toContainText('No permissions');
   await page.getByRole('link', { name: 'Platform audit' }).click();
   const audit = page.getByRole('table', { name: 'Platform audit history' });
-  for (const event of [
-    'platform.staff_created',
-    'platform.grants_set',
-    'platform.grants_edited',
-    'platform.staff_deactivated',
-    'platform.staff_reactivated',
-  ]) {
+  // The filter takes the event's identifier; the table says it in words.
+  for (const [event, words] of [
+    ['platform.staff_created', 'Staff created (platform)'],
+    ['platform.grants_set', 'Grants set (platform)'],
+    ['platform.grants_edited', 'Grants edited (platform)'],
+    ['platform.staff_deactivated', 'Staff deactivated (platform)'],
+    ['platform.staff_reactivated', 'Staff reactivated (platform)'],
+  ] as const) {
     await page.getByLabel('Event identifier').fill(event);
     await page.getByRole('button', { name: 'Show activity' }).click();
     const eventRow = audit
       .getByRole('row')
-      .filter({ hasText: event })
+      .filter({ hasText: words })
       .filter({ has: page.getByRole('cell', { name: 'success', exact: true }) })
       .first();
     await eventRow.getByText('Event details', { exact: true }).click();
@@ -252,7 +254,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   request,
   browser,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const tenant = await newBusiness(request, 'billing-tenant');
   const other = await newBusiness(request, 'billing-other');
   // Its free 90 days are over (the only way a browser test can reach a billing date).
@@ -278,8 +280,8 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   const billing = section(page, 'Business billing');
   await billing.getByRole('button', { name: 'Start subscription' }).click();
   await expect(billing.getByRole('status')).toHaveText('The subscription was started.');
-  await billing.getByRole('button', { name: 'Start subscription' }).click();
-  await expect(billing.getByRole('alert')).toContainText('This already exists.');
+  await expect(billing).toContainText('Subscribed: Active.');
+  await expect(billing.getByRole('button', { name: 'Start subscription' })).toHaveCount(0);
   // A price of its own, for when it has 21 or more agents. Nothing is not a price.
   const custom = billing.getByRole('form', { name: 'Custom price' });
   await custom.getByLabel('Monthly price for 21 or more agents (NGN)').fill('0');
@@ -289,6 +291,9 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await custom.getByRole('button', { name: 'Set custom price' }).click();
   await expect(billing.getByRole('status')).toHaveText('The custom price was set.');
 
+  // Where to pay: nothing is set, and the business is told so plainly.
+  const whereToPay = section(tenantPage, 'Where to pay');
+  await expect(whereToPay).toContainText('AlphaKolect has not set a payment account yet.');
   await page.getByRole('link', { name: 'Billing' }).click();
   await expect(
     page
@@ -296,6 +301,54 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
       .getByRole('row')
       .filter({ hasText: tenant.business }),
   ).toContainText('NGN 90,000.00');
+  const payee = page.getByRole('form', { name: 'Payment account' });
+  await payee.getByLabel('Account name').fill('Synthetic AlphaKolect');
+  await payee.getByLabel('Bank').fill('Synthetic Bank');
+  await payee.getByLabel('Account number').fill('0123456789');
+  await payee.getByLabel('Instructions (optional)').fill('Quote your business name.');
+  await payee.getByRole('button', { name: 'Propose this account' }).click();
+  const settings = section(page, 'Where businesses pay');
+  await expect(settings.getByRole('status')).toHaveText('Proposed. Somebody else must confirm it.');
+  // One person alone changes nothing: the business still sees no account.
+  await expect(settings).toContainText('You proposed it: somebody else must confirm it.');
+  await tenantPage.reload();
+  await expect(whereToPay).toContainText('AlphaKolect has not set a payment account yet.');
+  const clerk = person('billing-clerk');
+  const hired = await call(page, 'POST', '/v1/platform/staff', { email: clerk.email, role: 'support' });
+  expect(hired.status).toBe(201);
+  const clerkGrants = `/v1/platform/staff/${(hired.body as { platformMembershipId: string }).platformMembershipId}/permissions`;
+  await setPassword(request, clerk);
+  const mayConfirm = await call(page, 'PUT', clerkGrants, {
+    permissions: ['platform.billing.read', 'platform.billing.account'],
+  });
+  expect(mayConfirm.status).toBe(200);
+  const clerkContext = await browser.newContext();
+  const clerkPage = await clerkContext.newPage();
+  await signInToPlatform(clerkPage, clerk);
+  await clerkPage.goto('/platform/billing');
+  await section(clerkPage, 'Where businesses pay')
+    .getByRole('button', { name: 'Confirm this account' })
+    .click();
+  await expect(section(clerkPage, 'Where businesses pay').getByRole('status')).toHaveText(
+    'Confirmed. Businesses see this account now.',
+  );
+  await tenantPage.reload();
+  await expect(whereToPay).toContainText('0123456789');
+  await expect(whereToPay).toContainText('Quote your business name.');
+  // The clerk loses the grant again, for what follows.
+  expect((await call(page, 'PUT', clerkGrants, { permissions: [] })).status).toBe(200);
+  await page.reload();
+  // Only the team, with its own permission, says where to pay.
+  expect(
+    (
+      await call(tenantPage, 'POST', '/v1/platform/billing/payment-account/proposals', {
+        accountName: 'Someone else',
+        bankName: 'Synthetic Bank',
+        accountNumber: '1111111111',
+        instructions: '',
+      })
+    ).status,
+  ).toBe(403);
   await section(page, 'Issue invoices').getByRole('button', { name: 'Issue invoices due' }).click();
   await expect(section(page, 'Issue invoices').getByRole('status')).toContainText('Invoices issued:');
   const invoiceRow = page
@@ -339,6 +392,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
 
   // The business reports its payment: nothing is paid until somebody else confirms it.
   const report = tenantPage.getByRole('form', { name: /^Payment for / });
+  await expect(report).toContainText('Pay to 0123456789, Synthetic Bank, Synthetic AlphaKolect.');
   await report.getByLabel('Bank reference or receipt number').fill(`E2E-${Date.now()}`);
   await report.getByRole('button', { name: 'Report this payment' }).click();
   const reported = tenantPage.getByRole('table', { name: 'Your payments' });
@@ -449,19 +503,26 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   expect((await call(otherPage, 'GET', '/v1/merchant/subscription/invoices')).body.items).toEqual([]);
 
   // A platform member without the billing grant sees none of it.
-  const clerk = person('billing-clerk');
-  const hired = await call(page, 'POST', '/v1/platform/staff', { email: clerk.email, role: 'support' });
-  expect(hired.status).toBe(201);
-  await setPassword(request, clerk);
-  const clerkContext = await browser.newContext();
-  const clerkPage = await clerkContext.newPage();
-  await signInToPlatform(clerkPage, clerk);
+  await clerkPage.goto('/platform');
   await expect(clerkPage.getByRole('link', { name: 'Billing' })).toHaveCount(0);
   await clerkPage.goto('/platform/billing');
   await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot view billing');
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/invoices')).status).toBe(403);
+  expect(
+    (
+      await call(clerkPage, 'POST', '/v1/platform/billing/payment-account/proposals', {
+        accountName: 'Someone else',
+        bankName: 'Synthetic Bank',
+        accountNumber: '1111111111',
+        instructions: '',
+      })
+    ).status,
+  ).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/subscriptions')).status).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/billing/cancellations')).status).toBe(403);
+
+  // Hiding the account is refused to them as well.
+  expect((await call(clerkPage, 'POST', '/v1/platform/billing/payment-account/hide')).status).toBe(403);
 
   // An invoice issued by mistake is cancelled: one person asks, with a reason, and another confirms.
   billOverdue(tenant.email, 9);
@@ -551,7 +612,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   // Background work: the administrator sees each scheduled task and what has died; the clerk is not offered it.
   await page.getByRole('link', { name: 'Background work' }).click();
   const tasks = page.getByRole('table', { name: 'Scheduled tasks' });
-  await expect(tasks.getByRole('row').filter({ hasText: 'notifications.purge_old' })).toBeVisible();
+  await expect(tasks.getByRole('row').filter({ hasText: 'Purge old (notifications)' })).toBeVisible();
   const dead = section(page, 'Dead events');
   await expect(dead.getByText('No dead events.').or(dead.getByRole('table'))).toBeVisible();
   await expect(clerkPage.getByRole('link', { name: 'Background work' })).toHaveCount(0);
@@ -559,6 +620,12 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(clerkPage.getByRole('main').getByRole('alert')).toContainText('cannot read background work');
   expect((await call(clerkPage, 'GET', '/v1/platform/jobs/scheduled-tasks')).status).toBe(403);
   expect((await call(clerkPage, 'GET', '/v1/platform/jobs/dead-events')).status).toBe(403);
+
+  // One person is enough to hide the account, and the business is told why it is gone.
+  await page.goto('/platform/billing');
+  await section(page, 'Where businesses pay').getByRole('button', { name: 'Hide the account now' }).click();
+  await tenantPage.goto('/subscription');
+  await expect(whereToPay).toContainText('AlphaKolect is updating its payment details.');
 
   await clerkContext.close();
   await otherContext.close();

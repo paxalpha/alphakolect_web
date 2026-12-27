@@ -5,6 +5,7 @@ import { unwrap } from '../api/errors';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
+import { personName } from '../people/person-name';
 
 export function AgentDirectory() {
   const canRead = useCan('merchant.members.read');
@@ -45,7 +46,7 @@ function Agents() {
               {agents.map((agent) => (
                 <tr key={agent.membershipId}>
                   <td>
-                    <a href={`/agents/${agent.membershipId}`}>{agent.email}</a>
+                    <a href={`/agents/${agent.membershipId}`}>{personName(agent)}</a>
                   </td>
                   <td>{agent.status === 'active' ? 'Active' : 'Deactivated'}</td>
                 </tr>

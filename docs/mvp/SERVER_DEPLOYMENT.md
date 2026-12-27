@@ -45,7 +45,7 @@ Until the web app has those two settings it listens on fixed port 3000, and repl
 
 | Thing | Name |
 |---|---|
-| System user | `akpilot` (no login shell, no home beyond `/opt/alphakolect-pilot`); member of group `docker` only so the backup job can reach its own database |
+| System users | `ak-web`, `ak-api`, `ak-jobs`, `ak-relay`, `ak-worker`, `ak-monitor` (`infrastructure/server/accounts.sh`): no login shell, **none in group `docker`**; the backup runs as root |
 | Code and tools | `/opt/alphakolect-pilot/` (`releases/<id>`, `current` link, `tools/node`, `tools/pnpm`) |
 | Secrets and settings | `/etc/alphakolect-pilot/` (`database.env`, `api.env`, `web.env`, `backup.key`, `tls/`), mode 600, nothing in the repository |
 | Backups | `/var/backups/alphakolect-pilot/` |
@@ -72,27 +72,23 @@ scp alphakolect-release.tar.gz <you>@<server>:/tmp/
 On the server:
 
 ```sh
-# the user, the folders
-useradd --system --create-home --home-dir /opt/alphakolect-pilot --shell /usr/sbin/nologin akpilot
-usermod -aG docker akpilot
-install -d -o akpilot -g akpilot /opt/alphakolect-pilot/releases /opt/alphakolect-pilot/tools
-install -d -o root -g akpilot -m 750 /etc/alphakolect-pilot /etc/alphakolect-pilot/tls
-install -d -o akpilot -g akpilot -m 700 /var/backups/alphakolect-pilot
+# the folders: code and settings are root's
+install -d -o root -g root -m 755 /opt/alphakolect-pilot/releases /opt/alphakolect-pilot/tools /etc/alphakolect-pilot
+install -d -o root -g root -m 700 /etc/alphakolect-pilot/tls /var/backups/alphakolect-pilot
 
 # the release
 REL=$(date +%Y%m%d-%H%M%S)
-install -d -o akpilot -g akpilot /opt/alphakolect-pilot/releases/$REL
+install -d /opt/alphakolect-pilot/releases/$REL
 tar -xzf /tmp/alphakolect-release.tar.gz -C /opt/alphakolect-pilot/releases/$REL --strip-components=1
-chown -R akpilot:akpilot /opt/alphakolect-pilot/releases/$REL
 ln -sfn /opt/alphakolect-pilot/releases/$REL /opt/alphakolect-pilot/current
 ```
 
 **Node 24 and pnpm 11.20.0, private to the pilot.** Download the Node 24 Linux tarball and its `SHASUMS256.txt` from nodejs.org on your own machine, check the checksum there, copy the tarball over, and unpack it:
 
 ```sh
-install -d -o akpilot -g akpilot /opt/alphakolect-pilot/tools/node
+install -d /opt/alphakolect-pilot/tools/node
 tar -xJf /tmp/node-v24.*-linux-x64.tar.xz -C /opt/alphakolect-pilot/tools/node --strip-components=1
-sudo -u akpilot env PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH npm install --prefix /opt/alphakolect-pilot/tools/pnpm pnpm@11.20.0
+env PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH npm install --prefix /opt/alphakolect-pilot/tools/pnpm pnpm@11.20.0
 ```
 
 **Secrets, made on the server and never shown:**
@@ -103,9 +99,8 @@ N=/opt/alphakolect-pilot/tools/node/bin/node
 $N infrastructure/server/make-secrets.mjs database --out /etc/alphakolect-pilot/database.env
 $N infrastructure/server/make-secrets.mjs api --database-env /etc/alphakolect-pilot/database.env --out /etc/alphakolect-pilot/api.env --public-url https://PILOT_HOST
 cp infrastructure/server/web.env.example /etc/alphakolect-pilot/web.env
-head -c 48 /dev/urandom | base64 -w0 > /etc/alphakolect-pilot/backup.key
-chown root:akpilot /etc/alphakolect-pilot/*.env /etc/alphakolect-pilot/backup.key
-chmod 640 /etc/alphakolect-pilot/*.env /etc/alphakolect-pilot/backup.key
+(umask 077 && head -c 48 /dev/urandom | base64 -w0 > /etc/alphakolect-pilot/backup.key)
+bash infrastructure/server/accounts.sh   # one account per service, each reading only its own file
 ```
 
 The scripts print file names only. **Whoever holds the email account now edits `/etc/alphakolect-pilot/api.env` and fills `SMTP_URL` and `MAIL_FROM`** (an editor on the server; do not paste them anywhere else). The API refuses to start until they are set. **Keep a copy of `api.env` (above all `MFA_ENCRYPTION_KEY`) and `backup.key` off the server**, in the lead's password manager; the database backup does not contain them.
@@ -115,7 +110,7 @@ The scripts print file names only. **Whoever holds the email account now edits `
 ```sh
 docker compose --env-file /etc/alphakolect-pilot/database.env -f infrastructure/server/compose.yaml up -d --wait
 # the roles are made by the first start; now the tables, as the migrator role, from a shell that shows nothing
-sudo -u akpilot bash -c '
+bash -c '
   set -a; . /etc/alphakolect-pilot/database.env; set +a
   export PATH=/opt/alphakolect-pilot/tools/node/bin:/opt/alphakolect-pilot/tools/pnpm/node_modules/.bin:$PATH
   export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
@@ -161,7 +156,7 @@ Payments are disabled (`PAYMENT_PROVIDER=disabled`), so **the payments worker is
 ## 4. Check that only the proxy can reach us
 
 ```sh
-sudo -u akpilot env PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH node infrastructure/ops/check-loopback.mjs --no-compose --ports 13000,14000,15436 --require 13000,14000,15436
+env PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH node infrastructure/ops/check-loopback.mjs --no-compose --ports 13000,14000,15436 --require 13000,14000,15436
 ```
 
 The compose file itself publishes only on `127.0.0.1`; run `ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env ALPHAKOLECT_COMPOSE_FILE=infrastructure/server/compose.yaml node infrastructure/ops/check-loopback.mjs --ports 13000,14000,15436 --require 13000,14000,15436` to check that too. It must end "only this machine can reach the ports checked".
@@ -284,7 +279,7 @@ The recommended option, chosen and recorded (standing rule of 7 December 2026). 
 |---|---|---|
 | Disk encryption | Finds out whether the disks holding the database, `/etc/alphakolect-pilot` and the backups are encrypted (the host or provider's own statement, or `lsblk -f`), and records the answer. If they are not, the project lead decides before any real record | |
 | OS accounts | Every person has their own account and key; no shared login; `sudo` and the `docker` group list only those who run the system (either gives access to the whole database); leavers are removed | |
-| Secret and backup-key storage | Files in `/etc/alphakolect-pilot` are mode 640, `root:akpilot`; copies of `api.env` secrets and `backup.key` are in the lead's password manager, never beside the backups | |
+| Secret and backup-key storage | Each service's file in `/etc/alphakolect-pilot` is mode 640 for its own account only; `database.env` and `backup.key` are root's alone; copies of `api.env` secrets and `backup.key` are in the lead's password manager, never beside the backups | |
 | Daily encrypted backup | Sees the timer run and today's file exist, every working day | |
 | Off-machine copy | Pulls the new backup to the agreed place and checks it against its `.sha256` | |
 | Real restore rehearsal | Restores a copy taken from the off-machine place, compares fingerprints (`OPERATIONS_RUNBOOK.md` 1.5), and records the result; before the first real record, then monthly | |

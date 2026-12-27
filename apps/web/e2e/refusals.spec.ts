@@ -417,6 +417,32 @@ test('a staff member is offered, shown and allowed only what their role permits'
   const entry = (statement.body as { items: { entryId: string }[] }).items[0]!;
   expect((await call(page, 'GET', statementPath)).status).toBe(403);
   expect((await call(page, 'GET', `/v1/merchant/ledger/entries/${entry.entryId}`)).status).toBe(403);
+
+  // Permission withdrawn with the page open: the person is told that nothing was recorded, and goes on being told
+  // although the form that asked has gone.
+  const said = page.getByRole('alert').filter({ hasText: 'your access has changed' });
+  const handedIn = (await remittances()).length;
+  await review(page, '500');
+  await allow('merchant.savings.read');
+  await confirm(page).click();
+  await expect(said).toContainText('That was not recorded');
+  await expect(section(page, 'Approve a hand-in')).toHaveCount(0);
+  await expect(said).toBeVisible();
+  expect(await remittances()).toHaveLength(handedIn);
+
+  await allow('merchant.customers.read', 'merchant.savings.read', 'merchant.withdrawals.create');
+  const held = await savingsOf(saver.customerId);
+  await page.goto(`/customers/${saver.customerId}`);
+  await page.getByLabel('Action').selectOption({ label: 'Record a cash withdrawal from savings' });
+  await page.getByLabel('Movement amount (NGN)').fill('100');
+  await page.getByRole('button', { name: 'Review movement' }).click();
+  await expect(page.getByRole('button', { name: 'Confirm withdrawal record' })).toBeEnabled();
+  await allow('merchant.customers.read', 'merchant.savings.read');
+  await page.getByRole('button', { name: 'Confirm withdrawal record' }).click();
+  await expect(said).toContainText('That was not recorded');
+  await expect(page.getByLabel('Movement amount (NGN)')).toHaveCount(0);
+  await expect(said).toBeVisible();
+  expect(await savingsOf(saver.customerId)).toEqual(held);
   await theirs.close();
   expect(await statusOf(waiting)).toBe('recorded');
 });

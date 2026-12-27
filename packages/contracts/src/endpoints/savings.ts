@@ -489,7 +489,9 @@ export const createRemittance = defineEndpoint({
   responses: {
     201: { description: 'The remittance', schema: Remittance },
     400: error('VALIDATION_ERROR'),
-    ...forbidden('merchant.remittances.approve'),
+    403: error(
+      'FORBIDDEN — the caller does not hold merchant.remittances.approve; OWNER_ONLY — a collection is of a removed customer still owed money: only the business owner approves it',
+    ),
     404: error('NOT_FOUND — a collection is not this agent’s in this business (or in your branch)'),
     409: error('INVALID_LIFECYCLE_TRANSITION — a collection is already approved or cancelled'),
     422: error(

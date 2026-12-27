@@ -14296,7 +14296,7 @@
     "/v1/merchant/customers/{customerId}/settlement": {
       "get": {
         "operationId": "getCustomerSettlement",
-        "summary": "Whether a removed customer is still owed money, and the payout waiting to be confirmed",
+        "summary": "Whether a removed customer is still owed money",
         "tags": [
           "merchant"
         ],
@@ -14334,7 +14334,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN — the caller does not hold merchant.withdrawals.create and merchant.customers.anonymise",
+            "description": "FORBIDDEN — the caller does not hold merchant.withdrawals.create",
             "content": {
               "application/json": {
                 "schema": {
@@ -14344,7 +14344,7 @@
             }
           },
           "404": {
-            "description": "NOT_FOUND — no such customer or request in this business (or in your branch)",
+            "description": "NOT_FOUND — no such customer in this business (or in your branch)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14366,10 +14366,10 @@
         }
       }
     },
-    "/v1/merchant/customers/{customerId}/settlement/requests": {
+    "/v1/merchant/customers/{customerId}/settlement/payouts": {
       "post": {
-        "operationId": "requestSettlementPayout",
-        "summary": "Ask to pay a removed customer what they are still owed. Posts nothing until it is confirmed",
+        "operationId": "createSettlementPayout",
+        "summary": "Record what a removed customer is paid of what they are still owed: the owner only",
         "tags": [
           "merchant"
         ],
@@ -14421,11 +14421,11 @@
         },
         "responses": {
           "201": {
-            "description": "Asked (or, for a retry, the first answer)",
+            "description": "Recorded (or, for a retry, the first answer)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                  "$ref": "#/components/schemas/SavingsMovement"
                 }
               }
             }
@@ -14441,7 +14441,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN — the caller does not hold merchant.withdrawals.create and merchant.customers.anonymise",
+            "description": "FORBIDDEN — the caller does not hold merchant.withdrawals.create; OWNER_ONLY — only the business owner may pay a removed customer",
             "content": {
               "application/json": {
                 "schema": {
@@ -14451,7 +14451,7 @@
             }
           },
           "404": {
-            "description": "NOT_FOUND — no such customer or request in this business (or in your branch)",
+            "description": "NOT_FOUND — no such customer in this business (or in your branch)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14461,7 +14461,7 @@
             }
           },
           "409": {
-            "description": "SETTLEMENT_NOT_OPEN — nothing is owed to this customer; CONFIRMATION_WAITING — one waits already; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "description": "SETTLEMENT_NOT_OPEN — nothing is owed to this customer; IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {
@@ -14472,205 +14472,6 @@
           },
           "422": {
             "description": "INSUFFICIENT_BALANCE — more than the wallet holds",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error (standard error envelope)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/merchant/customers/{customerId}/settlement/requests/{confirmationId}/confirmation": {
-      "post": {
-        "operationId": "confirmSettlementPayout",
-        "summary": "Confirm a payout someone else asked for: it is recorded as a cash withdrawal",
-        "tags": [
-          "merchant"
-        ],
-        "x-audience": "merchant",
-        "x-authorization": {
-          "class": "permission",
-          "permission": "merchant.withdrawals.create",
-          "branchScope": "branch"
-        },
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "customerId",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            },
-            "required": true,
-            "description": "UUIDv7 identifier"
-          },
-          {
-            "in": "path",
-            "name": "confirmationId",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            },
-            "required": true,
-            "description": "UUIDv7 identifier"
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 200,
-              "pattern": "^[!-~]+$",
-              "description": "Client-generated unique key for this operation; reuse it when retrying"
-            },
-            "required": true,
-            "description": "Client-generated unique key for this operation; reuse it when retrying"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Recorded (or, for a retry, the first answer)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConfirmationAccepted"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "FORBIDDEN — the caller does not hold both permissions; SECOND_PERSON_NEEDED — someone else must confirm",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NOT_FOUND — no such customer or request in this business (or in your branch)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED — no longer as asked, ask again; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error (standard error envelope)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/merchant/customers/{customerId}/settlement/requests/{confirmationId}/withdrawal": {
-      "post": {
-        "operationId": "withdrawSettlementPayout",
-        "summary": "Withdraw a waiting request",
-        "tags": [
-          "merchant"
-        ],
-        "x-audience": "merchant",
-        "x-authorization": {
-          "class": "permission",
-          "permission": "merchant.withdrawals.create",
-          "branchScope": "branch"
-        },
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "customerId",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            },
-            "required": true,
-            "description": "UUIDv7 identifier"
-          },
-          {
-            "in": "path",
-            "name": "confirmationId",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            },
-            "required": true,
-            "description": "UUIDv7 identifier"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Withdrawn (or already withdrawn)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConfirmationAccepted"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "FORBIDDEN — the caller does not hold merchant.withdrawals.create and merchant.customers.anonymise",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NOT_FOUND — no such customer or request in this business (or in your branch)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "CONFIRMATION_DECIDED — it is no longer waiting",
             "content": {
               "application/json": {
                 "schema": {
@@ -15358,7 +15159,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN — the caller does not hold merchant.remittances.approve",
+            "description": "FORBIDDEN — the caller does not hold merchant.remittances.approve; OWNER_ONLY — a collection is of a removed customer still owed money: only the business owner approves it",
             "content": {
               "application/json": {
                 "schema": {
@@ -23841,74 +23642,13 @@
         "properties": {
           "open": {
             "type": "boolean"
-          },
-          "waiting": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "confirmationId": {
-                    "$ref": "#/components/schemas/Id"
-                  },
-                  "wallet": {
-                    "type": "string",
-                    "enum": [
-                      "savings",
-                      "target"
-                    ]
-                  },
-                  "amount": {
-                    "$ref": "#/components/schemas/Money"
-                  },
-                  "payment": {
-                    "$ref": "#/components/schemas/SettlementPayment"
-                  },
-                  "paidOn": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/LedgerDate"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "mine": {
-                    "type": "boolean",
-                    "description": "The caller asked for it"
-                  },
-                  "mayConfirm": {
-                    "type": "boolean"
-                  },
-                  "wouldBeAlone": {
-                    "type": "boolean",
-                    "description": "The caller may confirm their own request: nobody else can be found"
-                  }
-                },
-                "required": [
-                  "confirmationId",
-                  "wallet",
-                  "amount",
-                  "payment",
-                  "paidOn",
-                  "mine",
-                  "mayConfirm",
-                  "wouldBeAlone"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": [
-          "open",
-          "waiting"
+          "open"
         ],
         "additionalProperties": false,
-        "description": "Money owed to a removed customer, and the payout waiting"
+        "description": "Whether a removed customer is still owed money"
       },
       "OpeningBalanceList": {
         "type": "object",

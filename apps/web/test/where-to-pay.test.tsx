@@ -139,6 +139,18 @@ describe('where to pay', () => {
     expect(sent.map((s) => s.path)).toEqual(['/v1/platform/billing/payment-account/hide']);
   });
 
+  it('offers to hide only when there is an account or a waiting proposal', async () => {
+    current = null;
+    proposal = null;
+    show(<PaymentAccountSettings />);
+    expect(await screen.findByText('No account is shown: businesses are told none is set.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Hide the account now' })).toBeNull();
+    cleanup();
+    proposal = { changeId: 'c-1', account, proposedAt: '2026-12-26T10:00:00.000Z', proposedByYou: true };
+    show(<PaymentAccountSettings />);
+    expect(await screen.findByRole('button', { name: 'Hide the account now' })).toBeTruthy();
+  });
+
   it('shows it without any action to those who may only read', async () => {
     may = false;
     show(<PaymentAccountSettings />);

@@ -25,6 +25,7 @@ export function PeriodReopen({ latestClosed }: { latestClosed: string | null }) 
   const change = useChange(['ledger-reopen-requests']);
   const [draft, setDraft] = useState<Schemas['PeriodReopenRequest']>();
   const [confirming, setConfirming] = useState<Waiting>();
+  const [reopened, setReopened] = useState<string>();
   const reload = () => void cache.invalidateQueries();
 
   if (!mayAsk && !mayConfirm) return null;
@@ -40,6 +41,7 @@ export function PeriodReopen({ latestClosed }: { latestClosed: string | null }) 
     <section aria-label="Reopen a month">
       <h2>Reopen a month</h2>
       {change.outcome}
+      {reopened ? <p role="status">{reopened}</p> : null}
       {waiting.isLoading ? <Loading what="the waiting requests" /> : null}
       {waiting.isError ? <Failure error={waiting.error} retry={() => void waiting.refetch()} /> : null}
       {requests.map((request) => (
@@ -69,6 +71,7 @@ export function PeriodReopen({ latestClosed }: { latestClosed: string | null }) 
                   }),
                 );
                 setConfirming(undefined);
+                setReopened(`${monthName(request.month)} is reopened.`);
                 reload();
               }}
             >

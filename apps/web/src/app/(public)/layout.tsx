@@ -1,5 +1,5 @@
-import Image from 'next/image';
 import Link from 'next/link';
+import { Picture } from '../../ui/picture';
 import styles from './public.module.css';
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
@@ -11,7 +11,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>
-            <Image src="/brand/alphakolect.png" width={32} height={32} alt="" />
+            <Picture src="/brand/alphakolect.png" width={32} height={32} alt="" />
             AlphaKolect
           </Link>
           <nav aria-label="Public navigation" className={styles.nav}>

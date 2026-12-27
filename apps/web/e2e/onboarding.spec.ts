@@ -244,7 +244,7 @@ test('a new business sets itself up on its own pages, and its agent records a co
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 990.00');
   await section(page, 'Savings')
     .getByRole('list', { name: 'Savings history' })
-    .getByRole('link', { name: '2100 Customer savings' })
+    .getByRole('link', { name: 'Savings', exact: true })
     .click();
   await expect(page).toHaveURL(/\/ledger\/accounts\/.+from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
   // Asked of the whole page first, so that a failure shows what it says instead.

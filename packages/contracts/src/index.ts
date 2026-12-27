@@ -97,6 +97,7 @@ import {
 } from './endpoints/merchant.js';
 import {
   closeLedgerPeriod,
+  confirmPeriodReopen,
   createLedgerAccount,
   getAccountStatement,
   getBalanceSheet,
@@ -105,9 +106,12 @@ import {
   getProfitAndLoss,
   getTrialBalance,
   listLedgerAccounts,
+  listPeriodReopenRequests,
   postJournalEntry,
+  requestPeriodReopen,
   reverseJournalEntry,
   updateLedgerAccount,
+  withdrawPeriodReopen,
 } from './endpoints/ledger.js';
 import { deactivateMerchant, reactivateMerchant, transferOwnership } from './endpoints/platform.js';
 import {
@@ -339,6 +343,10 @@ export const endpoints = {
   reverseJournalEntry,
   getLedgerPeriods,
   closeLedgerPeriod,
+  listPeriodReopenRequests,
+  requestPeriodReopen,
+  confirmPeriodReopen,
+  withdrawPeriodReopen,
   getTrialBalance,
   getBalanceSheet,
   getProfitAndLoss,

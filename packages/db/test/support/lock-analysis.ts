@@ -53,6 +53,8 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   // posting and completed, already held, after it; then the ledger. A ledger's header goes with its accounts (written
   // once, at opening); lines with their entry (inserted only, under fresh keys).
   'util.idempotency_records': 12,
+  // a command waiting for a second person: its own record, held with the claim
+  'tenancy.confirmation_requests': 12,
   'ledger.ledgers': 13,
   'ledger.accounts': 13,
   'ledger.balance_projection': 14,

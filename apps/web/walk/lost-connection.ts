@@ -44,7 +44,7 @@ export async function lostConnection(approver: Page, agentId: string) {
     await approver.waitForTimeout(3000);
   });
   await step(approver, 'f2-hand-in-tried-again', async () => {
-    const again = approver.getByRole('button', { name: /try again|retry|confirm and approve/i }).first();
+    const again = approver.getByRole('button', { name: 'Check submitted hand-in' });
     await expect(again).toBeVisible();
     await again.click();
     await approver.waitForTimeout(3000);

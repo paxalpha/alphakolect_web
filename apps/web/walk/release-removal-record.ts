@@ -28,7 +28,7 @@ export async function removalRecord(o: Page, customerId: string) {
   const show = async (name: string) => {
     await step(o, name, async () => {
       await o.goto(`/customers/${customerId}`);
-      await o.getByText('Details removed on').waitFor();
+      await o.getByText('Details removed on', { exact: true }).waitFor();
     });
     return main();
   };

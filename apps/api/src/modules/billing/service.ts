@@ -872,6 +872,12 @@ export class BillingService {
       case 'same_person':
         await this.refused(auth, action, 'platform.billing.account', changeId, ctx);
         throw new AppError(403, 'FORBIDDEN', 'Someone else must confirm an account you proposed');
+      case 'proposer_lapsed':
+        throw new AppError(
+          409,
+          'INVALID_LIFECYCLE_TRANSITION',
+          'Whoever proposed it may no longer do so. Propose it again.',
+        );
       default:
         throw new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'This proposal is no longer waiting');
     }

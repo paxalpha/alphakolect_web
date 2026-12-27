@@ -29,7 +29,7 @@ test('an announcement reaches the business it is for, and only that one', async 
 
   await signIn(page, a, a.business);
   const membership = (await call(page, 'GET', '/v1/merchant/membership')).body as {
-    merchant: { merchantId: string };
+    merchant: { name: string };
   };
   sql(`
     ${identityLike(admin.email, a.email)};

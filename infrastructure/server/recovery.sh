@@ -4,15 +4,18 @@
 #   recovery.sh up                  start the database with WAL archiving (always start it this way)
 #   recovery.sh init                create the store's stanza and prove that a WAL segment reaches it
 #   recovery.sh backup [full|diff]  take a base backup (default: full on Sunday, otherwise diff)
-#   recovery.sh record              write which customers' details were removed (ids only) to the store, if that changed
+#   recovery.sh record              write which customers' details were removed (ids only) to the store, if that changed,
+#                                   mark them as recorded, and say in the store that recording works
 #   recovery.sh info                what the store holds
-#   recovery.sh restore [--target "YYYY-MM-DD HH:MM:SS+00"] [--emergency] [--again]
+#   recovery.sh restore [--target "YYYY-MM-DD HH:MM:SS+00"] [--emergency] [--again] [--without-record "why"]
 #                                   replace the data directory from the store: the latest point, or a chosen time.
 #                                   The application must be stopped, and stays unable to start until "complete".
 #                                   --emergency: go on although the database cannot be inspected
 #                                   --again: redo a restore of a recovery that is still open
-#   recovery.sh complete [--list <file>] [--none-found "what was checked"] [--leave-with-money N]
-#                                   remove again the personal details that came back, and mark the recovery done
+#                                   --without-record: only when the record of removals is lost for good
+#   recovery.sh complete [--list <file>] [--checked "what was checked, and by whom"]
+#                                   remove again the personal details that came back, and mark the recovery done. Unless
+#                                   the record of removals was whole and recent, --checked is required
 #   recovery.sh removals <list>     from the list written before a restore, what has come back since
 #
 # It reads database.env and recovery.env from ALPHAKOLECT_ETC (default /etc/alphakolect-pilot). A restore writes its
@@ -120,35 +123,77 @@ empty_data_directory() {
 # The record of removals in the off-machine store (postgres-recovery/removal-record.sh).
 record_store() { compose exec -T -u postgres postgres removal-record "$@"; }
 
-# The list above lives on this machine. So which customers' details were removed is also written to the store, as a new
-# object each time it changes and never over an older one: what is read back is all of them together.
+# The list above lives on this machine. So which customers' details were removed is also written to the record in the
+# store, as a new object each time it changes. A removal is marked as recorded, and only then shown as final, once the
+# store has confirmed the record that holds it. Run every minute: with nothing changed the store is asked nothing until
+# the sign of life is four minutes old.
 record_removals() {
   [ ! -e "$open" ] || return 0
   mkdir -p "$state"
   chmod 755 "$state"
   exec 8>"$state/record.lock"
   flock -w 120 8 || fail "another record of removals is being written"
-  local has list digest names name="" kept=""
+  local has list digest now names name="" kept="" alive=0 marked=no count can_mark
   has=$(sql_in alphakolect-pilot-postgres "SELECT to_regclass('customers.customers') IS NOT NULL")
-  [ "$has" = t ] || { recorded_now; return 0; }
+  [ "$has" = t ] || return 0
   list=$(docker exec -i alphakolect-pilot-postgres psql -XqAt -F ' ' -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect -c \
     "SELECT 'customer', merchant_id, id, to_char(anonymised_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
        FROM customers.customers WHERE status = 'anonymised' ORDER BY id")
+  can_mark=$(sql_in alphakolect-pilot-postgres \
+    "SELECT to_regprocedure('customers.mark_removals_recorded(uuid[], timestamp with time zone)') IS NOT NULL")
   digest=$(sha256sum <<<"$list")
+  digest=${digest%% *}
+  now=$(date -u +%s)
+  if [ -f "$state/recorded" ]; then read -r name kept alive marked <"$state/recorded"; fi
+  if [ "$kept" = "$digest" ] && [ $((now - alive)) -lt 240 ] && [ "$marked" = "$can_mark" ]; then return 0; fi
+  count=$(grep -c '^customer ' <<<"$list" || true)
   names=$(record_store list)
-  if [ -f "$state/recorded" ]; then read -r name kept <"$state/recorded"; fi
-  if [ "$kept" = "${digest%% *}" ] && grep -qxF -- "$name" <<<"$names"; then
-    recorded_now
-    return 0
+  # Written again when it changed, when the store no longer lists it, and before its lock comes near its end.
+  if [ "$kept" != "$digest" ] || ! grep -qxF -- "$name" <<<"$names" ||
+    [[ ${name:0:8} < $(date -u -d '30 days ago' +%Y%m%d) ]]; then
+    name=$(date -u +%Y%m%d-%H%M%S-%N).txt
+    printf '# removals as of %s\n%s\n# end\n' "$name" "$list" | record_store put "$name"
+    echo "the record of removals is written to the store"
   fi
-  name=$(date -u +%Y%m%d-%H%M%S-%N).txt
-  printf '# removals as of %s\n%s\n# end\n' "$name" "$list" | record_store put "$name"
-  echo "$name ${digest%% *}" >"$state/recorded"
+  record_store alive "$name" "$count"
   recorded_now
-  echo "the record of removals is written to the store"
+  if [ "$can_mark" = t ] && [ "$count" -gt 0 ]; then
+    # Exactly the ids in the record the store has just confirmed.
+    local ids
+    ids=$(awk '$1 == "customer" { printf "%s\047%s\047", comma, $3; comma = "," }' <<<"$list")
+    echo "SELECT customers.mark_removals_recorded(ARRAY[$ids]::uuid[], now())" |
+      docker exec -i alphakolect-pilot-postgres psql -XqAt -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect >/dev/null
+  fi
+  echo "$name $digest $now $can_mark" >"$state/recorded"
 }
 
-# When the store last held what the database says, for the monitor, which alerts when this grows old.
+# What the store's record is worth to this recovery, from what was read of it: "ok", or why a person must say what was
+# checked. Its age is told against the moment the recovery began.
+judge_record() { # <file read> <epoch the recovery began>
+  local records damaged alive="" latest="" age
+  records=$(sed -n 's/^# records //p' "$1")
+  damaged=$(sed -n 's/^# damaged //p' "$1")
+  [[ $records =~ ^[0-9]+$ && $damaged =~ ^[0-9]+$ ]] || fail "the record of removals was not read to its end"
+  read -r alive latest < <(sed -n 's/^# alive \([0-9]*\) \([^ ]*\) .*/\1 \2/p' "$1") || true
+  if [ "$records" = 0 ]; then
+    echo "missing: the store holds no record of removals"
+  elif [ -z "$alive" ]; then
+    echo "missing: the store holds no sign that removals were being recorded"
+  elif ! grep -qxF -- "# record $latest" "$1"; then
+    echo "missing: the newest record, $latest, is not among those read"
+  elif [ "$damaged" != 0 ]; then
+    echo "damaged: $damaged object(s) in the record's bucket are not records, or were written over"
+  else
+    age=$(($2 - alive))
+    if [ "$age" -gt "${RECORD_STALE_SECONDS:-900}" ]; then
+      echo "stale: recording last worked $((age / 60)) minutes before this recovery began, at $(date -u -d "@$alive" +%FT%TZ)"
+    else
+      echo "ok"
+    fi
+  fi
+}
+
+# When the store last confirmed what the database says, for the monitor, which alerts when this grows old.
 recorded_now() {
   touch "$state/recorded-at"
   chmod 644 "$state/recorded-at"
@@ -269,7 +314,7 @@ recover_then_make_safe() {
 }
 
 restore() {
-  local options=() emergency=no again=no
+  local options=() emergency=no again=no without=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --target)
@@ -279,6 +324,11 @@ restore() {
         ;;
       --emergency) emergency=yes && shift ;;
       --again) again=yes && shift ;;
+      --without-record)
+        [ -n "${2:-}" ] || fail '--without-record needs the reason the record cannot be had'
+        without=$2
+        shift 2
+        ;;
       *) fail "unknown argument: $1" ;;
     esac
   done
@@ -292,15 +342,17 @@ restore() {
   local stamp first=no
   stamp=$(date -u +%Y%m%d-%H%M%S)
   # Read before anything is touched: on a new machine this is all that says whose details were removed.
-  local record=$removals/store-$stamp.txt records
+  local record=$removals/store-$stamp.txt records=0
   (umask 077 && mkdir -p "$removals")
-  if ! (umask 077 && read_record >"$record"); then
-    rm -f "$record"
-    fail "the record of removals in the off-machine store cannot be read, so nothing was changed: without it, removed
-  personal details could come back unseen"
+  if [ -z "$without" ]; then
+    if ! (umask 077 && read_record >"$record"); then
+      rm -f "$record"
+      fail "the record of removals in the off-machine store cannot be read, so nothing was changed: without it, removed
+  personal details could come back unseen. If it is lost for good: restore --without-record \"why\""
+    fi
+    records=$(sed -n 's/^# records //p' "$record")
+    [[ $records =~ ^[0-9]+$ ]] || fail "the record of removals was not read to its end, so nothing was changed"
   fi
-  records=$(sed -n 's/^# records //p' "$record")
-  [[ $records =~ ^[0-9]+$ ]] || fail "the record of removals was not read to its end, so nothing was changed"
   # Marked before anything is touched: from here the application's units refuse to start.
   if [ ! -e "$open" ]; then
     first=yes
@@ -321,10 +373,21 @@ restore() {
     timeline=$(sed -n 's/^timeline //p' "$open" | head -n 1)
     if [ -n "$timeline" ]; then options+=("--target-timeline=$timeline"); fi
   fi
-  if [ "$records" -gt 0 ]; then
-    echo "record $record" >>"$open"
+  if ! grep -q '^begun ' "$open"; then echo "begun $(date -u +%s)" >>"$open"; fi
+  local worth
+  if [ -n "$without" ]; then
+    worth="unreadable: restored without it: $without"
   else
-    echo "WARNING: the store holds no record of removals."
+    worth=$(judge_record "$record" "$(sed -n 's/^begun //p' "$open")")
+  fi
+  if [ "$records" -gt 0 ]; then echo "record $record" >>"$open"; fi
+  sed -i '/^record-state /d' "$open"
+  echo "record-state $worth" >>"$open"
+  echo "the record of removals: $worth"
+  local worked
+  worked=$([ -n "$without" ] || sed -n 's/^# alive \([0-9]*\) .*/\1/p' "$record")
+  if [ -n "$worked" ]; then
+    echo "  recording last worked at $(date -u -d "@$worked" +%FT%TZ): every removal shown as final before then is in it"
   fi
   keep_data_directory "$stamp"
   list_removed "$stamp"
@@ -334,6 +397,8 @@ restore() {
     if [ -n "$before" ]; then echo "first-list yes" >>"$open"; else echo "first-list no" >>"$open"; fi
   fi
   empty_data_directory
+  # The restored database may hold removals that are not marked: the next record is written and marked afresh.
+  rm -f "$state/recorded"
   compose run --rm --no-deps -T -u postgres postgres pgbackrest --stanza="$stanza" "${options[@]}" restore
   recover_then_make_safe
   echo made-safe >>"$open"
@@ -343,7 +408,7 @@ restore() {
 
 # Removes again what came back, while the application cannot start, and only then lets it.
 complete_recovery() {
-  local given="" checked="" leave=0
+  local given="" checked=""
   while [ "$#" -gt 0 ]; do
     [ -n "${2:-}" ] || fail "$1 needs a value"
     case "$1" in
@@ -351,11 +416,7 @@ complete_recovery() {
         given=$2
         [ -f "$given" ] && [ -r "$given" ] || fail "--list needs a file of customer ids, one to a line: $given is not one"
         ;;
-      --none-found) checked=$2 ;;
-      --leave-with-money)
-        leave=$2
-        [[ "$leave" =~ ^[0-9]+$ ]] || fail "--leave-with-money needs a count"
-        ;;
+      --checked | --none-found) checked=$2 ;;
       *) fail "unknown argument: $1" ;;
     esac
     shift 2
@@ -371,9 +432,14 @@ complete_recovery() {
   [ "$ready" = t ] || fail "the restored database is older than the release: run the release's migrations, then complete"
   local listed=no
   if grep -qx 'first-list yes' "$open" || grep -q '^record ' "$open"; then listed=yes; fi
-  if [ "$listed" = no ] && [ -z "$given" ] && [ -z "$checked" ]; then
-    fail 'the data as it was could not be read, so nothing shows whose details came back. Gather their ids
-  (CONTINUOUS_RECOVERY.md section 5) and give --list <file>, or say --none-found "what was checked"'
+  local worth
+  worth=$(sed -n 's/^record-state //p' "$open" | tail -n 1)
+  [ -n "$worth" ] || worth="unknown: the restore did not judge the record"
+  if [ -z "$checked" ] && { [ "$worth" != ok ] || { [ "$listed" = no ] && [ -z "$given" ]; }; }; then
+    fail "nothing shows whose details came back, beyond what is listed. The record of removals is $worth.
+  Every removal that was shown as final is in a record that was written before; one asked for after recording stopped
+  may not be. Find out whether there was any (CONTINUOUS_RECOVERY.md section 5), then say what was checked:
+  complete --checked \"what, and by whom\" [--list <file of ids>]. The application stays closed."
   fi
   # Nothing here may fail inside $( ... ) or a pipeline and be passed over: bash goes on there, an unreadable list reads
   # as an empty one, and the application would reopen with the removed details back. So every list is checked first, and
@@ -404,21 +470,25 @@ complete_recovery() {
       removed) removed=$((removed + 1)) ;;
       already) already=$((already + 1)) ;;
       not_found) missing=$((missing + 1)) ;;
-      money_left)
-        money=$((money + 1))
-        echo "money is left, so not removed: customer $id"
-        ;;
+      money_left) money=$((money + 1)) ;;
       *) fail "unexpected answer for $id: $outcome" ;;
     esac
   done
-  echo "removed again $removed, already removed $already, not in the restored database $missing, money left $money"
-  [ "$money" = "$leave" ] || fail "$money customer(s) above still have their details, because money is left. Their owners must
-  enter the money and remove them: say so with --leave-with-money $money. The application stays closed until then."
+  echo "removed again $removed, already removed $already, not in the restored database $missing, money kept on $money"
+  # Whatever was answered above, nothing opens while a listed customer still has their details.
+  if [ -n "$ids" ]; then
+    local wanted left
+    wanted=$(awk 'NF { printf "%s\047%s\047", comma, $1; comma = "," }' <<<"$ids")
+    left=$(sql_in alphakolect-pilot-postgres \
+      "SELECT id FROM customers.customers WHERE status <> 'anonymised' AND id = ANY(ARRAY[$wanted]::uuid[])")
+    [ -z "$left" ] || fail "these customers still have their details, so the application stays closed: $left"
+  fi
   local how="listed from the data as it was"
   if ! grep -qx 'first-list yes' "$open"; then how="listed from the record in the store"; fi
   if [ "$listed" = no ]; then how=${given:+"from a list given by the operator"}; fi
-  echo "$(date -u +%Y%m%d-%H%M%S) completed; $(head -n 1 "$open"); removed again $removed; left with money $money;" \
-    "${how:-none found, checked: $checked}" >>"$state/history"
+  echo "$(date -u +%Y%m%d-%H%M%S) completed; $(head -n 1 "$open"); removed again $removed; money kept on $money;" \
+    "${how:-nothing listed}; record: $worth${checked:+; checked: $checked}" >>"$state/history"
+  rm -f "$state/recorded"
   rm "$open"
   echo "the recovery is complete: the application may be started. Take a full backup: recovery.sh backup full"
 }
@@ -438,7 +508,6 @@ case "${1:-}" in
     fi
     case "$type" in full | diff) ;; *) fail "backup takes full or diff" ;; esac
     pgbr --type="$type" backup
-    record_removals
     ;;
   record) record_removals ;;
   info) pgbr info ;;

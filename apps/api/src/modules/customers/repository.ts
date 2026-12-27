@@ -68,7 +68,8 @@ export type CustomerOutcome =
   | 'invalid_status'
   | 'invalid_transition'
   | 'phone_taken'
-  | 'balance_not_zero';
+  | 'balance_not_zero'
+  | 'collections_waiting';
 /** A command's answer: the customer it wrote with 'ok' (every field set), nothing with a refusal. */
 export type CustomerWrite = { outcome: CustomerOutcome } & {
   [K in keyof CustomerFields]: CustomerFields[K] | null;

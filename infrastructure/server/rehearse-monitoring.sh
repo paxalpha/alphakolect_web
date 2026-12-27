@@ -175,6 +175,20 @@ grep -q 'NOT CONFIRMED' "$work/test-alert"
 forget
 echo "test alert: confirmed with the codes that arrived, refused with a wrong one"
 
+echo "── the database step fails: the look still runs, and says so ──"
+# A file where its folder belongs: the step run as root cannot write, and fails. The database itself is up.
+sudo rm -rf /run/alphakolect-pilot-facts
+sudo touch /run/alphakolect-pilot-facts
+look
+look
+look
+told 'PROBLEM: the database does not answer'
+forget
+sudo rm /run/alphakolect-pilot-facts
+look
+told 'RESOLVED: the database does not answer'
+forget
+
 echo "── the API stops ──"
 sudo systemctl stop alphakolect-pilot-api
 look

@@ -332,9 +332,18 @@ function unitLog(unit, settings) {
 
 // What can be read only through Docker: counts and ages, nothing about anybody.
 function fromContainer(settings, now) {
-  const database = databaseFacts(settings);
+  // An empty or odd answer from Docker is no answer, not a reason to tell nobody anything.
+  const attempt = (read) => {
+    try {
+      return read(settings, now);
+    } catch {
+      process.stderr.write('what Docker printed could not be read\n');
+      return null;
+    }
+  };
+  const database = attempt(databaseFacts);
   const baseBackup =
-    settings.archiving && database?.archive_mode === 'on' ? baseBackupAge(settings, now) : null;
+    settings.archiving && database?.archive_mode === 'on' ? attempt(baseBackupAge) : null;
   return { at: now, database, baseBackupAge: baseBackup };
 }
 
@@ -478,6 +487,8 @@ async function testAlert(settings) {
 
 function collect(settings) {
   mkdirSync(dirname(settings.factsFile), { recursive: true, mode: 0o755 });
+  // Gone first: if this collection fails, the look must not read the one before as this one.
+  rmSync(settings.factsFile, { force: true });
   const facts = fromContainer(settings, Math.floor(Date.now() / 1000));
   writeFileSync(`${settings.factsFile}.new`, JSON.stringify(facts), { mode: 0o644 });
   renameSync(`${settings.factsFile}.new`, settings.factsFile);

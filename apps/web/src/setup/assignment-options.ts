@@ -22,6 +22,8 @@ export function useAssignmentOptions() {
     activeBranches: branchItems.filter((item) => item.status === 'active'),
     roleName(id: string | null) {
       if (!id) return '—';
+      // Someone who may not read roles is told nothing about them, not that one is missing.
+      if (!mayReadRoles) return '';
       const role = roleItems.find((item) => item.roleId === id);
       return role ? role.name + (role.status === 'archived' ? ' (archived)' : '') : 'Role unavailable';
     },

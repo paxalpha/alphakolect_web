@@ -159,8 +159,8 @@ test('an announcement reaches the business it is for, and only that one', async 
   await ownership.getByRole('button', { name: 'Confirm transfer of ownership' }).click();
   await expect(ownership.getByRole('status')).toContainText(`${heir.email} is now the owner.`);
   const members = team.getByRole('table', { name: 'Business members' });
-  await expect(members.getByRole('row').filter({ hasText: heir.email })).toContainText('owner');
-  await expect(members.getByRole('row').filter({ hasText: b.email })).toContainText('staff');
+  await expect(members.getByRole('row').filter({ hasText: heir.email })).toContainText('Owner');
+  await expect(members.getByRole('row').filter({ hasText: b.email })).toContainText('Staff');
   expect(transfers).toEqual(['POST']);
   await otherContext.close();
   await platformContext.close();

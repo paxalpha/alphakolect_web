@@ -9,6 +9,7 @@ import { useAgents } from '../people/agents';
 import { useMembership } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
+import { personName } from '../people/person-name';
 
 export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
   const ready = useHydrated();
@@ -99,7 +100,7 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
                 .filter((agent) => agent.status === 'active')
                 .map((agent) => (
                   <option key={agent.membershipId} value={agent.membershipId}>
-                    {agent.email}
+                    {personName(agent)}
                   </option>
                 ))}
             </select>

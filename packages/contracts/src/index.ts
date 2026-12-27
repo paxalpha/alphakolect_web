@@ -74,6 +74,7 @@ import {
 import { getHealth } from './endpoints/health.js';
 import {
   assignMember,
+  nameMember,
   createBranch,
   createInvitation,
   createRole,
@@ -193,6 +194,7 @@ import {
   editPlatformStaffPermissions,
   listPlatformStaffPermissionCatalogue,
   deactivatePlatformStaff,
+  namePlatformStaff,
   listPlatformMerchantMembers,
   listPlatformMerchants,
   listPlatformStaff,
@@ -308,6 +310,7 @@ export const endpoints = {
   listMembers,
   getMember,
   assignMember,
+  nameMember,
   deactivateMember,
   reactivateMember,
   transferOwnership,
@@ -318,6 +321,7 @@ export const endpoints = {
   editPlatformStaffPermissions,
   createPlatformStaff,
   deactivatePlatformStaff,
+  namePlatformStaff,
   reactivatePlatformStaff,
   setPlatformStaffPermissions,
   listMerchantAuditEvents,

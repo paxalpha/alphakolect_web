@@ -50,10 +50,12 @@ test('an owner manages invitations, staff assignments and access while staff can
   const row = members.getByRole('row').filter({ hasText: clerk.email });
   const ownerRow = members.getByRole('row').filter({ hasText: owner.email });
   await expect(ownerRow).toContainText('Owner');
-  await expect(ownerRow.getByRole('button')).toHaveCount(0);
+  // The owner's membership is not assigned or deactivated here; only their name can be changed.
+  await expect(ownerRow.getByRole('button')).toHaveText(['Change name']);
   await expect(invitations.getByText('No open invitations.')).toBeVisible();
 
   const invite = async (email: string) => {
+    await invitations.getByLabel('Name of the person to invite').fill('Tola Ade');
     await invitations.getByLabel('Email address of the person to invite').fill(email);
     await invitations.getByRole('combobox', { name: 'Role', exact: true }).selectOption(firstRoleId);
     await invitations.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(firstBranchId);

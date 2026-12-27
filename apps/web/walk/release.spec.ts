@@ -3,6 +3,7 @@ import { check } from './capture';
 import { deactivatedAgent } from './release-deactivated-agent';
 import { deactivatedCustomer } from './release-deactivated-customer';
 import { keysAndTouch } from './release-keys-touch';
+import { isolation } from './release-isolation';
 import { lostAndDouble } from './release-lost';
 import { manyCollections } from './release-many';
 import { removal } from './release-removal';
@@ -16,6 +17,7 @@ test('release checks', async ({ browser, request, playwright }) => {
   test.setTimeout(30 * 60_000);
   const b = await business(browser, request, playwright);
   const parts: [string, (b: Business) => Promise<void>][] = [
+    ['isolation', (business) => isolation(business, request)],
     ['deactivated agent', deactivatedAgent],
     ['rights withdrawn', withdrawn],
     ['sessions', sessions],

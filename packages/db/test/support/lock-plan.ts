@@ -1582,10 +1582,6 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'the permissions of a membership of the business a second-person command took from the session or its request',
   'tenancy.reaches_branch':
     'the one reach rule: whether a member’s branch reaches another, for ids a definer command already holds',
-  'tenancy.confirmation_branch':
-    'where the subject of a request, already tied to the business a command took from the session, is now',
-  'tenancy.confirmation_excluded':
-    'who may not confirm a request, of the business a command took from the session',
   'tenancy.member_may':
     'whether a member a second-person command took from its business may act for a branch: by membership id',
   'tenancy.two_people_exist':

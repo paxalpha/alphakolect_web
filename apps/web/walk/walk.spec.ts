@@ -8,6 +8,7 @@ import { capture, note, save, step, watch } from './capture';
 import { closedMonth } from './closed-month';
 import { invoices } from './invoices';
 import { BRANCHES, BUSINESS, customerName, phone } from './people';
+import { addCustomer } from './add-customer';
 import { secondFactor } from './second-factor';
 
 // One business on an ordinary day, then every screen as each kind of person. Everything here is invented.
@@ -184,6 +185,8 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
       }),
     );
   }
+
+  await addCustomer(o);
 
   // Cash in the books, a mistake in them, and its reversal.
   const chart = (await api(o, 'GET', '/v1/merchant/ledger/accounts')).items as Json[];

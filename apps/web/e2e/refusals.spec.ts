@@ -16,7 +16,12 @@ type Savings = {
   savings: { amountMinor: string };
   awaitingConfirmation: { amountMinor: string };
 };
-type Collection = { collectionId: string; status: string; fee: { amountMinor: string } | null };
+type Collection = {
+  collectionId: string;
+  status: string;
+  amount: { amountMinor: string };
+  fee: { amountMinor: string } | null;
+};
 type Remittance = {
   cash: { amountMinor: string };
   feeTotal: { amountMinor: string };

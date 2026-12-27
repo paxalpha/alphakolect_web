@@ -167,13 +167,22 @@ describe('removing a customer whose collection waits for approval', () => {
     },
   );
 
-  it('is not repeated after a restore either: it waits for a person', async () => {
+  it('is repeated after a restore: the details go, the waiting collection stays for a person', async () => {
     const s = await saver();
-    await recorded(s);
-    const repeated = await owner.query(`SELECT customers.repeat_anonymisation($1) AS outcome`, [
-      s.customerId,
-    ]);
-    expect(repeated.rows).toEqual([{ outcome: 'money_left' }]);
-    expect(await state(s)).toEqual({ status: 'active', full_name: 'Ada Obi', waiting: 1 });
+    const collectionId = await recorded(s);
+    const repeat = async () =>
+      (await owner.query(`SELECT customers.repeat_anonymisation($1) AS outcome`, [s.customerId])).rows[0]
+        .outcome as string;
+    const amount = async () =>
+      (
+        await owner.query(`SELECT status, amount_minor::text FROM savings.collections WHERE id = $1`, [
+          collectionId,
+        ])
+      ).rows;
+    expect(await repeat()).toBe('money_left');
+    expect(await state(s)).toEqual({ status: 'anonymised', full_name: 'Removed customer', waiting: 1 });
+    expect(await amount()).toEqual([{ status: 'recorded', amount_minor: '100000' }]);
+    expect(await repeat()).toBe('money_left');
+    expect(await amount()).toEqual([{ status: 'recorded', amount_minor: '100000' }]);
   });
 });

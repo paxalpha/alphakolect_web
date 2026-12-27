@@ -42,8 +42,8 @@ const BODIES: Partial<Record<keyof typeof endpoints, () => object>> = {
 
 async function direct(b: Business, { id, e }: (typeof gated)[number]) {
   const path = e.path.replace(/\{[A-Za-z]+\}/g, nowhere()) + requiredQuery(id);
-  const req = request(app)
-    [e.method](path)
+  const client = request(app);
+  const req = client[e.method](path)
     .set(requiredHeaders(id))
     .set('Cookie', `${AUTH_COOKIES.access}=${b.owner.token}; ${AUTH_COOKIES.csrf}=switch-csrf`)
     .set('Origin', TEST_WEB_ORIGIN)

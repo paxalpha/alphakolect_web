@@ -99,6 +99,10 @@ const INVENTORY: Record<
   },
   'platform.staff_renamed/success': { class: 'atomic', pattern: 'A', writer: 'identity.name_platform_staff' },
   'merchant.member_renamed/success': { class: 'atomic', pattern: 'A', writer: 'tenancy.name_member' },
+  'platform.staff_renamed/denied': { class: 'best_effort' },
+  'platform.staff_renamed/failure': { class: 'best_effort' },
+  'merchant.member_renamed/denied': { class: 'best_effort' },
+  'merchant.member_renamed/failure': { class: 'best_effort' },
   'platform.grants_set/success': { class: 'atomic', pattern: 'A', writer: 'identity.set_platform_grants' },
   'platform.grants_edited/success': {
     class: 'atomic',

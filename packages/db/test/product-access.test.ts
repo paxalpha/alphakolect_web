@@ -203,7 +203,13 @@ describe('platform.product_access_set', () => {
         target_type: 'merchant',
         target_id: b.merchantId,
         outcome: 'success',
-        summary: { merchantId: b.merchantId, product: 'investments', enabled: true, reason },
+        summary: {
+          merchantId: b.merchantId,
+          product: 'investments',
+          enabled: true,
+          reason,
+          by: 'Ada Operator',
+        },
       },
     ]);
   });

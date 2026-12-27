@@ -341,7 +341,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   // Removals confirmed by the off-machine store, marked by the operator: the customers, held in id order
   'customers.mark_removals_recorded': {
     class: 'operation',
-    planned: ['16:NKU', '16:W'],
+    planned: ['16:NKU', '16:NKU'],
     writes: ['customers.customers'],
   },
   // BR-11.3 after a restore, by the operator only: the same rows in the same order, with no actor to hold

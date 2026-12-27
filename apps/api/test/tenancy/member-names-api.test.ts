@@ -115,13 +115,15 @@ describe('a name through the ways a membership comes and changes', () => {
     expect(await mentions('Spelling')).toBe(0);
   });
 
-  it('gives a person with an account a name in this business only, when they accept', async () => {
+  it('gives a person with an account the reissued invitation’s name, in this business only', async () => {
     const first = await fx.business();
     const second = await fx.business();
     const person = first.owner;
     const name = `Twice ${person.membershipId.slice(-8)}`;
+    expect((await invite(second.owner.token, person.email, 'Replaced Name')).status).toBe(201);
+    await mailed(person.email, 'invitation_accept', 'accept-invitation');
     expect((await invite(second.owner.token, person.email, name)).status).toBe(201);
-    const token = await mailed(person.email, 'invitation_accept', 'accept-invitation');
+    const token = await mailed(person.email, 'invitation_accept', 'accept-invitation', 2);
     const accepted = await request(app)
       .post('/v1/auth/invitations/accept')
       .send({ token, email: person.email, password: TEST_PASSWORD });
@@ -132,6 +134,7 @@ describe('a name through the ways a membership comes and changes', () => {
     const own = (await members(first.owner.token)).find((member) => member.email === person.email);
     expect(own?.displayName).toBeNull();
     expect(await mentions(name)).toBe(0);
+    expect(await mentions('Replaced Name')).toBe(0);
   });
 
   it('stays with the person when their role and branch change, and when ownership moves', async () => {

@@ -165,6 +165,6 @@ describe('my branch', () => {
   it('is not for an agent’s session', async () => {
     const { b } = await world();
     const agent = await fx.member(b, 'agent');
-    expectError(await read(agent.token), 403, 'WRONG_AUDIENCE');
+    expectError(await read(agent.token), 401, 'UNAUTHENTICATED'); // an agent's session is no web session
   });
 });

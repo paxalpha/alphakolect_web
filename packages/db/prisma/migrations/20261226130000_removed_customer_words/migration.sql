@@ -584,3 +584,22 @@ BEGIN
   RETURN 'removed';
 END
 $function$;
+
+-- Customers removed before now, and those in a restored older backup when it is upgraded: the typed words go too.
+UPDATE savings.collections x SET cancel_reason = 'Removed with the customer''s details'
+  FROM customers.customers c
+ WHERE c.merchant_id = x.merchant_id AND c.id = x.customer_id AND c.status = 'anonymised' AND x.cancel_reason IS NOT NULL;
+
+UPDATE loans.applications a
+   SET purpose = NULL,
+       decision_reason = CASE WHEN a.decision_reason IS NOT NULL THEN 'Removed with the customer''s details' END
+  FROM customers.customers c
+ WHERE c.merchant_id = a.merchant_id AND c.id = a.customer_id AND c.status = 'anonymised'
+   AND (a.purpose IS NOT NULL OR a.decision_reason IS NOT NULL);
+
+UPDATE investments.applications a
+   SET purpose = NULL,
+       decision_reason = CASE WHEN a.decision_reason IS NOT NULL THEN 'Removed with the customer''s details' END
+  FROM customers.customers c
+ WHERE c.merchant_id = a.merchant_id AND c.id = a.customer_id AND c.status = 'anonymised'
+   AND (a.purpose IS NOT NULL OR a.decision_reason IS NOT NULL);

@@ -40,6 +40,11 @@ the restore lists exactly what came back, and that `complete` removes the detail
 (section 5). It rehearses each refusal, with the real unit files. The first removals there are made directly in the
 database; the database tests compare the repeated removal with the product's own.
 
+For the record of removals it also rehearses: everything the server held deleted, with one removal recorded and one not
+yet; a stop between the write and the mark; a customer with money, with every balance and the trial balance equal
+afterwards; a stale, unreachable and lost record; and neither of the server's keys able to delete, shorten or replace a
+record in the stand-in store. **No real provider's Object Lock or key permissions are tried.**
+
 It does **not** prove: the time for production's data size (the CI database is tiny), the speed of a real provider or
 of the server's uplink, the time a person needs to notice and decide, or losing the whole machine (section 6 adds the
 time to get another).
@@ -101,6 +106,35 @@ Do this before the first real record.
 6. **Always start the database with `recovery.sh up`.** `docker compose up` with `compose.yaml` alone recreates it
    without archiving.
 7. Rehearse a restore on a second machine with the real store, and time it, before the pilot and every quarter.
+
+### Which store can hold the record
+
+Read in each provider's own documentation on 27 December 2026. **None is tried.** The recorder needs, through the S3
+interface: `x-amz-object-lock-*` in compliance mode on upload, the lock shown on `HEAD`, every version listed, and a
+key that cannot delete.
+
+| Store | Fits? | What its documentation says |
+| ----- | ----- | --------------------------- |
+| [Backblaze B2](https://www.backblaze.com/docs/cloud-storage-object-lock) | Yes, on paper | Compliance-mode Object Lock through its S3 interface. [Key capabilities](https://www.backblaze.com/docs/cloud-storage-application-key-capabilities) are granted one by one. It does not say that `HEAD` returns the lock: if it does not, the recorder refuses and nothing is marked |
+| [Amazon S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html) | Yes, on paper | Compliance mode: no user, the account's root included, can delete or overwrite a locked version. Permissions are set in IAM |
+| [Cloudflare R2](https://developers.cloudflare.com/r2/api/s3/api/) | **No** | The object-lock headers are not implemented; its bucket locks can be removed again, and a write key cannot be denied deletion |
+| [Google Cloud Storage](https://docs.cloud.google.com/storage/docs/xml-api/reference-headers) | **No, as built** | It locks objects through its own `x-goog-object-lock-*` headers; the `x-amz-` ones the recorder sends are not listed |
+
+**Cost** for a few megabytes: nothing at Backblaze B2 ([pricing](https://www.backblaze.com/cloud-storage/pricing):
+the first 10 GB free, no minimum, and the uploads and listings used here not charged). Amazon charges per gigabyte and
+per request, with no minimum for standard storage ([pricing](https://aws.amazon.com/s3/pricing/)); its price table
+could not be read here, so take the figure from that page. The recorder makes about 11,000 small uploads a month.
+
+**OWNER ONLY** (they need an account, a key or a payment method):
+
+1. Open the account with the chosen provider (B2 unless there is a reason otherwise), with two-factor sign-in.
+2. Create the record's bucket with Object Lock enabled, private, no default retention; and the backups' bucket.
+3. Create the backups' key for the backups' bucket alone.
+4. Create the record's key for the record's bucket alone, with only `listFiles`, `readFiles`, `writeFiles`,
+   `readFileRetentions` and `writeFileRetentions` on B2: **not `deleteFiles`, not `bypassGovernance`**. This may need
+   B2's command line or API rather than its web page.
+5. Put both keys and `RECOVERY_CIPHER_PASS` in the password manager, and type them into `recovery.env` on the server.
+6. After the first record: with the record's key, try to delete that record's version. It must be refused.
 
 ## 5. Restoring
 

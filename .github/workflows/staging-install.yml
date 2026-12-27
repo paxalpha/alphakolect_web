@@ -32,10 +32,14 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - name: The shell scripts are well formed
-        run: shellcheck -S warning infrastructure/server/setup-staging.sh infrastructure/server/rehearse-staging.sh
+        run: >-
+          shellcheck -S warning infrastructure/server/setup-staging.sh infrastructure/server/rehearse-staging.sh
+          infrastructure/server/accounts.sh
       - run: pnpm install --frozen-lockfile
       - run: API_ORIGIN=http://127.0.0.1:14000 pnpm build
       - run: RELEASE_VERSION=rehearsal bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
+      # The same build under another version: enough to change the release on a server and roll it back.
+      - run: RELEASE_VERSION=rehearsal-next bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
       - uses: actions/upload-artifact@v4
         with:
           name: staging-release
@@ -54,9 +58,14 @@ jobs:
         ubuntu: ['24.04', '26.04']
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@v4
         with:
           name: staging-release
           path: ${{ runner.temp }}/release
       - name: Refuse a used machine, install on a clean one, reboot, run again
-        run: bash infrastructure/server/rehearse-staging.sh "$RUNNER_TEMP/release/alphakolect-rehearsal.tar.gz" ${{ matrix.ubuntu }}
+        run: >-
+          bash infrastructure/server/rehearse-staging.sh "$RUNNER_TEMP/release/alphakolect-rehearsal.tar.gz"
+          ${{ matrix.ubuntu }} "$RUNNER_TEMP/release/alphakolect-rehearsal-next.tar.gz"

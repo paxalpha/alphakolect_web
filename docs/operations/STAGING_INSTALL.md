@@ -44,9 +44,35 @@ The numbered steps below remain: to do the same by hand, and for what the script
 
 Write your name and the date beside each step as you finish it.
 
+## Who runs what
+
+| Runs as | What | Can read |
+| ------- | ---- | -------- |
+| `ak-web`, `ak-api`, `ak-jobs`, `ak-relay`, `ak-worker` | that one service | its own settings file |
+| `ak-monitor` | the monitor | `monitor.env`, the journals, how old the newest backup is |
+| `root` | the installer, the database backup, continuous recovery, and the monitor's one look into the database | everything |
+
+No account is in the `docker` group: that group is root by another name. The database owner's and migrator's passwords
+(`database.env`), `recovery.env` and `backup.key` are root's alone.
+
+**A server set up before 27 December 2026** ran everything as one account, `akpilot`, in the `docker` group. Upgrade it
+to a release that has `infrastructure/server/accounts.sh` (step 20), then run once, as root:
+
+```sh
+bash /opt/alphakolect-pilot/current/infrastructure/server/accounts.sh --installed
+```
+
+It gives each service its account and its file, installs this release's units, restarts what runs and removes
+`akpilot`. Then walk through step 14 again. None is known to exist: nothing has been deployed.
+
 ## Part 1. On your own computer
 
 ### 1. Build the release
+
+Without the GitHub command line, use the browser: [STAGING_GOOGLE_CLOUD.md](STAGING_GOOGLE_CLOUD.md) step 6 gives the
+clicks, and the file downloaded there is the same. A release candidate that is not on `main` is built from its
+`release/…` branch: use `--ref release/NAME` and add `-f commit=FULL_NUMBER`. Either way a commit is built only when
+all its checks passed.
 
 ```powershell
 gh workflow run releases.yml --ref main
@@ -63,10 +89,10 @@ gh run watch RUN_ID
 ```
 
 ```powershell
-gh run download RUN_ID -n release -D release
+gh run download RUN_ID -D release
 ```
 
-You now have `release\alphakolect-VERSION.tar.gz` and its `.sha256`. Write `VERSION` down (below: `V`).
+You now have `alphakolect-VERSION.tar.gz` and its `.sha256` in the `release` folder (or in a folder inside it: move them up). Write `VERSION` down (below: `V`).
 
 Proves: that commit of `main` builds. Before going on, check on GitHub that the other checks on the same commit are
 green.
@@ -131,17 +157,15 @@ docker compose version && systemctl is-active docker nginx
 
 Proves: the database has something to run in, and there is a web server to put in front.
 
-### 5. Make the user and folders
+### 5. Make the folders
 
 ```sh
-useradd --system --no-create-home --home-dir /opt/alphakolect-pilot --shell /usr/sbin/nologin akpilot
-usermod -aG docker akpilot
 install -d -o root -g root -m 755 /opt/alphakolect-pilot /opt/alphakolect-pilot/releases /opt/alphakolect-pilot/tools/node
-install -d -o root -g akpilot -m 750 $E $E/tls
-install -d -o akpilot -g akpilot -m 700 /var/backups/alphakolect-pilot
+install -d -o root -g root -m 755 $E
+install -d -o root -g root -m 700 $E/tls /var/backups/alphakolect-pilot
 ```
 
-Proves: the application will run as a user that cannot change its own code.
+Proves: the code and the settings belong to root. The services' accounts are made at step 8.
 
 ### 6. Put Node on the server
 
@@ -183,13 +207,15 @@ Must print `installed V (not yet current)`. Proves: the file arrived exactly as 
 $N $R/infrastructure/server/make-secrets.mjs database --out $E/database.env
 $N $R/infrastructure/server/make-secrets.mjs api --database-env $E/database.env --out $E/api.env --public-url https://$H
 cp $R/infrastructure/server/web.env.example $E/web.env
-head -c 48 /dev/urandom | base64 -w0 > $E/backup.key
+(umask 077 && head -c 48 /dev/urandom | base64 -w0 > $E/backup.key)
 sed -i "s#^SMTP_URL=.*#SMTP_URL=smtp://127.0.0.1:1025#; s#^MAIL_FROM=.*#MAIL_FROM=no-reply@$H#" $E/api.env
-chown root:akpilot $E/*.env $E/backup.key && chmod 640 $E/*.env $E/backup.key
+bash $R/infrastructure/server/accounts.sh
 ls -l $E
 ```
 
-Every file must show `-rw-r-----`. Put a copy of `backup.key` and of the `MFA_ENCRYPTION_KEY` line of `api.env` in the
+It makes one account for each service, none of them in the `docker` group, and must end without an error. `api.env` and
+`web.env` show `-rw-r-----` with their own account (`ak-api`, `ak-web`); `database.env` shows `-rw-------` and
+`backup.key` `-r--------`, both `root`. Put a copy of `backup.key` and of the `MFA_ENCRYPTION_KEY` line of `api.env` in the
 password manager (practice for production, where without them backups and second factors are lost).
 
 Proves: this machine has its own passwords and keys.
@@ -213,7 +239,7 @@ Proves: the application can send mail, and none of it can reach a real person.
 ```sh
 bash $R/infrastructure/server/releases.sh activate $V
 docker compose --env-file $E/database.env -f $S/compose.yaml up -d --wait
-sudo -u akpilot bash -c '
+bash -c '
   set -a; . /etc/alphakolect-pilot/database.env; set +a
   export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
   cd /opt/alphakolect-pilot/current/packages/db
@@ -234,7 +260,7 @@ sleep 10
 curl -fsS http://127.0.0.1:14000/v1/health; echo
 curl -fsSI http://127.0.0.1:13000/ | head -n 1
 cd /opt/alphakolect-pilot/current
-sudo -u akpilot $N infrastructure/ops/check-loopback.mjs --no-compose --ports 13000,14000,15436,1025,8025 --require 13000,14000,15436
+$N infrastructure/ops/check-loopback.mjs --no-compose --ports 13000,14000,15436,1025,8025 --require 13000,14000,15436
 ```
 
 The health line answers, the web app says `200`, and the check ends "only this machine can reach the ports checked".
@@ -270,7 +296,7 @@ renew itself.
 Use an invented address: the mail goes to the test inbox.
 
 ```sh
-sudo -u akpilot env H=$H bash -c '
+env H=$H bash -c '
   set -a; . /etc/alphakolect-pilot/database.env; set +a
   export PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH NODE_ENV=production
   export SMTP_URL=smtp://127.0.0.1:1025 MAIL_FROM=no-reply@$H WEB_APP_URL=https://$H
@@ -298,7 +324,7 @@ Proves: the journey works on this installation. It does not replace the tests on
 ```sh
 $N $S/make-secrets.mjs jobs --database-env $E/database.env --out $E/jobs.env
 $N $S/make-secrets.mjs relay --database-env $E/database.env --out $E/relay.env
-chown root:akpilot $E/jobs.env $E/relay.env && chmod 640 $E/jobs.env $E/relay.env
+bash $S/accounts.sh
 cp $S/systemd/later/alphakolect-pilot-{jobs,relay}.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now alphakolect-pilot-jobs alphakolect-pilot-relay
@@ -342,10 +368,11 @@ The comparison must say the databases match. Proves: a backup from this machine 
 ### 17. Alerts that reach a person
 
 ```sh
-install -m 640 -o root -g akpilot $S/monitor.env.example $E/monitor.env
+install -m 600 $S/monitor.env.example $E/monitor.env
 sed -i "s#^MONITOR_UNITS=.*#MONITOR_UNITS=alphakolect-pilot-api,alphakolect-pilot-web,alphakolect-pilot-jobs,alphakolect-pilot-relay#; s#^MONITOR_TLS_NAME=.*#MONITOR_TLS_NAME=$H#; s#^MONITOR_EXPECT_ARCHIVING=.*#MONITOR_EXPECT_ARCHIVING=no#" $E/monitor.env
 echo 'MONITOR_NAME=alphakolect-staging' >> $E/monitor.env
 nano $E/monitor.env
+bash $S/accounts.sh
 ```
 
 In the editor, set `ALERT_WEBHOOK_URL` to your test channel (and `HEARTBEAT_URL` if you have the outside monitor).
@@ -390,7 +417,7 @@ only, with a key that reaches only it. Then:
 ```sh
 $N $S/make-secrets.mjs recovery --out $E/recovery.env
 nano $E/recovery.env
-chown root:akpilot $E/recovery.env && chmod 640 $E/recovery.env
+bash $S/accounts.sh
 bash $S/recovery.sh up
 bash $S/recovery.sh init
 bash $S/recovery.sh backup full
@@ -432,7 +459,7 @@ Build the next release (step 1), copy it (step 7), then, with `W` for its versio
 W=NEXT_VERSION
 bash $S/releases.sh install /tmp/alphakolect-$W.tar.gz
 systemctl start alphakolect-pilot-backup.service
-sudo -u akpilot env W=$W bash -c '
+env W=$W bash -c '
   set -a; . /etc/alphakolect-pilot/database.env; set +a
   export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
   cd /opt/alphakolect-pilot/releases/$W/packages/db

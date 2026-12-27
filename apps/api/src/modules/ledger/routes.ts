@@ -3,6 +3,7 @@ import type {
   AsOfQuery,
   BalanceSheet,
   ClosePeriodRequest,
+  ConfirmationAccepted,
   CreateLedgerAccountRequest,
   JournalEntry,
   JournalEntryPosted,
@@ -10,6 +11,8 @@ import type {
   LedgerAccountList,
   LedgerAccountsQuery,
   LedgerPeriods,
+  PeriodReopenRequest,
+  PeriodReopenRequestList,
   PeriodQuery,
   PostJournalEntryRequest,
   ProfitAndLoss,
@@ -39,9 +42,9 @@ export function ledgerHandlers({ books }: { books: LedgerService }) {
   const idempotencyKey = (req: Request) => req.get('idempotency-key')!;
 
   const listLedgerAccounts: RequestHandler = async (req, res) => {
-    const { includeSubaccounts } = req.query as unknown as LedgerAccountsQuery;
+    const { includeSubaccounts, customerId } = req.query as unknown as LedgerAccountsQuery;
     const body: LedgerAccountList = {
-      items: await books.accounts(tenant(req), includeSubaccounts === 'true'),
+      items: await books.accounts(tenant(req), includeSubaccounts === 'true', customerId),
     };
     res.json(body);
   };
@@ -112,6 +115,40 @@ export function ledgerHandlers({ books }: { books: LedgerService }) {
     res.json(body);
   };
 
+  const listPeriodReopenRequests: RequestHandler = async (req, res) => {
+    const body: PeriodReopenRequestList = await books.reopenRequests(tenant(req));
+    res.json(body);
+  };
+
+  const requestPeriodReopen: RequestHandler = async (req, res) => {
+    const body: ConfirmationAccepted = await books.requestReopen(
+      tenant(req),
+      idempotencyKey(req),
+      req.body as PeriodReopenRequest,
+      contextOf(req),
+    );
+    res.status(201).json(body);
+  };
+
+  const confirmPeriodReopen: RequestHandler = async (req, res) => {
+    const body: ConfirmationAccepted = await books.confirmReopen(
+      tenant(req),
+      idempotencyKey(req),
+      String(req.params.confirmationId),
+      contextOf(req),
+    );
+    res.json(body);
+  };
+
+  const withdrawPeriodReopen: RequestHandler = async (req, res) => {
+    const body: ConfirmationAccepted = await books.withdrawReopen(
+      tenant(req),
+      String(req.params.confirmationId),
+      contextOf(req),
+    );
+    res.json(body);
+  };
+
   const getTrialBalance: RequestHandler = async (req, res) => {
     const { asOf } = req.query as unknown as AsOfQuery;
     const body: TrialBalance = await books.trialBalance(tenant(req), asOf);
@@ -140,6 +177,10 @@ export function ledgerHandlers({ books }: { books: LedgerService }) {
     reverseJournalEntry,
     getLedgerPeriods,
     closeLedgerPeriod,
+    listPeriodReopenRequests,
+    requestPeriodReopen,
+    confirmPeriodReopen,
+    withdrawPeriodReopen,
     getTrialBalance,
     getBalanceSheet,
     getProfitAndLoss,

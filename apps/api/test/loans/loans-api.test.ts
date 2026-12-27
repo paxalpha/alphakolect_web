@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../support/app.js';
 import { uniquePhone } from '../support/customers.js';
+import { switchOn } from '../support/loans.js';
 import { expectError, tenancyFixtures } from '../support/tenancy.js';
 
 // P11, first slice, through the real app and database: loan products, applications with their schedules in whole kobo,
@@ -15,7 +16,13 @@ import { expectError, tenancyFixtures } from '../support/tenancy.js';
 // and no money moved.
 
 const { app, auth } = await createTestApp();
-const { owner, business, member, call, auditFor } = tenancyFixtures(app, auth);
+const { owner, business: newBusiness, member, call, auditFor } = tenancyFixtures(app, auth);
+/** A business with loans switched on: it is off until the platform says otherwise. */
+const business = async (name?: string) => {
+  const b = await newBusiness(name);
+  await switchOn(owner, b.merchantId, 'loans');
+  return b;
+};
 
 type Business = Awaited<ReturnType<typeof business>>;
 const key = () => `loan-${randomBytes(8).toString('hex')}`;
@@ -340,5 +347,21 @@ describe('the schedule is in whole kobo', () => {
     expect(sum((i) => i.principal.amountMinor)).toBe(BigInt(principalMinor));
     expect(sum((i) => i.interest.amountMinor)).toBe(BigInt(a.interest.amountMinor));
     expect(sum((i) => i.amount.amountMinor)).toBe(BigInt(a.total.amountMinor));
+  });
+});
+
+describe('the loans switch', () => {
+  it('is off for a business until the platform switches it on: nobody there may use loans', async () => {
+    const b = await newBusiness();
+    const read = () => call(b.owner.token, 'get', '/v1/merchant/loan-products');
+    expectError(await read(), 403, 'FORBIDDEN');
+    const permissions = async () =>
+      (await call(b.owner.token, 'get', '/v1/merchant/membership')).body.permissions as string[];
+    expect((await permissions()).filter((p) => p.startsWith('merchant.loans.'))).toEqual([]);
+
+    await switchOn(owner, b.merchantId, 'loans');
+    expect((await read()).status).toBe(200);
+    expect(await permissions()).toContain('merchant.loans.manage');
+    expectError(await call(b.owner.token, 'get', '/v1/merchant/investment-products'), 403, 'FORBIDDEN');
   });
 });

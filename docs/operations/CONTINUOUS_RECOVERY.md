@@ -56,7 +56,7 @@ Do this before the first real record.
    cd /opt/alphakolect-pilot/current
    N=/opt/alphakolect-pilot/tools/node/bin/node
    $N infrastructure/server/make-secrets.mjs recovery --out /etc/alphakolect-pilot/recovery.env
-   chown root:akpilot /etc/alphakolect-pilot/recovery.env && chmod 640 /etc/alphakolect-pilot/recovery.env
+   chmod 600 /etc/alphakolect-pilot/recovery.env   # root alone: the store's key is in it
    ```
 
 3. **Copy `RECOVERY_CIPHER_PASS` and the store's key into the owner's password manager.** Without the passphrase no

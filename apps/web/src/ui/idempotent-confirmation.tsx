@@ -11,12 +11,15 @@ export function IdempotentConfirmation({
   onEdit,
   send,
   reviewRecord = 'the ledger',
+  explain,
 }: {
   action: string;
   children?: React.ReactNode;
   onEdit: () => void;
   send: (key: string) => Promise<void>;
   reviewRecord?: string;
+  /** Better words for a refusal this screen knows more about. */
+  explain?: (error: unknown) => Promise<string | undefined>;
 }) {
   const ready = useHydrated();
   const review = useRef<HTMLDivElement>(null);
@@ -45,7 +48,7 @@ export function IdempotentConfirmation({
         error.code === 'IDEMPOTENCY_KEY_REUSED';
       if (unknown) setUncertain(true);
       const reference = error instanceof ApiError && error.requestId ? ` Reference: ${error.requestId}` : '';
-      setFailure(refusalMessage(error) + reference);
+      setFailure(((await explain?.(error)) ?? refusalMessage(error)) + reference);
     } finally {
       request.current.busy = false;
       setBusy(false);

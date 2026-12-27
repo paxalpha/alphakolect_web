@@ -7,6 +7,7 @@ import { unwrap } from '../api/errors';
 import { useCan, useMembership } from '../session/signed-in';
 import { Failure } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
+import { useMyBranch } from '../people/my-branch';
 import { CustomerEdit } from './customer-edit';
 import { CUSTOMER_STATUS, formatCustomerDate } from './customer-labels';
 
@@ -26,6 +27,9 @@ export function CustomerProfile({ customer }: { customer: Schemas['Customer'] })
   const branch = mayReadBranches
     ? branches.data?.items.find((item) => item.branchId === customer.branchId)
     : undefined;
+
+  const mine = useMyBranch();
+  const ownName = mine && mine.branchId === customer.branchId ? mine.name : undefined;
 
   function close(message?: string) {
     setOpen(false);
@@ -51,7 +55,7 @@ export function CustomerProfile({ customer }: { customer: Schemas['Customer'] })
         <dd>
           {branch
             ? branch.name + (branch.status === 'archived' ? ' (archived)' : '')
-            : 'Branch name unavailable'}
+            : (ownName ?? 'Branch name unavailable')}
         </dd>
         <dt>Status</dt>
         <dd>{CUSTOMER_STATUS[customer.status]}</dd>

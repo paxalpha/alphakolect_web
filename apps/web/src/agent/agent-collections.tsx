@@ -10,6 +10,30 @@ import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useAgentClient, useEndedBy } from './agent-session';
 
+/** What the agent should be holding, as the server adds it up over every collection they have recorded. */
+function Totals({ token, onEnded }: { token: string; onEnded: (why: string) => void }) {
+  const client = useAgentClient(token);
+  const totals = useQuery({
+    queryKey: ['agent-collections', 'totals'],
+    queryFn: () => unwrap(client.GET('/v1/agent/collections/totals')),
+  });
+  useEndedBy(totals.error, onEnded);
+
+  if (totals.isPending) return <Loading what="your totals" />;
+  if (totals.isError) return <Failure error={totals.error} retry={() => void totals.refetch()} />;
+  const said = (total: ApiSchemas['AgentCollectionTotals']['today']) =>
+    `${formatMoney(total.amount)} (${total.count})`;
+
+  return (
+    <dl aria-label="Your totals">
+      <dt>Collected today</dt>
+      <dd>{said(totals.data.today)}</dd>
+      <dt>Awaiting approval</dt>
+      <dd>{said(totals.data.waiting)}</dd>
+    </dl>
+  );
+}
+
 export function AgentCollections({ token, onEnded }: { token: string; onEnded: (why: string) => void }) {
   const client = useAgentClient(token);
   const [status, setStatus] = useState<ApiSchemas['CollectionStatus'] | ''>('');
@@ -30,6 +54,7 @@ export function AgentCollections({ token, onEnded }: { token: string; onEnded: (
 
   return (
     <>
+      <Totals token={token} onEnded={onEnded} />
       <label>
         Collection status
         <select value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>

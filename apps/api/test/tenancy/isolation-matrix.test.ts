@@ -54,8 +54,13 @@ async function setUp(name: string) {
   }).set('Idempotency-Key', `matrix-${randomBytes(8).toString('hex')}`);
   expect(ticket.status).toBe(201);
   const ledger = await ledgerResources(owner, b.merchantId);
-  // An entry in a long-ended month: the month closeLedgerPeriod's sample closes.
+  // A long-ended month with an entry, closed: closing it again answers as closed, and it is the latest closed month
+  // that requestPeriodReopen's sample asks to reopen, whichever of the two runs first.
   await fixtureEntry(owner, b.merchantId, ledger, '2020-01-15');
+  const closed = await owner.query(`SELECT outcome FROM ledger.close_period($1, '2020-01-01')`, [
+    b.owner.sessionId,
+  ]);
+  expect(closed.rows[0].outcome).toBe('ok');
   return {
     ...b,
     ticketId: ticket.body.id as string,
@@ -89,6 +94,7 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   investmentProductId: (t) => t.investments.productId,
   investmentApplicationId: (t) => t.investments.applicationId,
   collectionId: (t) => t.savings.collectionId,
+  confirmationId: (t) => t.ledger.confirmationId,
   receiptId: (t) => t.payments.receiptId,
   transactionId: (t) => t.payments.transactionId,
   findingId: (t) => t.payments.findingId,
@@ -112,6 +118,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
   updateRole: () => ({ name: `Role ${randomBytes(3).toString('hex')}` }),
   setRolePermissions: () => ({ permissions: [] }),
   assignMember: (t) => ({ roleId: t.roleId, branchId: null }),
+  nameMember: () => ({ displayName: 'Matrix Name' }),
   createInvitation: () => ({ email: uniqueEmail('matrix'), kind: 'agent' }),
   openSupportTicket: () => ({ category: 'other', subject: 'Matrix', message: 'A question' }),
   replySupportTicket: () => ({ message: 'More' }),
@@ -125,6 +132,12 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
  * answers them 409, never a secret — and nothing of any tenant either way.
  */
 const ALREADY_ENROLLED: ReadonlyArray<keyof typeof endpoints> = ['beginTotpEnrollmentWithPassword'];
+
+/**
+ * The own-branch read answers only a member limited to a branch. The matrix's owner and staff are limited to none, so
+ * it answers them 404 and names nothing; what a limited member sees, of which branch, is savings/my-branch-api.test.ts.
+ */
+const NOT_LIMITED: ReadonlyArray<keyof typeof endpoints> = ['getMyBranch'];
 
 const TENANT_ENDPOINTS = (
   Object.entries(endpoints) as Array<[keyof typeof endpoints, EndpointContract]>
@@ -281,6 +294,8 @@ describe('collections show nothing of another tenant', () => {
         status: 409,
         code: 'MFA_ALREADY_ENROLLED',
       });
+    } else if (NOT_LIMITED.includes(id)) {
+      expect(answer(res), JSON.stringify(res.body)).toMatchObject({ status: 404, code: 'NOT_FOUND' });
     } else {
       expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
     }
@@ -342,6 +357,9 @@ describe('same tenant, wrong kind (T9)', () => {
       // reads and writes only the caller's identity, never branch-scoped or tenant data).
       'beginTotpEnrollmentWithPassword',
       'getCurrentMembership',
+      // The caller's own branch, for a member limited to one: scoped in the database to that branch, its agents only
+      // with the approval permission (savings/my-branch-api.test.ts).
+      'getMyBranch',
     ]);
     expect(TENANT_ENDPOINTS.filter(([, e]) => e.audience === 'agent').map(([id]) => id)).toEqual([
       'getAgentMembership',
@@ -350,6 +368,7 @@ describe('same tenant, wrong kind (T9)', () => {
       // P8: the agent's cash collections, for their own customers (BR-3, D1)
       'recordCollection',
       'listAgentCollections',
+      'getAgentCollectionTotals',
     ]);
   });
 
@@ -367,6 +386,8 @@ describe('same tenant, wrong kind (T9)', () => {
           code: 'MFA_ALREADY_ENROLLED',
         });
         expect(await snapshot(A.merchantId)).toBe(before);
+      } else if (NOT_LIMITED.includes(id)) {
+        expect(answer(res), JSON.stringify(res.body)).toMatchObject({ status: 404, code: 'NOT_FOUND' });
       } else {
         expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
       }

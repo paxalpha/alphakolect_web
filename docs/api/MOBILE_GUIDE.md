@@ -464,6 +464,23 @@ HTTP/1.1 200
 }
 ```
 
+For the figures on the agent's screen, ask for the totals rather than reading the whole history. `today` is what was collected on the day `date` names (the server's day in Lagos), cancelled collections left out; `waiting` is everything not yet approved, whatever its day.
+
+```http
+GET /v1/agent/collections/totals
+Authorization: Bearer eyJ.example.access
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "date": "2026-12-27",
+  "today": { "amount": { "amountMinor": "300000", "currency": "NGN" }, "count": 2 },
+  "waiting": { "amount": { "amountMinor": "1000000", "currency": "NGN" }, "count": 3 }
+}
+```
+
 ## 2. The customer app
 
 A customer signs in after accepting their business's invitation. **Businesses cannot invite real customers yet**: the link in the email has no page or app to open it. On your machine the test-account script invites one and accepts for them.
@@ -705,6 +722,7 @@ Sign-in and password calls are limited per network address and per email (or per
 |---|---|---|
 | `362aa4772d22` | 2026-12-26 | First version of this guide |
 | `3722c22e9e77` | 2026-12-26 | `restricted` on the agent's membership; a restricted business's agents are refused with `403 MERCHANT_SUSPENDED` |
+| `7b3e8c0a35f6` | 2026-12-27 | `GET /v1/agent/collections/totals`: what the agent collected today and what still waits |
 
 ## 4. What you can rely on
 
@@ -729,6 +747,7 @@ Sign-in and password calls are limited per network address and per email (or per
 | `POST /v1/agent/customers` | stable |
 | `POST /v1/agent/collections` | stable |
 | `GET /v1/agent/collections` | stable |
+| `GET /v1/agent/collections/totals` | stable |
 | `GET /v1/customer/me` | stable |
 | `GET /v1/customer/savings` | stable |
 | `GET /v1/customer/savings/collections` | stable |

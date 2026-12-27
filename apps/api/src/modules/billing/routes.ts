@@ -6,6 +6,7 @@ import type {
   PaymentClaimRequest,
   RejectPaymentRequest,
   StartSubscriptionRequest,
+  ProposePaymentAccountRequest,
 } from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
 import type { RequestContext } from '../../platform/request-context.js';
@@ -131,7 +132,35 @@ export function billingHandlers({ billing: service }: { billing: BillingService 
     res.status(204).end();
   };
 
+  const getSubscriptionPaymentAccount: RequestHandler = async (req, res) => {
+    res.json(await service.paymentAccount(tenant(req)));
+  };
+
+  const getBillingPaymentAccount: RequestHandler = async (req, res) => {
+    res.json(await service.platformPaymentAccount(req.auth!));
+  };
+
+  const proposeBillingPaymentAccount: RequestHandler = async (req, res) => {
+    const body = req.body as ProposePaymentAccountRequest;
+    res.status(201).json(await service.proposePaymentAccount(req.auth!, body, contextOf(req)));
+  };
+
+  const confirmBillingPaymentAccount: RequestHandler = async (req, res) => {
+    await service.confirmPaymentAccount(req.auth!, String(req.params.changeId), contextOf(req));
+    res.status(204).end();
+  };
+
+  const hideBillingPaymentAccount: RequestHandler = async (req, res) => {
+    await service.hidePaymentAccount(req.auth!, contextOf(req));
+    res.status(204).end();
+  };
+
   return {
+    getSubscriptionPaymentAccount,
+    getBillingPaymentAccount,
+    proposeBillingPaymentAccount,
+    confirmBillingPaymentAccount,
+    hideBillingPaymentAccount,
     listBillingNoticeProblems,
     resendBillingNotice,
     requestInvoiceCancellation,

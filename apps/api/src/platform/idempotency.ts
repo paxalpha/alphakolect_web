@@ -10,7 +10,11 @@ import { AppError } from './errors.js';
 // response; the key with another request is refused (409 IDEMPOTENCY_KEY_REUSED); the same request while the first is
 // still running is refused too (409 IDEMPOTENCY_IN_PROGRESS) — the client retries later and then gets the answer.
 
-export type IdempotentOperation = 'ledger.manual_entry' | 'ledger.entry_reversal';
+export type IdempotentOperation =
+  | 'ledger.manual_entry'
+  | 'ledger.entry_reversal'
+  | 'ledger.period_reopen_request'
+  | 'ledger.period_reopen_confirm';
 
 export type Claim = { key: string; fingerprint: string; operation: IdempotentOperation };
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { inWords } from '../ui/words';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
 import { auditTimestamp, auditWindow, recentAuditDates } from '../audit/window';
@@ -129,7 +130,7 @@ function AuditRow({ item }: { item: Schemas['PlatformAuditEvent'] }) {
       <td>
         <time dateTime={item.occurredAt}>{auditTimestamp.format(new Date(item.occurredAt))}</time>
       </td>
-      <th scope="row">{item.event}</th>
+      <th scope="row">{inWords(item.event)}</th>
       <td>{item.outcome}</td>
       <td>{item.merchantId ?? '—'}</td>
       <td>{item.actor?.email ?? item.actor?.audience ?? '—'}</td>

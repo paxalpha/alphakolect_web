@@ -178,7 +178,11 @@ recover_then_make_safe() {
     fail "the restored database did not finish recovering (a target later than the newest WAL sent does this)"
   fi
   # A database restored to before its first migration has nothing to end.
-  if [ "$(sql_in "$restoring" "SELECT to_regclass('identity.sessions') IS NOT NULL")" = t ]; then
+  # Each question is asked as a command of its own: inside a test, a failed one would read as "no" and its step would be
+  # passed over.
+  local has
+  has=$(sql_in "$restoring" "SELECT to_regclass('identity.sessions') IS NOT NULL")
+  if [ "$has" = t ]; then
     sql_in "$restoring" "UPDATE identity.sessions SET revoked_at = now(), revoke_reason = 'database_restored'
       WHERE revoked_at IS NULL" >/dev/null
     local table
@@ -191,13 +195,18 @@ recover_then_make_safe() {
     done
     echo "every session is ended, and every unused link, code and invitation is expired"
   fi
-  if [ "$(sql_in "$restoring" "SELECT to_regprocedure('jobs.relay_hold(text)') IS NOT NULL")" = t ]; then
+  has=$(sql_in "$restoring" "SELECT to_regprocedure('jobs.relay_hold(text)') IS NOT NULL")
+  if [ "$has" = t ]; then
     sql_in "$restoring" "SELECT jobs.relay_hold('the database was restored')" >/dev/null
     echo "the relay is HELD: release it only after the steps in CONTINUOUS_RECOVERY.md"
   fi
-  if [ -n "$before" ] && [ "$(sql_in "$restoring" "SELECT to_regclass('customers.customers') IS NOT NULL")" = t ]; then
-    local redo=${before/before-/redo-}
-    (umask 077 && came_back "$restoring" "$before" >"$redo")
+  has=$(sql_in "$restoring" "SELECT to_regclass('customers.customers') IS NOT NULL")
+  if [ -n "$before" ] && [ "$has" = t ]; then
+    local redo=${before/before-/redo-} was=$before
+    # A later attempt reads an already restored copy: what came back is measured against the data as it was at first.
+    if grep -qx 'first-list yes' "$open"; then was=$(sed -n 's/^list //p' "$open" | head -n 1); fi
+    [ -r "$was" ] || fail "the list of what had been removed cannot be read: $was"
+    (umask 077 && came_back "$restoring" "$was" >"$redo")
     if [ -s "$redo" ]; then
       echo "REDO: $(wc -l <"$redo") removal(s) came back with the restore. Ids only, in $redo"
     else
@@ -237,7 +246,20 @@ restore() {
     echo "recovery started $stamp" >"$open"
     chmod 644 "$open"
   fi
+  sed -i '/^made-safe$/d' "$open"
   compose stop postgres >/dev/null
+  # Which history the data was on before anything was restored over it. A restore makes a new one when it ends, which
+  # forks at its target: a later attempt at a chosen time would follow that fork and never reach the time again.
+  local timeline
+  if [ "$first" = yes ]; then
+    timeline=$(compose run --rm --no-deps -T -u postgres postgres bash -c \
+      'pg_controldata /var/lib/postgresql/data | sed -n "s/^Latest checkpoint.s TimeLineID: *//p"' 2>/dev/null) || timeline=""
+    timeline=${timeline//[$' \t\r\n']/}
+    if [[ $timeline =~ ^[0-9]+$ ]]; then echo "timeline $timeline" >>"$open"; fi
+  elif [ "${#options[@]}" -gt 0 ]; then
+    timeline=$(sed -n 's/^timeline //p' "$open" | head -n 1)
+    if [ -n "$timeline" ]; then options+=("--target-timeline=$timeline"); fi
+  fi
   keep_data_directory "$stamp"
   list_removed "$stamp"
   if [ -n "$before" ]; then echo "list $before" >>"$open"; fi
@@ -248,6 +270,7 @@ restore() {
   empty_data_directory
   compose run --rm --no-deps -T -u postgres postgres pgbackrest --stanza="$stanza" "${options[@]}" restore
   recover_then_make_safe
+  echo made-safe >>"$open"
   compose up -d --wait postgres
   echo "restored. THE APPLICATION STAYS CLOSED until: recovery.sh complete (CONTINUOUS_RECOVERY.md section 5)"
 }
@@ -274,6 +297,8 @@ complete_recovery() {
   take_lock
   [ -e "$open" ] || fail "no recovery is open"
   units_stopped
+  grep -qx made-safe "$open" || fail "the restore did not finish making the database safe (sessions ended, links expired,
+  relay held): restore again with --again. The application stays closed."
   local ready
   ready=$(sql_in alphakolect-pilot-postgres "SELECT NOT pg_is_in_recovery()
     AND to_regprocedure('customers.repeat_anonymisation(uuid)') IS NOT NULL" 2>/dev/null) || fail "the database does not answer"

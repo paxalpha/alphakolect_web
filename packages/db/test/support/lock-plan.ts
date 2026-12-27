@@ -19,6 +19,16 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['2:S', 'A3:NKU', '7:S', '8:S', '10:W'],
     writes: ['tenancy.merchant_memberships', 'identity.sessions', 'audit.audit_events'],
   },
+  'tenancy.name_member': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU'],
+    writes: ['tenancy.merchant_memberships', 'audit.audit_events'],
+  },
+  'identity.name_platform_staff': {
+    class: 'operation',
+    planned: ['A1:S+NKU'],
+    writes: ['identity.platform_memberships', 'audit.audit_events'],
+  },
   'tenancy.issue_invitation': {
     class: 'operation',
     planned: ['2:S', 'A3:NKU', '4:NKU', '5:NKU', '6:S', '7:S', '8:S', '+6', '+4'],
@@ -185,6 +195,49 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['2:S', 'A3:NKU', '7:S', '13:NKU', '14:NKU'],
     writes: ['ledger.ledgers', 'audit.audit_events'],
   },
+  // reopening a month: the request is the command's own record, held with its claim (12), before the ledger
+  'ledger.request_period_reopen': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '12:NKU', '+12'],
+    writes: ['util.idempotency_records', 'tenancy.confirmation_requests', 'audit.audit_events'],
+  },
+  'ledger.confirm_period_reopen': {
+    class: 'operation',
+    planned: ['2:S', 'A3:S+NKU', '7:S', '12:NKU', '12:NKU', '13:NKU'],
+    writes: [
+      'util.idempotency_records',
+      'tenancy.confirmation_requests',
+      'ledger.ledgers',
+      'audit.audit_events',
+    ],
+  },
+  'tenancy.withdraw_confirmation': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU'],
+    writes: ['tenancy.confirmation_requests', 'audit.audit_events'],
+  },
+  // the shared second-person steps, called by the commands above
+  'tenancy.open_confirmation': {
+    class: 'identity',
+    writes: ['tenancy.confirmation_requests', 'audit.audit_events'],
+  },
+  'tenancy.take_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
+  'tenancy.judge_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
+  'tenancy.set_aside_confirmation': { class: 'identity', writes: ['tenancy.confirmation_requests'] },
+  'tenancy.hold_waiting_confirmation': { class: 'identity', writes: [] },
+  'tenancy.complete_confirmation': {
+    class: 'identity',
+    writes: ['tenancy.confirmation_requests', 'audit.audit_events'],
+  },
+  'tenancy.confirmation_permissions': { class: 'reader' },
+  'tenancy.is_owner': { class: 'reader' },
+  'tenancy.confirmation_branch': { class: 'reader' },
+  'tenancy.confirmation_excluded': { class: 'reader' },
+  'tenancy.member_permissions': { class: 'reader' },
+  'tenancy.reaches_branch': { class: 'reader' },
+  'tenancy.member_may': { class: 'reader' },
+  'tenancy.two_people_exist': { class: 'reader' },
+  'tenancy.list_confirmations': { class: 'reader' },
   'ledger.reverse_entry': {
     class: 'operation',
     planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '14:NKU', '+15'],
@@ -255,24 +308,26 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'customers.anonymise_customer': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
+    planned: ['2:S', 'A3:NKU', '7:S', '12:NKU', '12:NKU', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
     writes: [
       'customers.customers',
       'customers.assignments',
       'customers.app_invitations',
       'savings.opening_balances',
+      'tenancy.confirmation_requests',
       'audit.audit_events',
     ],
   },
   // BR-11.3 after a restore, by the operator only: the same rows in the same order, with no actor to hold
   'customers.repeat_anonymisation': {
     class: 'operation',
-    planned: ['14:S', '16:NKU', '16:W', '16:W', '17:W'],
+    planned: ['12:NKU', '12:NKU', '14:S', '16:NKU', '16:W', '16:W', '17:W'],
     writes: [
       'customers.customers',
       'customers.assignments',
       'customers.app_invitations',
       'savings.opening_balances',
+      'tenancy.confirmation_requests',
       'audit.audit_events',
     ],
   },
@@ -524,6 +579,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     class: 'operation',
     planned: ['0:NKU'],
     writes: ['util.authorization_containment', 'audit.audit_events'],
+  },
+  // operator only: a business's product switch
+  'tenancy.set_product_access': {
+    class: 'operation',
+    planned: ['2:S', '9:W'],
+    writes: ['tenancy.product_access', 'audit.audit_events'],
   },
   // ── the retention purge (P5.8 step (a), Part 2; plan §8.6, §7.2's purge rows): operator only ──
   // the helpers: constants and the canonical text, lock-free
@@ -870,6 +931,10 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'identity.session_limits': { class: 'reader' },
   'identity.validate_session': { class: 'reader' },
   'tenancy.list_members': { class: 'reader' },
+  'tenancy.member_names': { class: 'reader' },
+  'savings.read_my_branch': { class: 'reader' },
+  'tenancy.invitation_names': { class: 'reader' },
+  'identity.platform_staff_names': { class: 'reader' },
   // the B1 read functions (P5.5 step 4)
   'tenancy.list_branches': { class: 'reader' },
   'tenancy.list_invitations': { class: 'reader' },
@@ -976,6 +1041,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'savings.list_movements': { class: 'reader' },
   'savings.list_opening_balances': { class: 'reader' },
   'savings.agent_collections': { class: 'reader' },
+  'savings.agent_collection_totals': { class: 'reader' },
   'savings.self_collections': { class: 'reader' },
   'savings.collection_branch': { class: 'reader' },
   'util.current_merchant_id': { class: 'reader' },
@@ -1093,6 +1159,43 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.record_failure_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
   'billing.last_day_to_pay': { class: 'reader' },
   'billing.notice_state': { class: 'reader' },
+  'billing.propose_payment_account': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU', '19:W', '27:NKU', '+27', '+19'],
+    writes: [
+      'billing.payment_account_changes',
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'audit.audit_events',
+    ],
+  },
+  'billing.confirm_payment_account': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU', '19:W', '27:NKU', '+27'],
+    writes: [
+      'billing.payment_account_changes',
+      'billing.payment_account',
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'audit.audit_events',
+    ],
+  },
+  'billing.hide_payment_account': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU', '19:W', '27:NKU', '+27'],
+    writes: [
+      'billing.payment_account_changes',
+      'billing.payment_account',
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'audit.audit_events',
+    ],
+  },
+  'billing.proposed_payment_account': { class: 'reader' },
+  'billing.current_payment_account': { class: 'reader' },
   'billing.platform_list_notice_problems': {
     class: 'operation',
     planned: ['A1:S'],
@@ -1124,6 +1227,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.is_restricted': { class: 'reader' },
 
   // ── trigger functions (L4) ──
+  'billing.protect_account_change': { class: 'trigger' },
   'billing.protect_cancellation': { class: 'trigger' },
   'billing.protect_history': { class: 'trigger' },
   'billing.protect_invoice': { class: 'trigger' },
@@ -1134,6 +1238,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'identity.check_grantable_permission': { class: 'trigger' },
   'identity.protect_permission_catalog': { class: 'trigger' },
   'tenancy.merchant_keeps_one_owner': { class: 'trigger' },
+  'tenancy.name_new_row': { class: 'trigger' },
+  'tenancy.carry_invited_name': { class: 'trigger' },
   'util.reject_modification': { class: 'trigger' },
   // the ledger's P1 invariants: the commit-time balance check, lock-free
   'ledger.check_entry_balanced_trigger': { class: 'trigger' },
@@ -1438,6 +1544,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'identity.session_authority',
   'ledger.account_movements',
   'ledger.read_periods',
+  'tenancy.list_confirmations',
   'ledger.list_accounts',
   'ledger.read_account',
   'ledger.read_entry',
@@ -1453,6 +1560,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'payments.list_receipts',
   'payments.merchant_wallet',
   'savings.agent_collections',
+  'savings.agent_collection_totals',
   'savings.collection_branch',
   'savings.customer_savings',
   'savings.list_collections',
@@ -1465,6 +1573,9 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'tenancy.list_branches',
   'tenancy.list_invitations',
   'tenancy.list_members',
+  'tenancy.member_names',
+  'tenancy.invitation_names',
+  'savings.read_my_branch',
   'tenancy.list_roles',
   'tenancy.read_own_membership',
   'tenancy.read_profile',
@@ -1530,6 +1641,16 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'whether a membership must sign in with a second factor; called by the session and sign-in definer functions with a membership they already hold',
   'ledger.first_open_month':
     'the month to close next, of a ledger ledger.read_periods or ledger.close_period took from the session’s business',
+  'tenancy.is_owner':
+    'whether a membership a command already holds or a confirmation names is the owner’s: by membership id',
+  'tenancy.member_permissions':
+    'the permissions of a membership of the business a second-person command took from the session or its request',
+  'tenancy.reaches_branch':
+    'the one reach rule: whether a member’s branch reaches another, for ids a definer command already holds',
+  'tenancy.member_may':
+    'whether a member a second-person command took from its business may act for a branch: by membership id',
+  'tenancy.two_people_exist':
+    'whether the business a second-person command took from the session has two people who may ask and confirm',
   'ledger.verify_projections':
     'the operator’s nightly check of every projection against its lines (§3.4, P12): all businesses by design',
   'customers.customer_result':
@@ -1648,6 +1769,8 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "identity.set_platform_grants: v_target.role = 'super_admin'",
   "identity.edit_platform_grants: v_target.role = 'super_admin'",
   "identity.list_platform_staff: pm.role <> 'super_admin'",
+  "identity.platform_staff_names: pm.role <> 'super_admin'",
+  "identity.name_platform_staff: pm.role <> 'super_admin'",
   // the platform's record (#34, P5.8): the address and device shown to the super admin only (D9, F3) — after
   // tenancy.assert_authority has granted platform.audit.read
   "audit.read_platform_events: pm.role = 'super_admin'",
@@ -1658,6 +1781,8 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "identity.verify_email: mm.kind = 'owner'",
   // the business's owner, whose verification decides where a reactivation lands (BR-2.2)
   "tenancy.set_merchant_status: mm.kind = 'owner'",
+  // the owner may confirm their own request when nobody else can (SECOND_PERSON_RULE.md)
+  "tenancy.is_owner: mm.kind = 'owner'",
   // the one-owner invariant
   "tenancy.merchant_keeps_one_owner: kind = 'owner'",
   // the invited kind
@@ -1667,6 +1792,7 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "tenancy.issue_invitation: p_kind not in ('staff', 'agent')",
   "tenancy.admit_invitation_locked: v_inv.kind = 'staff'",
   // owner protection, and assignment only to staff
+  "tenancy.name_member: kind = 'owner'",
   "tenancy.update_membership: v_target.kind = 'owner'",
   "tenancy.update_membership: v_target.kind <> 'staff'",
   // transfer's demotion and promotion: the former owner, the new owner (a staff member), and the two updates
@@ -1686,6 +1812,7 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "customers.create_customer: mm.kind = 'agent'",
   // P8: a remittance is an agent's (a subject check, not authority)
   "savings.approve_remittance: mm.kind = 'agent'",
+  "savings.read_my_branch: mm.kind = 'agent'",
   // P10: the agents a business is billed for, and the owner whose confirmed email starts its trial (subject checks)
   "billing.active_agents: mm.kind = 'agent'",
   "billing.start_subscription: mm.kind = 'owner'",

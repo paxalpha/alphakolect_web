@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { api } from '../../../api/client';
 import { unwrap } from '../../../api/errors';
+import { Today } from '../../../dashboard/today';
+import { EquityNote } from '../../../ledger/equity-note';
 import { formatMoney } from '../../../money';
 import { useCan, useMembership } from '../../../session/signed-in';
 import { Failure, Loading } from '../../../ui/states';
@@ -31,6 +33,7 @@ export default function DashboardPage() {
   return (
     <>
       <h1>{merchant.name}</h1>
+      <Today />
       {mayReadLedger ? <BalanceSheetSummary merchantId={merchant.merchantId} /> : null}
     </>
   );
@@ -71,6 +74,7 @@ function BalanceSheetSummary({ merchantId }: { merchantId: string }) {
               <dd>{formatMoney(report.data.currentEarnings)}</dd>
             </div>
           </dl>
+          <EquityNote equity={report.data.equity.total} />
         </>
       ) : null}
     </section>

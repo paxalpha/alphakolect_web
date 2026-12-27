@@ -7,7 +7,9 @@ import { Empty, Failure, Loading } from '../ui/states';
 import { usePlatformPermission } from './platform-session';
 import { CreateStaff } from './staff-create';
 import { StaffLifecycle } from './staff-lifecycle';
+import { StaffName } from './staff-name';
 import { StaffPermissions } from './staff-permissions';
+import { personName } from '../people/person-name';
 
 export function PlatformStaff() {
   const allowed = usePlatformPermission('platform.staff.manage');
@@ -45,7 +47,7 @@ function StaffDirectory() {
           <table aria-label="Platform staff">
             <thead>
               <tr>
-                <th scope="col">Email</th>
+                <th scope="col">Staff member</th>
                 <th scope="col">Role label</th>
                 <th scope="col">Status</th>
                 <th scope="col">Permissions</th>
@@ -55,7 +57,10 @@ function StaffDirectory() {
             <tbody>
               {items.map((item) => (
                 <tr key={item.platformMembershipId}>
-                  <th scope="row">{item.email}</th>
+                  <th scope="row">
+                    {personName(item)}
+                    {item.displayName ? <div>{item.email}</div> : null}
+                  </th>
                   <td>{item.role}</td>
                   <td>{item.status}</td>
                   <td>
@@ -70,6 +75,12 @@ function StaffDirectory() {
                     )}
                   </td>
                   <td>
+                    <StaffName
+                      staff={item}
+                      refresh={async () => {
+                        await query.refetch({ throwOnError: true });
+                      }}
+                    />{' '}
                     <StaffLifecycle
                       staff={item}
                       refresh={async () => {

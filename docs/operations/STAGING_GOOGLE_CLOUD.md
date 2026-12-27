@@ -46,8 +46,26 @@ script also accepts 24.04, and CI installs on both.
 
 ## 4. Point the name at it
 
-Where your domain's DNS is managed, add an **A** record for the staging name (such as `staging.example.org`) with the
-external IP.
+The server needs a name, because the certificate is issued for a name and not for a number.
+
+**If you own a domain**, add an **A** record for the staging name (such as `staging.example.org`) with the external IP,
+where the domain's DNS is managed. Then go to step 5.
+
+**If you have no domain**, a free name from DuckDNS does for staging. It is for **staging with invented data only**:
+the name is not yours, and it can be lost. Production needs a domain the business owns.
+
+1. Open `www.duckdns.org` and sign in with your own Google or GitHub account. You sign in yourself: nobody else needs
+   this account.
+2. Type a name in the box for a new domain, such as `alphakolect-staging`, and press **add domain**. The full name is
+   then `alphakolect-staging.duckdns.org`; if the name is taken, choose another.
+3. In the row of your name, replace the address in **current ip** with the server's external IP (the site may fill in
+   the address of your own computer: that is the wrong one) and press **update ip**.
+4. Leave **ipv6** empty. An address there would be tried first when the certificate is asked for.
+
+Use that full name wherever these pages say the staging name. **Do not copy the DuckDNS token anywhere, and put nothing
+of DuckDNS on the server**: the address is reserved and does not change, so nothing needs to update it. The names of
+the box and buttons in steps 2 and 3 are only seen after signing in and have not been checked; choose the nearest if
+they differ.
 
 ## 5. The firewall
 
@@ -59,38 +77,97 @@ external IP.
    ([why](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding)).
 3. **Create firewall rule** `https-testers`: the same, with the testers' public addresses as the source and TCP port
    `443`.
+   A public address is what a web search for "what is my IP" shows from that person's connection. Put your own in too,
+   written like `203.0.113.7/32`. A phone or a home line can change its address: then edit this rule.
 
 Port 80 stays open to all (the certificate needs it).
 
 ## 6. Put the release on it and run the script
 
-Build and download the release on your own computer ([step 1](STAGING_INSTALL.md#1-build-the-release)). Then, in the
-Google Cloud console, open **Cloud Shell** (the `>_` button at the top), and use its **⋮** → **Upload** to send the two
-files. In Cloud Shell, with your version in place of `V`:
+**Get the release from GitHub.** Nothing is built on your computer. You are told two things by whoever asks you to
+install: a **branch** name (`main`, or one that starts with `release/`) and a commit's **full number** (40 characters).
+
+1. Open `github.com/paxalpha/alphakolect_web` and sign in.
+2. **Actions** tab → **Releases** in the list on the left → **Run workflow** (a button on the right). Under **Use
+   workflow from**, choose the branch you were told. Paste the number into the box **Commit to build**. Press the green
+   **Run workflow**.
+3. After a few seconds a run named `Release archive of …` appears. Open it and wait for its green tick (about ten
+   minutes). A red cross with `NOT BUILT` means that commit must not be installed: send the message to whoever asked
+   you, and stop.
+4. At the bottom of the run's page, under **Artifacts**, press **alphakolect-release-…**. Your browser saves a `.zip`
+   file named like that, ending in the first 12 characters of the number. GitHub keeps it for 90 days.
+
+The repository is public, so anyone signed in to GitHub can download this too. It holds the built application and no
+password, key or data.
+
+**Send it to the server.** In the Google Cloud console, check that the project at the top is `alphakolect-staging`, then
+press the `>_` button at the top (**Activate Cloud Shell**). A black panel opens at the bottom: that is where you type.
+If it asks to **Authorize**, press it. In the panel, press **⋮** → **Upload**, choose the `.zip` file and wait for it to
+finish. Then type each block and press Enter:
 
 ```sh
-gcloud compute scp --zone=europe-west1-b --tunnel-through-iap alphakolect-V.tar.gz alphakolect-V.tar.gz.sha256 alphakolect-staging:
+unzip -o alphakolect-release-*.zip && ls alphakolect-*.tar.gz
 ```
+
+It must list **one** file ending in `.tar.gz` (if it lists more, delete the old ones with `rm`). Its name carries the
+date and the first 12 characters of the commit. In the commands below, put that name in place of `ARCHIVE.tar.gz`.
+
+```sh
+gcloud compute scp --zone=europe-west1-b --tunnel-through-iap ARCHIVE.tar.gz ARCHIVE.tar.gz.sha256 alphakolect-staging:
+```
+
+The first time, it says it will make an SSH key and asks for a passphrase: press Enter twice, for none.
 
 ```sh
 gcloud compute ssh alphakolect-staging --zone=europe-west1-b --tunnel-through-iap
 ```
 
-You are now on the server:
+The line you type on now ends in `@alphakolect-staging:~$`: you are on the server.
 
 ```sh
-tar -xzOf alphakolect-V.tar.gz release/infrastructure/server/setup-staging.sh > setup-staging.sh
+tar -xzOf ARCHIVE.tar.gz release/infrastructure/server/setup-staging.sh > setup-staging.sh
 ```
 
 ```sh
-sudo bash setup-staging.sh ~/alphakolect-V.tar.gz
+sudo bash setup-staging.sh ~/ARCHIVE.tar.gz
 ```
 
-Then do what it lists at the end. To read the test inbox (the set-password mail), run this in Cloud Shell, leave it
-running, press **Web Preview** and choose port `8080`:
+It takes several minutes and asks, in this order: the name you pointed at the server; whether you accept Let's Encrypt's
+terms (type `yes`); your email address (nothing shows as you type); the webhook address of your test chat channel
+(nothing shows); and an invented email address for the first administrator (press Enter for `admin@example.test`). It
+ends with `Staging runs.` Before the certificate it asks Let's Encrypt's test service whether the name leads here,
+which uses up none of the real limits, so it is safe to run again. If it ends with `NOT INSTALLED` or `FAILED`, copy that message to whoever asked you.
+
+## 7. What is left for you
+
+**The first sign-in.** Press **+** at the top of the Cloud Shell panel for a second tab (the first is still on the
+server), type this and leave it running:
 
 ```sh
 gcloud compute ssh alphakolect-staging --zone=europe-west1-b --tunnel-through-iap -- -N -L 8080:127.0.0.1:8025
+```
+
+Press the **Web Preview** button (an eye, or a square with an arrow, at the top of the panel) → **Preview on port
+8080**. That is the test inbox: nothing in it reached a real person. Open the set-password mail, set a password, sign in
+at `https://YOUR-NAME/platform/login` and set up the second factor with an authenticator app.
+
+**The test alert.** In the first tab, on the server:
+
+```sh
+sudo -u ak-monitor /opt/alphakolect-pilot/tools/node/bin/node --env-file=/etc/alphakolect-pilot/monitor.env /opt/alphakolect-pilot/current/infrastructure/server/monitor.mjs --test-alert
+```
+
+A message with a 6-digit code arrives in your chat channel. Type the code. It must answer `CONFIRMED`.
+
+**Two keys to keep.** Each command shows one secret on your screen. Copy each into your password manager, then close the
+tab.
+
+```sh
+sudo cat /etc/alphakolect-pilot/backup.key; echo
+```
+
+```sh
+sudo grep '^MFA_ENCRYPTION_KEY=' /etc/alphakolect-pilot/api.env
 ```
 
 ## What it costs after the trial
@@ -120,8 +197,8 @@ disk and the address are still billed, the unused address at a higher rate.
    ([Google's page](https://docs.cloud.google.com/resource-manager/docs/delete-restore-projects)).
 2. If nothing else uses the account: **Billing** → **Account management** → **Close billing account**, so that no charge
    can follow. Google warns that a project can still be charged up to the end of the billing month.
-3. Remove the **A** record for the staging name where your DNS is managed, so that the name does not lead to whoever
-   gets the address next.
+3. Remove the **A** record for the staging name where your DNS is managed (at DuckDNS: delete the domain), so that
+   the name does not lead to whoever gets the address next.
 4. Delete the test webhook in your chat tool, and the staging entries in your password manager.
 
 ## Before the trial ends

@@ -36,7 +36,7 @@ N=/opt/alphakolect-pilot/tools/node/bin/node
 E=/etc/alphakolect-pilot
 $N infrastructure/server/make-secrets.mjs jobs --database-env $E/database.env --out $E/jobs.env
 $N infrastructure/server/make-secrets.mjs relay --database-env $E/database.env --out $E/relay.env
-chown root:akpilot $E/jobs.env $E/relay.env && chmod 640 $E/jobs.env $E/relay.env
+bash infrastructure/server/accounts.sh   # each file to its own service's account
 cp infrastructure/server/systemd/later/alphakolect-pilot-{jobs,relay}.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now alphakolect-pilot-jobs alphakolect-pilot-relay

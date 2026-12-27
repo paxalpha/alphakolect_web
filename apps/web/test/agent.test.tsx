@@ -7,7 +7,7 @@ import { AgentApp } from '../src/agent/agent-app';
 
 type Answer = { status: number; body?: unknown } | 'unreachable';
 const server = vi.hoisted(() => ({
-  routes: {} as Record<string, () => Answer>,
+  routes: {} as Record<string, (url?: URL) => Answer>,
   sent: [] as Array<{ call: string; authorization: string | null; key: string | null; body: unknown }>,
   left: [] as string[],
 }));
@@ -26,7 +26,7 @@ vi.mock('../src/agent/agent-client', () => ({
           key: request.headers.get('idempotency-key'),
           body: text ? JSON.parse(text) : undefined,
         });
-        const answer = server.routes[call]?.() ?? { status: 500 };
+        const answer = server.routes[call]?.(new URL(request.url)) ?? { status: 500 };
         if (answer === 'unreachable') throw new TypeError('network');
         return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
           status: answer.status,
@@ -53,12 +53,17 @@ const recorded = {
   status: 'recorded',
 };
 
-const desk = (extra: Record<string, () => Answer> = {}) => {
+const desk = (extra: Record<string, (url?: URL) => Answer> = {}) => {
   server.routes = {
     'POST /v1/auth/agent/login': ok({ status: 'authenticated', accessToken: 'tok-1', session: {} }),
     'GET /v1/agent/membership': ok({ merchant: { name: 'Synthetic A' }, permissions: [] }),
     'GET /v1/agent/customers': page([ada]),
     'GET /v1/agent/collections': page([]),
+    'GET /v1/agent/collections/totals': ok({
+      date: '2026-12-27',
+      today: { amount: naira('0'), count: 0 },
+      waiting: { amount: naira('0'), count: 0 },
+    }),
     'POST /v1/auth/logout': () => ({ status: 204 }),
     ...extra,
   };
@@ -99,6 +104,22 @@ afterEach(() => {
 });
 
 describe('the agent’s page', () => {
+  it('shows the server’s totals for today and for what awaits approval', async () => {
+    desk({
+      'GET /v1/agent/collections/totals': () => ({
+        status: 200,
+        body: {
+          date: '2026-12-27',
+          today: { amount: naira('2600'), count: 2 },
+          waiting: { amount: naira('12500'), count: 2 },
+        },
+      }),
+    });
+    await signIn();
+    expect(await screen.findByText('NGN 26.00 (2)')).toBeTruthy();
+    expect(screen.getByText('NGN 125.00 (2)')).toBeTruthy();
+  });
+
   it('says that the session ends on reload, signs in, and keeps the token in memory only', async () => {
     desk();
     show();

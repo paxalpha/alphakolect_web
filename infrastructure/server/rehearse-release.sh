@@ -87,15 +87,14 @@ for archive in "$previous" "$next"; do
 done
 
 echo "── install the previous release ──"
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin akpilot
+sudo bash "$here/accounts.sh"
 sudo install -d "$home/tools/node/bin" "$home/releases"
 sudo ln -sf "$node" "$home/tools/node/bin/node"
 node "$here/make-secrets.mjs" database --out "$work/database.env"
 node "$here/make-secrets.mjs" api --database-env "$work/database.env" --out "$work/api.env" --public-url https://pilot.test
 sed -i 's#^SMTP_URL=.*#SMTP_URL=smtp://127.0.0.1:1025#; s#^MAIL_FROM=.*#MAIL_FROM=Pilot <no-reply@pilot.test>#' "$work/api.env"
-sudo install -d -m 750 -o root -g akpilot "$etc"
-sudo install -m 640 -o root -g akpilot "$work/api.env" "$etc/api.env"
-sudo install -m 640 -o root -g akpilot "$here/web.env.example" "$etc/web.env"
+sudo install -m 640 -o root -g ak-api "$work/api.env" "$etc/api.env"
+sudo install -m 640 -o root -g ak-web "$here/web.env.example" "$etc/web.env"
 compose up -d --wait
 # Read, not exported: Docker Compose ranks an exported variable above its --env-file, so staging would have been made
 # with production's port and passwords.

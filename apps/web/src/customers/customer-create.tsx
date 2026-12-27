@@ -3,12 +3,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { useAgents } from '../people/agents';
+import { useMyBranch } from '../people/my-branch';
 import { useMembership } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
+import { personName } from '../people/person-name';
 
 export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
   const ready = useHydrated();
@@ -19,10 +21,18 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
     enabled: own === null,
   });
   const { agents } = useAgents();
+  const mine = useMyBranch();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
 
   if (own === null && branches.isPending) return <Loading what="branches" />;
+  if (own === null && branches.error instanceof ApiError && branches.error.status === 403)
+    return (
+      <p role="alert">
+        Your role is not allowed to view branches, so a customer cannot be put in one. Ask a business owner
+        for branch read permission.
+      </p>
+    );
   if (own === null && branches.isError)
     return <Failure error={branches.error} retry={() => void branches.refetch()} />;
   const open = branches.data?.items.filter((branch) => branch.status === 'active') ?? [];
@@ -50,6 +60,8 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
             branchId,
             fullName: text('fullName'),
             phone: text('phone'),
+            email: text('email') || undefined,
+            nickname: text('nickname') || undefined,
             address: text('address') || undefined,
             agentMembershipId: text('agentMembershipId') || undefined,
           },
@@ -75,6 +87,14 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
           <input name="phone" type="tel" maxLength={24} autoComplete="off" />
         </label>
         <label>
+          Email (optional)
+          <input name="email" type="email" maxLength={254} autoComplete="off" />
+        </label>
+        <label>
+          Nickname (optional)
+          <input name="nickname" maxLength={60} autoComplete="off" />
+        </label>
+        <label>
           Address (optional)
           <input name="address" maxLength={300} autoComplete="off" />
         </label>
@@ -89,6 +109,8 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
               ))}
             </select>
           </label>
+        ) : mine ? (
+          <p>Branch: {mine.name}</p>
         ) : null}
         {agents.length > 0 ? (
           <label>
@@ -99,7 +121,7 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
                 .filter((agent) => agent.status === 'active')
                 .map((agent) => (
                   <option key={agent.membershipId} value={agent.membershipId}>
-                    {agent.email}
+                    {personName(agent)}
                   </option>
                 ))}
             </select>

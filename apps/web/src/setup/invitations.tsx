@@ -10,6 +10,7 @@ import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { useAssignmentOptions } from './assignment-options';
+import { personName } from '../people/person-name';
 
 const STATUS = {
   pending: 'Waiting',
@@ -69,7 +70,9 @@ export function Invitations() {
     const email = String(data.get('email')).trim();
     const roleId = String(data.get('roleId') ?? '');
     const branchId = String(data.get('branchId') ?? '');
+    const displayName = String(data.get('displayName')).trim();
     if (!email) return setMessage('Enter the email address.');
+    if (!displayName) return setMessage('Enter the person’s name.');
     if (staff && !roleId) return setMessage('Choose the role the staff member will have.');
     setBusy(true);
     setMessage(undefined);
@@ -79,6 +82,7 @@ export function Invitations() {
         api().POST('/v1/merchant/invitations', {
           body: {
             email,
+            displayName,
             kind: staff ? 'staff' : 'agent',
             roleId: staff ? roleId : undefined,
             branchId: staff ? branchId || undefined : undefined,
@@ -123,7 +127,7 @@ export function Invitations() {
           <table>
             <thead>
               <tr>
-                <th>Email</th>
+                <th>Person</th>
                 <th>As</th>
                 <th>Role</th>
                 <th>Branch</th>
@@ -134,7 +138,10 @@ export function Invitations() {
             <tbody>
               {items.map((item) => (
                 <tr key={item.invitationId}>
-                  <td>{item.email}</td>
+                  <td>
+                    {personName(item)}
+                    {item.displayName ? <div>{item.email}</div> : null}
+                  </td>
                   <td>{item.kind === 'staff' ? 'Staff' : 'Agent'}</td>
                   <td>{options.roleName(item.roleId)}</td>
                   <td>{item.kind === 'staff' ? options.branchName(item.branchId) : '—'}</td>
@@ -186,6 +193,10 @@ export function Invitations() {
       {done ? <p role="status">{done}</p> : null}
       {mayInvite ? (
         <form method="post" onSubmit={invite} noValidate>
+          <label>
+            Name of the person to invite
+            <input name="displayName" maxLength={100} autoComplete="off" />
+          </label>
           <label>
             Email address of the person to invite
             <input name="email" type="email" autoComplete="off" />

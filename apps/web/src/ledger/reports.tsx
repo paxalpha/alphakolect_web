@@ -4,8 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
-import { formatMoney } from '../money';
+import { formatMoney, sumMoney } from '../money';
 import { Empty, Failure, Loading } from '../ui/states';
+import { EquityNote } from './equity-note';
 import { LedgerPeriodForm, type Period } from './period-form';
 
 type Report = 'trial-balance' | 'balance-sheet' | 'profit-and-loss';
@@ -122,7 +123,10 @@ function BalanceSheet({ asOf }: { asOf: string }) {
       <dl>
         <dt>Current earnings</dt>
         <dd>{formatMoney(data.currentEarnings)}</dd>
+        <dt>Liabilities, equity and current earnings</dt>
+        <dd>{formatMoney(sumMoney([data.liabilities.total, data.equity.total, data.currentEarnings]))}</dd>
       </dl>
+      <EquityNote equity={data.equity.total} />
     </section>
   );
 }

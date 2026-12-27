@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { uniquePhone } from './customers.js';
+import { switchOn } from './loans.js';
 
 // Investments for the tests that call every endpoint of the registry: a business's product, and an application waiting for a
 // decision, submitted by another member (nobody decides their own), for a customer of its own.
@@ -19,6 +20,7 @@ export async function investmentResources(
   branchId: string,
   ownerSessionId: string,
 ): Promise<InvestmentResources> {
+  await switchOn(owner, merchantId, 'investments');
   const one = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
   const productId = (
     await one(`SELECT id FROM investments.create_product($1, $2, 1000, 90, 1000, 100000000)`, [

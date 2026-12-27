@@ -137,3 +137,6 @@
 20261226001600_loan_default_write_off safe adds columns, a table and functions; replaced functions keep their calls; the states it adds are written only by the new commands
 20261226120200_repeat_anonymisation_loans safe a replaced operator function keeps its call and clears more
 20261226120150_repeat_anonymisation_cancel_reasons safe a replaced operator function keeps its call and clears more
+20261226130000_removed_customer_words safe replaced functions keep their calls and answers; the database, not the app, stops writing the reason to the activity record, and the catalogue's allowlist keeps the key
+20261226130100_removed_customer_words_loans safe replaced functions keep their calls and clear more
+20261226130200_removed_customer_words_defaults safe replaced functions keep their calls and clear more

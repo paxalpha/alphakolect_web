@@ -177,6 +177,15 @@ const SUMMARY_FIELDS = `customer_id, package_id, next_package_id, enrolled_at, c
               target_minor, pending_minor, goal_amount_minor, goal_date::text AS goal_date`;
 const audit = (ctx: RequestContext) => [ctx.ip, ctx.userAgent, ctx.requestId];
 
+export type MyBranchRow = {
+  branch_id: string;
+  branch_name: string;
+  may_list_agents: boolean;
+  agent_membership_id: string | null;
+  agent_display_name: string | null;
+  agent_email: string | null;
+};
+
 export const savingsRepository = {
   /** savings.list_packages: the business's packages, oldest first. */
   async packages(tx: TenantTx, status: string | null): Promise<PackageFields[]> {
@@ -304,6 +313,16 @@ export const savingsRepository = {
               created_at, ${POSITION_AT}
          FROM savings.list_remittances($1, $2, $3, $4::timestamptz, $5)`,
       [sessionId, agentMembershipId, page.limit, page.after?.at ?? null, page.after?.id ?? null],
+    );
+  },
+
+  /** savings.read_my_branch: the caller's own branch; no row when they are limited to none. */
+  async myBranch(tx: TenantTx): Promise<MyBranchRow[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<MyBranchRow>(
+      `SELECT branch_id, branch_name, may_list_agents, agent_membership_id, agent_display_name, agent_email
+         FROM savings.read_my_branch($1)`,
+      [sessionId],
     );
   },
 

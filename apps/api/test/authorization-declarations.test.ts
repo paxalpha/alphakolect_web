@@ -45,6 +45,7 @@ const FROZEN: Record<string, unknown> = {
   getAgentMembership: SELF,
   getMerchantProfile: perm('merchant.profile.read'),
   updateMerchantProfile: perm('merchant.profile.update'),
+  getMyBranch: SELF,
   listBranches: perm('merchant.branches.read'),
   getBranch: perm('merchant.branches.read'),
   createBranch: perm('merchant.branches.manage'),
@@ -59,6 +60,7 @@ const FROZEN: Record<string, unknown> = {
   listMembers: perm('merchant.members.read'),
   getMember: perm('merchant.members.read'),
   assignMember: perm('merchant.members.manage'),
+  nameMember: perm('merchant.members.manage'),
   deactivateMember: perm('merchant.members.manage'),
   reactivateMember: perm('merchant.members.manage'),
   listInvitations: perm('merchant.invitations.read'),
@@ -72,6 +74,7 @@ const FROZEN: Record<string, unknown> = {
   listPlatformStaffPermissionCatalogue: perm('platform.staff.manage'),
   editPlatformStaffPermissions: perm('platform.staff.manage'),
   createPlatformStaff: perm('platform.staff.manage'),
+  namePlatformStaff: perm('platform.staff.manage'),
   deactivatePlatformStaff: perm('platform.staff.manage'),
   reactivatePlatformStaff: perm('platform.staff.manage'),
   setPlatformStaffPermissions: perm('platform.staff.manage'),
@@ -218,11 +221,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 180 operations, one class each', () => {
+  it('declare exactly the frozen route map: 183 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(180);
+    expect(Object.keys(declared)).toHaveLength(183);
     expect(declared).toEqual(FROZEN);
   });
 

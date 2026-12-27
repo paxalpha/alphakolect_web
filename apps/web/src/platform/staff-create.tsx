@@ -21,14 +21,16 @@ export function CreateStaff() {
     const form = event.currentTarget;
     const fields = new FormData(form);
     const email = String(fields.get('email') ?? '').trim();
+    const displayName = String(fields.get('displayName') ?? '').trim();
     const role = fields.get('role');
+    if (!displayName) return setIssue('Enter the person’s name.');
     if (role !== 'support' && role !== 'verification' && role !== 'finance') return;
     sending.current = true;
     setBusy(true);
     setIssue(undefined);
     setNotice(undefined);
     try {
-      const staff = await unwrap(api().POST('/v1/platform/staff', { body: { email, role } }));
+      const staff = await unwrap(api().POST('/v1/platform/staff', { body: { email, role, displayName } }));
       setNotice(`${staff.email} was added with no permissions.`);
       form.reset();
     } catch (error) {
@@ -45,6 +47,10 @@ export function CreateStaff() {
       <h2>Add platform staff</h2>
       <p>Use an email address that has no AlphaKolect account. New staff start with no permissions.</p>
       <form method="post" onSubmit={(event) => void submit(event)}>
+        <label>
+          Name
+          <input name="displayName" required maxLength={100} autoComplete="off" />
+        </label>
         <label>
           Email
           <input name="email" type="email" required autoComplete="off" />

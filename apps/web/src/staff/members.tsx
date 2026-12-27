@@ -9,6 +9,7 @@ import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { MemberChange, type MemberAction } from './member-change';
+import { personName } from '../people/person-name';
 
 type Member = Schemas['Member'];
 
@@ -52,7 +53,7 @@ export function Members() {
           <table>
             <thead>
               <tr>
-                <th>Email</th>
+                <th>Member</th>
                 <th>Membership</th>
                 <th>Role</th>
                 <th>Branch</th>
@@ -63,13 +64,23 @@ export function Members() {
             <tbody>
               {items.map((member) => (
                 <tr key={member.membershipId} tabIndex={-1}>
-                  <td>{member.email}</td>
+                  <td>
+                    {personName(member)}
+                    {member.displayName ? <div>{member.email}</div> : null}
+                  </td>
                   <td>{{ owner: 'Owner', staff: 'Staff', agent: 'Agent' }[member.kind]}</td>
                   <td>{options.roleName(member.roleId)}</td>
                   <td>{member.kind === 'staff' ? options.branchName(member.branchId) : '—'}</td>
                   <td>{member.status === 'active' ? 'Active' : 'Deactivated'}</td>
                   {mayChangeMembers ? (
                     <td>
+                      <button
+                        type="button"
+                        disabled={!ready || !!change}
+                        onClick={(event) => open(member, 'name', event.currentTarget)}
+                      >
+                        Change name
+                      </button>{' '}
                       {member.kind === 'staff' && mayAssign ? (
                         <button
                           type="button"

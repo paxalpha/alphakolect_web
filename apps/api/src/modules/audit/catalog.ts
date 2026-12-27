@@ -359,6 +359,7 @@ export const AUDIT_CATALOG = [
     accountName: { type: 'string', max: 100, nullable: true },
     bankName: { type: 'string', max: 100, nullable: true },
     accountNumber: { type: 'string', max: 10, nullable: true },
+    withdrawnChangeId: { type: 'string', max: 36, nullable: true },
   }),
   atomicA('billing.cancellation_requested', {
     billingOn: { type: 'string', max: 10 },

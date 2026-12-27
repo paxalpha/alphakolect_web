@@ -36,6 +36,7 @@ export const toMember = (row: MemberRow): Member => ({
   kind: row.kind,
   status: row.status,
   email: row.email,
+  displayName: row.display_name ?? null,
   roleId: row.role_id,
   branchId: row.branch_id,
   createdAt: row.created_at.toISOString(),
@@ -83,6 +84,38 @@ export class MembershipService {
     const [row] = await withTenant(this.deps.db, tenant, (tx) => repo.members(tx, membershipId));
     if (!row) throw new AppError(404, 'NOT_FOUND', 'Member not found');
     return row;
+  }
+
+  /** Set or remove a member's display name. The name is in no audit summary. */
+  async name(
+    tenant: TenantContext,
+    membershipId: string,
+    displayName: string | null,
+    ctx: RequestContext,
+  ): Promise<MemberRow> {
+    const result = await withTenant(this.deps.db, tenant, async (tx) => {
+      const outcome = await repo.nameMember(tx, membershipId, displayName, ctx);
+      if (outcome !== 'ok') return { outcome, member: null };
+      const [member] = await repo.members(tx, membershipId);
+      return { outcome, member: member! };
+    });
+    if (result.outcome === 'ok') return result.member!;
+
+    await this.deps.audit.recordBestEffort({
+      action: 'merchant.member_renamed',
+      merchantId: tenant.merchantId,
+      actorIdentityId: tenant.identityId,
+      actorAudience: tenant.audience,
+      actorMembershipId: tenant.membershipId,
+      targetType: 'membership',
+      targetId: membershipId,
+      ip: ctx.ip,
+      userAgent: ctx.userAgent,
+      requestId: ctx.requestId,
+      outcome: result.outcome === 'not_found' ? 'failure' : 'denied',
+      summary: { reason: result.outcome },
+    });
+    throw refusal(result.outcome, 'assign');
   }
 
   async change(

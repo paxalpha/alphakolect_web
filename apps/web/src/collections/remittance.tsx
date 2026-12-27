@@ -1,14 +1,14 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { ApiError, unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney, parseAmount } from '../money';
 import { useAgents } from '../people/agents';
-import { useCan } from '../session/signed-in';
-import { More, useCursorPages } from '../ui/pages';
+import { useCan, useMembership } from '../session/signed-in';
+import { allPages, More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { CustomerName } from './collection-list';
@@ -21,6 +21,25 @@ import { RemittanceReview } from './remittance-review';
 
 type Intent = Schemas['CreateRemittanceRequest'];
 
+/** The most one hand-in may cover (the API's limit). */
+const HAND_IN_LIMIT = 200;
+
+/** Everything awaiting approval, of one agent or of all: never a first page, which would leave cash out. */
+export function useWaiting(agentMembershipId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['collections', 'waiting', agentMembershipId ?? 'every agent'],
+    enabled,
+    queryFn: () =>
+      allPages((cursor) =>
+        unwrap(
+          api().GET('/v1/merchant/collections', {
+            params: { query: { status: 'recorded', agentMembershipId, cursor, limit: 100 } },
+          }),
+        ),
+      ),
+  });
+}
+
 function Approve({
   onDone,
   onRecovered,
@@ -32,20 +51,22 @@ function Approve({
   const cache = useQueryClient();
   const mayReadMembers = useCan('merchant.members.read');
   const { nameOf } = useAgents(mayReadMembers);
-  const { query: waiting, items } = useCursorPages(['collections', 'waiting'], (cursor) =>
-    unwrap(api().GET('/v1/merchant/collections', { params: { query: { status: 'recorded', cursor } } })),
-  );
+  const waiting = useWaiting(undefined);
   const [agent, setAgent] = useState('');
+  const agents = [...new Set(waiting.data?.map((item) => item.agentMembershipId))];
+  const selected = agents.includes(agent) ? agent : agents[0];
+  const own = useWaiting(selected, selected !== undefined);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [cash, setCash] = useState('');
+  const [counted, setCounted] = useState<{ for: string; value: string }>();
   const [intent, setIntent] = useState<Intent>();
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState<Intent>();
   const [mayRetry, setMayRetry] = useState(false);
+  // What the submitted hand-in covered, kept so it can still be read if the answer is lost.
+  const [covered, setCovered] = useState<Schemas['Collection'][]>([]);
   const [message, setMessage] = useState<string>();
 
-  const agents = [...new Set(items.map((item) => item.agentMembershipId))];
   const refused = message ? (
     <p className="state-error" role="alert">
       {message}
@@ -55,13 +76,17 @@ function Approve({
     return (
       <div>
         <p className="state-error" role="alert">
-          The approval outcome is unknown. Check these exact collection references before proceeding.
+          The approval outcome is unknown. Check these exact collections before proceeding.
         </p>
         <p>Agent: {nameOf(unconfirmed.agentMembershipId)}</p>
         <p>Cash submitted: {formatMoney({ amountMinor: unconfirmed.cashMinor, currency: 'NGN' })}</p>
         <ul>
-          {unconfirmed.collectionIds.map((id) => (
-            <li key={id}>{id}</li>
+          {covered.map((item) => (
+            <li key={item.collectionId}>
+              {item.collectedOn} — {formatMoney(item.amount)} — <CustomerName customerId={item.customerId} />
+              {/* Two alike are told apart by the reference the reconciliation lists. */}
+              <span className="hint"> Reference {item.collectionId}</span>
+            </li>
           ))}
         </ul>
         <p>
@@ -81,34 +106,48 @@ function Approve({
   }
 
   if (waiting.isPending) return <Loading what="collections awaiting approval" />;
-  if (waiting.isError && !items.length)
+  if (waiting.isError && !waiting.data)
     return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
 
   // A refusal stays in view even when the reload shows nothing left: someone else may have approved these.
-  if (agents.length === 0)
+  if (selected === undefined)
     return (
       <>
         {refused}
         <Empty>No collections are awaiting approval.</Empty>
       </>
     );
-  const selected = agents.includes(agent) ? agent : agents[0]!;
-  const theirs = items.filter((item) => item.agentMembershipId === selected);
+  if (own.isError && !own.data) return <Failure error={own.error} retry={() => void own.refetch()} />;
+  const theirs = own.data ?? [];
   const ids = theirs.map((item) => item.collectionId).filter((id) => chosen.has(id));
 
+  // Another agent, another tick, or a reload that drops one: the cash is counted again, and nothing stays confirmed.
+  const ticked = `${selected}:${ids.join()}`;
+  if (counted && counted.for !== ticked) {
+    setCounted(undefined);
+    setIntent(undefined);
+  }
+  const cash = counted?.for === ticked ? counted.value : '';
+  // A list that could not be reloaded may be missing or still showing collections: nothing is approved from it.
+  const stale = waiting.isError || own.isError;
+
   const changed = () => {
+    setCounted(undefined);
     setIntent(undefined);
     setMessage(undefined);
   };
 
   function review(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (stale) return;
     const cashMinor = parseAmount(cash);
-    if (ids.length === 0) return setMessage('Choose the collections this cash covers.');
-    if (ids.length > 200) return setMessage('Choose up to 200 collections per hand-in.');
+    if (selected === undefined || ids.length === 0)
+      return setMessage('Choose the collections this cash covers.');
+    if (ids.length > HAND_IN_LIMIT) return setMessage('Choose up to 200 collections per hand-in.');
     if (!cashMinor || cashMinor === '0')
       return setMessage('Enter the cash counted, for example 1500 or 1,500.50.');
     setMessage(undefined);
+    setCovered(theirs.filter((item) => ids.includes(item.collectionId)));
     setIntent({ agentMembershipId: selected, collectionIds: ids, cashMinor });
   }
 
@@ -153,14 +192,14 @@ function Approve({
       setIntent(undefined);
       setUnconfirmed(undefined);
       setChosen(new Set());
-      setCash('');
+      setCounted(undefined);
       onDone(remittance);
     } catch (error) {
       setIntent(undefined);
       if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
         setUnconfirmed(body);
         setChosen(new Set());
-        setCash('');
+        setCounted(undefined);
       } else {
         setMessage(changeFailure(error));
       }
@@ -192,8 +231,53 @@ function Approve({
           ))}
         </select>
       </label>
+      {stale ? (
+        <div className="state state-error" role="alert">
+          <p>
+            The list could not be reloaded, so it may be out of date. Nothing can be approved until it loads.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void waiting.refetch();
+              void own.refetch();
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      ) : null}
       <fieldset disabled={busy}>
         <legend>Collections awaiting approval</legend>
+        {own.isPending ? <Loading what="this agent’s collections" /> : null}
+        {own.isSuccess ? (
+          <p>
+            {/* A count only: the cash is counted without being told what it should come to. */}
+            {ids.length} of {theirs.length} ticked
+            {theirs.length > HAND_IN_LIMIT
+              ? `. One hand-in takes up to ${HAND_IN_LIMIT}: ${theirs.length - HAND_IN_LIMIT} more stay for the next one.`
+              : ''}{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setChosen(new Set(theirs.slice(0, HAND_IN_LIMIT).map((item) => item.collectionId)));
+                changed();
+              }}
+            >
+              {theirs.length > HAND_IN_LIMIT ? `Select first ${HAND_IN_LIMIT}` : 'Select all'}
+            </button>{' '}
+            <button
+              type="button"
+              disabled={ids.length === 0}
+              onClick={() => {
+                setChosen(new Set());
+                changed();
+              }}
+            >
+              Clear selection
+            </button>
+          </p>
+        ) : null}
         {theirs.map((item) => (
           <label key={item.collectionId}>
             <input
@@ -211,7 +295,6 @@ function Approve({
           </label>
         ))}
       </fieldset>
-      {!busy && !intent ? <More query={waiting} /> : null}
       <label>
         Cash counted (NGN)
         <input
@@ -220,8 +303,8 @@ function Approve({
           value={cash}
           disabled={busy}
           onChange={(event) => {
-            setCash(event.target.value);
             changed();
+            setCounted({ for: ticked, value: event.target.value });
           }}
         />
       </label>
@@ -233,12 +316,12 @@ function Approve({
             cash of {formatMoney({ amountMinor: intent.cashMinor, currency: 'NGN' })}? The customers are
             credited and fees are taken. This cannot be undone here.
           </p>
-          <button type="button" disabled={busy} onClick={() => void approve(intent)}>
+          <button type="button" disabled={busy || stale} onClick={() => void approve(intent)}>
             {busy ? 'Approving…' : 'Confirm and approve'}
           </button>
         </div>
       ) : (
-        <button type="submit" disabled={!ready || busy}>
+        <button type="submit" disabled={!ready || busy || stale}>
           Review approval
         </button>
       )}
@@ -247,6 +330,7 @@ function Approve({
 }
 
 function PastRemittances({ onReview }: { onReview: (item: Schemas['Remittance']) => void }) {
+  const { branchId } = useMembership();
   const mayReadMembers = useCan('merchant.members.read');
   const { nameOf } = useAgents(mayReadMembers);
   const { query, items } = useCursorPages(['remittances'], (cursor) =>
@@ -256,7 +340,13 @@ function PastRemittances({ onReview }: { onReview: (item: Schemas['Remittance'])
   if (query.isPending) return <Loading what="remittances" />;
   if (query.isError && items.length === 0)
     return <Failure error={query.error} retry={() => void query.refetch()} />;
-  if (items.length === 0) return <Empty>No remittances yet.</Empty>;
+  if (items.length === 0)
+    return (
+      <Empty>
+        No remittances yet.
+        {branchId ? ' You see only hand-ins made up wholly of your branch’s customers.' : ''}
+      </Empty>
+    );
 
   return (
     <>

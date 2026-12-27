@@ -7,10 +7,12 @@ import { unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import type { useAssignmentOptions } from '../setup/assignment-options';
 import { Failure, Loading } from '../ui/states';
+import { personName } from '../people/person-name';
 
-export type MemberAction = 'assignment' | 'deactivate' | 'reactivate';
+export type MemberAction = 'name' | 'assignment' | 'deactivate' | 'reactivate';
 
 const TITLES = {
+  name: 'Change name',
   assignment: 'Edit staff assignment',
   deactivate: 'Deactivate membership',
   reactivate: 'Reactivate membership',
@@ -21,7 +23,7 @@ type MemberChangeProps = {
   onClose: (notice?: string) => void;
 } & (
   | { action: 'assignment'; options: ReturnType<typeof useAssignmentOptions> }
-  | { action: 'deactivate' | 'reactivate'; options?: never }
+  | { action: 'name' | 'deactivate' | 'reactivate'; options?: never }
 );
 
 export function MemberChange({ action, member, options, onClose }: MemberChangeProps) {
@@ -59,20 +61,26 @@ export function MemberChange({ action, member, options, onClose }: MemberChangeP
     setBusy(true);
     let notice: string | undefined;
     try {
-      if (action === 'assignment') {
+      if (action === 'name') {
+        const displayName = String(data.get('displayName') ?? '').trim() || null;
+        await unwrap(
+          api().PUT('/v1/merchant/members/{membershipId}/name', { params, body: { displayName } }),
+        );
+        notice = `Name saved for ${member.email}.`;
+      } else if (action === 'assignment') {
         await unwrap(
           api().POST('/v1/merchant/members/{membershipId}/assignment', {
             params,
             body: { roleId, branchId: branchId || null },
           }),
         );
-        notice = `Assignment saved for ${member.email}.`;
+        notice = `Assignment saved for ${personName(member)}.`;
       } else if (action === 'deactivate') {
         await unwrap(api().POST('/v1/merchant/members/{membershipId}/deactivate', { params }));
-        notice = `${member.email} was deactivated.`;
+        notice = `${personName(member)} was deactivated.`;
       } else {
         await unwrap(api().POST('/v1/merchant/members/{membershipId}/reactivate', { params }));
-        notice = `${member.email} was reactivated.`;
+        notice = `${personName(member)} was reactivated.`;
       }
     } catch (cause) {
       setError(changeFailure(cause));
@@ -94,7 +102,7 @@ export function MemberChange({ action, member, options, onClose }: MemberChangeP
       <h3 id="member-change-heading" ref={heading} tabIndex={-1}>
         {TITLES[action]}
       </h3>
-      <p>{member.email}</p>
+      <p>{member.displayName ? `${member.displayName} (${member.email})` : member.email}</p>
       {options && (options.roles.isPending || options.branches.isPending) ? (
         <Loading what="assignment options" />
       ) : null}
@@ -107,7 +115,7 @@ export function MemberChange({ action, member, options, onClose }: MemberChangeP
       {options && options.roles.isSuccess && options.activeRoles.length === 0 ? (
         <p>Create an active role in Set up before assigning staff.</p>
       ) : null}
-      {!options ? (
+      {action === 'deactivate' || action === 'reactivate' ? (
         <p>
           {action === 'deactivate'
             ? 'This person will be signed out and lose access to this business.'
@@ -115,6 +123,18 @@ export function MemberChange({ action, member, options, onClose }: MemberChangeP
         </p>
       ) : null}
       <form method="post" onSubmit={save}>
+        {action === 'name' ? (
+          <label>
+            Name
+            <input
+              name="displayName"
+              maxLength={100}
+              defaultValue={member.displayName ?? ''}
+              autoComplete="off"
+              disabled={busy}
+            />
+          </label>
+        ) : null}
         {options && canAssign ? (
           <fieldset disabled={busy}>
             <label>
@@ -158,9 +178,11 @@ export function MemberChange({ action, member, options, onClose }: MemberChangeP
             ? 'Saving…'
             : options
               ? 'Save assignment'
-              : action === 'deactivate'
-                ? 'Confirm deactivation'
-                : 'Confirm reactivation'}
+              : action === 'name'
+                ? 'Save name'
+                : action === 'deactivate'
+                  ? 'Confirm deactivation'
+                  : 'Confirm reactivation'}
         </button>{' '}
         <button type="button" disabled={busy} onClick={() => onClose()}>
           Cancel

@@ -24,6 +24,7 @@ import { newOpaqueToken } from '../identity/index.js';
 type StaffRow = {
   id: string;
   email: string;
+  display_name?: string | null;
   role: PlatformStaffMember['role'];
   status: PlatformStaffMember['status'];
   permissions: string[];
@@ -42,6 +43,7 @@ const STATUS_ACTION = {
 const toStaffMember = (row: StaffRow): PlatformStaffMember => ({
   platformMembershipId: row.id,
   email: row.email,
+  displayName: row.display_name ?? null,
   role: row.role,
   status: row.status,
   permissions: row.permissions,
@@ -55,7 +57,7 @@ async function staffRows(
   sessionId: string,
   options: { membershipId?: string; limit: number; after?: { at: string; id: string } | null },
 ): Promise<StaffRow[]> {
-  return q.query<StaffRow>(
+  const rows = await q.query<StaffRow>(
     `SELECT id, email, role, status, permissions, created_at, deactivated_at, ${POSITION_AT}
        FROM identity.list_platform_staff($1, $2, $3, $4::timestamptz, $5)`,
     [
@@ -66,6 +68,26 @@ async function staffRows(
       options.after?.id ?? null,
     ],
   );
+  const names = await q.query<{ membership_id: string; display_name: string }>(
+    'SELECT membership_id, display_name FROM identity.platform_staff_names($1, $2)',
+    [sessionId, rows.map((row) => row.id)],
+  );
+  const named = new Map(names.map((name) => [name.membership_id, name.display_name]));
+  return rows.map((row) => ({ ...row, display_name: named.get(row.id) ?? null }));
+}
+
+async function rename(
+  q: Queryable,
+  sessionId: string,
+  membershipId: string,
+  displayName: string | null,
+  ctx: RequestContext,
+): Promise<string> {
+  const [row] = await q.query<{ outcome: string }>(
+    'SELECT identity.name_platform_staff($1, $2, $3, $4, $5, $6) AS outcome',
+    [sessionId, membershipId, displayName, ctx.ip, ctx.userAgent, ctx.requestId],
+  );
+  return row!.outcome;
 }
 
 /** The member a write just changed, read back in its transaction (the answer the contract promises). */
@@ -109,6 +131,10 @@ export class PlatformStaffService {
     const setup = newOpaqueToken();
     // On success the function wrote #30 itself, in this transaction (pattern A); the member is read back in it.
     const result = await db.transaction(async (tx) => {
+      // The new member's name, taken as the row is written; it is in no audit summary.
+      if (input.displayName) {
+        await tx.query(`SELECT set_config('alphakolect.new_display_name', $1, true)`, [input.displayName]);
+      }
       const [row] = await tx.query<{ outcome: string; membership_id: string | null }>(
         `SELECT outcome, membership_id FROM identity.create_platform_staff($1, $2, $3, $4, $5, $6, $7, $8)`,
         [
@@ -142,6 +168,29 @@ export class PlatformStaffService {
     // Sent only after the commit: an email never announces a staff member who does not exist.
     mailer.dispatch(accountSetupEmail(result.member!.email, webAppUrl, setup.raw));
     return result.member!;
+  }
+
+  /** Set or remove a staff member's display name. The name is in no audit summary. */
+  async name(
+    auth: AuthContext,
+    membershipId: string,
+    displayName: string | null,
+    ctx: RequestContext,
+  ): Promise<PlatformStaffMember> {
+    const result = await this.deps.db.transaction(async (tx) => {
+      const outcome = await rename(tx, auth.sessionId, membershipId, displayName, ctx);
+      if (outcome !== 'ok') return { outcome, member: null };
+      return { outcome, member: await readBack(tx, auth.sessionId, membershipId) };
+    });
+    if (result.outcome === 'ok') return result.member!;
+
+    await this.deps.audit.recordBestEffort({
+      ...this.event(auth, membershipId, ctx),
+      action: 'platform.staff_renamed',
+      outcome: result.outcome === 'forbidden' ? 'denied' : 'failure',
+      summary: { reason: result.outcome },
+    });
+    throw result.outcome === 'forbidden' ? forbidden() : notFound();
   }
 
   async setStatus(

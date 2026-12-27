@@ -2,6 +2,7 @@ import type {
   AgentCollection,
   AgentCollectionList,
   AgentCollectionListQuery,
+  AgentCollectionTotals,
   CancelCollectionRequest,
   Collection,
   CollectionList,
@@ -14,6 +15,7 @@ import type {
   Enrolment,
   PageQuery,
   RecordCollectionRequest,
+  MyBranch,
   Remittance,
   RemittanceList,
   RemittanceListQuery,
@@ -118,6 +120,11 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const getMyBranch: RequestHandler = async (req, res) => {
+    const body: MyBranch = await service.myBranch(tenant(req));
+    res.json(body);
+  };
+
   const listRemittances: RequestHandler = async (req, res) => {
     const body: RemittanceList = await service.remittances(
       tenant(req),
@@ -191,6 +198,11 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const getAgentCollectionTotals: RequestHandler = async (req, res) => {
+    const body: AgentCollectionTotals = await service.agentCollectionTotals(tenant(req));
+    res.json(body);
+  };
+
   const getCustomerSelfSavings: RequestHandler = async (req, res) => {
     const body: CustomerSavings = await service.selfSavings(tenant(req));
     res.json(body);
@@ -243,6 +255,7 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     listSavingsMovements,
     listCollections,
     cancelCollection,
+    getMyBranch,
     listRemittances,
     createRemittance,
     createWithdrawal,
@@ -250,6 +263,7 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     setTargetGoal,
     recordCollection,
     listAgentCollections,
+    getAgentCollectionTotals,
     getCustomerSelfSavings,
     listCustomerSelfCollections,
   };

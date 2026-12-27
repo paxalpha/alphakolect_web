@@ -526,6 +526,8 @@ model PlatformMembership {
   role          String
   status        String    @default("active")
   deactivatedAt DateTime? @map("deactivated_at") @db.Timestamptz(6)
+  /// Personal data: in no audit summary, log or outbox payload.
+  displayName   String?   @map("display_name")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   identity      Identity                  @relation(fields: [identityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -772,6 +774,8 @@ model MerchantMembership {
   kind          String
   status        String    @default("active")
   deactivatedAt DateTime? @map("deactivated_at") @db.Timestamptz(6)
+  /// Personal data: in no audit summary, log or outbox payload.
+  displayName   String?   @map("display_name")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// Staff only (CHECK in SQL): the merchant-defined role (permissions attach in P5).
   roleId        String?   @map("role_id") @db.Uuid
@@ -1047,6 +1051,7 @@ model Collection {
   @@index([merchantId, createdAt, id], map: "collections_merchant_created_idx")
   @@index([customerId, createdAt, id], map: "collections_customer_idx")
   @@index([merchantId, agentMembershipId, status, createdAt, id], map: "collections_agent_status_idx")
+  @@index([merchantId, agentMembershipId, collectedOn], map: "collections_agent_day_idx")
   @@map("collections")
   @@schema("savings")
 }
@@ -1390,6 +1395,8 @@ model Invitation {
   acceptedAt            DateTime? @map("accepted_at") @db.Timestamptz(6)
   acceptedMembershipId  String?   @map("accepted_membership_id") @db.Uuid
   revokedAt             DateTime? @map("revoked_at") @db.Timestamptz(6)
+  /// Personal data: in no audit summary, log or outbox payload.
+  displayName   String?   @map("display_name")
   createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   merchant           Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict)

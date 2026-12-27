@@ -53,6 +53,13 @@ export type CollectionFields = {
   cancel_reason: string | null;
 };
 export type CollectionRow = CollectionFields & Positioned;
+export type AgentTotalsRow = {
+  day: string;
+  today_minor: string;
+  today_count: number;
+  waiting_minor: string;
+  waiting_count: number;
+};
 export type CollectionOutcome =
   | 'ok'
   | 'replayed'
@@ -176,6 +183,15 @@ const SUMMARY_FIELDS = `customer_id, package_id, next_package_id, enrolled_at, c
               cycle_starts_on::text AS cycle_starts_on, cycle_ends_on::text AS cycle_ends_on, savings_minor,
               target_minor, pending_minor, goal_amount_minor, goal_date::text AS goal_date`;
 const audit = (ctx: RequestContext) => [ctx.ip, ctx.userAgent, ctx.requestId];
+
+export type MyBranchRow = {
+  branch_id: string;
+  branch_name: string;
+  may_list_agents: boolean;
+  agent_membership_id: string | null;
+  agent_display_name: string | null;
+  agent_email: string | null;
+};
 
 export const savingsRepository = {
   /** savings.list_packages: the business's packages, oldest first. */
@@ -307,6 +323,16 @@ export const savingsRepository = {
     );
   },
 
+  /** savings.read_my_branch: the caller's own branch; no row when they are limited to none. */
+  async myBranch(tx: TenantTx): Promise<MyBranchRow[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<MyBranchRow>(
+      `SELECT branch_id, branch_name, may_list_agents, agent_membership_id, agent_display_name, agent_email
+         FROM savings.read_my_branch($1)`,
+      [sessionId],
+    );
+  },
+
   /** savings.approve_remittance (Q5; TA-13): the collections the agent's cash covers. */
   async approveRemittance(
     tx: TenantTx,
@@ -394,6 +420,17 @@ export const savingsRepository = {
          FROM savings.agent_collections($1, $2, $3, $4::timestamptz, $5)`,
       [sessionId, status, page.limit, page.after?.at ?? null, page.after?.id ?? null],
     );
+  },
+
+  /** savings.agent_collection_totals: today's and the still waiting, of the agent's own. */
+  async agentCollectionTotals(tx: TenantTx): Promise<AgentTotalsRow | null> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<AgentTotalsRow>(
+      `SELECT day::text AS day, today_minor, today_count, waiting_minor, waiting_count
+         FROM savings.agent_collection_totals($1)`,
+      [sessionId],
+    );
+    return row ?? null;
   },
 
   /** savings.self_savings: the signed-in customer's own savings. */

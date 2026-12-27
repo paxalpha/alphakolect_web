@@ -167,6 +167,23 @@ test('customer management preserves assignment history and enforces permissions 
   await expect(assignment.getByRole('button', { name: 'Change agent assignment' })).toHaveCount(0);
   expect(await stored()).toMatchObject({ status: 'deactivated' });
 
+  // The list can be narrowed to the deactivated, and a customer added on screen keeps every field typed.
+  await page.goto('/customers');
+  await page.getByLabel('Status').selectOption('deactivated');
+  await expect(page.getByRole('link', { name })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Synthetic phone conflict' })).toHaveCount(0);
+  await page.goto('/customers/new');
+  const added = person('added-customer');
+  await page.getByLabel('Full name').fill('Synthetic typed in');
+  await page.getByLabel('Phone').fill(`+23484${randomInt(10_000_000, 99_999_999)}`);
+  await page.getByLabel('Email (optional)').fill(added.email);
+  await page.getByLabel('Nickname (optional)').fill('Typed');
+  await page.getByRole('button', { name: 'Save customer' }).click();
+  await expect(heading(page, 'Synthetic typed in')).toBeVisible();
+  await expect(profile).toContainText(added.email);
+  await expect(profile).toContainText('Typed');
+  await page.goto(href);
+
   await lifecycle.getByRole('button', { name: 'Reactivate customer', exact: true }).click();
   await lifecycle.getByRole('button', { name: 'Confirm reactivation' }).click();
   await expect(assignment.getByRole('button', { name: 'Change agent assignment' })).toBeVisible();

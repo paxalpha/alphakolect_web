@@ -69,6 +69,10 @@ function Invoices() {
   return (
     <section aria-label="Invoices">
       <h2>Invoices</h2>
+      <p className="hint">
+        An agent is charged for only after working on enough days of the month (15), so “Agents” can be lower
+        than the number who worked on a given day.
+      </p>
       {query.isPending ? (
         <Loading what="your invoices" />
       ) : query.isError && !items.length ? (

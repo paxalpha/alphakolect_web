@@ -130,8 +130,14 @@ export class LedgerService {
     },
   ) {}
 
-  async accounts(tenant: TenantContext, includeSubaccounts: boolean): Promise<LedgerAccount[]> {
-    const rows = await withTenant(this.deps.db, tenant, (tx) => repo.accounts(tx, includeSubaccounts));
+  async accounts(
+    tenant: TenantContext,
+    includeSubaccounts: boolean,
+    customerId?: string,
+  ): Promise<LedgerAccount[]> {
+    const rows = await withTenant(this.deps.db, tenant, (tx) =>
+      repo.accounts(tx, includeSubaccounts, customerId),
+    );
     return rows.map(toAccount);
   }
 

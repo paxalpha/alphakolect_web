@@ -105,14 +105,14 @@ test('platform admins manage businesses and audit history while read grants and 
   await details.getByRole('link', { name: 'Audit this business' }).click();
   await expect(page.getByLabel('Business reference')).toHaveValue(tenantId);
   const trail = page.getByRole('table', { name: 'Platform audit history' });
-  await expect(trail.getByRole('rowheader', { name: 'platform.merchant_reactivated' })).toBeVisible();
+  await expect(trail.getByRole('rowheader', { name: 'Merchant reactivated (platform)' })).toBeVisible();
   await page.getByLabel('Event identifier').fill('platform.merchant_deactivated');
   await page.getByRole('button', { name: 'Show activity' }).click();
-  const off = trail.getByRole('row').filter({ hasText: 'platform.merchant_deactivated' });
+  const off = trail.getByRole('row').filter({ hasText: 'Merchant deactivated (platform)' });
   await expect(off).toHaveCount(1);
   await off.getByText('Event details', { exact: true }).click();
   await expect(off).toContainText(reason);
-  await expect(trail.getByRole('rowheader', { name: 'platform.merchant_reactivated' })).toHaveCount(0);
+  await expect(trail.getByRole('rowheader', { name: 'Merchant reactivated (platform)' })).toHaveCount(0);
 
   const staff = person('platform-reader');
   const earlier = person('platform-earlier-staff');
@@ -127,6 +127,7 @@ test('platform admins manage businesses and audit history while read grants and 
   });
   await page.getByRole('link', { name: 'Platform staff' }).click();
   const add = section(page, 'Add platform staff');
+  await add.getByLabel('Name', { exact: true }).fill('Staff Member');
   await add.getByLabel('Email').fill(staff.email);
   const creation = page.waitForResponse(
     (res) => res.url().endsWith('/v1/platform/staff') && res.request().method() === 'POST',
@@ -226,18 +227,19 @@ test('platform admins manage businesses and audit history while read grants and 
   await expect(staffRow).toContainText('No permissions');
   await page.getByRole('link', { name: 'Platform audit' }).click();
   const audit = page.getByRole('table', { name: 'Platform audit history' });
-  for (const event of [
-    'platform.staff_created',
-    'platform.grants_set',
-    'platform.grants_edited',
-    'platform.staff_deactivated',
-    'platform.staff_reactivated',
-  ]) {
+  // The filter takes the event's identifier; the table says it in words.
+  for (const [event, words] of [
+    ['platform.staff_created', 'Staff created (platform)'],
+    ['platform.grants_set', 'Grants set (platform)'],
+    ['platform.grants_edited', 'Grants edited (platform)'],
+    ['platform.staff_deactivated', 'Staff deactivated (platform)'],
+    ['platform.staff_reactivated', 'Staff reactivated (platform)'],
+  ] as const) {
     await page.getByLabel('Event identifier').fill(event);
     await page.getByRole('button', { name: 'Show activity' }).click();
     const eventRow = audit
       .getByRole('row')
-      .filter({ hasText: event })
+      .filter({ hasText: words })
       .filter({ has: page.getByRole('cell', { name: 'success', exact: true }) })
       .first();
     await eventRow.getByText('Event details', { exact: true }).click();
@@ -278,8 +280,8 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   const billing = section(page, 'Business billing');
   await billing.getByRole('button', { name: 'Start subscription' }).click();
   await expect(billing.getByRole('status')).toHaveText('The subscription was started.');
-  await billing.getByRole('button', { name: 'Start subscription' }).click();
-  await expect(billing.getByRole('alert')).toContainText('This already exists.');
+  await expect(billing).toContainText('Subscribed: Active.');
+  await expect(billing.getByRole('button', { name: 'Start subscription' })).toHaveCount(0);
   // A price of its own, for when it has 21 or more agents. Nothing is not a price.
   const custom = billing.getByRole('form', { name: 'Custom price' });
   await custom.getByLabel('Monthly price for 21 or more agents (NGN)').fill('0');
@@ -551,7 +553,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   // Background work: the administrator sees each scheduled task and what has died; the clerk is not offered it.
   await page.getByRole('link', { name: 'Background work' }).click();
   const tasks = page.getByRole('table', { name: 'Scheduled tasks' });
-  await expect(tasks.getByRole('row').filter({ hasText: 'notifications.purge_old' })).toBeVisible();
+  await expect(tasks.getByRole('row').filter({ hasText: 'Purge old (notifications)' })).toBeVisible();
   const dead = section(page, 'Dead events');
   await expect(dead.getByText('No dead events.').or(dead.getByRole('table'))).toBeVisible();
   await expect(clerkPage.getByRole('link', { name: 'Background work' })).toHaveCount(0);

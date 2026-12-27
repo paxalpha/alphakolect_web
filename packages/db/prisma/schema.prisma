@@ -2152,6 +2152,7 @@ model Loan {
   chargeEntryId           String?   @map("charge_entry_id") @db.Uuid
   closedByMembershipId    String?   @map("closed_by_membership_id") @db.Uuid
   closedAt                DateTime? @map("closed_at") @db.Timestamptz(6)
+  cancelReason            String?   @map("cancel_reason")
 
   merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "loans_merchant_fkey")
   application LoanApplication     @relation(fields: [merchantId, applicationId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_application_fkey")

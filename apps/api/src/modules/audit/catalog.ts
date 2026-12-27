@@ -298,7 +298,6 @@ export const AUDIT_CATALOG = [
   atomicA('loans.loan_cancelled', {
     customerId: uuid,
     principalMinor: { type: 'string', max: 20 },
-    reason: { type: 'string', max: 300 },
   }),
   atomicA('loans.loan_disbursed', {
     customerId: uuid,

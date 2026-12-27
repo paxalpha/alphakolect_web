@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Page } from '@playwright/test';
-import { call } from '../e2e/support/browser';
+import { expect, type Page } from '@playwright/test';
+import { call, section } from '../e2e/support/browser';
 import { check, step } from './capture';
 
 /** The release has no loans or investments: every direct call is refused, and no screen offers them. */
@@ -46,7 +46,29 @@ export async function loansOff(owner: Page, others: { who: string; page: Page }[
     await page.waitForLoadState('networkidle').catch(() => {});
     const links = await page.getByRole('link', { name: /^(Loans|Investments)$/ }).count();
     check(`no loan or investment link for the ${who}`, links === 0, `${links} links`);
-    await step(page, `e9b-${who}-loans-by-address`, () => page.goto('/loans'));
-    await step(page, `e9c-${who}-investments-by-address`, () => page.goto('/investments'));
+    for (const [shot, product] of [
+      ['e9b', 'loans'],
+      ['e9c', 'investments'],
+    ] as const) {
+      let refusal = false;
+      await step(page, `${shot}-${who}-${product}-by-address`, async () => {
+        await page.goto(`/${product}`);
+        await expect(
+          page.getByRole('alert').filter({ hasText: `not allowed to view ${product}` }),
+        ).toBeVisible();
+        refusal = true;
+      });
+      check(`the ${product} address refuses the ${who}`, refusal, `/${product}`);
+    }
+    await step(page, `e9d-${who}-customer-without-them`, async () => {
+      await page.goto(`/customers/${customerId}`);
+      await expect(section(page, 'Savings')).toBeVisible();
+    });
+    const offered = await page.getByRole('region', { name: /^(Loans|Investments)$/ }).count();
+    check(
+      `no loan or investment part on the customer's page for the ${who}`,
+      offered === 0,
+      `${offered} parts`,
+    );
   }
 }

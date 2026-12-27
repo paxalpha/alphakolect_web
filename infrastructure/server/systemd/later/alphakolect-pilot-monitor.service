@@ -6,13 +6,17 @@ After=docker.service
 
 [Service]
 Type=oneshot
-User=akpilot
-Group=akpilot
-# To read the services' journals (and, like the backup, the docker group for the database).
-SupplementaryGroups=systemd-journal docker
+User=ak-monitor
+Group=ak-monitor
+# To read the services' journals.
+SupplementaryGroups=systemd-journal
 EnvironmentFile=/etc/alphakolect-pilot/monitor.env
 StateDirectory=alphakolect-pilot-monitor
 WorkingDirectory=/opt/alphakolect-pilot/current
+# The one step run as root (the +): counts and ages read through Docker, written where only root can write. The look
+# itself, which talks to the network, has no such right.
+Environment=MONITOR_FACTS_FILE=/run/alphakolect-pilot-facts/database.json
+ExecStartPre=+/opt/alphakolect-pilot/tools/node/bin/node infrastructure/server/monitor.mjs --collect
 ExecStart=/opt/alphakolect-pilot/tools/node/bin/node infrastructure/server/monitor.mjs
 TimeoutStartSec=120
 NoNewPrivileges=true

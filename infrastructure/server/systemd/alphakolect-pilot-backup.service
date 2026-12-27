@@ -7,8 +7,9 @@ AssertPathExists=!/var/lib/alphakolect-recovery/open
 
 [Service]
 Type=oneshot
-User=akpilot
-Group=akpilot
+# As root, and only this: it reaches the database through Docker, and reads the key that nothing else may read.
+User=root
+Group=root
 # akpilot must be in the docker group (the only privilege it needs beyond its own files). The key file is the backup key.
 Environment=ALPHAKOLECT_COMPOSE_FILE=/opt/alphakolect-pilot/current/infrastructure/server/compose.yaml
 Environment=ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env
@@ -16,5 +17,7 @@ Environment=ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key
 WorkingDirectory=/opt/alphakolect-pilot/current
 ExecStart=/opt/alphakolect-pilot/tools/node/bin/node infrastructure/ops/backup.mjs --out /var/backups/alphakolect-pilot --keep 35
 NoNewPrivileges=true
-PrivateTmp=false
+ProtectSystem=strict
+ReadWritePaths=/var/backups/alphakolect-pilot
+PrivateTmp=true
 SyslogIdentifier=alphakolect-pilot-backup

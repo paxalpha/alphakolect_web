@@ -238,6 +238,32 @@ describe('the words typed about a removed customer', () => {
     expect(await books()).toEqual(before);
   });
 
+  it('are answered money_left again while a collection waits, and already once it is settled', async () => {
+    const s = await setting();
+    const { customerId, collectionId } = await s.customer();
+    const repeat = async () =>
+      (await owner.query(`SELECT customers.repeat_anonymisation($1) AS outcome`, [customerId])).rows[0]!
+        .outcome;
+    const whole = async () =>
+      (
+        await owner.query(
+          `SELECT to_jsonb(c) AS customer,
+                  (SELECT jsonb_agg(to_jsonb(x) ORDER BY x.id) FROM savings.collections x
+                    WHERE x.customer_id = c.id) AS collections,
+                  (SELECT count(*)::int FROM audit.audit_events e WHERE e.target_id = c.id::text) AS events
+             FROM customers.customers c WHERE c.id = $1`,
+          [customerId],
+        )
+      ).rows[0];
+    expect(await repeat()).toBe('money_left');
+    const between = await whole();
+    expect(await repeat()).toBe('money_left');
+    expect(await whole()).toEqual(between);
+
+    await s.cancelCollection(collectionId);
+    expect(await repeat()).toBe('already');
+  });
+
   it('are not kept when they are typed after the removal', async () => {
     const s = await setting();
     const { customerId, collectionId } = await s.customer();

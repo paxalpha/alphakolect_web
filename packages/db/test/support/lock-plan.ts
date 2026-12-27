@@ -1332,9 +1332,21 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['26:S', '+28'],
     writes: ['notifications.notifications', 'support.announcements'],
   },
+  // P12: what becomes of a finished ticket. Rows another transaction holds are skipped, so neither waits on one
+  'support.close_resolved': {
+    class: 'operation',
+    planned: [],
+    writes: ['support.tickets', 'audit.audit_events'],
+  },
+  'support.purge_closed': {
+    class: 'operation',
+    planned: [],
+    writes: ['support.messages', 'support.tickets'],
+  },
   'support.list_announcements': { class: 'reader' },
   'support.list_staff_announcements': { class: 'reader' },
   'support.list_faqs': { class: 'reader' },
+  'support.count_purgeable': { class: 'reader' },
   // P12: support tickets (manifest S-01 to S-08): the actor's rows, the ticket (25), then the event (27)
   'support.open_ticket': {
     class: 'operation',
@@ -1371,6 +1383,11 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'jobs.dedupe_keys',
       'jobs.outbox_events',
     ],
+  },
+  'support.set_hold': {
+    class: 'operation',
+    planned: ['A1:S', '25:NKU'],
+    writes: ['support.tickets', 'audit.audit_events'],
   },
   'support.set_status': {
     class: 'operation',
@@ -1435,6 +1452,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'jobs.dedupe_keys',
       'notifications.notifications',
       'support.announcements',
+      'support.tickets',
+      'support.messages',
       'billing.subscriptions',
       'billing.standing_changes',
       'audit.audit_events',
@@ -1588,6 +1607,8 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
 
 /** Readers with a session that read a tenant table without a session-derived business filter, each with its reason. */
 export const MERCHANT_SCOPE_EXEMPT: Readonly<Record<string, string>> = {
+  'support.count_purgeable':
+    'a platform read, cross-tenant by design: platform.support.read; counts that name no business or ticket (P12)',
   'support.list_staff_tickets':
     'a platform read, cross-tenant by design: platform.support.read under the reader’s lock, and recorded (P12)',
   'jobs.list_dead_events':
@@ -1654,8 +1675,6 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'the one reach rule: whether a member’s branch reaches another, for ids a definer command already holds',
   'tenancy.confirmation_branch':
     'where the subject of a request, already tied to the business a command took from the session, is now',
-  'tenancy.confirmation_excluded':
-    'who may not confirm a request, of the business a command took from the session',
   'tenancy.member_may':
     'whether a member a second-person command took from its business may act for a branch: by membership id',
   'tenancy.two_people_exist':

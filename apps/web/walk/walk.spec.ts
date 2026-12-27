@@ -67,15 +67,21 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
   });
 
   // The business and its owner.
-  expect(
-    (
-      await request.post(`${API}/v1/auth/signup`, {
-        data: { email: owner.email, password: owner.password, businessName: BUSINESS.slice(0, 120) },
-      })
-    ).status(),
-  ).toBe(202);
+  await step(o, '00a-signup-sent', async () => {
+    await o.goto('/signup');
+    await o.getByLabel('Business name').fill(BUSINESS.slice(0, 120));
+    await o.getByLabel('Your email address').fill(owner.email);
+    await o.getByLabel('New password').fill(owner.password);
+    await o.getByLabel('Repeat the password').fill(owner.password);
+    await o.getByRole('button', { name: 'Create the business account' }).click();
+    await expect(o.getByRole('status')).toContainText('is on its way');
+  });
   const verify = await mailedToken(request, owner.email, 'verify-email');
-  expect((await request.post(`${API}/v1/auth/email/verify`, { data: { token: verify } })).status()).toBe(204);
+  await step(o, '00b-email-confirmed', async () => {
+    await o.goto(`/verify-email#token=${verify}`);
+    await o.getByRole('button', { name: 'Confirm my email address' }).click();
+    await expect(o.getByRole('status')).toContainText('Your email address is confirmed.');
+  });
   await signIn(o, owner, BUSINESS.slice(0, 120));
   await step(o, '01-owner-first-dashboard', () => o.goto('/dashboard'));
   await step(o, '01-owner-empty-customers', () => o.goto('/customers'));

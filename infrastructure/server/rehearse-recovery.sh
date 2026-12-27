@@ -479,7 +479,8 @@ echo "── what left the machine is encrypted, and useless without the passphr
 compose exec -T recovery-store sh -euc '
   cd /data/store
   total=0; plain=0
-  for f in $(find . -type f ! -path "*/.sgwtmp/*"); do
+  # .sgwtmp and .vgwlocks are the stand-in store'\''s own working files, not objects.
+  for f in $(find . -type f ! -path "*/.sgwtmp/*" ! -path "*/.vgwlocks/*"); do
     total=$((total + 1))
     head -c 8 "$f" | grep -q "^Salted__" || { plain=$((plain + 1)); echo "not encrypted: $f"; }
   done

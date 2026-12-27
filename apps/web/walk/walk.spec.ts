@@ -8,6 +8,7 @@ import { capture, note, save, step, watch } from './capture';
 import { closedMonth } from './closed-month';
 import { invoices } from './invoices';
 import { BRANCHES, BUSINESS, customerName, phone } from './people';
+import { support } from './support';
 import { cashier } from './cashier';
 import { addCustomer } from './add-customer';
 import { secondFactor } from './second-factor';
@@ -250,6 +251,8 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     await attempt(p, 'POST', `/v1/platform/support/tickets/${ticket.id}/messages`, {
       message: 'We are looking at it. Please send the collection date and the customer’s phone number.',
     });
+
+  await support(o, p);
 
   // The day's collections.
   const sessions = [];

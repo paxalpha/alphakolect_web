@@ -52,11 +52,12 @@ const one = async (sql: string, params: unknown[] = []) => (await owner.query(sq
 const call = async (sql: string, params: unknown[]) => (await app.query(sql, params)).rows[0];
 
 /** `prisma migrate deploy` with only the migrations before the start point, from a temporary directory. */
-function deployOldMigrations(name: string) {
+function deployOldMigrations(name: string, before = FIRST_NEW_MIGRATION) {
   const dir = mkdtempSync(path.join(tmpdir(), 'alphakolect-upgrade-'));
   try {
     const subset = path.join(dir, 'migrations');
-    for (const entry of [...oldMigrations, 'migration_lock.toml'])
+    const earlier = before === FIRST_NEW_MIGRATION ? oldMigrations : allMigrations.filter((m) => m < before);
+    for (const entry of [...earlier, 'migration_lock.toml'])
       cpSync(path.join(migrationsDir, entry), path.join(subset, entry), { recursive: true });
     const config = path.join(dir, 'prisma.config.ts');
     writeFileSync(
@@ -609,4 +610,54 @@ describe('the upgrade and a business that already used a new chart code', () => 
       await dropTestDatabase(name);
     }
   }, 300_000);
+});
+
+describe('the upgrade and invoices issued before they had numbers', () => {
+  it('numbers them in the order they were made, and goes on from there', async () => {
+    const name = await createTestDatabase();
+    const db = new pg.Client(connectionConfig('migrator', name));
+    try {
+      deployOldMigrations(name, '20261230000100_billing_invoice_numbers');
+      await db.connect();
+      const merchant = (
+        await db.query(`SELECT merchant_id FROM identity.signup_merchant_owner($1, $2, $3)`, [
+          email('owner'),
+          ARGON,
+          'Upgrade Numbers',
+        ])
+      ).rows[0].merchant_id as string;
+      const subscription = (
+        await db.query(
+          `INSERT INTO billing.subscriptions (merchant_id, status, trial_ends_on, anchor_day, next_invoice_on)
+           VALUES ($1, 'active', '2026-01-01', 1, '2099-01-01') RETURNING id`,
+          [merchant],
+        )
+      ).rows[0].id as string;
+      // made in an order that is not the order of their billing dates
+      for (const [billingOn, made] of [
+        ['2026-03-01', '2026-01-03'],
+        ['2026-02-01', '2026-01-01'],
+        ['2026-04-01', '2026-01-02'],
+      ])
+        await db.query(
+          `INSERT INTO billing.invoices
+             (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor, created_at)
+           VALUES ($1, $2, $3::date, $3::date + 27, 0, 500000, $4::timestamptz)`,
+          [merchant, subscription, billingOn, made],
+        );
+      migrateDeploy(name);
+      const { rows } = await db.query(
+        `SELECT billing_on::text AS billing_on, number::int AS number FROM billing.invoices ORDER BY number`,
+      );
+      expect(rows).toEqual([
+        { billing_on: '2026-02-01', number: 1 },
+        { billing_on: '2026-04-01', number: 2 },
+        { billing_on: '2026-03-01', number: 3 },
+      ]);
+      expect((await db.query(`SELECT last_number::int AS n FROM billing.invoice_counter`)).rows[0].n).toBe(3);
+    } finally {
+      await db.end();
+      await dropTestDatabase(name);
+    }
+  }, 180_000);
 });

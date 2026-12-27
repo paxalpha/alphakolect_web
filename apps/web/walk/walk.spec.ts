@@ -9,6 +9,7 @@ import { capture, note, save, step, watch } from './capture';
 import { closedMonth } from './closed-month';
 import { invoices } from './invoices';
 import { BRANCHES, BUSINESS, customerName, phone } from './people';
+import { ownershipTransfer } from './ownership';
 import { passwordChange } from './password-change';
 import { reconcile } from './reconcile';
 import { loansOff } from './loans-off';
@@ -582,4 +583,12 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
   });
   await reconcile(o);
   await passwordChange(browser, s, approverSignIn, BUSINESS.slice(0, 120));
+  await ownershipTransfer(
+    browser,
+    p,
+    merchantId,
+    { who: approverSignIn, membershipId: membershipOf(approver.email) },
+    { who: owner, roleId: tellerRole },
+    BUSINESS.slice(0, 120),
+  );
 });

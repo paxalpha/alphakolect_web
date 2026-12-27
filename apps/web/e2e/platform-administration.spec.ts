@@ -553,7 +553,7 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   // Background work: the administrator sees each scheduled task and what has died; the clerk is not offered it.
   await page.getByRole('link', { name: 'Background work' }).click();
   const tasks = page.getByRole('table', { name: 'Scheduled tasks' });
-  await expect(tasks.getByRole('row').filter({ hasText: 'notifications.purge_old' })).toBeVisible();
+  await expect(tasks.getByRole('row').filter({ hasText: 'Purge old (notifications)' })).toBeVisible();
   const dead = section(page, 'Dead events');
   await expect(dead.getByText('No dead events.').or(dead.getByRole('table'))).toBeVisible();
   await expect(clerkPage.getByRole('link', { name: 'Background work' })).toHaveCount(0);

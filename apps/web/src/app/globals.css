@@ -144,3 +144,11 @@ dl {
 fieldset {
   min-width: 0;
 }
+
+/* A printed invoice is the document: no navigation, buttons or forms. Invoices and receipts only; no other page is
+   changed for print (OD-5). */
+@media print {
+  body:has(.invoice-document) :is(nav, header, button, form, .bar) {
+    display: none !important;
+  }
+}

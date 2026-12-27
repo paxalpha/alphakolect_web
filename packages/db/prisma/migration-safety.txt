@@ -141,3 +141,7 @@
 20261229000200_billing_queue_more_notices safe a replaced function keeps its call; the release before cannot deliver the new notices, which end as failed work, and nothing depends on them
 20261229000300_billing_price_outlook safe adds functions
 20261229000400_billing_price_notice_band safe a replaced function keeps its call and answers
+20261230000100_billing_invoice_numbers safe adds a nullable column and a table
+20261230000200_billing_issue_numbered safe the functions the application calls keep their calls; the one dropped is called only inside the database
+20261230000300_billing_invoice_lists_numbered safe two list functions keep their calls and answer one column more
+20261230000400_billing_merchant_invoice safe adds a function

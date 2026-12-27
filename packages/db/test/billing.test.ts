@@ -24,6 +24,16 @@ const unique = (tag: string) => `${tag} ${randomBytes(3).toString('hex')}`;
 const one = async (sql: string, params: unknown[] = []) => (await owner.query(sql, params)).rows[0];
 const call = async (sql: string, params: unknown[] = []) => (await app.query(sql, params)).rows[0];
 
+/** True once the backend is waiting for a lock. */
+async function waits(pid: number) {
+  for (let i = 0; i < 100; i++) {
+    // pg_locks, as the other race tests: another role's wait is hidden in pg_stat_activity
+    if (await one(`SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted`, [pid])) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return false;
+}
+
 async function session(identityId: string, audience: string, membershipId: string) {
   if (audience === 'merchant') await giveSecondFactor(identityId);
   const { rows } = await app.query(
@@ -2331,16 +2341,6 @@ describe('issuing by itself', () => {
     expect(changed.summary).toEqual({ enabled: true });
   });
 
-  /** True once the backend is waiting for a lock. */
-  async function waits(pid: number) {
-    for (let i = 0; i < 100; i++) {
-      // pg_locks, as the other race tests: another role's wait is hidden in pg_stat_activity
-      if (await one(`SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted`, [pid])) return true;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    return false;
-  }
-
   it('gives one invoice when the button is pressed while the run is under way', async () => {
     const b = await due();
     expect(await automatic(b.admin, true)).toBe('ok');
@@ -2664,6 +2664,174 @@ describe('what the business and the team are told about money and price', () => 
     const { rows } = await owner.query(`SELECT * FROM billing.merchant_plans($1)`, [b.session]);
     expect(rows.length).toBeGreaterThanOrEqual(4);
     expect((await owner.query(`SELECT * FROM billing.merchant_plans($1)`, [none.session])).rows).toEqual([]);
+  });
+});
+
+describe('invoice numbers and the document a business prints', () => {
+  const lastNumber = async () =>
+    Number((await one(`SELECT last_number FROM billing.invoice_counter`)).last_number);
+  const numberOf = async (merchantId: string) =>
+    (
+      await owner.query(
+        `SELECT number::int FROM billing.invoices WHERE merchant_id = $1 ORDER BY billing_on`,
+        [merchantId],
+      )
+    ).rows.map((r) => r.number as number);
+  /** Two businesses whose first billing date passed five days ago. */
+  async function twoDue() {
+    const admin = await platformMember('super_admin');
+    const [first, second] = [await business(100), await business(100)];
+    await overdue(admin, first.merchantId, 5);
+    await overdue(admin, second.merchantId, 5);
+    return { admin, first, second };
+  }
+  const document = async (session: string, invoiceId: string) =>
+    (await owner.query(`SELECT * FROM billing.merchant_invoice($1, $2)`, [session, invoiceId])).rows;
+
+  it('run on from the last one, in one run and across the button and the scheduler', async () => {
+    await issue((await platformMember('super_admin')) as string);
+    const before = await lastNumber();
+    const { admin, first, second } = await twoDue();
+    await issue(admin);
+    const given = [...(await numberOf(first.merchantId)), ...(await numberOf(second.merchantId))].sort(
+      (a, b) => a - b,
+    );
+    expect(given).toEqual([before + 1, before + 2]);
+    const third = await business(100);
+    await overdue(admin, third.merchantId, 5);
+    await owner.query(`UPDATE billing.automatic_issuing SET enabled = true`);
+    try {
+      await runTask('billing.issue_due');
+    } finally {
+      await owner.query(`UPDATE billing.automatic_issuing SET enabled = false`);
+    }
+    expect(await numberOf(third.merchantId)).toEqual([before + 3]);
+    expect(await lastNumber()).toBe(before + 3);
+  });
+
+  it('leave no gap when a run is undone', async () => {
+    const { admin, first } = await twoDue();
+    const before = await lastNumber();
+    await owner.query('BEGIN');
+    await owner.query(`SELECT * FROM billing.issue_invoices($1)`, [admin]);
+    await owner.query('ROLLBACK');
+    expect(await lastNumber()).toBe(before);
+    expect(await numberOf(first.merchantId)).toEqual([]);
+    await issue(admin);
+    expect(Math.min(...(await numberOf(first.merchantId)))).toBeGreaterThan(before);
+    const { rows } = await owner.query(
+      `SELECT count(*)::int AS n, (max(number) - min(number) + 1)::int AS span
+         FROM billing.invoices WHERE number > $1`,
+      [before],
+    );
+    expect(rows[0].n).toBe(rows[0].span);
+  });
+
+  /** Every number given after `before` is one of an unbroken, unrepeated run. */
+  async function unbroken(before: number) {
+    const row = await one(
+      `SELECT count(*)::int AS n, count(DISTINCT number)::int AS different,
+              (max(number) - min(number) + 1)::int AS span, min(number)::int AS first
+         FROM billing.invoices WHERE number > $1`,
+      [before],
+    );
+    expect(row).toEqual({ n: row.n, different: row.n, span: row.n, first: before + 1 });
+    return row.n as number;
+  }
+  const switched = (on: boolean) => owner.query(`UPDATE billing.automatic_issuing SET enabled = $1`, [on]);
+  const scheduled = async () => (await one(`SELECT billing.issue_due(5000) AS n`)).n as number;
+
+  it('are not repeated or skipped when the run starts while the button holds the counter', async () => {
+    const { admin, first } = await twoDue();
+    const before = await lastNumber();
+    await switched(true);
+    const button = await connectAs('app');
+    try {
+      await button.query('BEGIN');
+      await button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [admin]);
+      // due only now: the run finds it, cannot have the counter, and leaves it
+      const late = await business(100);
+      await overdue((await platformMember('super_admin')) as string, late.merchantId, 5);
+      expect(await scheduled()).toBe(0);
+      expect(await numberOf(late.merchantId)).toEqual([]);
+      await button.query('COMMIT');
+      await scheduled();
+      expect(await numberOf(late.merchantId)).toHaveLength(1);
+    } finally {
+      await button.end();
+      await switched(false);
+    }
+    expect(await numberOf(first.merchantId)).toHaveLength(1);
+    expect(await unbroken(before)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('are not repeated or skipped when the button is pressed while the run holds the counter', async () => {
+    const { admin } = await twoDue();
+    const before = await lastNumber();
+    await switched(true);
+    const run = await connectAs('migrator');
+    const button = await connectAs('app');
+    try {
+      await run.query('BEGIN');
+      await run.query(`SELECT billing.issue_due(5000)`);
+      const late = await business(100);
+      await overdue((await platformMember('super_admin')) as string, late.merchantId, 5);
+      const { pid } = (await button.query(`SELECT pg_backend_pid() AS pid`)).rows[0];
+      const pressed = button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [admin]);
+      expect(await waits(pid as number)).toBe(true);
+      await run.query('COMMIT');
+      expect((await pressed).rows[0].outcome).toBe('ok');
+      expect(await numberOf(late.merchantId)).toHaveLength(1);
+    } finally {
+      await run.end();
+      await button.end();
+      await switched(false);
+    }
+    expect(await unbroken(before)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('stay with a cancelled invoice, and are not given again', async () => {
+    const b = await invoiced();
+    const [given] = await numberOf(b.merchantId);
+    const { id } = await askToCancel(b.admin, b.invoiceId);
+    expect(await decideCancel((await platformMember('super_admin')) as string, id!, 'confirmed')).toBe('ok');
+    expect(
+      await one(`SELECT status, number::int AS number FROM billing.invoices WHERE id = $1`, [b.invoiceId]),
+    ).toEqual({ status: 'void', number: given });
+    const { admin, first } = await twoDue();
+    await issue(admin);
+    expect((await numberOf(first.merchantId))[0]).toBeGreaterThan(given!);
+  });
+
+  it('do not change once given', async () => {
+    const { admin, first } = await twoDue();
+    await issue(admin);
+    await expectSqlState(
+      owner.query(`UPDATE billing.invoices SET number = number + 1000000 WHERE merchant_id = $1`, [
+        first.merchantId,
+      ]),
+      SQLSTATE.restrictViolation,
+    );
+  });
+
+  it('is printed by the business, with a receipt only once a payment is confirmed', async () => {
+    const b = await invoiced();
+    const other = await invoiced();
+    const none = await member(b, 'staff');
+    expect(await document(b.session, b.invoiceId)).toMatchObject([
+      { number: expect.anything(), status: 'issued', confirmed_on: null, paid_reference: null },
+    ]);
+    const { id } = await submit(b.session, b.invoiceId, { ref: 'RECEIPT-1' });
+    expect((await document(b.session, b.invoiceId))[0]).toMatchObject({ paid_reference: null });
+    expect(await decide(b.admin, id!, 'confirmed')).toBe('ok');
+    expect((await document(b.session, b.invoiceId))[0]).toMatchObject({
+      status: 'paid',
+      paid_method: 'bank_transfer',
+      paid_reference: 'RECEIPT-1',
+      confirmed_on: expect.any(Date),
+    });
+    expect(await document(other.session, b.invoiceId)).toEqual([]);
+    expect(await document(none.session, b.invoiceId)).toEqual([]);
   });
 });
 

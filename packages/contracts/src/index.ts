@@ -195,6 +195,7 @@ import {
   getAutomaticIssuing,
   setAutomaticIssuing,
   getPriceOutlook,
+  getMerchantInvoice,
 } from './endpoints/billing.js';
 import {
   createPlatformStaff,
@@ -285,6 +286,7 @@ export const endpoints = {
   getAutomaticIssuing,
   setAutomaticIssuing,
   getPriceOutlook,
+  getMerchantInvoice,
   listNotifications,
   getUnreadNotificationCount,
   markNotificationRead,

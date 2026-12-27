@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CollectionList } from '../src/collections/collection-list';
 import { Remittances } from '../src/collections/remittance';
 import { CustomerCreate } from '../src/customers/customer-create';
+import { Today } from '../src/dashboard/today';
 import { CustomerList } from '../src/customers/customer-list';
 import { Enrolment } from '../src/savings/enrolment';
 import { SavingsSummary } from '../src/savings/savings-view';
@@ -117,6 +118,41 @@ describe('a branch-limited person without member or branch permissions', () => {
   it('names nobody once the API refuses it', async () => {
     show(<Remittances />, routes(refuse(403, 'FORBIDDEN')));
     expect(await screen.findByRole('cell', { name: 'Agent …000001' })).toBeTruthy();
+  });
+});
+
+describe('a long list', () => {
+  const owner = (permissions: string[]) =>
+    ok({ kind: 'owner', branchId: null, merchant: { name: 'Synthetic A' }, permissions });
+
+  it('is not walked by the dashboard, which asks for one page', async () => {
+    show(<Today />, {
+      'GET /v1/merchant/membership': owner(['merchant.savings.read']),
+      'GET /v1/merchant/collections': ok({ items: Array(100).fill({}), nextCursor: 'more' }),
+    });
+    expect(await screen.findByRole('link', { name: 'Awaiting approval: 100 or more' })).toBeTruthy();
+    expect(calls('GET /v1/merchant/collections')).toHaveLength(1);
+  });
+
+  it('offers an agent from past the first page of members when a customer is added', async () => {
+    const agent = (membershipId: string, displayName: string) => ({
+      membershipId,
+      displayName,
+      email: `${membershipId}@example.test`,
+      kind: 'agent',
+      status: 'active',
+    });
+    show(<CustomerCreate go={vi.fn()} />, {
+      'GET /v1/merchant/membership': owner(['merchant.members.read']),
+      'GET /v1/merchant/branches': ok({ items: [{ branchId: 'b-1', name: 'North', status: 'active' }] }),
+      'GET /v1/merchant/members': (url) => ({
+        status: 200,
+        body: url?.searchParams.get('cursor')
+          ? { items: [agent('a-101', 'Synthetic Last')], nextCursor: null }
+          : { items: [agent('a-1', 'Synthetic First')], nextCursor: 'next' },
+      }),
+    });
+    expect(await screen.findByRole('option', { name: 'Synthetic Last' })).toBeTruthy();
   });
 });
 

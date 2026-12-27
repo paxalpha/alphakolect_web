@@ -9,12 +9,16 @@ services:
       - sh
       - -c
       - >-
-        mkdir -p /data/pilot-recovery &&
-        exec versitygw --port :7070 --access "$$KEY" --secret "$$SECRET"
-        --cert /certs/store.crt --key /certs/store.key posix /data
+        mkdir -p /data/store /data/versions /data/iam &&
+        exec versitygw --port :7070 --access "$$KEY" --secret "$$SECRET" --iam-dir /data/iam
+        --cert /certs/store.crt --key /certs/store.key posix --versioning-dir /data/versions /data/store
     environment:
-      KEY: ${RECOVERY_S3_KEY:?}
-      SECRET: ${RECOVERY_S3_KEY_SECRET:?}
+      # The store's own owner, who is not the server: rehearse-record-store.sh makes the server's two keys.
+      KEY: ${REHEARSAL_STORE_KEY:?}
+      SECRET: ${REHEARSAL_STORE_SECRET:?}
+    # For the rehearsal's own calls as the owner. CI only.
+    ports:
+      - 127.0.0.1:7070:7070
     volumes:
       - ${REHEARSAL_CERTS:?}:/certs:ro
       - recovery-store-data:/data

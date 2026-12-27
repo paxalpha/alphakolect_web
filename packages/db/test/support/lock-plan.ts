@@ -1667,7 +1667,7 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "tenancy.issue_invitation: p_kind not in ('staff', 'agent')",
   "tenancy.admit_invitation_locked: v_inv.kind = 'staff'",
   // owner protection, and assignment only to staff
-  "tenancy.name_member: v_kind = 'owner'",
+  "tenancy.name_member: kind = 'owner'",
   "tenancy.update_membership: v_target.kind = 'owner'",
   "tenancy.update_membership: v_target.kind <> 'staff'",
   // transfer's demotion and promotion: the former owner, the new owner (a staff member), and the two updates

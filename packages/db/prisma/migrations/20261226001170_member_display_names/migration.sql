@@ -2,18 +2,19 @@
 -- work for two businesses, or in two roles, under different names. It is personal data, so it is in no audit summary,
 -- log or outbox payload. Only new columns and new functions: nothing the previous release calls changes.
 
+-- The length is two comparisons: a BETWEEN inside this AND would be stored differently after a dump and restore.
 ALTER TABLE tenancy.merchant_memberships ADD COLUMN display_name text
   CONSTRAINT merchant_memberships_display_name_valid CHECK (
-    display_name IS NULL OR (char_length(display_name) BETWEEN 1 AND 100 AND display_name = btrim(display_name)
-                             AND display_name !~ '[[:cntrl:]]'));
+    display_name IS NULL OR (char_length(display_name) >= 1 AND char_length(display_name) <= 100
+                             AND display_name = btrim(display_name) AND display_name !~ '[[:cntrl:]]'));
 ALTER TABLE tenancy.invitations ADD COLUMN display_name text
   CONSTRAINT invitations_display_name_valid CHECK (
-    display_name IS NULL OR (char_length(display_name) BETWEEN 1 AND 100 AND display_name = btrim(display_name)
-                             AND display_name !~ '[[:cntrl:]]'));
+    display_name IS NULL OR (char_length(display_name) >= 1 AND char_length(display_name) <= 100
+                             AND display_name = btrim(display_name) AND display_name !~ '[[:cntrl:]]'));
 ALTER TABLE identity.platform_memberships ADD COLUMN display_name text
   CONSTRAINT platform_memberships_display_name_valid CHECK (
-    display_name IS NULL OR (char_length(display_name) BETWEEN 1 AND 100 AND display_name = btrim(display_name)
-                             AND display_name !~ '[[:cntrl:]]'));
+    display_name IS NULL OR (char_length(display_name) >= 1 AND char_length(display_name) <= 100
+                             AND display_name = btrim(display_name) AND display_name !~ '[[:cntrl:]]'));
 
 -- A new row takes its name as it is written, so that no operation gains a second step. The name of a new invitation
 -- or platform staff member is given to the issuing transaction as a setting local to it; only the functions that decide

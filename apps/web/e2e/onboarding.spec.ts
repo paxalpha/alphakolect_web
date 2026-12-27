@@ -201,7 +201,7 @@ test('a new business sets itself up on its own pages, and its agent records a co
   await page.getByRole('link', { name: 'Add a customer' }).click();
   await page.getByLabel('Full name').fill(name);
   await page.getByLabel('Phone').fill(`+23482${randomInt(10_000_000, 99_999_999)}`);
-  await page.getByLabel('Agent').selectOption({ label: agent.email });
+  await page.getByLabel('Agent').selectOption({ label: 'Ada Agent' });
   await page.getByRole('button', { name: 'Save customer' }).click();
   await expect(heading(page, name)).toBeVisible();
   await page.getByRole('button', { name: 'Enrol' }).click();

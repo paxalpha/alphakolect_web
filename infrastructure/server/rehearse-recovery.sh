@@ -479,7 +479,7 @@ echo "── what left the machine is encrypted, and useless without the passphr
 compose exec -T recovery-store sh -euc '
   cd /data/store
   total=0; plain=0
-  for f in $(find . -type f ! -path "./.sgwtmp/*"); do
+  for f in $(find . -type f ! -path "*/.sgwtmp/*"); do
     total=$((total + 1))
     head -c 8 "$f" | grep -q "^Salted__" || { plain=$((plain + 1)); echo "not encrypted: $f"; }
   done
@@ -492,11 +492,13 @@ if compose exec -T -u postgres -e PGBACKREST_REPO1_CIPHER_PASS=not-the-passphras
   echo "::error::the store was read with a wrong passphrase"; exit 1
 fi
 echo "the store cannot be read with another passphrase"
-if compose exec -T -u postgres -e PGBACKREST_REPO1_CIPHER_PASS=not-the-passphrase postgres removal-record read \
-  >"$work/wrong-key" 2>&1; then
-  echo "::error::the record of removals was read with a wrong passphrase"; exit 1
+# With another passphrase no record opens: each is counted as damaged, none is read and no removal is learnt.
+compose exec -T -u postgres -e PGBACKREST_REPO1_CIPHER_PASS=not-the-passphrase postgres removal-record read \
+  >"$work/wrong-key" 2>&1 || { cat "$work/wrong-key"; exit 1; }
+if ! grep -qx '# records 0' "$work/wrong-key" || ! grep -qx '# damaged [1-9][0-9]*' "$work/wrong-key" ||
+  grep -q '^customer ' "$work/wrong-key"; then
+  echo "::error::the record of removals was read with a wrong passphrase"; cat "$work/wrong-key"; exit 1
 fi
-grep -q 'cannot be decrypted' "$work/wrong-key" || { cat "$work/wrong-key"; exit 1; }
 echo "nor can the record of removals"
 # A listing cut on its way, whether curl notices or not, must not read as fewer records.
 compose exec -T -u postgres postgres bash -c 'mkdir -p /tmp/cut && cat >/tmp/cut/curl && chmod 755 /tmp/cut/curl' <<'CUT'

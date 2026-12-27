@@ -56,7 +56,7 @@ export function settingsFrom(env) {
     backupDir: env.MONITOR_BACKUP_DIR ?? '/var/backups/alphakolect-pilot',
     backupHours: number('MONITOR_BACKUP_HOURS', 26),
     recordFile: env.MONITOR_RECORD_FILE ?? '/var/lib/alphakolect-recovery/recorded-at',
-    recordSeconds: number('MONITOR_RECORD_SECONDS', 1800),
+    recordSeconds: number('MONITOR_RECORD_SECONDS', 900),
     archiving: (env.MONITOR_EXPECT_ARCHIVING || 'yes') !== 'no',
     archiveSeconds: number('MONITOR_ARCHIVE_SECONDS', 300),
     overdueSeconds: number('MONITOR_OVERDUE_SECONDS', 900),

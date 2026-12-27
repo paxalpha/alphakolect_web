@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # CI (.github/workflows/releases.yml): may this commit be built into a release that a person installs? Only when it is
-# on main, or is the head of a release candidate (a branch named release/...), and every workflow that tests it passed.
+# on main, or is the head of a release candidate (a branch named release/...) that contains main's head, and every
+# workflow that tests it passed. A pull request's checks run on its merge with main: only a head that already contains
+# main is, file for file, what they tested.
 #
 #   release-gate.sh <commit, all 40 characters>
 #
@@ -20,6 +22,8 @@ git cat-file -e "$commit^{commit}" 2>/dev/null || refuse "there is no such commi
 if ! git merge-base --is-ancestor "$commit" origin/main; then
   candidates=$(git for-each-ref --points-at "$commit" --format='%(refname:lstrip=3)' 'refs/remotes/origin/release/*')
   [ -n "$candidates" ] || refuse "that commit is neither on main nor the head of a release/... branch"
+  git merge-base --is-ancestor origin/main "$commit" ||
+    refuse "the release candidate does not contain main's head: what its checks tested is not what would be built"
 fi
 
 # The newest run of each workflow for this commit decides. Runs made by hand (these download builds) are not tests.

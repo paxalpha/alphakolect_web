@@ -661,3 +661,66 @@ describe('the upgrade and invoices issued before they had numbers', () => {
     }
   }, 180_000);
 });
+
+describe('the upgrade and billing that happened before it was told of', () => {
+  it('marks earlier payments and price changes as told, so that none is announced', async () => {
+    const name = await createTestDatabase();
+    const db = new pg.Client(connectionConfig('migrator', name));
+    try {
+      deployOldMigrations(name, '20261229000100_billing_more_notice_kinds');
+      await db.connect();
+      const merchant = (
+        await db.query(`SELECT merchant_id FROM identity.signup_merchant_owner($1, $2, $3)`, [
+          email('owner'),
+          ARGON,
+          'Upgrade Notices',
+        ])
+      ).rows[0].merchant_id as string;
+      const subscription = (
+        await db.query(
+          `INSERT INTO billing.subscriptions (merchant_id, status, trial_ends_on, anchor_day, next_invoice_on)
+           VALUES ($1, 'active', '2026-01-01', 1, '2099-01-01') RETURNING id`,
+          [merchant],
+        )
+      ).rows[0].id as string;
+      const invoice = (
+        await db.query(
+          `INSERT INTO billing.invoices
+             (merchant_id, subscription_id, billing_on, period_end, agents_counted, amount_minor)
+           VALUES ($1, $2, '2026-02-01', '2026-02-28', 0, 500000) RETURNING id`,
+          [merchant, subscription],
+        )
+      ).rows[0].id as string;
+      const payment = (
+        await db.query(
+          `INSERT INTO billing.payments
+             (merchant_id, invoice_id, amount_minor, method, reference, idem_key, submitted_by_identity_id,
+              submitted_by_audience)
+           SELECT $1, $2, 500000, 'cash', 'UPGRADE-1', 'upgrade-notices-1', identity_id, 'merchant'
+             FROM tenancy.merchant_memberships WHERE merchant_id = $1 RETURNING id`,
+          [merchant, invoice],
+        )
+      ).rows[0].id as string;
+      const price = (
+        await db.query(
+          `INSERT INTO billing.custom_prices (merchant_id, subscription_id, price_minor)
+           VALUES ($1, $2, 9000000) RETURNING id`,
+          [merchant, subscription],
+        )
+      ).rows[0].id as string;
+      migrateDeploy(name);
+      const { rows } = await db.query(
+        `SELECT kind, subject_id, event_id FROM billing.queued_notices WHERE merchant_id = $1 ORDER BY kind`,
+        [merchant],
+      );
+      // marked, with no event: nothing is sent
+      expect(rows).toEqual([
+        { kind: 'payment_submitted', subject_id: payment, event_id: null },
+        { kind: 'price_changed', subject_id: price, event_id: null },
+      ]);
+    } finally {
+      await db.end();
+      await dropTestDatabase(name);
+    }
+  }, 180_000);
+});

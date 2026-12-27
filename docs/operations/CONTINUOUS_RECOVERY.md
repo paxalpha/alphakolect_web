@@ -165,8 +165,9 @@ as it was, using ids only:
   activity record (`customer.anonymisation_repeated`).
 
 **Money left.** A customer for whom the restored books still hold money has their details removed too; the money
-stays on the books, under the removed customer. `complete` says on how many. **Nothing opens while any listed customer
-still has their details.**
+stays on the books, under the removed customer, and **a person must settle it**. `complete` says how many and stays
+closed until that number is accepted: `complete --leave-with-money N` (it counts the same customers on every run while
+the money is there). **Nothing opens while any listed customer still has their details.**
 
 For a `ticket` line: no release deletes a ticket yet. Once deletion by age is switched on, the daily task deletes it
 again by itself, but a **hold** set after the restore point is lost: set holds again before starting the scheduler.
@@ -180,6 +181,8 @@ the store is asked to show the lock. **Only then is each removal in it marked as
 application call it final.** Every four minutes the recorder also leaves a sign of life there (the time, the newest
 record and how many removals it holds), so that "nobody was removed" can be told from "nothing has been written for
 hours". With nothing new, the minute's run asks the store for nothing.
+Every run also asks the database for removals not yet marked, whatever the list says, so a stop between the write and
+the mark is put right on the next run.
 
 A restore reads **every version** of every record before it changes anything, **and stops if it cannot**. It then says
 what the record is worth and when recording last worked: every removal shown as final before that time is in it.

@@ -430,7 +430,21 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'savings.approve_remittance': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '14:NKU', '16:NKU', '16:W', '17:NKU', '17:NKU', '+17', '+15', '+17', '+15'],
+    planned: [
+      '2:S',
+      'A3:NKU',
+      '7:S',
+      '8:S',
+      '14:NKU',
+      '16:NKU',
+      '16:W',
+      '17:NKU',
+      '17:NKU',
+      '+17',
+      '+15',
+      '+17',
+      '+15',
+    ],
     writes: [
       'ledger.journal_entries',
       'ledger.journal_lines',

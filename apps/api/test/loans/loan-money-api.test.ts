@@ -1016,23 +1016,60 @@ describe('writing a loan off', () => {
   });
 });
 
-describe('P14 proof: the reason a loan was marked defaulted, once its customer is removed', () => {
-  it('is not kept in the audit log, which nobody can clear', async () => {
+describe('the words typed when a default is marked or taken back', () => {
+  const MARKED = 'No payment in two months';
+  const CORRECTED = 'Marked the wrong loan';
+
+  it('never reach the activity record or the outbox, and go with the customer, also after a restore', async () => {
     const b = await business();
     await putCash(b, '500000');
     const a = await approved(b, '0', { chargeMinor: '0' });
     const { loanId } = LoanAccepted.parse((await open(b.owner.token, a.applicationId)).body);
     expect((await disburse(b.owner.token, loanId)).status).toBe(200);
+    const second = await staffWith(b, ['merchant.loans.default']);
+    expect((await mark(b.owner.token, loanId)).status).toBe(200);
+    expect((await correct(second.token, loanId)).status).toBe(200);
     expect((await mark(b.owner.token, loanId)).status).toBe(200);
     const asked = requestId((await askWriteOff(b.owner.token, loanId)).body);
     expect((await confirmWriteOff(b.owner.token, asked)).status).toBe(200);
+
+    const kept = async () =>
+      (
+        await owner.query(`SELECT default_reason, default_correction_reason FROM loans.loans WHERE id = $1`, [
+          loanId,
+        ])
+      ).rows[0] as object;
+    const elsewhereKept = async () =>
+      (
+        await owner.query(
+          `SELECT (SELECT count(*) FROM audit.audit_events e WHERE e.merchant_id = $1 AND to_jsonb(e)::text ~ $2)::int
+                  + (SELECT count(*) FROM jobs.outbox_events o WHERE to_jsonb(o)::text ~ $2)::int AS n`,
+          [b.merchantId, `${MARKED}|${CORRECTED}`],
+        )
+      ).rows[0].n as number;
+    expect(await kept()).toEqual({ default_reason: MARKED, default_correction_reason: CORRECTED });
+    expect(await elsewhereKept()).toBe(0);
+
+    const gone = "Removed with the customer's details";
     const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${a.customerId}/anonymisation`);
     expect(removed.status, JSON.stringify(removed.body)).toBe(200);
-    const { rows } = await owner.query(
-      `SELECT action FROM audit.audit_events
-        WHERE merchant_id = $1 AND summary::text LIKE '%No payment in two months%'`,
-      [b.merchantId],
+    expect(await kept()).toEqual({ default_reason: gone, default_correction_reason: gone });
+
+    // A restored backup holds the customer and the words again; the removal is then repeated.
+    await owner.query(
+      `UPDATE customers.customers SET status = 'active', anonymised_at = NULL, full_name = 'Restored Person'
+        WHERE id = $1`,
+      [a.customerId],
     );
-    expect(rows).toEqual([]);
+    await owner.query(
+      `UPDATE loans.loans SET default_reason = $2, default_correction_reason = $3 WHERE id = $1`,
+      [loanId, MARKED, CORRECTED],
+    );
+    const repeated = await owner.query(`SELECT customers.repeat_anonymisation($1) AS outcome`, [
+      a.customerId,
+    ]);
+    expect(repeated.rows).toEqual([{ outcome: 'removed' }]);
+    expect(await kept()).toEqual({ default_reason: gone, default_correction_reason: gone });
+    expect(await elsewhereKept()).toBe(0);
   });
 });

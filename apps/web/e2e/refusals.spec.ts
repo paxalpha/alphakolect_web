@@ -812,7 +812,7 @@ test('loans and investments are applied for by one person and approved by anothe
   await expect(reversal).toContainText('the activity record says there was no second person');
   await reversal.getByRole('button', { name: 'Review reversal' }).click();
   await reversal.getByRole('button', { name: 'Confirm reversal' }).click();
-  await expect(loan.getByText('Reversed', { exact: true })).toBeVisible();
+  await expect(loan.locator('dd').getByText('Reversed', { exact: true })).toBeVisible();
 
   // Nobody approves their own: the owner submitted the application made at the start of this file.
   await owner.goto(`/loans/${loanApplicationId}`);

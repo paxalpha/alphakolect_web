@@ -329,13 +329,11 @@ export const AUDIT_CATALOG = [
   atomicA('loans.loan_defaulted', {
     customerId: uuid,
     outstandingMinor: { type: 'string', max: 20 },
-    reason: { type: 'string', max: 500 },
   }),
   atomicA('loans.default_corrected', {
     customerId: uuid,
     markedByMembershipId: uuid,
     secondPerson: flag,
-    reason: { type: 'string', max: 500 },
   }),
   ...(['loans.loan_written_off', 'loans.write_off_reversed'] as const).map((identifier) =>
     atomicA(identifier, {

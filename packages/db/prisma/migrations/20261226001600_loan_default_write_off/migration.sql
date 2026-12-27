@@ -50,6 +50,9 @@ $function$;
 ALTER TABLE loans.loans ADD COLUMN defaulted_at timestamptz(6);
 ALTER TABLE loans.loans ADD COLUMN defaulted_by_membership_id uuid;
 ALTER TABLE loans.loans ADD COLUMN default_reason text;
+-- Why a default mark was taken back. Typed words stay on the loan, where removing the customer clears them, and never
+-- go into the audit log, which nothing clears.
+ALTER TABLE loans.loans ADD COLUMN default_correction_reason text;
 ALTER TABLE loans.loans ADD CONSTRAINT loans_defaulted_by_fkey FOREIGN KEY (merchant_id, defaulted_by_membership_id)
   REFERENCES tenancy.merchant_memberships (merchant_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT;
 ALTER TABLE loans.loans DROP CONSTRAINT loans_status_valid;
@@ -119,9 +122,9 @@ GRANT SELECT ON loans.write_offs TO alphakolect_readonly;
 
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('loans.loan_defaulted', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "outstandingMinor": {"type": "string", "max": 20}, "reason": {"type": "string", "max": 500}}'),
+   '{"customerId": {"type": "string", "max": 36}, "outstandingMinor": {"type": "string", "max": 20}}'),
   ('loans.default_corrected', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "markedByMembershipId": {"type": "string", "max": 36}, "secondPerson": {"type": "boolean"}, "reason": {"type": "string", "max": 500}}'),
+   '{"customerId": {"type": "string", "max": 36}, "markedByMembershipId": {"type": "string", "max": 36}, "secondPerson": {"type": "boolean"}}'),
   ('loans.loan_written_off', 'success', 'atomic', 'A',
    '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}, "interestMinor": {"type": "string", "max": 20}, "secondPerson": {"type": "boolean"}}'),
   ('loans.write_off_reversed', 'success', 'atomic', 'A',
@@ -198,8 +201,7 @@ BEGIN
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.loan_defaulted', 'loan', v_loan.id::text,
           'success', p_ip, left(p_user_agent, 512), p_request_id,
           jsonb_build_object('customerId', v_loan.customer_id::text,
-                             'outstandingMinor', (v_loan.total_minor - v_loan.paid_minor)::text,
-                             'reason', btrim(p_reason)));
+                             'outstandingMinor', (v_loan.total_minor - v_loan.paid_minor)::text));
   UPDATE util.idempotency_records r
      SET state = 'completed', completed_at = now(), response = jsonb_build_object('loanId', v_loan.id::text)
    WHERE r.id = v_claim;
@@ -275,7 +277,8 @@ BEGIN
     RETURN;
   END IF;
   UPDATE loans.loans l
-     SET status = 'active', defaulted_at = NULL, defaulted_by_membership_id = NULL, default_reason = NULL
+     SET status = 'active', defaulted_at = NULL, defaulted_by_membership_id = NULL, default_reason = NULL,
+         default_correction_reason = btrim(p_reason)
    WHERE l.id = v_loan.id;
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
@@ -284,7 +287,7 @@ BEGIN
           'success', p_ip, left(p_user_agent, 512), p_request_id,
           jsonb_build_object('customerId', v_loan.customer_id::text,
                              'markedByMembershipId', v_loan.defaulted_by_membership_id::text,
-                             'secondPerson', v_second, 'reason', btrim(p_reason)));
+                             'secondPerson', v_second));
   UPDATE util.idempotency_records r
      SET state = 'completed', completed_at = now(), response = jsonb_build_object('loanId', v_loan.id::text)
    WHERE r.id = v_claim;
@@ -1395,14 +1398,24 @@ BEGIN
          status = CASE WHEN r.status = 'waiting' THEN 'stale' ELSE r.status END,
          decided_at = coalesce(r.decided_at, now())
    WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id;
-  -- And what was written when a loan of theirs was marked defaulted; the mark itself stays.
+  -- And what was written when a loan of theirs was cancelled, marked defaulted or had that mark taken back.
   FOR v_request IN SELECT l.id FROM loans.loans l
-                    WHERE l.merchant_id = v_merchant AND l.customer_id = v_customer.id AND l.default_reason IS NOT NULL
+                    WHERE l.merchant_id = v_merchant AND l.customer_id = v_customer.id AND l.cancel_reason IS NOT NULL
+                    ORDER BY l.id LOOP
+    PERFORM 1 FROM loans.loans l WHERE l.id = v_request.id FOR NO KEY UPDATE;
+  END LOOP;
+  UPDATE loans.loans l SET cancel_reason = 'Removed with the customer''s details'
+   WHERE l.merchant_id = v_merchant AND l.customer_id = v_customer.id AND l.cancel_reason IS NOT NULL;
+  FOR v_request IN SELECT l.id FROM loans.loans l
+                    WHERE l.merchant_id = v_merchant AND l.customer_id = v_customer.id
+                      AND (l.default_reason IS NOT NULL OR l.default_correction_reason IS NOT NULL)
                     ORDER BY l.id LOOP
     PERFORM 1 FROM loans.loans l WHERE l.id = v_request.id FOR NO KEY UPDATE;
   END LOOP;
   UPDATE loans.loans l SET default_reason = 'Removed with the customer''s details'
    WHERE l.merchant_id = v_merchant AND l.customer_id = v_customer.id AND l.default_reason IS NOT NULL;
+  UPDATE loans.loans l SET default_correction_reason = 'Removed with the customer''s details'
+   WHERE l.merchant_id = v_merchant AND l.customer_id = v_customer.id AND l.default_correction_reason IS NOT NULL;
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
      ip, user_agent, request_id, summary)

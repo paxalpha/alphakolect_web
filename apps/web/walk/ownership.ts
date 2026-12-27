@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Browser, type Page } from '@playwright/test';
 import { call, enterRecoveryCode, enterSignIn, type SignInAs } from '../e2e/support/browser';
-import { check, step, watch } from './capture';
+import { capture, check, step, watch } from './capture';
 
 type Person = { who: SignInAs; membershipId: string };
 
@@ -13,18 +13,39 @@ export async function ownershipTransfer(
   to: Person,
   from: { who: SignInAs; roleId: string },
 ) {
-  const res = await call(
-    platform,
-    'POST',
-    `/v1/platform/merchants/${merchantId}/transfer-ownership`,
-    {
-      newOwnerMembershipId: to.membershipId,
-      formerOwnerRoleId: from.roleId,
-      deactivateFormerOwner: false,
-    },
-    { idempotencyKey: randomUUID() },
-  );
-  check('ownership transfer succeeds', res.status < 300, `${res.status} ${res.body?.error?.code ?? ''}`);
+  let onScreen = false;
+  await step(platform, 'g2a-platform-transfer-screen', async () => {
+    await platform.goto('/platform/merchants');
+    await platform.getByRole('row').filter({ hasText: 'Synthetic' }).getByRole('button').first().click();
+    const form = platform.getByRole('region', { name: 'Ownership' });
+    const choice = form.getByRole('option', { name: new RegExp(to.who.email) });
+    await form.getByLabel('New owner').selectOption((await choice.getAttribute('value'))!);
+    await form.getByRole('button', { name: 'Transfer ownership' }).click();
+    await capture(platform, 'g2b-platform-transfer-review');
+    await form.getByRole('button', { name: 'Confirm transfer of ownership' }).click();
+    await expect(form.getByRole('status')).toContainText('is now the owner');
+    onScreen = true;
+  });
+  check('a platform screen transfers ownership', onScreen, '/platform/merchants');
+  // Without the screen the transfer still goes through the API, so that what follows is walked either way.
+  if (!onScreen) {
+    const res = await call(
+      platform,
+      'POST',
+      `/v1/platform/merchants/${merchantId}/transfer-ownership`,
+      {
+        newOwnerMembershipId: to.membershipId,
+        formerOwnerRoleId: from.roleId,
+        deactivateFormerOwner: false,
+      },
+      { idempotencyKey: randomUUID() },
+    );
+    check(
+      'ownership transfer succeeds through the API',
+      res.status < 300,
+      `${res.status} ${res.body?.error?.code ?? ''}`,
+    );
+  }
   for (const [who, person, may] of [
     ['new-owner', to.who, true],
     ['former-owner', from.who, false],

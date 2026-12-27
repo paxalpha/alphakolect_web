@@ -894,7 +894,7 @@ describe('a removed customer', () => {
     expect(recorded.rows).toEqual([{ n: 0 }]);
   });
   it('is refused a request to reverse a repayment of theirs, and no words are stored', async () => {
-    const { b, loanId, customerId } = await disbursed();
+    const { b, loanId, customerId } = await disbursed('2000'); // savings that the charge takes whole: a balance keeps a customer
     const made = await repaid(b, loanId, '110000');
     expect((await loanOf(b, loanId)).status).toBe('repaid');
     const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${customerId}/anonymisation`);

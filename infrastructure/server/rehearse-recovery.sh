@@ -44,7 +44,7 @@ cleanup() {
 trap cleanup EXIT
 
 # The real unit files, with what they run replaced by a sleep: only whether they may start is rehearsed here.
-units="api web jobs relay worker backup recovery-backup"
+units="api web jobs relay worker backup recovery-backup removals"
 state=/var/lib/alphakolect-recovery
 stand_in_units() {
   local unit file
@@ -54,7 +54,7 @@ stand_in_units() {
     [ -f "$file" ] || file=$here/systemd/later/alphakolect-pilot-$unit.service
     sudo install -D -m 644 "$file" "/etc/systemd/system/alphakolect-pilot-$unit.service"
     printf '%s\n' '[Service]' 'Type=simple' 'User=root' 'Group=root' 'WorkingDirectory=/' 'EnvironmentFile=' \
-      'ExecStartPre=' 'ExecStart=' 'ExecStart=/bin/sleep 600' |
+      'ExecStartPre=' 'ExecStart=' 'ExecStart=/bin/sleep 600' 'StateDirectory=' |
       sudo install -D -m 644 /dev/stdin "/etc/systemd/system/alphakolect-pilot-$unit.service.d/rehearsal.conf"
   done
   sudo systemctl daemon-reload
@@ -150,7 +150,8 @@ held=$(backups_held)
 # Only where this rehearsal keeps its settings and its copy of the scripts differ from a server.
 printf '%s\n' '[Service]' 'Type=oneshot' "WorkingDirectory=$root" \
   "Environment=ALPHAKOLECT_ETC=$ALPHAKOLECT_ETC RECOVERY_COMPOSE_EXTRA=$RECOVERY_COMPOSE_EXTRA" \
-  "Environment=REHEARSAL_CERTS=$REHEARSAL_CERTS" 'ExecStart=' "ExecStart=/usr/bin/bash $here/recovery.sh backup diff" |
+  "Environment=REHEARSAL_CERTS=$REHEARSAL_CERTS" 'StateDirectory=alphakolect-recovery' \
+  'ExecStart=' "ExecStart=/usr/bin/bash $here/recovery.sh backup diff" |
   sudo install -D -m 644 /dev/stdin /etc/systemd/system/alphakolect-pilot-recovery-backup.service.d/zz-real.conf
 sudo systemctl daemon-reload
 sudo systemctl start alphakolect-pilot-recovery-backup.service ||
@@ -159,6 +160,28 @@ sudo systemctl start alphakolect-pilot-recovery-backup.service ||
 sudo rm /etc/systemd/system/alphakolect-pilot-recovery-backup.service.d/zz-real.conf
 sudo systemctl daemon-reload
 echo "the unit, as root and with the system read-only to it, added a base backup to the store"
+
+echo "── the record of removals: written by its own unit, and by every backup ──"
+record_kept=/data/pilot-recovery/alphakolect/removals
+records_held() { compose exec -T recovery-store sh -c "find $record_kept -type f 2>/dev/null | wc -l" | tr -d '\r '; }
+[ "$(records_held)" -ge 1 ] || { echo "::error::the backup wrote no record of removals"; exit 1; }
+compose exec -T recovery-store rm -rf "$record_kept"
+printf '%s\n' '[Service]' 'Type=oneshot' "WorkingDirectory=$root" \
+  "Environment=ALPHAKOLECT_ETC=$ALPHAKOLECT_ETC RECOVERY_COMPOSE_EXTRA=$RECOVERY_COMPOSE_EXTRA" \
+  "Environment=REHEARSAL_CERTS=$REHEARSAL_CERTS" 'StateDirectory=alphakolect-recovery' \
+  'ExecStart=' "ExecStart=/usr/bin/bash $here/recovery.sh record" |
+  sudo install -D -m 644 /dev/stdin /etc/systemd/system/alphakolect-pilot-removals.service.d/zz-real.conf
+sudo systemctl daemon-reload
+sudo systemctl start alphakolect-pilot-removals.service ||
+  { sudo journalctl -u alphakolect-pilot-removals -n 40 --no-pager; echo "::error::the unit could not write it"; exit 1; }
+[ "$(records_held)" = 1 ] || { echo "::error::the unit wrote no record"; exit 1; }
+sudo systemctl start alphakolect-pilot-removals.service
+[ "$(records_held)" = 1 ] || { echo "::error::an unchanged record was written again"; exit 1; }
+sudo rm /etc/systemd/system/alphakolect-pilot-removals.service.d/zz-real.conf
+sudo systemctl daemon-reload
+echo "written once by the unit, and not again while nothing changed"
+# The units ran as root; the rest of this rehearsal runs recovery.sh as itself.
+sudo chown -R "$(id -un)" "$state"
 
 echo "── write one row a second for ${WRITE_SECONDS} s, then lose the database while still writing ──"
 : >"$work/acked"
@@ -178,6 +201,9 @@ writer_pid=""
 compose rm -f -s postgres >/dev/null
 docker volume rm alphakolect-pilot_pilot-postgres16-data >/dev/null
 echo "the database container and its data volume are destroyed"
+
+# Without any record in the store (a server from before this) a person still has to say what was checked.
+compose exec -T recovery-store rm -rf "$record_kept"
 
 echo "── restore to the latest point, and bring the API back ──"
 # The database cannot be inspected: it is gone. That takes the emergency option, which says what is not proved.
@@ -322,6 +348,48 @@ echo "RESULT point in time: restored to $target, nothing before it lost, the lat
 if over "$took" "$RTO_TARGET"; then echo "::error::recovery took longer than the target"; exit 1; fi
 stop_api
 
+echo "── the whole server is lost: the record in the store says whose details were removed ──"
+# A customer of their own, there at the time restored to, and still with their details then.
+removed_last=$(sql "INSERT INTO customers.customers (merchant_id, branch_id, full_name, phone)
+  SELECT merchant_id, branch_id, 'Synthetic Customer Last', '+2340000000009' FROM customers.customers ORDER BY id LIMIT 1
+  RETURNING id")
+test -n "$removed_last"
+recovery backup full
+sleep 2
+before_removal=$(sql "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")
+sleep 2
+remove_details "$removed_last"
+recovery init >/dev/null
+recovery record
+# Everything this server held is gone: the database, the copies beside it, the lists and the notes. What a person keeps
+# elsewhere remains: the settings files, and the store.
+compose rm -f -s postgres >/dev/null
+docker volume rm alphakolect-pilot_pilot-postgres16-data alphakolect-pilot_pilot-postgres16-aside >/dev/null
+rm -rf "$ALPHAKOLECT_REMOVALS_DIR"
+sudo find "$state" -mindepth 1 -delete
+# A record that cannot be read stops the recovery before it changes anything.
+printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *"removal-record read"*) echo "rehearsal: the store does not list" >&2; exit 1 ;; esac' \
+  "exec \"$real_docker\" \"\$@\"" >"$work/broken/docker"
+if PATH="$work/broken:$PATH" recovery restore --emergency --target "$before_removal" >"$work/no-record" 2>&1; then
+  echo "::error::a restore went on without the record of removals"; exit 1
+fi
+grep -q 'record of removals in the off-machine store cannot be read' "$work/no-record" || { cat "$work/no-record"; exit 1; }
+test ! -e "$state/open"
+echo "refused, nothing changed, while the record could not be read"
+# To a time before the last removal, straight onto the new server: nothing here could have listed it.
+recovery restore --emergency --target "$before_removal" | tee "$work/new-server"
+grep -q 'NOT LISTED' "$work/new-server"
+grep -q "^customer [0-9a-f-]* $removed_last " "$ALPHAKOLECT_REMOVALS_DIR"/redo-*.txt
+test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_last'")" != anonymised
+units_cannot_start
+recovery complete | tee "$work/new-server-completed"
+for id in "$removed_before" "$removed_after" "$removed_last"; do
+  test "$(sql "SELECT status FROM customers.customers WHERE id = '$id'")" = anonymised
+done
+grep -q 'listed from the record in the store' "$state/history"
+units_can_start
+echo "RESULT server lost: removals read from the store and made again before the application could start"
+
 echo "── what left the machine is encrypted, and useless without the passphrase ──"
 compose exec -T recovery-store sh -euc '
   cd /data/pilot-recovery
@@ -339,4 +407,38 @@ if compose exec -T -u postgres -e PGBACKREST_REPO1_CIPHER_PASS=not-the-passphras
   echo "::error::the store was read with a wrong passphrase"; exit 1
 fi
 echo "the store cannot be read with another passphrase"
+if compose exec -T -u postgres -e PGBACKREST_REPO1_CIPHER_PASS=not-the-passphrase postgres removal-record read \
+  >"$work/wrong-key" 2>&1; then
+  echo "::error::the record of removals was read with a wrong passphrase"; exit 1
+fi
+grep -q 'cannot be decrypted' "$work/wrong-key" || { cat "$work/wrong-key"; exit 1; }
+echo "nor can the record of removals"
+# A listing cut on its way, whether curl notices or not, must not read as fewer records.
+compose exec -T -u postgres postgres bash -c 'mkdir -p /tmp/cut && cat >/tmp/cut/curl && chmod 755 /tmp/cut/curl' <<'CUT'
+#!/bin/sh
+/usr/bin/curl "$@" >/tmp/cut/answer
+status=$?
+case "$*" in
+  *list-type*)
+    if [ "$CUT" = unnoticed ]; then
+      head -c 120 /tmp/cut/answer
+    else
+      cat /tmp/cut/answer
+      exit 18
+    fi
+    ;;
+  *) cat /tmp/cut/answer ;;
+esac
+exit "$status"
+CUT
+cut_listing() { # <how> <what must be said>
+  if compose exec -T -u postgres -e CUT="$1" -e PATH=/tmp/cut:/usr/local/bin:/usr/bin:/bin postgres \
+    removal-record read >"$work/cut" 2>&1; then
+    echo "::error::a cut listing was read as a whole one"; exit 1
+  fi
+  grep -q "$2" "$work/cut" || { cat "$work/cut"; exit 1; }
+}
+cut_listing unnoticed 'did not answer with a whole listing'
+cut_listing noticed 'could not be listed'
+echo "a cut listing is refused"
 recovery info

@@ -15,5 +15,8 @@ WorkingDirectory=/opt/alphakolect-pilot/current
 ExecStart=/usr/bin/bash /opt/alphakolect-pilot/current/infrastructure/server/recovery.sh backup
 NoNewPrivileges=true
 ProtectSystem=strict
+# The backup also writes the record of removals, which notes here what it last wrote.
+StateDirectory=alphakolect-recovery
+StateDirectoryMode=0755
 PrivateTmp=true
 SyslogIdentifier=alphakolect-pilot-recovery-backup

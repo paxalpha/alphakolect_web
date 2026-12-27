@@ -421,9 +421,9 @@ bash $S/accounts.sh
 bash $S/recovery.sh up
 bash $S/recovery.sh init
 bash $S/recovery.sh backup full
-cp $S/systemd/later/alphakolect-pilot-recovery-backup.* /etc/systemd/system/
+cp $S/systemd/later/alphakolect-pilot-recovery-backup.* $S/systemd/later/alphakolect-pilot-removals.* /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now alphakolect-pilot-recovery-backup.timer
+systemctl enable --now alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
 sed -i 's#^MONITOR_EXPECT_ARCHIVING=.*#MONITOR_EXPECT_ARCHIVING=yes#' $E/monitor.env
 ```
 
@@ -433,14 +433,14 @@ database **only** with `recovery.sh up`.
 Add a customer in the browser, wait two minutes, then restore and time it:
 
 ```sh
-systemctl stop alphakolect-pilot-backup.timer alphakolect-pilot-recovery-backup.timer
+systemctl stop alphakolect-pilot-backup.timer alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
 systemctl stop alphakolect-pilot-web alphakolect-pilot-api alphakolect-pilot-jobs alphakolect-pilot-relay
 date; bash $S/recovery.sh restore; date
 bash $S/recovery.sh complete
 bash $S/recovery.sh backup full
 docker exec -i alphakolect-pilot-postgres psql -U alphakolect -d alphakolect -XqAt -c "SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state WHERE id = 1))"
 systemctl start alphakolect-pilot-api alphakolect-pilot-web alphakolect-pilot-jobs alphakolect-pilot-relay
-systemctl start alphakolect-pilot-backup.timer alphakolect-pilot-recovery-backup.timer
+systemctl start alphakolect-pilot-backup.timer alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
 ```
 
 You are signed out, and the customer is there. Write down the two times.

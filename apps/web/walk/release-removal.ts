@@ -5,16 +5,9 @@ import type { Business } from './release-setup';
 
 /** A customer cannot be removed with cash waiting or money held; afterwards nothing personal is on any screen. */
 export async function removal(b: Business) {
-  const c = await b.customer(b.agentB);
   const { o } = b;
-  const personal = [c.name, c.phone, c.address];
-  const typed = `typed by mistake for ${c.name} of ${c.address}`;
-  const mistaken = await b.collect(b.agentB, c.id, '60000');
-  await api(o, 'POST', `/v1/merchant/collections/${mistaken}/cancellation`, { reason: typed });
-  const waiting = await b.collect(b.agentB, c.id, '100000');
-
-  const remove = async (name: string) => {
-    await o.goto(`/customers/${c.id}`);
+  const remove = async (id: string, name: string) => {
+    await o.goto(`/customers/${id}`);
     await o.getByRole('button', { name: 'Remove personal details' }).click();
     await o.getByLabel('Type REMOVE to confirm').fill('REMOVE');
     await step(o, name, async () => {
@@ -22,7 +15,7 @@ export async function removal(b: Business) {
       await o.waitForTimeout(3000);
     });
     const said = await o.getByRole('main').getByRole('alert').allInnerTexts();
-    const status = (await api(o, 'GET', `/v1/merchant/customers/${c.id}`)).status as string;
+    const status = (await api(o, 'GET', `/v1/merchant/customers/${id}`)).status as string;
     return { said: said.join(' / '), status };
   };
   const refused = (when: string, r: { said: string; status: string }) => {
@@ -33,26 +26,39 @@ export async function removal(b: Business) {
       r.said || 'no message',
     );
   };
-  refused('with cash waiting', await remove('r10-remove-with-waiting-cash'));
+
+  // Cash recorded and not yet handed in, nothing else held. The collection is cancelled afterwards either way, so
+  // that it cannot get into a later part's hand-in.
+  const owing = await b.customer(b.agentB);
+  const waiting = await b.collect(b.agentB, owing.id, '100000');
+  refused('with cash waiting', await remove(owing.id, 'r10-remove-with-waiting-cash'));
+  await api(o, 'POST', `/v1/merchant/collections/${waiting}/cancellation`, {
+    reason: 'returned to the customer',
+  });
+
+  const c = await b.customer(b.agentB);
+  const typed = `typed by mistake for ${c.name} of ${c.address}`;
+  const mistaken = await b.collect(b.agentB, c.id, '60000');
+  await api(o, 'POST', `/v1/merchant/collections/${mistaken}/cancellation`, { reason: typed });
   await api(o, 'POST', '/v1/merchant/remittances', {
     agentMembershipId: b.agentB.membershipId,
-    collectionIds: [waiting],
+    collectionIds: [await b.collect(b.agentB, c.id, '100000')],
     cashMinor: '100000',
   });
-  refused('with a balance', await remove('r11-remove-with-a-balance'));
+  refused('with a balance', await remove(c.id, 'r11-remove-with-a-balance'));
   const held = (await api(o, 'GET', `/v1/merchant/customers/${c.id}/savings`)).savings.amountMinor as string;
   await api(o, 'POST', `/v1/merchant/customers/${c.id}/withdrawals`, {
     wallet: 'savings',
     amountMinor: held,
   });
-  const after = await remove('r12-remove-allowed');
+  const after = await remove(c.id, 'r12-remove-allowed');
   check(
     'removal is allowed once nothing waits and nothing is held',
     after.status === 'anonymised',
     after.said || after.status,
   );
   expect(after.status, 'the screens after removal need the removal').toBe('anonymised');
-  await nowhere(o, c.id, [...personal, typed]);
+  await nowhere(o, c.id, [c.name, c.phone, c.address, typed]);
   note('day.txt', `removed customer: ${c.name}, after paying out ${held} kobo`);
 }
 

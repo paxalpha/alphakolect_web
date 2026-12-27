@@ -50,16 +50,31 @@ Do this before the first real record.
 
 1. Create a bucket with a provider **other than the server's**, private, with object versioning or an object lock of at
    least 30 days where offered, and a key that can reach only that bucket.
-2. Make the settings and passphrase on the server, then type the store's values into the file:
+2. **A second bucket for the record of removals**, at the same provider or another, created **with Object Lock
+   enabled** (which turns versioning on; most providers cannot add it later), private, and with **no default
+   retention** (the recorder locks each record itself). Make a **second key** for it that may only list the bucket and
+   its versions, read, write and set retention: **no `s3:DeleteObject`, no `s3:DeleteObjectVersion`, no
+   `s3:BypassGovernanceRetention`, no lifecycle, policy or bucket settings**. The first key, the backups', gets **no
+   right at all** in this bucket. Whoever holds the store's account can still do anything a compliance lock allows:
+   keep that login off the server. If the provider offers no compliance-mode Object Lock, choose another provider.
+
+   **Retention: 90 days** (`RECORD_RETENTION_DAYS`). A record matters while any backup still holds the details it
+   names, and the backups kept are the last four full ones. Each record is the whole list, and is written again every
+   30 days even when nothing changes, so the newest is always locked for at least 60 more. A lock cannot be shortened by
+   anyone, so it is not set longer than needed. A lifecycle rule, set by the owner and not by the server, may delete
+   objects under `removals/` after 180 days, and old versions under `alive/` after a day (without it the sign of life
+   adds about 12 MB a year).
+
+   Then make the settings and passphrase on the server, and type both sets of values into the file:
 
    ```sh
    cd /opt/alphakolect-pilot/current
    N=/opt/alphakolect-pilot/tools/node/bin/node
    $N infrastructure/server/make-secrets.mjs recovery --out /etc/alphakolect-pilot/recovery.env
-   chmod 600 /etc/alphakolect-pilot/recovery.env   # root alone: the store's key is in it
+   chmod 600 /etc/alphakolect-pilot/recovery.env   # root alone: the store's keys are in it
    ```
 
-3. **Copy `RECOVERY_CIPHER_PASS` and the store's key into the owner's password manager.** Without the passphrase no
+3. **Copy `RECOVERY_CIPHER_PASS` and both keys into the owner's password manager.** Without the passphrase no
    backup can ever be read, and the server that held it may be the thing that was lost.
 4. Start the database with archiving, create the store's stanza, and take the first backup:
 
@@ -70,7 +85,7 @@ Do this before the first real record.
    bash infrastructure/server/recovery.sh info
    ```
 
-5. Take the base backup every night, confirm it is listed, and record removals every five minutes:
+5. Take the base backup every night, confirm it is listed, and record removals every minute:
 
    ```sh
    cp infrastructure/server/systemd/later/alphakolect-pilot-recovery-backup.* /etc/systemd/system/
@@ -79,7 +94,9 @@ Do this before the first real record.
    systemctl enable --now alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
    ```
 
-   The monitor alerts when the record has not been written for 30 minutes. Nothing alerts yet when the backup unit
+   The monitor alerts when recording has not worked for 15 minutes. Then confirm that the lock holds, once, with the
+   record's key and the provider's own tool: deleting a record's version must be refused. _Not proved here_ for any
+   real provider. Nothing alerts yet when the backup unit
    fails: check `systemctl --failed`.
 6. **Always start the database with `recovery.sh up`.** `docker compose up` with `compose.yaml` alone recreates it
    without archiving.
@@ -147,27 +164,41 @@ as it was, using ids only:
 - `complete` removes the listed customers' details again, while nobody can reach them, and records it in each business's
   activity record (`customer.anonymisation_repeated`).
 
-**Money left.** A customer for whom the restored books still hold money is not removed, because the money has to be
-entered first. `complete` names them and stops. To open the application so that their owners can do that, run it again
-with `--leave-with-money <that number>`, and tell each owner to enter the money and then remove the details.
+**Money left.** A customer for whom the restored books still hold money has their details removed too; the money
+stays on the books, under the removed customer. `complete` says on how many. **Nothing opens while any listed customer
+still has their details.**
 
 For a `ticket` line: no release deletes a ticket yet. Once deletion by age is switched on, the daily task deletes it
 again by itself, but a **hold** set after the restore point is lost: set holds again before starting the scheduler.
 
 A detail removed by **editing** a customer (an email address cleared, say) also returns, and is not listed.
 
-**The record in the store.** Which customers' details were removed (ids only) is also written to the off-machine
-store, encrypted with the same passphrase before it leaves the machine
-(`postgres-recovery/removal-record.sh`): every five minutes when it changed, and with every backup. Each writing is a new
-object and none is written over. A restore reads them all **before it changes anything, and stops if it cannot**, and
-`complete` removes those details again too. So a lost server does not lose the list, apart from removals made in the
-last minutes before the loss, which the restored database itself holds when it is restored to the latest point. The
-store's own account can delete these objects, as it can the backups. Deleted tickets are not in the record: no release
-deletes one.
+**The record in the store.** Which customers' details were removed (ids only) is also written to the record's own
+bucket, encrypted with the backups' passphrase before it leaves the machine
+(`postgres-recovery/removal-record.sh`). Every minute, if the list changed, a new object is written and locked, and
+the store is asked to show the lock. **Only then is each removal in it marked as recorded, and only then does the
+application call it final.** Every four minutes the recorder also leaves a sign of life there (the time, the newest
+record and how many removals it holds), so that "nobody was removed" can be told from "nothing has been written for
+hours". With nothing new, the minute's run asks the store for nothing.
+
+A restore reads **every version** of every record before it changes anything, **and stops if it cannot**. It then says
+what the record is worth and when recording last worked: every removal shown as final before that time is in it.
+
+| The record is | When | What opens the application |
+| ------------- | ---- | -------------------------- |
+| `ok` | records read, newest present, sign of life at most 15 minutes older than the recovery's start | `complete` |
+| `missing` | no record, or no sign of life, or the newest one is not there | `complete --checked "…"` |
+| `stale` | the last sign of life is more than 15 minutes older than the recovery's start | `complete --checked "…"` |
+| `damaged` | something in the bucket is not a record, or was written over | `complete --checked "…"` |
+| `unreadable` | the store cannot be reached or read: `restore` refuses, unless given `--without-record "why"` | `complete --checked "…"` |
+
+What was checked is written to the recovery's history. If the server died and the restore began more than 15 minutes
+later, the record is `stale` by this measure: that is deliberate, since a removal could have been asked for after
+recording stopped. Such a removal was never shown as final; ask the businesses, or tell them to ask again. Deleted
+tickets are not in the record: no release deletes one.
 
 **When the database as it was cannot be read and the store holds no record** (a server set up before this, or a first
-restore attempt that did not list), the restore says `NOT LISTED`, and `complete` refuses until it is told whose details
-were removed:
+restore attempt that did not list), the restore says `NOT LISTED`, and `complete` refuses until it is told what was checked:
 
 1. Gather customer ids, one to a line, from whatever survives:
    - the proxy log, if the server survived (only answers of 200 mean done):
@@ -176,7 +207,7 @@ were removed:
    - an earlier `before-<time>.txt`, which `--list` also accepts;
    - the business owners: tell each the period that was lost and ask whom they removed in it.
 2. `bash infrastructure/server/recovery.sh complete --list ids.txt` (a file with no id in it is refused)
-3. If nothing names anyone: `complete --none-found "what was checked, and by whom"`. Put no customer's name in it.
+3. If nothing names anyone: `complete --checked "what was checked, and by whom"`. Put no customer's name in it.
    **The removed details then stay back, and nothing says whose they are**, until a business asks again.
 
 On a new machine, restoring to a chosen time is safest in two steps: restore to the **latest** point first, then

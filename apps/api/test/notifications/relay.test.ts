@@ -189,6 +189,62 @@ describe('what the relay says', () => {
   });
 });
 
+// After the case above that expects nobody to be there: this one leaves platform staff in the database.
+describe('a change to the payment account', () => {
+  it('tells whoever holds a billing permission at delivery of each step, once each', async () => {
+    const member = async (role: 'super_admin' | 'support', grants: string[] = []) => {
+      const {
+        rows: [identity],
+      } = await owner.query(
+        `INSERT INTO identity.identities (email, email_verified_at) VALUES ($1, now()) RETURNING id`,
+        [`relay-team-${randomBytes(6).toString('hex')}@example.test`],
+      );
+      const {
+        rows: [membership],
+      } = await owner.query(
+        `INSERT INTO identity.platform_memberships (identity_id, role) VALUES ($1, $2) RETURNING id`,
+        [identity.id, role],
+      );
+      for (const grant of grants)
+        await owner.query(
+          `INSERT INTO identity.platform_membership_grants (platform_membership_id, permission) VALUES ($1, $2)`,
+          [membership.id, grant],
+        );
+      return identity.id as string;
+    };
+    // a super admin holds every billing permission, and still gets one notice of each
+    const admin = await member('super_admin');
+    const reader = await member('support', ['platform.billing.read']);
+    await member('support', ['platform.audit.read']);
+    // no longer a member, or no longer holding the permission when the notice is delivered
+    const left = await member('support', ['platform.billing.read']);
+    const revoked = await member('support', ['platform.billing.account']);
+    const events = ['billing.account.proposed', 'billing.account.confirmed', 'billing.account.hidden'];
+    for (const name of events)
+      await owner.query(`SELECT jobs.enqueue_event($1, 1, NULL, $2, 1, $2, '2026-12-26', '{}')`, [
+        name,
+        `billing:account:relay:${name}`,
+      ]);
+    await owner.query(
+      `UPDATE identity.platform_memberships SET status = 'deactivated', deactivated_at = now()
+        WHERE identity_id = $1`,
+      [left],
+    );
+    await owner.query(
+      `DELETE FROM identity.platform_membership_grants g USING identity.platform_memberships m
+        WHERE g.platform_membership_id = m.id AND m.identity_id = $1`,
+      [revoked],
+    );
+    await runRelayPass(db, RULES, recorder().logger);
+    const { rows } = await owner.query(
+      `SELECT identity_id, type FROM notifications.notifications WHERE type LIKE 'billing.account.%'`,
+    );
+    expect(rows.map((r) => `${r.identity_id} ${r.type}`).sort()).toEqual(
+      [admin, reader].flatMap((who) => events.map((type) => `${who} ${type}`)).sort(),
+    );
+  });
+});
+
 describe('its configuration and process', () => {
   const url = 'postgresql://alphakolect_platform:x@127.0.0.1:5432/a';
 

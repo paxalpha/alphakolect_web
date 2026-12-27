@@ -171,10 +171,13 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
     // (the branch-or-role writes: one of a constant map's two functions; acceptance: admission records #14).
     expect(byClass('T1')).toEqual([
       // P10: the billing commands — each one call of its planned operation
+      'BillingService.confirmPaymentAccount',
       'BillingService.createPrice',
       'BillingService.decideCancellation',
       'BillingService.decidePayment',
+      'BillingService.hidePaymentAccount',
       'BillingService.issueInvoices',
+      'BillingService.proposePaymentAccount',
       'BillingService.recordPayment',
       'BillingService.requestCancellation',
       'BillingService.resendNotice',

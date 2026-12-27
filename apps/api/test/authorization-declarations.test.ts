@@ -194,6 +194,11 @@ const FROZEN: Record<string, unknown> = {
   declineInvoiceCancellation: perm('platform.billing.verify'),
   listBillingNoticeProblems: perm('platform.billing.read'),
   resendBillingNotice: perm('platform.billing.manage'),
+  getSubscriptionPaymentAccount: perm('merchant.subscription.read'),
+  getBillingPaymentAccount: perm('platform.billing.read'),
+  proposeBillingPaymentAccount: perm('platform.billing.account'),
+  confirmBillingPaymentAccount: perm('platform.billing.account'),
+  hideBillingPaymentAccount: perm('platform.billing.account'),
   // P12: the caller's own in-app notices
   listNotifications: SELF,
   getUnreadNotificationCount: SELF,

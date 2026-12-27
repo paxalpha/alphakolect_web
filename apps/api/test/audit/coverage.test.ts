@@ -1894,6 +1894,101 @@ const CASES: Case[] = [
     },
   })),
   {
+    pair: 'billing.payment_account_proposed/success',
+    status: 201,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      // a number of this request's own, so that the change is one and is seen
+      const accountNumber = String(Date.now()).slice(-10);
+      const account = {
+        accountName: 'Synthetic',
+        bankName: 'Synthetic Bank',
+        accountNumber,
+        instructions: '',
+      };
+      const base = '/v1/platform/billing/payment-account';
+      const shown = async () =>
+        (await count(
+          `SELECT count(*)::int AS n FROM billing.payment_account_changes WHERE account_number = $1 AND status = $2`,
+          [accountNumber, 'proposed'],
+        )) === 1;
+      const expected = (who: typeof admin, target: string | null) => ({
+        merchant_id: null,
+        actor_identity_id: who.identityId,
+        actor_audience: 'platform',
+        actor_membership_id: who.membershipId,
+        target_type: 'billing_payment_account',
+        target_id: target,
+      });
+      const res = await fx.call(admin.token, 'post', `${base}/proposals`, account).set('X-Request-ID', rid);
+      const made = await owner.query(
+        `SELECT id FROM billing.payment_account_changes WHERE account_number = $1`,
+        [accountNumber],
+      );
+      return { res, expected: expected(admin, (made.rows[0]?.id as string) ?? null), changed: shown };
+    },
+  },
+  {
+    pair: 'billing.payment_account_confirmed/success',
+    status: 204,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      const second = await fx.platformAdmin();
+      // a number of this request's own, so that the change is one and is seen
+      const accountNumber = String(Date.now()).slice(-10);
+      const account = {
+        accountName: 'Synthetic',
+        bankName: 'Synthetic Bank',
+        accountNumber,
+        instructions: '',
+      };
+      const base = '/v1/platform/billing/payment-account';
+      const shown = async () =>
+        (await count(
+          `SELECT count(*)::int AS n FROM billing.payment_account_changes WHERE account_number = $1 AND status = $2`,
+          [accountNumber, 'confirmed'],
+        )) === 1;
+      const expected = (who: typeof admin, target: string | null) => ({
+        merchant_id: null,
+        actor_identity_id: who.identityId,
+        actor_audience: 'platform',
+        actor_membership_id: who.membershipId,
+        target_type: 'billing_payment_account',
+        target_id: target,
+      });
+      const made = await fx.call(admin.token, 'post', `${base}/proposals`, account).expect(201);
+      const changeId = made.body.changeId as string;
+      const res = await fx
+        .call(second.token, 'post', `${base}/proposals/${changeId}/confirm`)
+        .set('X-Request-ID', rid);
+      return { res, expected: expected(second, changeId), changed: shown };
+    },
+  },
+  {
+    pair: 'billing.payment_account_hidden/success',
+    status: 204,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      await owner.query(`UPDATE billing.payment_account SET hidden = false`);
+      const res = await fx
+        .call(admin.token, 'post', '/v1/platform/billing/payment-account/hide')
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: null,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'billing_payment_account',
+          target_id: null,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM billing.payment_account WHERE hidden`, [])) === 1,
+      };
+    },
+  },
+  {
     pair: 'billing.notice_resent/success',
     status: 204,
     run: async (rid) => {

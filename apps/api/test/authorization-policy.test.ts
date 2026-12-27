@@ -376,6 +376,7 @@ const PARAMS: Record<string, (w: World) => string> = {
   invoiceId: (w) => w.billing.invoiceId,
   cancellationId: (w) => w.billing.cancellationId,
   eventId: () => '01900000-0000-7000-8000-00000000beef',
+  changeId: () => '01900000-0000-7000-8000-00000000beef',
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...ledgerBodies,
@@ -403,6 +404,12 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   }),
   startBillingSubscription: (w) => ({ merchantId: w.merchantId }),
   setBillingCustomPrice: () => ({ priceMinor: '9000000' }),
+  proposeBillingPaymentAccount: () => ({
+    accountName: 'Synthetic AlphaKolect',
+    bankName: 'Synthetic Bank',
+    accountNumber: String(Date.now()).slice(-10),
+    instructions: '',
+  }),
   updateMerchantProfile: () => ({ name: `Policy ${randomBytes(3).toString('hex')}` }),
   createBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
   updateBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),

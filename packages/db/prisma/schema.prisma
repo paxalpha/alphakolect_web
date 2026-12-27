@@ -1436,6 +1436,34 @@ model BillingPlan {
   @@schema("billing")
 }
 
+/// P10: whether the payment account is hidden: one row, held by every change to it.
+model BillingPaymentAccount {
+  id        Int       @id @default(1) @db.SmallInt
+  hidden    Boolean   @default(false)
+  updatedAt DateTime? @map("updated_at") @db.Timestamptz(6)
+
+  @@map("payment_account")
+  @@schema("billing")
+}
+
+/// P10: every account proposed; the last one a second person confirmed is shown. The waiting one is unique by a partial
+/// index in the migration only.
+model BillingPaymentAccountChange {
+  id                    String    @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  accountName           String    @map("account_name")
+  bankName              String    @map("bank_name")
+  accountNumber         String    @map("account_number")
+  instructions          String    @default("")
+  status                String    @default("proposed")
+  proposedByIdentityId  String    @map("proposed_by_identity_id") @db.Uuid
+  proposedAt            DateTime  @default(now()) @map("proposed_at") @db.Timestamptz(6)
+  confirmedByIdentityId String?   @map("confirmed_by_identity_id") @db.Uuid
+  confirmedAt           DateTime? @map("confirmed_at") @db.Timestamptz(6)
+
+  @@map("payment_account_changes")
+  @@schema("billing")
+}
+
 /// P10: a business's subscription, one for a business. Reached only through definer functions.
 model BillingSubscription {
   id            String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid

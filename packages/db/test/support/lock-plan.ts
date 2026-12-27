@@ -1159,6 +1159,43 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.record_failure_locked': { class: 'locked', writes: ['billing.notice_deliveries'] },
   'billing.last_day_to_pay': { class: 'reader' },
   'billing.notice_state': { class: 'reader' },
+  'billing.propose_payment_account': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU', '19:W', '27:NKU', '+27', '+19'],
+    writes: [
+      'billing.payment_account_changes',
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'audit.audit_events',
+    ],
+  },
+  'billing.confirm_payment_account': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU', '19:W', '27:NKU', '+27'],
+    writes: [
+      'billing.payment_account_changes',
+      'billing.payment_account',
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'audit.audit_events',
+    ],
+  },
+  'billing.hide_payment_account': {
+    class: 'operation',
+    planned: ['A1:S', '19:NKU', '19:W', '27:NKU', '+27'],
+    writes: [
+      'billing.payment_account_changes',
+      'billing.payment_account',
+      'jobs.subject_sequences',
+      'jobs.dedupe_keys',
+      'jobs.outbox_events',
+      'audit.audit_events',
+    ],
+  },
+  'billing.proposed_payment_account': { class: 'reader' },
+  'billing.current_payment_account': { class: 'reader' },
   'billing.platform_list_notice_problems': {
     class: 'operation',
     planned: ['A1:S'],
@@ -1190,6 +1227,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.is_restricted': { class: 'reader' },
 
   // ── trigger functions (L4) ──
+  'billing.protect_account_change': { class: 'trigger' },
   'billing.protect_cancellation': { class: 'trigger' },
   'billing.protect_history': { class: 'trigger' },
   'billing.protect_invoice': { class: 'trigger' },

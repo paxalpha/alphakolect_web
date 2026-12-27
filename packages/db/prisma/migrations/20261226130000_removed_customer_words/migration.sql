@@ -442,7 +442,7 @@ BEGIN
   -- the customer held: a collection being recorded is either seen here or refused for the removed customer.
   IF EXISTS (SELECT 1 FROM savings.collections x
               WHERE x.merchant_id = v_merchant AND x.customer_id = v_customer.id AND x.status = 'recorded') THEN
-    RETURN QUERY SELECT * FROM customers.customer_result('collections_waiting', NULL);
+    RETURN QUERY SELECT * FROM customers.customer_result('balance_not_zero', NULL);
     RETURN;
   END IF;
   -- Irreversible: the details and the sign-in go; the record, its ids and every money row stay (BR-11.1). Its
@@ -584,3 +584,22 @@ BEGIN
   RETURN 'removed';
 END
 $function$;
+
+-- Customers removed before now, and those in a restored older backup when it is upgraded: the typed words go too.
+UPDATE savings.collections x SET cancel_reason = 'Removed with the customer''s details'
+  FROM customers.customers c
+ WHERE c.merchant_id = x.merchant_id AND c.id = x.customer_id AND c.status = 'anonymised' AND x.cancel_reason IS NOT NULL;
+
+UPDATE loans.applications a
+   SET purpose = NULL,
+       decision_reason = CASE WHEN a.decision_reason IS NOT NULL THEN 'Removed with the customer''s details' END
+  FROM customers.customers c
+ WHERE c.merchant_id = a.merchant_id AND c.id = a.customer_id AND c.status = 'anonymised'
+   AND (a.purpose IS NOT NULL OR a.decision_reason IS NOT NULL);
+
+UPDATE investments.applications a
+   SET purpose = NULL,
+       decision_reason = CASE WHEN a.decision_reason IS NOT NULL THEN 'Removed with the customer''s details' END
+  FROM customers.customers c
+ WHERE c.merchant_id = a.merchant_id AND c.id = a.customer_id AND c.status = 'anonymised'
+   AND (a.purpose IS NOT NULL OR a.decision_reason IS NOT NULL);

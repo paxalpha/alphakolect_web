@@ -11644,7 +11644,7 @@
             }
           },
           "409": {
-            "description": "INVALID_LIFECYCLE_TRANSITION — already removed; COLLECTIONS_WAITING — approve or cancel their waiting collections first",
+            "description": "INVALID_LIFECYCLE_TRANSITION — already removed",
             "content": {
               "application/json": {
                 "schema": {
@@ -11654,7 +11654,7 @@
             }
           },
           "422": {
-            "description": "BALANCE_NOT_ZERO — the customer still has savings or a loan with the business",
+            "description": "BALANCE_NOT_ZERO — the customer still has savings, a loan or a waiting collection with the business; settle the savings or loan, and approve or cancel waiting collections, first",
             "content": {
               "application/json": {
                 "schema": {

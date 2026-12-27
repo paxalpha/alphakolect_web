@@ -9,7 +9,7 @@ export async function deactivatedAgent(b: Business) {
   const customers = [await b.customer(b.agentA), await b.customer(b.agentA), await b.customer(b.agentA)];
   for (const c of customers) await b.collect(b.agentA, c.id, '150000');
   const { context, page } = await b.open('cashier');
-  await signIn(page, { ...b.cashier, owner: true }, b.name);
+  await signIn(page, b.cashier, b.name);
   const words = () => page.locator('body').innerText();
   const personal = (text: string) =>
     customers.flatMap((c) => [c.phone, c.address]).filter((x) => text.includes(x)).length +

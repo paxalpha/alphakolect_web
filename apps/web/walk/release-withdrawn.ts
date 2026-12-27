@@ -9,7 +9,7 @@ export async function withdrawn(b: Business) {
   const customers = [await b.customer(b.agentB), await b.customer(b.agentB)];
   for (const c of customers) await b.collect(b.agentB, c.id, '200000');
   const { context, page } = await b.open('cashier-withdrawn');
-  await signIn(page, { ...b.cashier, owner: true }, b.name);
+  await signIn(page, b.cashier, b.name);
   const role = `/v1/merchant/roles/${b.cashierRole}/permissions`;
   const assign = (roleId: string, branchId: string) =>
     api(b.o, 'POST', `/v1/merchant/members/${b.cashier.membershipId}/assignment`, { roleId, branchId });

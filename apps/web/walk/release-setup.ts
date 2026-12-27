@@ -86,6 +86,8 @@ export async function business(
     roleId: cashierRole,
     branchId: here,
   });
+  // Approving cash needs a second factor; the one set up at the first sign-in is kept on this object.
+  cashier.owner = true;
   const agentA = await join('agent-a', 'Adaeze First Agent', { kind: 'agent' });
   const agentB = await join('agent-b', 'Bashir Second Agent', { kind: 'agent' });
 

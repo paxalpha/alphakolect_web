@@ -4,6 +4,7 @@ import { call, enterSignIn, section, setUpFactor, signIn, type SignInAs } from '
 import { endTrial } from '../e2e/support/clock';
 import { agentSession } from '../e2e/support/demo';
 import { API, mailedToken } from '../e2e/support/synthetic';
+import { all, api, type Json } from './api';
 import { capture, note, save, step, watch } from './capture';
 import { closedMonth } from './closed-month';
 import { invoices } from './invoices';
@@ -17,20 +18,12 @@ import { secondFactor } from './second-factor';
 
 // One business on an ordinary day, then every screen as each kind of person. Everything here is invented.
 
-type Json = Record<string, any>;
-
 const CUSTOMERS = 320;
 const id = randomBytes(4).toString('hex');
 const email = (who: string) => `${who}-${id}@example.test`;
 const password = () => `synthetic ${randomBytes(12).toString('hex')}`;
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date());
 
-/** A request from the signed-in page; anything but success stops the walk, naming what was refused. */
-async function api(page: Page, method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, body?: unknown) {
-  const res = await call(page, method, path, body, { idempotencyKey: randomUUID() });
-  if (res.status >= 300) throw new Error(`${method} ${path} -> ${res.status} ${JSON.stringify(res.body)}`);
-  return res.body as Json;
-}
 /** The same, where a refusal is only worth noting. */
 async function attempt(page: Page, method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, body?: unknown) {
   try {
@@ -40,18 +33,6 @@ async function attempt(page: Page, method: 'GET' | 'POST' | 'PUT' | 'PATCH', pat
     return undefined;
   }
 }
-async function all(page: Page, path: string) {
-  const items: Json[] = [];
-  let cursor: string | null = null;
-  do {
-    const sep = path.includes('?') ? '&' : '?';
-    const res: Json = await api(page, 'GET', `${path}${sep}limit=100${cursor ? `&cursor=${cursor}` : ''}`);
-    items.push(...res.items);
-    cursor = res.nextCursor;
-  } while (cursor);
-  return items;
-}
-
 async function person(browser: Browser, who: string) {
   const context = await browser.newContext();
   const page = await context.newPage();

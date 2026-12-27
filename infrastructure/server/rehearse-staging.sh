@@ -247,11 +247,11 @@ asked() { # <what it must say>
 }
 asked 'nothing is used up'
 asked 'nothing is used up'
-[ "$(in_vm grep -c -- --dry-run /root/certbot-asked)" = 2 ] && [ "$(in_vm wc -l </root/certbot-asked)" = 2 ] ||
+[ "$(in_vm grep -c -- --dry-run /root/certbot-asked)" = 2 ] && [ "$(in_vm grep -c '' /root/certbot-asked)" = 2 ] ||
   fail "a real certificate was asked for although the test failed"
 in_vm rm /root/name-is-wrong /root/certbot-asked
 asked 'no certificate: check'
-[ "$(in_vm head -n 1 /root/certbot-asked | grep -c -- --dry-run)" = 1 ] && [ "$(in_vm wc -l </root/certbot-asked)" = 2 ] &&
+[ "$(in_vm head -n 1 /root/certbot-asked | grep -c -- --dry-run)" = 1 ] && [ "$(in_vm grep -c '' /root/certbot-asked)" = 2 ] &&
   [ "$(in_vm tail -n 1 /root/certbot-asked | grep -c -- --dry-run)" = 0 ] || fail "the real certificate is not asked for after the test"
 in_vm bash -euc '
   rm /usr/local/bin/certbot /etc/nginx/sites-enabled/zz-alphakolect-pilot

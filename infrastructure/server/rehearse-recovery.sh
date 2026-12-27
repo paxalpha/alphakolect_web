@@ -245,7 +245,26 @@ wait "$client" || true
 test ! -e "$state/open"
 
 damaged_at=$(now)
-recovery restore --target "$target" | tee "$work/second-restore"
+# A restore that fails while it is making the database safe: here the ending of the sessions fails. The database is
+# back by then, so without a record of that step "complete" would reopen the application with old sessions alive.
+real_docker=$(command -v docker)
+mkdir -p "$work/broken"
+cat >"$work/broken/docker" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *revoke_reason*) echo "rehearsal: ending the sessions fails" >&2; exit 1 ;; esac
+exec "$real_docker" "\$@"
+EOF
+chmod +x "$work/broken/docker"
+if PATH="$work/broken:$PATH" recovery restore --target "$target" >"$work/broken-restore" 2>&1; then
+  echo "::error::a restore that could not end the sessions reported success"; exit 1
+fi
+grep -q 'rehearsal: ending the sessions fails' "$work/broken-restore"
+docker rm -f alphakolect-pilot-restore >/dev/null 2>&1 || true
+compose up -d --wait postgres >/dev/null 2>&1
+units_cannot_start
+expect_refusal 'did not finish making the database safe' complete
+test -e "$state/open"
+recovery restore --target "$target" --again | tee "$work/second-restore"
 units_cannot_start
 # What came back is listed, by id: the later removal and the deleted ticket, and not the removal the restore kept.
 grep -q 'REDO: 2 removal' "$work/second-restore"
@@ -274,7 +293,7 @@ grep -q 'removed again 1,' "$work/completed"
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" = anonymised
 test "$(sql "SELECT count(*) FROM audit.audit_events WHERE action = 'customer.anonymisation_repeated'
   AND target_id = '$removed_after'")" = 1
-list=$(ls "$ALPHAKOLECT_REMOVALS_DIR"/before-*.txt | tail -n 1)
+list=$(ls "$ALPHAKOLECT_REMOVALS_DIR"/before-*.txt | head -n 1)
 test "$(recovery removals "$list" | grep -c '^customer ' || true)" = 0
 test ! -e "$state/open"
 units_can_start

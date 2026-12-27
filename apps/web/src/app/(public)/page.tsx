@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
 import Link from 'next/link';
+import { Picture } from '../../ui/picture';
 import styles from './public.module.css';
 
 export const metadata: Metadata = {
@@ -30,7 +30,7 @@ export default function PublicHome() {
               </Link>
             </div>
           </div>
-          <Image
+          <Picture
             className={styles.heroImage}
             src="/brand/agent.png"
             alt=""

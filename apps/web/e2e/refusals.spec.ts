@@ -903,7 +903,8 @@ test('after a session has ended nothing is shown and nothing is done', async ({ 
   await expect(confirm(page)).toBeEnabled();
   await theirs.clearCookies();
   await confirm(page).click();
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?ended$/);
+  await expect(page.getByText('Your session has ended. Sign in again.')).toBeVisible();
   expect(await remittances()).toHaveLength(count);
   expect(await statusOf(waiting!.collectionId)).toBe('recorded');
 

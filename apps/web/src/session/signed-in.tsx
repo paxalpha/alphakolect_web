@@ -3,8 +3,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, type Schemas } from '../api/client';
+import { CSRF_COOKIE } from '../api/auth-names';
 import { ApiError, unwrap } from '../api/errors';
 import { onRefusedWrite } from '../api/refused-writes';
+import { readCookie } from '../api/session-fetch';
 import { RestrictedNotice } from '../subscription/restricted-notice';
 import { NotificationsLink } from '../ui/notifications';
 import { Failure, Loading } from '../ui/states';
@@ -86,11 +88,18 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   const mustEnrol =
     membership.error instanceof ApiError && membership.error.code === 'MFA_ENROLLMENT_REQUIRED';
 
+  // Whether there was a session when this page opened: the anti-forgery cookie is the one part of it a page can see.
+  const [hadCookie] = useState(
+    () => typeof document !== 'undefined' && readCookie(document.cookie, CSRF_COOKIE) !== undefined,
+  );
+  const ended = hadCookie || membership.data !== undefined;
+
   useEffect(() => {
     if (!signedOut && !mustEnrol) return;
     cache.clear();
-    go(mustEnrol ? '/login/enrol' : '/login');
-  }, [signedOut, mustEnrol, cache, go]);
+    // Whoever pressed Sign out is not told that their session has ended.
+    go(mustEnrol ? '/login/enrol' : ended && !leaving ? '/login?ended' : '/login');
+  }, [signedOut, mustEnrol, ended, leaving, cache, go]);
 
   async function signOut() {
     setLeaving(true);

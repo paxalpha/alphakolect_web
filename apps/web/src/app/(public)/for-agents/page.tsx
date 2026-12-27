@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
+import { Picture } from '../../../ui/picture';
 import styles from '../public.module.css';
 
 export const metadata: Metadata = { title: 'For agents | AlphaKolect' };
@@ -16,7 +16,7 @@ export default function AgentsInformation() {
               cash they hand in.
             </p>
           </div>
-          <Image
+          <Picture
             className={styles.heroImage}
             src="/brand/agent.png"
             width={689}

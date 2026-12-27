@@ -10,6 +10,7 @@ import { MerchantLifecycle } from './merchant-lifecycle';
 import { OwnershipTransfer } from './ownership-transfer';
 import { usePlatformPermission } from './platform-session';
 import { personName } from '../people/person-name';
+import { inWords } from '../ui/words';
 
 const labels = { active: 'Active', pending_verification: 'Pending verification', deactivated: 'Deactivated' };
 
@@ -95,7 +96,7 @@ function MerchantDirectory() {
             />
           ) : null}
           <BusinessBilling merchantId={business.merchantId} />
-          <Members merchantId={business.merchantId} />
+          <BusinessMembers merchantId={business.merchantId} />
           {mayTransfer ? <OwnershipTransfer merchantId={business.merchantId} /> : null}
         </section>
       ) : null}
@@ -103,7 +104,7 @@ function MerchantDirectory() {
   );
 }
 
-function Members({ merchantId }: { merchantId: string }) {
+export function BusinessMembers({ merchantId }: { merchantId: string }) {
   const { query, items } = useCursorPages(['platform-business-members', merchantId], (cursor) =>
     unwrap(
       api().GET('/v1/platform/merchants/{merchantId}/members', {
@@ -125,7 +126,7 @@ function Members({ merchantId }: { merchantId: string }) {
           <table aria-label="Business members">
             <thead>
               <tr>
-                <th scope="col">Email</th>
+                <th scope="col">Member</th>
                 <th scope="col">Membership</th>
                 <th scope="col">Status</th>
               </tr>
@@ -137,8 +138,8 @@ function Members({ merchantId }: { merchantId: string }) {
                     {personName(item)}
                     {item.displayName ? <div>{item.email}</div> : null}
                   </th>
-                  <td>{item.kind}</td>
-                  <td>{item.status}</td>
+                  <td>{inWords(item.kind)}</td>
+                  <td>{inWords(item.status)}</td>
                 </tr>
               ))}
             </tbody>

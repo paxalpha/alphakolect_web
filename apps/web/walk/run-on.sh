@@ -38,10 +38,10 @@ mkdir -p "$out"
 gh run download "$run" -n walk -D "$out"
 result=$(gh run view "$run" --json conclusion --jq .conclusion)
 echo "run $run: $result; pictures in $out"
-for file in problems.txt seed-refused.txt day.txt; do
+for file in problems.txt seed-refused.txt day.txt reconciliation.txt release.txt; do
   if [ -f "$out/$file" ]; then
     echo "--- $file"
     cat "$out/$file"
   fi
 done
-[ "$result" = success ] && [ ! -f "$out/problems.txt" ]
+[ "$result" = success ] && [ ! -f "$out/problems.txt" ] && ! grep -qs '^FAULT' "$out/release.txt"

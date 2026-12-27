@@ -8,6 +8,7 @@ import { capture, note, save, step, watch } from './capture';
 import { closedMonth } from './closed-month';
 import { invoices } from './invoices';
 import { BRANCHES, BUSINESS, customerName, phone } from './people';
+import { lostConnection } from './lost-connection';
 import { support } from './support';
 import { cashier } from './cashier';
 import { addCustomer } from './add-customer';
@@ -417,6 +418,7 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     await api(o, 'POST', `/v1/merchant/collections/${c.id}/cancellation`, {
       reason: 'Customer says the money was never handed over',
     });
+  await lostConnection(s, agentIds[2]!);
   for (let i = 6; i < 16; i += 1)
     await attempt(o, 'POST', `/v1/merchant/customers/${customers[i]!.id}/withdrawals`, {
       wallet: 'savings',

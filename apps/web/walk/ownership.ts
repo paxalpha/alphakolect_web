@@ -60,11 +60,13 @@ export async function ownershipTransfer(
       await expect(page).not.toHaveURL(/\/login/);
     });
     await step(page, `g4-${who}-staff`, () => page.goto('/staff'));
-    const members = await call(page, 'GET', '/v1/merchant/members');
+    // The former owner stays as staff, with whatever role the transfer gave them: what that role reads is theirs.
+    const mine = await call(page, 'GET', '/v1/merchant/membership');
+    const kind = (mine.body as unknown as { kind?: string }).kind;
     check(
-      may ? 'the new owner manages the people' : 'the former owner no longer manages the people',
-      may ? members.status === 200 : members.status === 403,
-      `${members.status}`,
+      may ? 'the new owner is the owner' : 'the former owner is now staff',
+      mine.status === 200 && kind === (may ? 'owner' : 'staff'),
+      `${mine.status} ${kind ?? ''}`,
     );
     await context.close();
   }

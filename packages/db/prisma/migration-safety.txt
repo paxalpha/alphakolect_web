@@ -141,3 +141,4 @@
 20261227000300_billing_change_payment_account safe adds functions
 20261227000400_billing_current_payment_account safe adds functions
 20261227100000_removal_recorded safe adds a column the release before does not read, two functions, and replaces an operator function that keeps its call and answers
+20261227110000_removal_settlement safe adds columns the release before neither reads nor writes, and functions; replaced functions keep their calls and answers and differ only for a customer this release marks as owed, which the release before shows as removed and cannot pay

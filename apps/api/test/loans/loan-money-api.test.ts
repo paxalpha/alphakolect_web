@@ -872,6 +872,40 @@ describe('a removed customer', () => {
     const { rows } = await owner.query(`SELECT cancel_reason FROM loans.loans WHERE id = $1`, [loanId]);
     expect(rows).toEqual([{ cancel_reason: "Removed with the customer's details" }]);
   });
+  it('keeps none of the words of a cancellation made after the removal', async () => {
+    const b = await business();
+    const a = await approved(b, '0', { chargeMinor: '0' });
+    const { loanId } = LoanAccepted.parse((await open(b.owner.token, a.applicationId)).body);
+    const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${a.customerId}/anonymisation`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    const words = 'Went abroad to join family';
+    const cancelled = await keyed(b.owner.token, `/v1/merchant/loans/${loanId}/cancellation`, {
+      reason: words,
+    });
+    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+    const { rows } = await owner.query(`SELECT status, cancel_reason FROM loans.loans WHERE id = $1`, [
+      loanId,
+    ]);
+    expect(rows).toEqual([{ status: 'cancelled', cancel_reason: "Removed with the customer's details" }]);
+    const recorded = await owner.query(
+      `SELECT count(*)::int AS n FROM audit.audit_events WHERE merchant_id = $1 AND to_jsonb(audit_events)::text LIKE $2`,
+      [b.merchantId, `%${words}%`],
+    );
+    expect(recorded.rows).toEqual([{ n: 0 }]);
+  });
+  it('is refused a request to reverse a repayment of theirs, and no words are stored', async () => {
+    const { b, loanId, customerId } = await disbursed();
+    const made = await repaid(b, loanId, '110000');
+    expect((await loanOf(b, loanId)).status).toBe('repaid');
+    const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${customerId}/anonymisation`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    expectError(await askUndo(b.owner.token, loanId, made), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    const { rows } = await owner.query(
+      `SELECT count(*)::int AS n FROM tenancy.confirmation_requests WHERE merchant_id = $1`,
+      [b.merchantId],
+    );
+    expect(rows).toEqual([{ n: 0 }]);
+  });
 });
 
 describe('the savings history', () => {

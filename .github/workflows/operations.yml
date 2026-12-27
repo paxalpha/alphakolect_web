@@ -215,7 +215,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: The shell script is well formed
-        run: shellcheck -S warning infrastructure/server/rehearse-services.sh
+        run: shellcheck -S warning infrastructure/server/rehearse-services.sh infrastructure/server/accounts.sh
 
       - name: Build the API the services run
         run: pnpm --filter '@alphakolect/api...' build
@@ -496,7 +496,7 @@ jobs:
 
       - name: The systemd units are well formed
         run: |
-          sudo useradd --system --no-create-home --shell /usr/sbin/nologin akpilot
+          sudo bash infrastructure/server/accounts.sh
           sudo install -d /opt/alphakolect-pilot/tools/node/bin /opt/alphakolect-pilot/current/apps/api /opt/alphakolect-pilot/current/apps/web
           sudo ln -sf "$(command -v node)" /opt/alphakolect-pilot/tools/node/bin/node
           sudo touch /etc/alphakolect-pilot/api.env /etc/alphakolect-pilot/web.env

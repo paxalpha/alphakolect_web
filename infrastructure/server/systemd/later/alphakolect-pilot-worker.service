@@ -18,8 +18,8 @@ Type=notify
 NotifyAccess=all
 WatchdogSec=900
 TimeoutStartSec=90
-User=akpilot
-Group=akpilot
+User=ak-worker
+Group=ak-worker
 WorkingDirectory=/opt/alphakolect-pilot/current/apps/api
 EnvironmentFile=/etc/alphakolect-pilot/worker.env
 # Refuses to start with HOST open to the network or a database behind a connection pooler.

@@ -5,44 +5,31 @@ import { useState } from 'react';
 import type { ApiSchemas } from '@alphakolect/contracts/client';
 import { unwrap } from '../api/errors';
 import { COLLECTION_STATUS } from '../collections/collection-status';
-import { formatMoney, sumMoney } from '../money';
-import { allPages, More, useCursorPages } from '../ui/pages';
+import { formatMoney } from '../money';
+import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useAgentClient, useEndedBy } from './agent-session';
 
-const lagosDay = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Africa/Lagos',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-
-/** What the agent should be holding, from every collection they have recorded: never from one page. */
+/** What the agent should be holding, as the server adds it up over every collection they have recorded. */
 function Totals({ token, onEnded }: { token: string; onEnded: (why: string) => void }) {
   const client = useAgentClient(token);
-  const all = useQuery({
-    queryKey: ['agent-collections', 'every one'],
-    queryFn: () =>
-      allPages((cursor) =>
-        unwrap(client.GET('/v1/agent/collections', { params: { query: { cursor, limit: 100 } } })),
-      ),
+  const totals = useQuery({
+    queryKey: ['agent-collections', 'totals'],
+    queryFn: () => unwrap(client.GET('/v1/agent/collections/totals')),
   });
-  useEndedBy(all.error, onEnded);
+  useEndedBy(totals.error, onEnded);
 
-  if (all.isPending) return <Loading what="your totals" />;
-  if (all.isError) return <Failure error={all.error} retry={() => void all.refetch()} />;
-  const today = lagosDay.format(new Date());
-  const todays = all.data.filter((item) => item.collectedOn === today && item.status !== 'cancelled');
-  const waiting = all.data.filter((item) => item.status === 'recorded');
-  const said = (items: typeof all.data) =>
-    `${formatMoney(sumMoney(items.map((item) => item.amount)))} (${items.length})`;
+  if (totals.isPending) return <Loading what="your totals" />;
+  if (totals.isError) return <Failure error={totals.error} retry={() => void totals.refetch()} />;
+  const said = (total: ApiSchemas['AgentCollectionTotals']['today']) =>
+    `${formatMoney(total.amount)} (${total.count})`;
 
   return (
     <dl aria-label="Your totals">
       <dt>Collected today</dt>
-      <dd>{said(todays)}</dd>
+      <dd>{said(totals.data.today)}</dd>
       <dt>Awaiting approval</dt>
-      <dd>{said(waiting)}</dd>
+      <dd>{said(totals.data.waiting)}</dd>
     </dl>
   );
 }

@@ -99,29 +99,15 @@ afterEach(() => {
 });
 
 describe('the agent’s page', () => {
-  it('totals today and what awaits approval from every page', async () => {
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date());
-    const item = (collectionId: string, collectedOn: string, status: string, amountMinor: string) => ({
-      ...recorded,
-      collectionId,
-      collectedOn,
-      status,
-      amount: naira(amountMinor),
-    });
+  it('shows the server’s totals for today and for what awaits approval', async () => {
     desk({
-      // Two pages, told apart by the cursor, whoever asks.
-      'GET /v1/agent/collections': (url) => ({
+      'GET /v1/agent/collections/totals': () => ({
         status: 200,
-        body: url?.searchParams.get('cursor')
-          ? {
-              items: [
-                item('k-2', today, 'recorded', '2500'),
-                item('k-3', today, 'cancelled', '99900'),
-                item('k-4', today, 'approved', '100'),
-              ],
-              nextCursor: null,
-            }
-          : { items: [item('k-1', '2020-01-01', 'recorded', '10000')], nextCursor: 'next' },
+        body: {
+          date: '2026-12-27',
+          today: { amount: naira('2600'), count: 2 },
+          waiting: { amount: naira('12500'), count: 2 },
+        },
       }),
     });
     await signIn();

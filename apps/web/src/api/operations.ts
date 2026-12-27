@@ -131,6 +131,7 @@ export const AGENT_OPERATIONS = [
   ['get', '/v1/agent/membership', 'getAgentMembership'],
   ['get', '/v1/agent/customers', 'listAgentCustomers'],
   ['get', '/v1/agent/collections', 'listAgentCollections'],
+  ['get', '/v1/agent/collections/totals', 'getAgentCollectionTotals'],
   ['post', '/v1/agent/collections', 'recordCollection'],
 ] as const;
 

@@ -34,10 +34,12 @@ GRANT SELECT ON tenancy.product_access TO alphakolect_readonly;
 
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('platform.product_access_set', 'success', 'atomic', 'A',
-   '{"merchantId": {"type": "string", "max": 36}, "product": {"type": "string", "max": 16}, "enabled": {"type": "boolean"}, "reason": {"type": "string", "max": 500}}');
+   '{"merchantId": {"type": "string", "max": 36}, "product": {"type": "string", "max": 16}, "enabled": {"type": "boolean"}, "reason": {"type": "string", "max": 500}, "by": {"type": "string", "max": 100}}');
 
--- Switch a product on or off for a business. Operator only. Outcomes: 'ok', 'invalid', 'not_found'.
-CREATE FUNCTION tenancy.set_product_access(p_merchant_id uuid, p_product text, p_enabled boolean, p_reason text)
+-- Switch a product on or off for a business. Operator only. Outcomes: 'ok', 'invalid', 'not_found'. p_by is the name
+-- the operator typed: it says who to ask, and is not proof of identity (the event has no authenticated actor).
+CREATE FUNCTION tenancy.set_product_access(p_merchant_id uuid, p_product text, p_enabled boolean, p_reason text,
+                                             p_by text)
  RETURNS TABLE(outcome text)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -45,9 +47,10 @@ CREATE FUNCTION tenancy.set_product_access(p_merchant_id uuid, p_product text, p
 AS $function$
 DECLARE
   v_reason text := btrim(coalesce(p_reason, ''));
+  v_by     text := btrim(coalesce(p_by, ''));
 BEGIN
   IF coalesce(p_product, '') NOT IN ('loans', 'investments') OR p_enabled IS NULL
-     OR char_length(v_reason) NOT BETWEEN 1 AND 500 THEN
+     OR char_length(v_reason) NOT BETWEEN 1 AND 500 OR char_length(v_by) NOT BETWEEN 1 AND 100 THEN
     RETURN QUERY SELECT 'invalid';
     RETURN;
   END IF;
@@ -65,11 +68,11 @@ BEGIN
   INSERT INTO audit.audit_events (actor_identity_id, actor_audience, action, target_type, target_id, outcome, summary)
   VALUES (NULL, NULL, 'platform.product_access_set', 'merchant', p_merchant_id::text, 'success',
           jsonb_build_object('merchantId', p_merchant_id::text, 'product', p_product, 'enabled', p_enabled,
-                             'reason', v_reason));
+                             'reason', v_reason, 'by', v_by));
   RETURN QUERY SELECT 'ok';
 END
 $function$;
-REVOKE ALL ON FUNCTION tenancy.set_product_access(uuid, text, boolean, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION tenancy.set_product_access(uuid, text, boolean, text, text) FROM PUBLIC;
 
 -- The resolver, as of 20261014000200_containment with 20261224030500's jit setting kept, and the switch: a permission
 -- of a switched product (merchant.loans.*, merchant.investments.*) is held while the business's switch for it is on; after

@@ -30,7 +30,7 @@ export const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 /** Loans and investments switched on for this owner's business, as an operator does: both are off until then. */
 export function switchOnProducts(ownerEmail: string) {
-  sql(`SELECT tenancy.set_product_access(mm.merchant_id, product, true, 'browser test')
+  sql(`SELECT tenancy.set_product_access(mm.merchant_id, product, true, 'browser test', 'browser test')
          FROM tenancy.merchant_memberships mm
          JOIN identity.identities i ON i.id = mm.identity_id,
               unnest(ARRAY['loans', 'investments']) AS product

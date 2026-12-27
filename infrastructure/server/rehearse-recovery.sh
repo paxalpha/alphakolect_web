@@ -144,6 +144,22 @@ recovery init
 recovery backup full
 backup_done=$(sql "SELECT extract(epoch FROM clock_timestamp())")
 
+echo "── the scheduled base backup, by its own unit and inside its own restrictions ──"
+backups_held() { recovery info | grep -cE '(full|diff) backup:'; }
+held=$(backups_held)
+# Only where this rehearsal keeps its settings and its copy of the scripts differ from a server.
+printf '%s\n' '[Service]' 'Type=oneshot' "WorkingDirectory=$root" \
+  "Environment=ALPHAKOLECT_ETC=$ALPHAKOLECT_ETC RECOVERY_COMPOSE_EXTRA=$RECOVERY_COMPOSE_EXTRA" \
+  "Environment=REHEARSAL_CERTS=$REHEARSAL_CERTS" 'ExecStart=' "ExecStart=/usr/bin/bash $here/recovery.sh backup diff" |
+  sudo install -D -m 644 /dev/stdin /etc/systemd/system/alphakolect-pilot-recovery-backup.service.d/zz-real.conf
+sudo systemctl daemon-reload
+sudo systemctl start alphakolect-pilot-recovery-backup.service ||
+  { sudo journalctl -u alphakolect-pilot-recovery-backup -n 40 --no-pager; echo "::error::the unit could not back up"; exit 1; }
+[ "$(backups_held)" = $((held + 1)) ] || { echo "::error::the unit added no backup to the store"; exit 1; }
+sudo rm /etc/systemd/system/alphakolect-pilot-recovery-backup.service.d/zz-real.conf
+sudo systemctl daemon-reload
+echo "the unit, as root and with the system read-only to it, added a base backup to the store"
+
 echo "── write one row a second for ${WRITE_SECONDS} s, then lose the database while still writing ──"
 : >"$work/acked"
 (
@@ -245,7 +261,26 @@ wait "$client" || true
 test ! -e "$state/open"
 
 damaged_at=$(now)
-recovery restore --target "$target" | tee "$work/second-restore"
+# A restore that fails while it is making the database safe: here the ending of the sessions fails. The database is
+# back by then, so without a record of that step "complete" would reopen the application with old sessions alive.
+real_docker=$(command -v docker)
+mkdir -p "$work/broken"
+cat >"$work/broken/docker" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *revoke_reason*) echo "rehearsal: ending the sessions fails" >&2; exit 1 ;; esac
+exec "$real_docker" "\$@"
+EOF
+chmod +x "$work/broken/docker"
+if PATH="$work/broken:$PATH" recovery restore --target "$target" >"$work/broken-restore" 2>&1; then
+  echo "::error::a restore that could not end the sessions reported success"; exit 1
+fi
+grep -q 'rehearsal: ending the sessions fails' "$work/broken-restore"
+docker rm -f alphakolect-pilot-restore >/dev/null 2>&1 || true
+compose up -d --wait postgres >/dev/null 2>&1
+units_cannot_start
+expect_refusal 'did not finish making the database safe' complete
+test -e "$state/open"
+recovery restore --target "$target" --again | tee "$work/second-restore"
 units_cannot_start
 # What came back is listed, by id: the later removal and the deleted ticket, and not the removal the restore kept.
 grep -q 'REDO: 2 removal' "$work/second-restore"
@@ -274,7 +309,7 @@ grep -q 'removed again 1,' "$work/completed"
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" = anonymised
 test "$(sql "SELECT count(*) FROM audit.audit_events WHERE action = 'customer.anonymisation_repeated'
   AND target_id = '$removed_after'")" = 1
-list=$(ls "$ALPHAKOLECT_REMOVALS_DIR"/before-*.txt | tail -n 1)
+list=$(ls "$ALPHAKOLECT_REMOVALS_DIR"/before-*.txt | head -n 1)
 test "$(recovery removals "$list" | grep -c '^customer ' || true)" = 0
 test ! -e "$state/open"
 units_can_start

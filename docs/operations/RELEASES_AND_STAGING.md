@@ -42,7 +42,7 @@ cd /opt/alphakolect-pilot/current
 bash infrastructure/server/releases.sh install /tmp/alphakolect-v1.1.0.tar.gz
 systemctl start alphakolect-pilot-backup.service          # and confirm the file exists
 # the new release's migrations, from a shell that shows nothing:
-sudo -u akpilot bash -c '
+bash -c '   # as root: no service's account can read the migrator's password
   set -a; . /etc/alphakolect-pilot/database.env; set +a
   export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
   cd /opt/alphakolect-pilot/releases/v1.1.0/packages/db

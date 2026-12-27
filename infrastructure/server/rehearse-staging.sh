@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
 # CI ONLY (.github/workflows/staging-install.yml). On a fresh Ubuntu virtual machine of the size staging asks for: the
-# install script refuses a machine that already serves someone, changing nothing; then installs from a release archive;
-# survives a reboot; and runs again without changing a secret. Synthetic data only.
+# install script refuses a machine that already serves someone, changing nothing; then installs from a release archive.
+# On that one installed server: no service's account can use Docker or read another's secrets; the deletion and the
+# restriction stay off; an alert arrives; the release is changed and rolled back; the script fails when the web app does
+# not answer; it survives a reboot; it runs again without changing a secret; a server set up with one shared account is
+# moved to separate ones; and its encrypted backup is restored on another machine and compared. Synthetic data only.
 #
-#   rehearse-staging.sh <release archive> <Ubuntu version>
+#   rehearse-staging.sh <release archive> <Ubuntu version> <a second release archive>
 set -euo pipefail
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "the staging rehearsal changes this machine: it runs only in GitHub Actions" >&2; exit 1; }
 
 archive=$(realpath "${1:?the release archive}")
 image=${2:?the Ubuntu version}
+next=$(realpath "${3:?a second release archive}")
+here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/staging.XXXXXX")
 vm=staging
 name=staging.pilot.test
 file=/root/$(basename "$archive")
 # Never printed by the script: searched for in everything it prints.
-webhook=http://127.0.0.1:9/hook-zzsecretzz
+# The query carries the mark; the stand-in that receives alerts looks at the path only.
+webhook='http://127.0.0.1:18099/hook?zzsecretzz'
 
 fail() { echo "::error::$*"; exit 1; }
 in_vm() { sudo lxc exec "$vm" -- "$@"; }
@@ -131,6 +137,109 @@ in_vm curl -sf http://127.0.0.1:8025/api/v1/messages | grep -q 'admin@example.te
 in_vm bash -c 'ls /var/backups/alphakolect-pilot/*.dump.enc >/dev/null' || fail "there is no backup"
 in_vm systemctl start alphakolect-pilot-monitor.service || fail "the monitor cannot look"
 
+current=/opt/alphakolect-pilot/current
+node=/opt/alphakolect-pilot/tools/node/bin/node
+sql() { in_vm docker exec -i alphakolect-pilot-postgres psql -XqAt -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect -c "$1"; }
+
+# Each service is its own account: it can read its own settings and nothing else's, and cannot use Docker.
+isolated() {
+  # shellcheck disable=SC2016 # expanded inside the machine
+  in_vm bash -euc '
+    cd /etc/alphakolect-pilot
+    denied() { local who=$1; shift; if runuser -u "$who" -- "$@" >/dev/null 2>&1; then echo "$who could: $*"; exit 1; fi; }
+    for service in web api jobs relay worker monitor; do
+      user=ak-$service
+      if id -nG "$user" | grep -qw docker; then echo "$user is in the docker group"; exit 1; fi
+      denied "$user" test -r /var/run/docker.sock
+      denied "$user" test -w /var/run/docker.sock
+      denied "$user" docker ps
+      for file in *.env backup.key; do
+        if [ "$file" = "$service.env" ]; then
+          runuser -u "$user" -- cat "$file" >/dev/null
+        else
+          denied "$user" cat "$PWD/$file"
+        fi
+      done
+    done
+    # The processes that are running, not only the accounts.
+    docker_group=$(getent group docker | cut -d: -f3)
+    for service in web api jobs relay; do
+      pid=$(systemctl show "alphakolect-pilot-$service" --property MainPID --value)
+      [ "$(stat -c %U "/proc/$pid")" = "ak-$service" ] || { echo "$service does not run as ak-$service"; exit 1; }
+      if awk "/^Groups:/" "/proc/$pid/status" | grep -qw "$docker_group"; then echo "$service holds the docker group"; exit 1; fi
+    done
+    for other in web jobs relay; do
+      pid=$(systemctl show "alphakolect-pilot-$other" --property MainPID --value)
+      denied ak-api cat "/proc/$pid/environ"
+    done
+    pid=$(systemctl show alphakolect-pilot-api --property MainPID --value)
+    denied ak-web cat "/proc/$pid/environ"
+    if id akpilot >/dev/null 2>&1; then echo "the shared account exists"; exit 1; fi'
+  echo "$1: every service has its own account, reads only its own settings, and cannot use Docker"
+}
+isolated "installed"
+
+echo "── scheduled work: closing tickets runs; deleting, restricting and automatic invoicing are off ──"
+switches=$(sql "SELECT string_agg(task || '=' || enabled::text, ' ' ORDER BY task) FROM jobs.task_catalog
+  WHERE task IN ('billing.restrict_overdue', 'support.close_resolved', 'support.purge_closed')")
+[ "$switches" = 'billing.restrict_overdue=false support.close_resolved=true support.purge_closed=false' ] ||
+  fail "the task switches are: $switches"
+if [ "$(sql "SELECT to_regclass('billing.automatic_issuing') IS NOT NULL")" = t ]; then
+  [ "$(sql "SELECT count(*) FROM billing.automatic_issuing WHERE enabled")" = 0 ] || fail "automatic invoicing is on"
+fi
+for _ in $(seq 1 60); do
+  ran=$(sql "SELECT last_run_at IS NOT NULL AND consecutive_failures = 0 FROM jobs.schedules
+    WHERE task = 'support.close_resolved'")
+  [ "$ran" = t ] && break
+  sleep 2
+done
+[ "$ran" = t ] || fail "support.close_resolved has not run cleanly"
+[ "$(sql "SELECT last_run_at IS NULL FROM jobs.schedules WHERE task = 'support.purge_closed'")" = t ] ||
+  fail "the ticket deletion ran"
+
+echo "── an alert reaches its destination ──"
+sudo lxc file push -q "$here/rehearse-alert-sink.mjs" "$vm/root/rehearse-alert-sink.mjs"
+in_vm install -d /root/sink
+in_vm systemd-run --quiet --unit=alert-sink "$node" /root/rehearse-alert-sink.mjs /root/sink no-web
+sleep 2
+look() { in_vm systemctl start alphakolect-pilot-monitor.service || fail "the monitor cannot look"; }
+look
+in_vm grep -q '"database":{' /run/alphakolect-pilot-facts/database.json || fail "the monitor was not told what the database says"
+in_vm systemctl stop alphakolect-pilot-web
+for _ in 1 2 3 4; do look; sleep 2; done
+in_vm grep -q 'alphakolect-pilot-web' /root/sink/webhook.txt || fail "no alert arrived for a stopped web app"
+in_vm systemctl start alphakolect-pilot-web
+sleep 5
+look
+echo "the alert for the stopped web app arrived"
+in_vm systemctl stop alert-sink
+
+echo "── another release, and back ──"
+sudo lxc file push -q "$next" "$vm/root/$(basename "$next")"
+sudo lxc file push -q "$next.sha256" "$vm/root/$(basename "$next").sha256"
+releases() { in_vm bash "$current/infrastructure/server/releases.sh" "$@"; }
+releases install "/root/$(basename "$next")"
+releases activate rehearsal-next
+serves "on the second release"
+releases rollback
+[ "$(in_vm readlink "$current")" = /opt/alphakolect-pilot/releases/rehearsal ] || fail "the rollback did not return"
+serves "after the rollback"
+
+echo "── a web app that does not answer fails the installation ──"
+in_vm bash -euc '
+  install -d /etc/systemd/system/alphakolect-pilot-web.service.d
+  printf "[Service]\nExecStart=\nExecStart=/bin/sleep 3600\n" >/etc/systemd/system/alphakolect-pilot-web.service.d/broken.conf
+  systemctl daemon-reload
+  systemctl stop alphakolect-pilot-web'
+if setup </dev/null >"$work/broken" 2>&1; then cat "$work/broken"; fail "it reported success with no web app"; fi
+grep -q 'FAILED: the web app does not answer' "$work/broken" || { cat "$work/broken"; fail "it failed for another reason"; }
+if grep -q 'Staging runs' "$work/broken"; then fail "it said staging runs"; fi
+in_vm bash -euc '
+  rm -r /etc/systemd/system/alphakolect-pilot-web.service.d
+  systemctl daemon-reload
+  systemctl restart alphakolect-pilot-web'
+echo "refused to call it done while the web app did not answer"
+
 echo "── a reboot needs no person ──"
 sudo lxc restart "$vm"
 ready
@@ -143,3 +252,48 @@ before=$(secrets)
 setup </dev/null >"$work/again" 2>&1 || { cat "$work/again"; fail "a second run failed"; }
 [ "$(secrets)" = "$before" ] || fail "a second run changed a secret or a setting"
 serves "after a second run"
+isolated "after a second run"
+
+echo "── a server set up with one shared account is moved to separate ones ──"
+in_vm bash -euc '
+  useradd --system --no-create-home --shell /usr/sbin/nologin akpilot
+  usermod -aG docker akpilot
+  chown root:akpilot /etc/alphakolect-pilot/*.env /etc/alphakolect-pilot/backup.key
+  chmod 640 /etc/alphakolect-pilot/*.env /etc/alphakolect-pilot/backup.key
+  chown -R akpilot:akpilot /var/backups/alphakolect-pilot
+  sed -i "s/^User=ak-.*/User=akpilot/; s/^Group=ak-.*/Group=akpilot/" /etc/systemd/system/alphakolect-pilot-*.service
+  systemctl daemon-reload
+  systemctl restart alphakolect-pilot-{api,web,jobs,relay}'
+in_vm bash "$current/infrastructure/server/accounts.sh" --installed
+sleep 10
+serves "after moving to separate accounts"
+isolated "after moving to separate accounts"
+
+echo "── the encrypted backup, taken to another machine and restored there ──"
+in_vm bash -euc '
+  systemctl stop alphakolect-pilot-{jobs,relay,api,web} alphakolect-pilot-monitor.timer
+  cd /opt/alphakolect-pilot/current
+  set -a; . /etc/alphakolect-pilot/database.env; set +a
+  export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
+  export PATH=/opt/alphakolect-pilot/tools/node/bin:$PATH
+  (cd apps/api && GITHUB_ACTIONS=true node --import tsx ../../packages/db/test/support/rehearsal-seed.ts)
+  export ALPHAKOLECT_COMPOSE_FILE=$PWD/infrastructure/server/compose.yaml
+  export ALPHAKOLECT_COMPOSE_ENV_FILE=/etc/alphakolect-pilot/database.env
+  export ALPHAKOLECT_BACKUP_KEY_FILE=/etc/alphakolect-pilot/backup.key
+  node infrastructure/ops/fingerprint.mjs --database alphakolect --out /root/source.fp
+  rm -rf /root/away && node infrastructure/ops/backup.mjs --out /root/away
+  if grep -a -q "Synthetic Customer" /root/away/*.dump.enc; then echo "the backup holds readable records"; exit 1; fi'
+mkdir -p "$work/away"
+for file in $(in_vm ls /root/away); do sudo lxc file pull -q "$vm/root/away/$file" "$work/away/$file"; done
+sudo lxc file pull -q "$vm/root/source.fp" "$work/source.fp"
+sudo lxc file pull -q "$vm/etc/alphakolect-pilot/backup.key" "$work/backup.key"
+sudo chown -R "$(id -u)" "$work/away" "$work/source.fp" "$work/backup.key"
+# Elsewhere: this runner, with its own database, its own passwords, and only what was carried over.
+node "$here/make-secrets.mjs" database --out "$work/elsewhere.env" >/dev/null
+export ALPHAKOLECT_COMPOSE_FILE=$here/compose.yaml ALPHAKOLECT_COMPOSE_ENV_FILE=$work/elsewhere.env \
+  ALPHAKOLECT_BACKUP_KEY_FILE=$work/backup.key
+docker compose --env-file "$work/elsewhere.env" -f "$here/compose.yaml" up -d --wait
+node "$here/../ops/restore.mjs" --file "$(ls "$work"/away/*.dump.enc)" --database alphakolect_restore
+node "$here/../ops/fingerprint.mjs" --database alphakolect_restore --out "$work/restored.fp"
+node "$here/../ops/fingerprint.mjs" --compare "$work/source.fp" --with "$work/restored.fp"
+echo "restored elsewhere: every table, balances included, is as on the server"

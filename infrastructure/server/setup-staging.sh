@@ -118,8 +118,6 @@ ask() {
 }
 
 # ── The installation ────────────────────────────────────────────────────────────────────────────────────────────
-as_app() { sudo -u akpilot "$@"; }
-
 system_programs() {
   step "system programs"
   export DEBIAN_FRONTEND=noninteractive
@@ -130,13 +128,14 @@ system_programs() {
 }
 
 users_and_folders() {
-  step "the application's user and folders"
-  id akpilot >/dev/null 2>&1 ||
-    useradd --system --no-create-home --home-dir "$base" --shell /usr/sbin/nologin akpilot
-  usermod -aG docker akpilot
+  step "one account for each service, and the folders"
   install -d -o root -g root -m 755 "$base" "$base/releases" "$base/tools/node"
-  install -d -o root -g akpilot -m 750 "$etc" "$etc/tls"
-  install -d -o akpilot -g akpilot -m 700 "$backups"
+  # The script the release carries, taken out by itself: the release is unpacked in a later step.
+  local helpers
+  helpers=$(mktemp -d)
+  tar -xzOf "$archive" release/infrastructure/server/accounts.sh >"$helpers/accounts.sh"
+  bash "$helpers/accounts.sh"
+  rm -rf "$helpers"
 }
 
 node_runtime() {
@@ -180,8 +179,7 @@ secrets_and_settings() {
   [ -e "$etc/backup.key" ] || (umask 077 && head -c 48 /dev/urandom | base64 -w0 >"$etc/backup.key")
   [ -e "$etc/jobs.env" ] || "$node" "$make" jobs --database-env "$etc/database.env" --out "$etc/jobs.env" >/dev/null
   [ -e "$etc/relay.env" ] || "$node" "$make" relay --database-env "$etc/database.env" --out "$etc/relay.env" >/dev/null
-  chown root:akpilot "$etc"/*.env "$etc/backup.key"
-  chmod 640 "$etc"/*.env "$etc/backup.key"
+  bash "$release/infrastructure/server/accounts.sh"
   echo "$host" >"$etc/host"
 }
 
@@ -197,8 +195,9 @@ database_and_application() {
   step "the database and its tables"
   local server=$release/infrastructure/server
   docker compose --env-file "$etc/database.env" -f "$server/compose.yaml" up -d --wait
+  # As the installer, which is root: no service's account can read the migrator's password.
   # shellcheck disable=SC2016 # expanded by the inner shell, so that no password is in any argument
-  as_app env RELEASE="$release" NODE="$node" bash -euc '
+  env RELEASE="$release" NODE="$node" bash -euc '
     set -a; . /etc/alphakolect-pilot/database.env; set +a
     export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
     cd "$RELEASE/packages/db"
@@ -211,13 +210,15 @@ database_and_application() {
   systemctl daemon-reload
   [ "$(readlink "$base/current" 2>/dev/null)" = "$release" ] || bash "$server/releases.sh" activate "$version"
   systemctl enable --now alphakolect-pilot-api alphakolect-pilot-web >/dev/null 2>&1
-  local code=""
+  local api="" web=""
   for _ in $(seq 1 90); do
-    code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:14000/v1/health || true)
-    [ "$code" = 200 ] && curl -sf -o /dev/null http://127.0.0.1:13000/ && break
+    api=$(curl -s -o /dev/null --max-time 5 -w '%{http_code}' http://127.0.0.1:14000/v1/health || true)
+    web=$(curl -s -o /dev/null --max-time 5 -w '%{http_code}' http://127.0.0.1:13000/ || true)
+    [[ $api == 200 && $web == [23]* ]] && break
     sleep 1
   done
-  [ "$code" = 200 ] || fail "the API does not answer: see journalctl -u alphakolect-pilot-api"
+  [ "$api" = 200 ] || fail "the API does not answer: see journalctl -u alphakolect-pilot-api"
+  [[ $web == [23]* ]] || fail "the web app does not answer: see journalctl -u alphakolect-pilot-web"
 }
 
 https() {
@@ -250,7 +251,7 @@ first_administrator() {
     return 0
   fi
   # shellcheck disable=SC2016 # expanded by the inner shell
-  printf '%s\n' "$admin" | as_app env RELEASE="$release" HOST_NAME="$host" NODE_BIN="${node%/*}" bash -euc '
+  printf '%s\n' "$admin" | env RELEASE="$release" HOST_NAME="$host" NODE_BIN="${node%/*}" bash -euc '
     read -r admin
     set -a; . /etc/alphakolect-pilot/database.env; set +a
     export PATH="$NODE_BIN:$PATH" NODE_ENV=production
@@ -276,6 +277,10 @@ monitoring() {
   step "alerts"
   if [ ! -e "$etc/monitor.env" ]; then
     local file=$etc/monitor.env
+    # It will hold the webhook address: nobody else may read it, not even before accounts.sh gives it to the monitor.
+    local mask
+    mask=$(umask)
+    umask 077
     grep -v -e '^ALERT_WEBHOOK_URL=' -e '^MONITOR_UNITS=' -e '^MONITOR_TLS_NAME=' -e '^MONITOR_EXPECT_ARCHIVING=' \
       "$release/infrastructure/server/monitor.env.example" >"$file"
     {
@@ -286,8 +291,8 @@ monitoring() {
       # Written by the shell itself, so that the address is in no program's arguments.
       echo "ALERT_WEBHOOK_URL=$webhook"
     } >>"$file"
-    chown root:akpilot "$file"
-    chmod 640 "$file"
+    umask "$mask"
+    bash "$release/infrastructure/server/accounts.sh"
   fi
   if grep -qE '^ALERT_(WEBHOOK_URL|EMAIL_TO)=.' "$etc/monitor.env"; then
     systemctl enable --now alphakolect-pilot-monitor.timer >/dev/null 2>&1

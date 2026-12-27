@@ -195,7 +195,8 @@ describe('approved means approved only, and every decision is on record', () => 
           action,
           actor_membership_id: b.owner.membershipId,
           occurred_at: expect.any(Date),
-          summary: expect.objectContaining({ reason: reasons[i] }),
+          // The typed reason is never in the record, which nothing clears.
+          summary: { customerId: customers[i], principalMinor: '100000' },
         },
       ]);
     }

@@ -135,3 +135,5 @@
 20261226001450_role_permissions_audit_limit safe only raises a limit of the activity record's catalogue
 20261226001500_loan_repayment safe adds columns, a table and functions; the states it adds are written only by the new commands
 20261226120150_repeat_anonymisation_cancel_reasons safe a replaced operator function keeps its call and clears more
+20261226130000_removed_customer_words safe replaced functions keep their calls and answers; the database, not the app, stops writing the reason to the activity record, and the catalogue's allowlist keeps the key
+20261226130100_removed_customer_words_loans safe replaced functions keep their calls and clear more

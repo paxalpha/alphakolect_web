@@ -79,7 +79,8 @@ Do this before the first real record.
    systemctl enable --now alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
    ```
 
-   Nothing alerts yet when either of them fails: check `systemctl --failed`.
+   The monitor alerts when the record has not been written for 30 minutes. Nothing alerts yet when the backup unit
+   fails: check `systemctl --failed`.
 6. **Always start the database with `recovery.sh up`.** `docker compose up` with `compose.yaml` alone recreates it
    without archiving.
 7. Rehearse a restore on a second machine with the real store, and time it, before the pilot and every quarter.

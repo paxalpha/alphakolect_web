@@ -13,9 +13,10 @@
 #                                   --emergency: go on although the database cannot be inspected
 #                                   --again: redo a restore of a recovery that is still open
 #                                   --without-record: only when the record of removals is lost for good
-#   recovery.sh complete [--list <file>] [--checked "what was checked, and by whom"]
+#   recovery.sh complete [--list <file>] [--checked "what was checked, and by whom"] [--leave-with-money N]
 #                                   remove again the personal details that came back, and mark the recovery done. Unless
 #                                   the record of removals was whole and recent, --checked is required
+#                                   N: how many removed customers still have money, which a person must then settle
 #   recovery.sh removals <list>     from the list written before a restore, what has come back since
 #
 # It reads database.env and recovery.env from ALPHAKOLECT_ETC (default /etc/alphakolect-pilot). A restore writes its
@@ -133,7 +134,7 @@ record_removals() {
   chmod 755 "$state"
   exec 8>"$state/record.lock"
   flock -w 120 8 || fail "another record of removals is being written"
-  local has list digest now names name="" kept="" alive=0 marked=no count can_mark
+  local has list digest now names name="" kept="" alive=0 count can_mark unmarked=0
   has=$(sql_in alphakolect-pilot-postgres "SELECT to_regclass('customers.customers') IS NOT NULL")
   [ "$has" = t ] || return 0
   list=$(docker exec -i alphakolect-pilot-postgres psql -XqAt -F ' ' -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect -c \
@@ -141,11 +142,17 @@ record_removals() {
        FROM customers.customers WHERE status = 'anonymised' ORDER BY id")
   can_mark=$(sql_in alphakolect-pilot-postgres \
     "SELECT to_regprocedure('customers.mark_removals_recorded(uuid[], timestamp with time zone)') IS NOT NULL")
+  # Asked every time, whatever the list says: a stop between the write and the mark, or a restore that brought back rows
+  # without the mark, leaves removals unmarked while the list is the same.
+  if [ "$can_mark" = t ]; then
+    unmarked=$(sql_in alphakolect-pilot-postgres "SELECT count(*) FROM customers.customers c
+      WHERE c.status = 'anonymised' AND to_jsonb(c) -> 'removal_recorded_at' = 'null'::jsonb")
+  fi
   digest=$(sha256sum <<<"$list")
   digest=${digest%% *}
   now=$(date -u +%s)
-  if [ -f "$state/recorded" ]; then read -r name kept alive marked <"$state/recorded"; fi
-  if [ "$kept" = "$digest" ] && [ $((now - alive)) -lt 240 ] && [ "$marked" = "$can_mark" ]; then return 0; fi
+  if [ -f "$state/recorded" ]; then read -r name kept alive <"$state/recorded"; fi
+  if [ "$kept" = "$digest" ] && [ $((now - alive)) -lt 240 ] && [ "$unmarked" = 0 ]; then return 0; fi
   count=$(grep -c '^customer ' <<<"$list" || true)
   names=$(record_store list)
   # Written again when it changed, when the store no longer lists it, and before its lock comes near its end.
@@ -157,6 +164,8 @@ record_removals() {
   fi
   record_store alive "$name" "$count"
   recorded_now
+  # Noted before marking: if marking stops here, the next run marks from this same record.
+  echo "$name $digest $now" >"$state/recorded"
   if [ "$can_mark" = t ] && [ "$count" -gt 0 ]; then
     # Exactly the ids in the record the store has just confirmed.
     local ids
@@ -164,7 +173,6 @@ record_removals() {
     echo "SELECT customers.mark_removals_recorded(ARRAY[$ids]::uuid[], now())" |
       docker exec -i alphakolect-pilot-postgres psql -XqAt -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect >/dev/null
   fi
-  echo "$name $digest $now $can_mark" >"$state/recorded"
 }
 
 # What the store's record is worth to this recovery, from what was read of it: "ok", or why a person must say what was
@@ -408,7 +416,7 @@ restore() {
 
 # Removes again what came back, while the application cannot start, and only then lets it.
 complete_recovery() {
-  local given="" checked=""
+  local given="" checked="" accepted=""
   while [ "$#" -gt 0 ]; do
     [ -n "${2:-}" ] || fail "$1 needs a value"
     case "$1" in
@@ -417,6 +425,7 @@ complete_recovery() {
         [ -f "$given" ] && [ -r "$given" ] || fail "--list needs a file of customer ids, one to a line: $given is not one"
         ;;
       --checked | --none-found) checked=$2 ;;
+      --leave-with-money) accepted=$2 ;;
       *) fail "unknown argument: $1" ;;
     esac
     shift 2
@@ -482,6 +491,11 @@ complete_recovery() {
     left=$(sql_in alphakolect-pilot-postgres \
       "SELECT id FROM customers.customers WHERE status <> 'anonymised' AND id = ANY(ARRAY[$wanted]::uuid[])")
     [ -z "$left" ] || fail "these customers still have their details, so the application stays closed: $left"
+  fi
+  # Counted again on every run, for as long as the money is there.
+  if [ "$money" != 0 ] && [ "$accepted" != "$money" ]; then
+    fail "details removed, money kept, a person must settle it: $money customer(s). The application stays closed until
+  that is accepted: complete --leave-with-money $money"
   fi
   local how="listed from the data as it was"
   if ! grep -qx 'first-list yes' "$open"; then how="listed from the record in the store"; fi

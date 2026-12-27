@@ -587,6 +587,39 @@ describe('repaying a loan', () => {
     expect(await balances(b.merchantId)).toEqual(before);
   });
 
+  it('a reversal withdrawn, expired or no longer the asker’s to ask posts nothing', async () => {
+    const { b, loanId } = await disbursed();
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const asker = await staffWith(b, ['merchant.loans.reverse']);
+    const made = await repaid(b, loanId, '10000');
+    const before = await balances(b.merchantId);
+    const posted = await entries(b.merchantId);
+    const ask = async (token: string) =>
+      ConfirmationAccepted.parse((await askUndo(token, loanId, made)).body).confirmationId;
+
+    const withdrawn = await ask(asker.token);
+    const withdrawal = `/v1/merchant/loan-reversal-requests/${withdrawn}/withdrawal`;
+    expect((await call(asker.token, 'post', withdrawal)).status).toBe(200);
+    expectError(await confirmUndo(second.token, withdrawn), 409, 'CONFIRMATION_DECIDED');
+
+    const expired = await ask(asker.token);
+    await owner.query(
+      `UPDATE tenancy.confirmation_requests SET expires_at = now() - interval '1 second' WHERE id = $1`,
+      [expired],
+    );
+    expectError(await confirmUndo(second.token, expired), 409, 'CONFIRMATION_EXPIRED');
+
+    const revoked = await ask(asker.token);
+    await owner.query(`DELETE FROM tenancy.role_permissions WHERE merchant_id = $1 AND role_id = $2`, [
+      b.merchantId,
+      asker.roleId,
+    ]);
+    expectError(await confirmUndo(second.token, revoked), 409, 'CONFIRMATION_CHANGED');
+
+    expect(await balances(b.merchantId)).toEqual(before);
+    expect(await entries(b.merchantId)).toBe(posted);
+  });
+
   it('a part too small to earn interest is recorded and reversed with no interest entry', async () => {
     const { b, loanId } = await disbursed();
     const made = await repaid(b, loanId, '5');

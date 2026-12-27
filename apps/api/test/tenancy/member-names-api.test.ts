@@ -2,7 +2,7 @@ import { Invitation, Member, MemberList, PlatformStaffMember } from '@alphakolec
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { createTestApp, TEST_WEB_APP_URL } from '../support/app.js';
-import { expectError, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
+import { expectError, TEST_PASSWORD, tenancyFixtures, uniqueEmail } from '../support/tenancy.js';
 
 // Names for members (P14 walk, finding 15) through the real app and database: given when inviting, carried to the
 // membership, changed by whoever may manage members, and kept out of the activity record, which holds no personal data.

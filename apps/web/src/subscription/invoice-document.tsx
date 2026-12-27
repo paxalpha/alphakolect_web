@@ -26,7 +26,7 @@ export function InvoiceDocument({ invoiceId }: { invoiceId: string }) {
   if (query.isError) return <Failure error={query.error} retry={() => void query.refetch()} />;
   const invoice = query.data;
   return (
-    <article>
+    <article className="invoice-document">
       <h1>Invoice {invoiceNumber(invoice.number)}</h1>
       <p>AlphaKolect subscription</p>
       <dl>

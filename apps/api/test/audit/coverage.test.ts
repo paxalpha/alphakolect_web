@@ -254,8 +254,9 @@ const loanWaiting = async (opened: boolean) => {
   const applicationId = (await one(`SELECT application_id FROM loans.loans WHERE id = $1`, [l.loanId]))
     .application_id as string;
   // The fixture's loan makes way: the case opens (or uses) one of its own.
-  await owner.query(`DELETE FROM loans.repayments WHERE loan_id = $1`, [l.loanId]);
-  await owner.query(`DELETE FROM loans.loans WHERE id = $1`, [l.loanId]);
+  // Every fixture loan of the applicant: the cases find theirs by the customer.
+  await owner.query(`DELETE FROM loans.repayments WHERE customer_id = $1`, [l.applicantId]);
+  await owner.query(`DELETE FROM loans.loans WHERE customer_id = $1`, [l.applicantId]);
   const ledger = await ledgerResources(owner, b.merchantId);
   await asOwner(b, 'post', '/v1/merchant/ledger/entries', markerRequestId('cov-setup'), {
     ...ledgerBodies.postJournalEntry(ledger),

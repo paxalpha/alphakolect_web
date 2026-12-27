@@ -195,7 +195,3 @@ fieldset {
     padding: 0.4rem 0.3rem;
   }
 }
-/* A picture's words are not painted over it while it loads. */
-img[data-nimg] {
-  color: transparent;
-}

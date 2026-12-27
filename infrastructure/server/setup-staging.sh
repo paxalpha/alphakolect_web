@@ -232,6 +232,11 @@ https() {
       "$host" "$acme" >/etc/nginx/sites-enabled/zz-alphakolect-pilot
     nginx -t 2>/dev/null || fail "nginx does not accept its configuration: nginx -t"
     systemctl reload nginx
+    # Let's Encrypt allows few failures and few certificates for one name. So its test service is asked first, which has
+    # limits of its own: a wrong address or a closed port is found there, however often this is run again.
+    certbot certonly --dry-run --non-interactive --agree-tos -m "$email" --webroot -w "$acme" -d "$host" >/dev/null ||
+      fail "no certificate: check that the name points at this server (an IPv4 address and no IPv6 one) and that port 80 is
+open to everyone, then run again. Only Let's Encrypt's test service was asked, so nothing is used up"
     certbot certonly --non-interactive --agree-tos -m "$email" --webroot -w "$acme" -d "$host" \
       --deploy-hook "systemctl reload nginx" >/dev/null ||
       fail "no certificate: check that the name points at this server and that port 80 is open to everyone, then run again"

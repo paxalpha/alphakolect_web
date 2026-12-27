@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { api } from './api';
 import { check, note, step } from './capture';
+import { removalRecord } from './release-removal-record';
 import type { Business } from './release-setup';
 
 /** A customer cannot be removed with cash waiting or money held; afterwards nothing personal is on any screen. */
@@ -64,6 +65,7 @@ export async function removal(b: Business) {
     after.said || after.status,
   );
   expect(after.status, 'the screens after removal need the removal').toBe('anonymised');
+  await removalRecord(o, c.id);
   await nowhere(o, c.id, [c.name, c.phone, c.address, typed]);
   note('day.txt', `removed customer: ${c.name}, after paying out ${held} kobo`);
 }

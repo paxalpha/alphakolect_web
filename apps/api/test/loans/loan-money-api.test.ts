@@ -907,7 +907,7 @@ describe('a removed customer', () => {
     expect(rows).toEqual([{ n: 0 }]);
   });
   it('is refused a request to reverse their write-off, and no words are stored', async () => {
-    const { b, loanId, customerId } = await disbursed();
+    const { b, loanId, customerId } = await disbursed('2000'); // savings that the charge takes whole: a balance keeps a customer
     expect((await mark(b.owner.token, loanId)).status).toBe(200);
     const asked = requestId((await askWriteOff(b.owner.token, loanId)).body);
     expect((await confirmWriteOff(b.owner.token, asked)).status).toBe(200);

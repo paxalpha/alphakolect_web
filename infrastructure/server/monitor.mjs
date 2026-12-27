@@ -55,6 +55,8 @@ export function settingsFrom(env) {
     certDays: number('MONITOR_CERT_DAYS', 14),
     backupDir: env.MONITOR_BACKUP_DIR ?? '/var/backups/alphakolect-pilot',
     backupHours: number('MONITOR_BACKUP_HOURS', 26),
+    recordFile: env.MONITOR_RECORD_FILE ?? '/var/lib/alphakolect-recovery/recorded-at',
+    recordSeconds: number('MONITOR_RECORD_SECONDS', 1800),
     archiving: (env.MONITOR_EXPECT_ARCHIVING || 'yes') !== 'no',
     archiveSeconds: number('MONITOR_ARCHIVE_SECONDS', 300),
     overdueSeconds: number('MONITOR_OVERDUE_SECONDS', 900),
@@ -88,6 +90,12 @@ export function evaluate(facts, settings) {
   if (facts.api !== 200) add('api', `the API does not answer (${facts.api || 'no connection'})`, true);
   if (!facts.web || facts.web >= 500)
     add('web', `the web app does not answer (${facts.web || 'no connection'})`, true);
+
+  // Not steady: the age it is told by already allows for several missed writings.
+  if (settings.archiving && facts.removalRecordAge === null)
+    add('removal-record', 'the record of removals has never been written to the off-machine store');
+  else if (settings.archiving && facts.removalRecordAge > settings.recordSeconds)
+    add('removal-record', `the record of removals was last written ${hours(facts.removalRecordAge)} ago`);
 
   const db = facts.database;
   if (!db) add('database', 'the database does not answer', true);
@@ -287,6 +295,11 @@ function dailyBackupAge(settings, now) {
   return times.length ? now - Math.max(...times) : null;
 }
 
+// How long since recovery.sh last found the store holding the record of removals that the database calls for.
+function recordAge(settings, now) {
+  return existsSync(settings.recordFile) ? now - statSync(settings.recordFile).mtimeMs / 1000 : null;
+}
+
 function diskUse(path) {
   const s = statfsSync(path);
   // As df shows it: of what an ordinary user can use.
@@ -370,6 +383,7 @@ async function look(settings, now) {
     database,
     baseBackupAge: baseBackup,
     dailyBackupAge: dailyBackupAge(settings, now),
+    removalRecordAge: recordAge(settings, now),
     disks: settings.diskPaths.map(diskUse),
     certDaysLeft: settings.tlsName ? await certificateDaysLeft(settings) : null,
     logs: Object.fromEntries(settings.units.map((unit) => [unit, unitLog(unit, settings)])),

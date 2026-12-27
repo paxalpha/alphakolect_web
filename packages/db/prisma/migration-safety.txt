@@ -78,6 +78,7 @@
 20261224020100_support_tickets first-release
 20261224020200_notification_purge_indexes first-release
 20261224020300_announcements_faqs first-release
+20261224020400_support_ticket_retention safe adds functions and two scheduled tasks, one shipped off; a replaced function keeps its call
 20261224030100_loans_core first-release
 20261224030200_loans_functions first-release
 20261224030300_investments_core first-release
@@ -125,6 +126,7 @@
 20261226000900_phone_search safe two replaced functions keep their calls and find more
 20261226001000_financial_dates_in_lagos safe replaced functions keep their calls and answers; only which day "today" is changes, for one hour a night
 20261226001100_ledger_period_close safe adds a nullable column, functions and a permission; the release before cannot close a month, and in one already closed its manual entry is refused with a general error and nothing is written
+20261226001150_scheduler_support_arms safe a replaced function keeps its call and only gains arms
 20261226001170_member_display_names safe adds nullable columns, functions and triggers; one read is recreated with a column added at the end, and the release before names its columns
 20261226001180_my_branch_read safe adds one function
 20261226120000_customers_repeat_anonymisation safe adds an operator function and an audit catalogue entry

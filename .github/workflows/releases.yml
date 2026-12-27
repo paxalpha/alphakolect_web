@@ -69,8 +69,16 @@ jobs:
       - name: Build the previous release, from before the newest migration
         run: |
           newest=$(ls packages/db/prisma/migrations | grep -v migration_lock | sort | tail -n 1)
-          brought=$(git log --first-parent -m --diff-filter=A --format=%H -- "packages/db/prisma/migrations/$newest/migration.sql" | tail -n 1)
-          previous=$(git rev-parse "$brought^1")
+          file=packages/db/prisma/migrations/$newest/migration.sql
+          # Releases are made from main, so main's history says what came before. A branch's own first parents do not:
+          # after main is merged into a branch, they lead to a release that never held main's migrations.
+          if git cat-file -e "origin/main:$file" 2>/dev/null; then
+            brought=$(git log origin/main --first-parent -m --diff-filter=A --format=%H -- "$file" | tail -n 1)
+            previous=$(git rev-parse "$brought^1")
+          else
+            # This change brings it: the release before is main as this change knows it.
+            previous=$(git merge-base HEAD origin/main)
+          fi
           echo "the newest migration is $newest; the previous release is $previous"
           git worktree add --detach "$RUNNER_TEMP/previous" "$previous"
           (cd "$RUNNER_TEMP/previous" && pnpm install --frozen-lockfile && API_ORIGIN=http://127.0.0.1:14000 pnpm build)

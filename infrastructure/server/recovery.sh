@@ -117,8 +117,8 @@ empty_data_directory() {
   '
 }
 
-# A repository command of pgBackRest: it encrypts and decrypts with the repository's passphrase, as for backups.
-repo() { compose exec -T -u postgres postgres pgbackrest --log-level-console=off "$@"; }
+# The record of removals in the off-machine store (postgres-recovery/removal-record.sh).
+record_store() { compose exec -T -u postgres postgres removal-record "$@"; }
 
 # The list above lives on this machine. So which customers' details were removed is also written to the store, as a new
 # object each time it changes and never over an older one: what is read back is all of them together.
@@ -134,27 +134,17 @@ record_removals() {
     "SELECT 'customer', merchant_id, id, to_char(anonymised_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
        FROM customers.customers WHERE status = 'anonymised' ORDER BY id")
   digest=$(sha256sum <<<"$list")
-  names=$(repo repo-ls removals)
+  names=$(record_store list)
   if [ -f "$state/recorded" ]; then read -r name kept <"$state/recorded"; fi
   if [ "$kept" = "${digest%% *}" ] && grep -qxF -- "$name" <<<"$names"; then return 0; fi
   name=$(date -u +%Y%m%d-%H%M%S-%N).txt
-  printf '# removals as of %s\n%s\n' "$name" "$list" | repo repo-put "removals/$name" >/dev/null
+  printf '# removals as of %s\n%s\n# end\n' "$name" "$list" | record_store put "$name"
   echo "$name ${digest%% *}" >"$state/recorded"
   echo "the record of removals is written to the store"
 }
 
 # Every record in the store, then how many there were.
-read_record() {
-  compose run --rm --no-deps -T -u postgres postgres bash -euc '
-    names=$(pgbackrest --log-level-console=off repo-ls removals)
-    count=0
-    for name in $names; do
-      pgbackrest --log-level-console=off repo-get "removals/$name"
-      count=$((count + 1))
-    done
-    echo "# records $count"
-  '
-}
+read_record() { compose run --rm --no-deps -T -u postgres postgres removal-record read; }
 
 # The data directory as it was is started for this alone: no port, a local socket, nothing archived. It cannot be read
 # when there is none (a new machine), when it is damaged, or when an earlier restore of it did not finish.

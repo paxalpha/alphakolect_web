@@ -935,6 +935,26 @@ BEGIN
 END
 $function$;
 
+-- Is this a payout request about this customer, waiting or not? Read before a withdrawal, in its transaction, so that
+-- nothing else is ever withdrawn through a customer's address. A request's kind and subject never change.
+CREATE FUNCTION savings.is_settlement_request(p_session_id uuid, p_customer_id uuid, p_confirmation_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+      FROM identity.session_authority(p_session_id) s
+      JOIN customers.customers c ON c.merchant_id = s.merchant_id AND c.id = p_customer_id
+      JOIN tenancy.confirmation_requests r ON r.merchant_id = s.merchant_id AND r.id = p_confirmation_id
+       AND r.kind = 'savings.settlement_payout' AND r.subject_type = 'customer' AND r.subject_id = c.id::text
+     WHERE s.audience = 'merchant' AND 'merchant.withdrawals.create' = ANY (s.permissions)
+       AND tenancy.reaches_branch(s.branch_id, c.branch_id));
+$function$;
+
+REVOKE ALL ON FUNCTION savings.is_settlement_request(uuid, uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION savings.is_settlement_request(uuid, uuid, uuid) TO alphakolect_app;
 REVOKE ALL ON FUNCTION savings.close_settlement(uuid, uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION savings.settlement_of(uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION savings.request_settlement(uuid, uuid, text, text, text, bigint, text, date, text, text, text) FROM PUBLIC;

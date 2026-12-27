@@ -95,9 +95,22 @@ export const settlementRepository = {
     return { outcome: row!.outcome, confirmation_id: confirmationId };
   },
 
-  /** tenancy.withdraw_confirmation */
-  async withdraw(tx: TenantTx, confirmationId: string, ctx: RequestContext): Promise<Outcome> {
+  /**
+   * tenancy.withdraw_confirmation, only for a payout request about this customer: checked first, in the same
+   * transaction, so no other request is ever withdrawn through this address.
+   */
+  async withdraw(
+    tx: TenantTx,
+    customerId: string,
+    confirmationId: string,
+    ctx: RequestContext,
+  ): Promise<Outcome> {
     const { sessionId } = scopeOf(tx);
+    const [theirs] = await tx.query<{ yes: boolean }>(
+      `SELECT savings.is_settlement_request($1, $2, $3) AS yes`,
+      [sessionId, customerId, confirmationId],
+    );
+    if (!theirs!.yes) return 'not_found';
     const [row] = await tx.query<{ outcome: Outcome }>(
       `SELECT outcome FROM tenancy.withdraw_confirmation($1, $2, $3, $4, $5)`,
       [sessionId, confirmationId, ctx.ip, ctx.userAgent, ctx.requestId],
@@ -191,15 +204,11 @@ export class SettlementService {
     confirmationId: string,
     ctx: RequestContext,
   ): Promise<ConfirmationAccepted> {
-    // Only the request waiting about this customer: the branch decision was made for them.
-    const current = await this.state(tenant, customerId);
     const outcome = await withTenant(this.deps.db, tenant, (tx) =>
-      settlementRepository.withdraw(tx, confirmationId, ctx),
+      settlementRepository.withdraw(tx, customerId, confirmationId, ctx),
     );
     if (outcome === 'forbidden')
       throw await this.refused(tenant, 'confirmation.withdrawn', confirmationId, ctx);
-    if (current.waiting && current.waiting.confirmationId !== confirmationId)
-      throw confirmationRefusal('not_found');
     if (outcome === 'ok' || outcome === 'replayed') return { confirmationId };
     throw confirmationRefusal(outcome);
   }

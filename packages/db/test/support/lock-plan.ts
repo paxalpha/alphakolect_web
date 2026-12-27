@@ -482,6 +482,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     ],
   },
   'savings.settlement_of': { class: 'reader' },
+  'savings.is_settlement_request': { class: 'reader' },
   'savings.move_savings': {
     class: 'operation',
     planned: ['2:S', 'A3:NKU', '7:S', '8:S', '14:NKU', '+15', '+17'],
@@ -1663,6 +1664,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'tenancy.invitation_names',
   'savings.read_my_branch',
   'savings.settlement_of',
+  'savings.is_settlement_request',
   'tenancy.list_roles',
   'tenancy.read_own_membership',
   'tenancy.read_profile',

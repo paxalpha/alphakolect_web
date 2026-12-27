@@ -301,6 +301,53 @@ describe('money owed to a removed customer after a restore', () => {
     expect(await movements(s.ada)).toHaveLength(1);
   });
 
+  it('withdraws only a payout request about the customer named, and only for those who reach them', async () => {
+    const s = await saved();
+    await restoreAndRepeat(s.ada);
+    await restoreAndRepeat(s.other);
+    const withdraw = (token: string, customerId: string, id: string) =>
+      call(token, 'post', `${path(customerId)}/requests/${id}/withdrawal`);
+    const status = async (id: string) =>
+      (await owner.query(`SELECT status FROM tenancy.confirmation_requests WHERE id = $1`, [id])).rows[0]
+        .status as string;
+    const theirs = await asked(s.b.owner.token, s.other);
+    const month = (
+      await owner.query(
+        `INSERT INTO tenancy.confirmation_requests
+           (merchant_id, kind, subject_type, subject_id, reason, facts, requested_by_membership_id, expires_at)
+         VALUES ($1, 'ledger.period_reopen', 'ledger_month', '2026-01', 'A month', '{}', $2,
+                 now() + interval '1 hour') RETURNING id`,
+        [s.b.merchantId, s.b.owner.membershipId],
+      )
+    ).rows[0].id as string;
+
+    // Nothing waits for Ada, and then something does: neither lets another request be withdrawn through her.
+    for (const round of ['nothing waiting', 'one waiting']) {
+      if (round === 'one waiting') await asked(s.b.owner.token, s.ada);
+      expectError(await withdraw(s.b.owner.token, s.ada, theirs), 404, 'NOT_FOUND');
+      expectError(await withdraw(s.b.owner.token, s.ada, month), 404, 'NOT_FOUND');
+      expect([await status(theirs), await status(month)]).toEqual(['waiting', 'waiting']);
+    }
+
+    const branch = (
+      await owner.query(`INSERT INTO tenancy.branches (merchant_id, name) VALUES ($1, 'Far') RETURNING id`, [
+        s.b.merchantId,
+      ])
+    ).rows[0].id as string;
+    const far = await clerk(s, BOTH);
+    await owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+      far.membershipId,
+      branch,
+    ]);
+    expectError(await withdraw(far.token, s.other, theirs), 404, 'NOT_FOUND');
+    expect(await status(theirs)).toBe('waiting');
+
+    expect((await withdraw(s.b.owner.token, s.other, theirs)).status).toBe(200);
+    expect((await withdraw(s.b.owner.token, s.other, theirs)).status).toBe(200);
+    expect(await status(theirs)).toBe('withdrawn');
+    expect(await status(month)).toBe('waiting');
+  });
+
   it('pays once, when two confirm at the same time and when a request is repeated', async () => {
     const s = await saved();
     await restoreAndRepeat(s.ada);

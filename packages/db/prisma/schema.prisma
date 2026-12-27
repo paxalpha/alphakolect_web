@@ -847,6 +847,8 @@ model Customer {
   updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   deactivatedAt         DateTime? @map("deactivated_at") @db.Timestamptz(6)
   anonymisedAt          DateTime? @map("anonymised_at") @db.Timestamptz(6)
+  /// When the removal was recorded outside this server; the operator's script sets it.
+  removalRecordedAt     DateTime? @map("removal_recorded_at") @db.Timestamptz(6)
 
   merchant               Merchant                @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "customers_merchant_fkey")
   branch                 Branch                  @relation(fields: [merchantId, branchId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "customers_branch_fkey")

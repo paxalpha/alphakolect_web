@@ -112,6 +112,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
   updateRole: () => ({ name: `Role ${randomBytes(3).toString('hex')}` }),
   setRolePermissions: () => ({ permissions: [] }),
   assignMember: (t) => ({ roleId: t.roleId, branchId: null }),
+  nameMember: () => ({ displayName: 'Matrix Name' }),
   createInvitation: () => ({ email: uniqueEmail('matrix'), kind: 'agent' }),
   openSupportTicket: () => ({ category: 'other', subject: 'Matrix', message: 'A question' }),
   replySupportTicket: () => ({ message: 'More' }),

@@ -212,6 +212,7 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'LoansService.submit',
       'LoansService.updateProduct',
       'MembershipService.change',
+      'MembershipService.name',
       'MerchantLifecycleService.change',
       'MerchantLifecycleService.transferOwnership',
       'MerchantSettingsService.create',
@@ -237,6 +238,7 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'PaymentsWorker.settleOrders #1',
       'PaymentsWorker.settleOrders #2',
       'PlatformStaffService.create',
+      'PlatformStaffService.name',
       'PlatformStaffService.setPermissions',
       'PlatformStaffService.setStatus',
       // P8: the savings commands — each one call of its planned operation

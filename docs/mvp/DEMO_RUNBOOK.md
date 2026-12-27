@@ -64,10 +64,35 @@ Create the API's settings and secrets. **Do not copy `apps/api/.env.example`**: 
 pnpm --filter @alphakolect/api secrets:local
 ```
 
-Allow the web app's address:
+Allow the web app's address, bind the API to loopback and switch payments off. This updates existing entries, removes duplicate entries for these three keys, and adds any that are missing.
 
 ```powershell
-Add-Content -Encoding utf8 apps/api/.env "WEB_ORIGINS=http://localhost:3000"
+$apiEnv = Join-Path $PWD.Path 'apps/api/.env'
+$settings = [ordered]@{
+    WEB_ORIGINS = 'http://localhost:3000'
+    HOST = '127.0.0.1'
+    PAYMENT_PROVIDER = 'disabled'
+}
+$written = @{}
+$lines = @(
+    foreach ($line in [IO.File]::ReadAllLines($apiEnv)) {
+        if ($line -match '^[ \t]*(?:export[ \t]+)?(WEB_ORIGINS|HOST|PAYMENT_PROVIDER)[ \t]*=') {
+            $key = $Matches[1].ToUpperInvariant()
+            if (!$written.ContainsKey($key)) {
+                "$key=$($settings[$key])"
+                $written[$key] = $true
+            }
+        } else {
+            $line
+        }
+    }
+    foreach ($key in $settings.Keys) {
+        if (!$written.ContainsKey($key)) {
+            "$key=$($settings[$key])"
+        }
+    }
+)
+[IO.File]::WriteAllLines($apiEnv, [string[]]$lines, [Text.UTF8Encoding]::new($false))
 ```
 
 Build. The web app needs the API's address while it is built:

@@ -2289,8 +2289,8 @@ describe('issuing by itself', () => {
   /** True once the backend is waiting for a lock. */
   async function waits(pid: number) {
     for (let i = 0; i < 100; i++) {
-      const row = await one(`SELECT wait_event_type AS type FROM pg_stat_activity WHERE pid = $1`, [pid]);
-      if (row?.type === 'Lock') return true;
+      // pg_locks, as the other race tests: another role's wait is hidden in pg_stat_activity
+      if (await one(`SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted`, [pid])) return true;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     return false;

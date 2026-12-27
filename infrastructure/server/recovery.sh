@@ -125,22 +125,33 @@ record_store() { compose exec -T -u postgres postgres removal-record "$@"; }
 record_removals() {
   [ ! -e "$open" ] || return 0
   mkdir -p "$state"
+  chmod 755 "$state"
   exec 8>"$state/record.lock"
   flock -w 120 8 || fail "another record of removals is being written"
   local has list digest names name="" kept=""
   has=$(sql_in alphakolect-pilot-postgres "SELECT to_regclass('customers.customers') IS NOT NULL")
-  [ "$has" = t ] || return 0
+  [ "$has" = t ] || { recorded_now; return 0; }
   list=$(docker exec -i alphakolect-pilot-postgres psql -XqAt -F ' ' -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect -c \
     "SELECT 'customer', merchant_id, id, to_char(anonymised_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
        FROM customers.customers WHERE status = 'anonymised' ORDER BY id")
   digest=$(sha256sum <<<"$list")
   names=$(record_store list)
   if [ -f "$state/recorded" ]; then read -r name kept <"$state/recorded"; fi
-  if [ "$kept" = "${digest%% *}" ] && grep -qxF -- "$name" <<<"$names"; then return 0; fi
+  if [ "$kept" = "${digest%% *}" ] && grep -qxF -- "$name" <<<"$names"; then
+    recorded_now
+    return 0
+  fi
   name=$(date -u +%Y%m%d-%H%M%S-%N).txt
   printf '# removals as of %s\n%s\n# end\n' "$name" "$list" | record_store put "$name"
   echo "$name ${digest%% *}" >"$state/recorded"
+  recorded_now
   echo "the record of removals is written to the store"
+}
+
+# When the store last held what the database says, for the monitor, which alerts when this grows old.
+recorded_now() {
+  touch "$state/recorded-at"
+  chmod 644 "$state/recorded-at"
 }
 
 # Every record in the store, then how many there were.

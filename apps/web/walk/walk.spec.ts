@@ -8,6 +8,7 @@ import { capture, note, save, step, watch } from './capture';
 import { closedMonth } from './closed-month';
 import { invoices } from './invoices';
 import { BRANCHES, BUSINESS, customerName, phone } from './people';
+import { loansOff } from './loans-off';
 import { lostConnection } from './lost-connection';
 import { support } from './support';
 import { cashier } from './cashier';
@@ -272,46 +273,6 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
   const total = (items: { amount: bigint }[]) => items.reduce((sum, x) => sum + x.amount, 0n);
   const naira = (minor: bigint) => `${minor / 100n}.${String(minor % 100n).padStart(2, '0')}`;
 
-  // Loan and investment applications, decided by the supervisor.
-  const loanProduct = await api(o, 'POST', '/v1/merchant/loan-products', {
-    name: 'Market trader working capital (12 weeks)',
-    interestRateBp: 1250,
-    frequency: 'weekly',
-    installments: 12,
-    chargeMinor: '250000',
-    minPrincipalMinor: '1000000',
-    maxPrincipalMinor: '10000000000',
-  });
-  const loanIds: string[] = [];
-  for (let i = 0; i < 9; i += 1) {
-    const made = await attempt(o, 'POST', `/v1/merchant/customers/${customers[i]!.id}/loan-applications`, {
-      productId: loanProduct.productId,
-      principalMinor: String(5_000_000 + i * 12_345_600),
-      purpose: 'Stock for the festive season: rice, palm oil and tinned tomatoes for the stall',
-    });
-    if (made) loanIds.push(made.applicationId);
-  }
-  const plan = await api(o, 'POST', '/v1/merchant/investment-products', {
-    name: 'Ninety-day fixed investment',
-    rateBp: 900,
-    termDays: 90,
-    minPrincipalMinor: '1000000',
-    maxPrincipalMinor: '10000000000',
-  });
-  const investmentIds: string[] = [];
-  for (let i = 0; i < 4; i += 1) {
-    const made = await attempt(
-      o,
-      'POST',
-      `/v1/merchant/customers/${customers[i]!.id}/investment-applications`,
-      {
-        productId: plan.productId,
-        principalMinor: String(10_000_000 * (i + 1)),
-      },
-    );
-    if (made) investmentIds.push(made.applicationId);
-  }
-
   // The field agent, on the phone they would hold.
   const field = await person(browser, 'agent');
   const g = field.page;
@@ -392,18 +353,7 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     await s.getByRole('button', { name: 'Review approved hand-in' }).click();
     await expect(section(s, 'Hand-in reconciliation')).toBeVisible();
   });
-  for (const [n, applicationId] of loanIds.slice(0, 5).entries())
-    await attempt(s, 'POST', `/v1/merchant/loan-applications/${applicationId}/decision`, {
-      decision: n === 4 ? 'rejected' : 'approved',
-      reason: n === 4 ? 'Already owes a neighbouring society' : 'Saves daily without a gap',
-    });
-  if (investmentIds[0])
-    await attempt(s, 'POST', `/v1/merchant/investment-applications/${investmentIds[0]}/decision`, {
-      decision: 'approved',
-      reason: 'Money received',
-    });
-  await step(s, '35-approver-loans', () => s.goto('/loans'));
-  await step(s, '36-approver-loan-waiting', () => s.goto(`/loans/${loanIds[6]}`));
+  await loansOff(o, [{ who: 'approver', page: s }], customers[2]!.id);
   await step(s, '37-approver-customers', () => s.goto('/customers'));
   await step(s, '38-approver-not-allowed-settings', () => s.goto('/settings'));
 
@@ -505,10 +455,6 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     ['48-owner-customer-deactivated', `/customers/${customers[300]!.id}`],
     ['49-owner-collections', '/collections'],
     ['50-owner-remittances', '/remittances'],
-    ['51-owner-loans', '/loans'],
-    ['52-owner-loan-approved', `/loans/${loanIds[0]}`],
-    ['53-owner-investments', '/investments'],
-    ['54-owner-investment', `/investments/${investmentIds[1]}`],
     ['55-owner-ledger', '/ledger'],
     ['56-owner-entry-reversed', `/ledger/entries/${mistake}`],
     ['57-owner-new-entry', '/ledger/entries/new'],

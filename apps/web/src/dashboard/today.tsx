@@ -1,35 +1,32 @@
 'use client';
 
-import { useWaiting } from '../collections/remittance';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../api/client';
+import { unwrap } from '../api/errors';
 import { useCan } from '../session/signed-in';
 import { Failure, Loading } from '../ui/states';
 
-const lagosDay = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Africa/Lagos',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-
 /**
- * What needs doing now. Counts only: a total here would tell whoever counts an agent's cash what it should come to.
+ * What needs doing now. A count only: a total here would tell whoever counts an agent's cash what it should come to.
+ * One page is asked for, never the whole list; the list has no date filter, so nothing is said about today.
  */
 function AwaitingApproval() {
-  const waiting = useWaiting(undefined);
+  const waiting = useQuery({
+    queryKey: ['collections', 'waiting', 'first page'],
+    queryFn: () =>
+      unwrap(
+        api().GET('/v1/merchant/collections', { params: { query: { status: 'recorded', limit: 100 } } }),
+      ),
+  });
   if (waiting.isPending) return <Loading what="collections awaiting approval" />;
   if (waiting.isError) return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
-  const today = lagosDay.format(new Date());
-  const todays = waiting.data.filter((item) => item.collectedOn === today).length;
 
   return (
-    <ul>
-      <li>
-        <a href="/remittances">Awaiting approval: {waiting.data.length}</a>
-      </li>
-      <li>
-        <a href="/collections">Recorded today and not yet approved: {todays}</a>
-      </li>
-    </ul>
+    <p>
+      <a href="/remittances">
+        Awaiting approval: {waiting.data.nextCursor ? '100 or more' : waiting.data.items.length}
+      </a>
+    </p>
   );
 }
 

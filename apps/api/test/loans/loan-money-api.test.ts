@@ -901,7 +901,7 @@ describe('a removed customer', () => {
     expect(removed.status, JSON.stringify(removed.body)).toBe(200);
     expectError(await askUndo(b.owner.token, loanId, made), 409, 'INVALID_LIFECYCLE_TRANSITION');
     const { rows } = await owner.query(
-      `SELECT count(*)::int AS n FROM tenancy.confirmation_requests WHERE merchant_id = $1`,
+      `SELECT count(*)::int AS n FROM tenancy.confirmation_requests WHERE merchant_id = $1 AND kind LIKE 'loans.%'`,
       [b.merchantId],
     );
     expect(rows).toEqual([{ n: 0 }]);

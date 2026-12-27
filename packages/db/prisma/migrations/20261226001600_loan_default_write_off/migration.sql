@@ -599,6 +599,11 @@ BEGIN
     RETURN QUERY SELECT 'invalid_status', NULL::uuid;
     RETURN;
   END IF;
+  -- A request about a removed customer could never be confirmed, and its reason would be words nothing clears.
+  IF EXISTS (SELECT 1 FROM customers.customers c WHERE c.id = v_loan.customer_id AND c.status = 'anonymised') THEN
+    RETURN QUERY SELECT 'customer_inactive', NULL::uuid;
+    RETURN;
+  END IF;
   SELECT o.outcome, o.id INTO v_outcome, v_id
     FROM tenancy.open_confirmation(v_merchant, v_actor, v_actor_identity, 'loans.write_off_reversal', 'loan',
                                    v_loan.id::text, p_reason,
@@ -1071,6 +1076,11 @@ BEGIN
         WHERE x.merchant_id = v_merchant AND x.loan_id = v_loan.id AND x.reversed_at IS NULL
           AND x.number > v_repayment.number) THEN
     RETURN QUERY SELECT 'not_newest', NULL::uuid;
+    RETURN;
+  END IF;
+  -- A request about a removed customer could never be confirmed, and its reason would be words nothing clears.
+  IF EXISTS (SELECT 1 FROM customers.customers c WHERE c.id = v_loan.customer_id AND c.status = 'anonymised') THEN
+    RETURN QUERY SELECT 'customer_inactive', NULL::uuid;
     RETURN;
   END IF;
   SELECT o.outcome, o.id INTO v_outcome, v_id

@@ -906,6 +906,20 @@ describe('a removed customer', () => {
     );
     expect(rows).toEqual([{ n: 0 }]);
   });
+  it('is refused a request to reverse their write-off, and no words are stored', async () => {
+    const { b, loanId, customerId } = await disbursed();
+    expect((await mark(b.owner.token, loanId)).status).toBe(200);
+    const asked = requestId((await askWriteOff(b.owner.token, loanId)).body);
+    expect((await confirmWriteOff(b.owner.token, asked)).status).toBe(200);
+    const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${customerId}/anonymisation`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    expectError(await askWriteOffUndo(b.owner.token, loanId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    const { rows } = await owner.query(
+      `SELECT count(*)::int AS n FROM tenancy.confirmation_requests WHERE merchant_id = $1`,
+      [b.merchantId],
+    );
+    expect(rows).toEqual([{ n: 1 }]);
+  });
 });
 
 describe('the savings history', () => {

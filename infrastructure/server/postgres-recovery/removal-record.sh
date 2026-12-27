@@ -54,9 +54,11 @@ list() {
   while :; do
     query="list-type=2&prefix=$(encoded "$prefix")"
     if [ -n "$token" ]; then query="continuation-token=$(encoded "$token")&$query"; fi
-    page=$(request "$listing?$query" "$nothing")
-    # Anything but a listing must not read as "there are none".
-    [[ $page == *"<ListBucketResult"* ]] || fail "the store did not answer with a listing"
+    # This runs inside $(...), where bash goes on after a failed command: each failure is named here.
+    page=$(request "$listing?$query" "$nothing") || fail "the store could not be listed"
+    # Anything but a whole listing must not read as "there are no more": a cut one would leave records out.
+    [[ $page == *"<ListBucketResult"* && $page == *"</ListBucketResult>"* ]] ||
+      fail "the store did not answer with a whole listing"
     { grep -o '<Key>[^<]*</Key>' <<<"$page" || true; } | sed -e 's/<[^>]*>//g' -e "s#^$prefix##"
     [[ $page == *"<IsTruncated>true</IsTruncated>"* ]] || break
     token=$(sed -n 's/.*<NextContinuationToken>\([^<]*\)<.*/\1/p' <<<"$page")
@@ -75,11 +77,11 @@ case "${1:-}" in
       -H 'content-type: application/octet-stream' >/dev/null
     ;;
   read)
-    names=$(list)
+    names=$(list) || fail "the records could not be listed"
     : >"$work/nothing"
     count=0
     for name in $names; do
-      request "$objects/$prefix$name" "$(hash_of "$work/nothing")" -o "$work/sealed"
+      request "$objects/$prefix$name" "$(hash_of "$work/nothing")" -o "$work/sealed" || fail "$name could not be fetched"
       cipher -d -in "$work/sealed" -out "$work/plain" 2>/dev/null || fail "$name cannot be decrypted with this passphrase"
       # The first and last lines show that it is a whole record.
       [[ $(head -n 1 "$work/plain") == '# removals '* && $(tail -n 1 "$work/plain") == '# end' ]] ||

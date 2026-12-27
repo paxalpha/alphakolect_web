@@ -63,6 +63,8 @@ function Approve({
   const [busy, setBusy] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState<Intent>();
   const [mayRetry, setMayRetry] = useState(false);
+  // What the submitted hand-in covered, kept so it can still be read if the answer is lost.
+  const [covered, setCovered] = useState<Schemas['Collection'][]>([]);
   const [message, setMessage] = useState<string>();
 
   const refused = message ? (
@@ -74,13 +76,15 @@ function Approve({
     return (
       <div>
         <p className="state-error" role="alert">
-          The approval outcome is unknown. Check these exact collection references before proceeding.
+          The approval outcome is unknown. Check these exact collections before proceeding.
         </p>
         <p>Agent: {nameOf(unconfirmed.agentMembershipId)}</p>
         <p>Cash submitted: {formatMoney({ amountMinor: unconfirmed.cashMinor, currency: 'NGN' })}</p>
         <ul>
-          {unconfirmed.collectionIds.map((id) => (
-            <li key={id}>{id}</li>
+          {covered.map((item) => (
+            <li key={item.collectionId}>
+              {item.collectedOn} — {formatMoney(item.amount)} — <CustomerName customerId={item.customerId} />
+            </li>
           ))}
         </ul>
         <p>
@@ -141,6 +145,7 @@ function Approve({
     if (!cashMinor || cashMinor === '0')
       return setMessage('Enter the cash counted, for example 1500 or 1,500.50.');
     setMessage(undefined);
+    setCovered(theirs.filter((item) => ids.includes(item.collectionId)));
     setIntent({ agentMembershipId: selected, collectionIds: ids, cashMinor });
   }
 

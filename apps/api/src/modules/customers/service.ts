@@ -207,7 +207,9 @@ export class CustomerService {
     });
     if (!row) throw notFound();
     const customer = toCustomer(row);
-    return row.anonymised_at ? { ...customer, removalRecordedAt: recordedAt?.toISOString() ?? null } : customer;
+    return row.anonymised_at
+      ? { ...customer, removalRecordedAt: recordedAt?.toISOString() ?? null }
+      : customer;
   }
 
   async create(tenant: TenantContext, input: CreateCustomerRequest, ctx: RequestContext): Promise<Customer> {

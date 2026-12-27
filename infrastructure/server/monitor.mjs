@@ -5,6 +5,7 @@
 //
 //   node infrastructure/server/monitor.mjs                # one look
 //   node infrastructure/server/monitor.mjs --test-alert   # send a test, and wait for a person to type its code
+//   node infrastructure/server/monitor.mjs --collect      # as root: write what only Docker can say to MONITOR_FACTS_FILE
 import { spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import {
@@ -20,7 +21,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { connect } from 'node:tls';
@@ -66,6 +67,7 @@ export function settingsFrom(env) {
     emailFrom: env.ALERT_EMAIL_FROM ?? '',
     smtpUrl: env.ALERT_SMTP_URL ?? '',
     heartbeat: env.HEARTBEAT_URL ?? '',
+    factsFile: env.MONITOR_FACTS_FILE ?? '',
     confirmSeconds: number('ALERT_CONFIRM_SECONDS', 900),
     stateDir: env.STATE_DIRECTORY || env.MONITOR_STATE_DIR || '/var/lib/alphakolect-pilot-monitor',
   };
@@ -328,8 +330,29 @@ function unitLog(unit, settings) {
   return readLog(result.status === 0 ? result.stdout.split('\n') : []);
 }
 
-async function look(settings, now) {
+// What can be read only through Docker: counts and ages, nothing about anybody.
+function fromContainer(settings, now) {
   const database = databaseFacts(settings);
+  const baseBackup =
+    settings.archiving && database?.archive_mode === 'on' ? baseBackupAge(settings, now) : null;
+  return { at: now, database, baseBackupAge: baseBackup };
+}
+
+/** What --collect wrote. A file that is missing, unreadable or old counts as a database that does not answer. */
+export function collected(file, now) {
+  const nothing = { at: now, database: null, baseBackupAge: null };
+  try {
+    const facts = JSON.parse(readFileSync(file, 'utf8'));
+    return now - facts.at <= 300 ? facts : nothing;
+  } catch {
+    return nothing;
+  }
+}
+
+async function look(settings, now) {
+  const { database, baseBackupAge: baseBackup } = settings.factsFile
+    ? collected(settings.factsFile, now)
+    : fromContainer(settings, now);
   return {
     inactiveUnits: settings.units.filter(
       (unit) => run('systemctl', ['is-active', '--quiet', unit]).status !== 0,
@@ -337,8 +360,7 @@ async function look(settings, now) {
     api: await status(settings.apiUrl),
     web: await status(settings.webUrl),
     database,
-    baseBackupAge:
-      settings.archiving && database?.archive_mode === 'on' ? baseBackupAge(settings, now) : null,
+    baseBackupAge: baseBackup,
     dailyBackupAge: dailyBackupAge(settings, now),
     disks: settings.diskPaths.map(diskUse),
     certDaysLeft: settings.tlsName ? await certificateDaysLeft(settings) : null,
@@ -454,6 +476,13 @@ async function testAlert(settings) {
   );
 }
 
+function collect(settings) {
+  mkdirSync(dirname(settings.factsFile), { recursive: true, mode: 0o755 });
+  const facts = fromContainer(settings, Math.floor(Date.now() / 1000));
+  writeFileSync(`${settings.factsFile}.new`, JSON.stringify(facts), { mode: 0o644 });
+  renameSync(`${settings.factsFile}.new`, settings.factsFile);
+}
+
 async function main() {
   const settings = settingsFrom(process.env);
   const now = Math.floor(Date.now() / 1000);
@@ -478,5 +507,7 @@ async function main() {
   process.stdout.write(`looked: ${problems.length} problem(s), ${lines.length} line(s) told\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url))
-  await (process.argv.includes('--test-alert') ? testAlert(settingsFrom(process.env)) : main());
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--collect')) collect(settingsFrom(process.env));
+  else await (process.argv.includes('--test-alert') ? testAlert(settingsFrom(process.env)) : main());
+}

@@ -1,7 +1,10 @@
 // node --test infrastructure/server/monitor.test.mjs   (run in the Operations workflow)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decide, evaluate, readLog, settingsFrom } from './monitor.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { collected, decide, evaluate, readLog, settingsFrom } from './monitor.mjs';
 
 const settings = settingsFrom({
   MONITOR_UNITS: 'alphakolect-pilot-api,alphakolect-pilot-jobs,alphakolect-pilot-relay',
@@ -28,6 +31,19 @@ const healthy = () => ({
   logs: { 'alphakolect-pilot-api': { errors: 0, auditFailures: 0, signInErrors: 0 } },
 });
 const ids = (facts, with_ = settings) => evaluate(facts, with_).map((problem) => problem.id);
+
+test('facts collected as root are used only while they are fresh and readable', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'facts-'));
+  const file = join(folder, 'database.json');
+  const nothing = (at) => ({ at, database: null, baseBackupAge: null });
+  assert.deepEqual(collected(file, 1000), nothing(1000));
+  writeFileSync(file, JSON.stringify({ at: 1000, database: { relay: 'held' }, baseBackupAge: 5 }));
+  assert.equal(collected(file, 1300).database.relay, 'held');
+  assert.deepEqual(collected(file, 1301), nothing(1301));
+  writeFileSync(file, 'half a line');
+  assert.deepEqual(collected(file, 1000), nothing(1000));
+  rmSync(folder, { recursive: true, force: true });
+});
 
 test('a healthy server has nothing to tell', () => {
   assert.deepEqual(ids(healthy()), []);

@@ -83,6 +83,7 @@ describe('removing a customer whose collection waits for approval', () => {
     expect(approved.status, JSON.stringify(approved.body)).toBe(201);
     expectError(await remove(s), 422, 'BALANCE_NOT_ZERO');
     const paid = await call(s.b.owner.token, 'post', `/v1/merchant/customers/${s.customerId}/withdrawals`, {
+      wallet: 'savings',
       amountMinor: '200000',
     }).set('Idempotency-Key', key());
     expect(paid.status, JSON.stringify(paid.body)).toBe(201);
@@ -97,19 +98,25 @@ describe('removing a customer whose collection waits for approval', () => {
       const s = await saver();
       const holder = new pg.Client({ connectionString: inject('ownerDatabaseUrl') });
       await holder.connect();
-      const waiters = async (n: number) => {
-        await expect
+      const { rows } = await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      // Those behind the held row, directly or behind one another.
+      const waiters = (n: number) =>
+        expect
           .poll(
             async () =>
               (
                 await owner.query<{ n: number }>(
-                  `SELECT count(*)::int AS n FROM pg_stat_activity
-                    WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+                  `WITH RECURSIVE behind AS (
+                     SELECT pid FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))
+                     UNION
+                     SELECT a.pid FROM pg_stat_activity a JOIN behind b ON b.pid = ANY (pg_blocking_pids(a.pid)))
+                   SELECT count(*)::int AS n FROM behind`,
+                  [rows[0]!.pid],
                 )
               ).rows[0]!.n,
+            { timeout: 5000 },
           )
           .toBeGreaterThanOrEqual(n);
-      };
       try {
         await holder.query('BEGIN');
         await holder.query(`SELECT 1 FROM customers.customers WHERE id = $1 FOR UPDATE`, [s.customerId]);

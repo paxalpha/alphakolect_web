@@ -43,6 +43,7 @@ const MERCHANT = [
   'merchant.loans.disburse',
   'merchant.loans.manage',
   'merchant.loans.read',
+  'merchant.loans.repay',
   'merchant.loans.reverse',
   'merchant.members.manage',
   'merchant.members.read',

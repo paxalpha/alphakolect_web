@@ -1,4 +1,10 @@
-import type { LoanCancellationRequest, LoanListQuery, LoanReversalRequest } from '@alphakolect/contracts';
+import type {
+  LoanCancellationRequest,
+  LoanListQuery,
+  LoanRepaymentRequest,
+  LoanRepaymentReversalRequest,
+  LoanReversalRequest,
+} from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
 import type { RequestContext } from '../../platform/request-context.js';
 import { tenantContextOf } from '../../platform/tenant.js';
@@ -61,6 +67,22 @@ export function loanMoneyHandlers({ loanMoney: service }: { loanMoney: LoanMoney
     res.json(await service.withdrawReversal(tenant(req), reversalId(req), contextOf(req)));
   };
 
+  const recordLoanRepayment: RequestHandler = async (req, res) => {
+    const body = req.body as LoanRepaymentRequest;
+    res.status(201).json(await service.repay(tenant(req), key(req), loanId(req), body, contextOf(req)));
+  };
+
+  const requestLoanRepaymentReversal: RequestHandler = async (req, res) => {
+    const body = req.body as LoanRepaymentReversalRequest;
+    res
+      .status(201)
+      .json(await service.requestRepaymentReversal(tenant(req), key(req), loanId(req), body, contextOf(req)));
+  };
+
+  const confirmLoanRepaymentReversal: RequestHandler = async (req, res) => {
+    res.json(await service.confirmRepaymentReversal(tenant(req), key(req), reversalId(req), contextOf(req)));
+  };
+
   return {
     listLoans,
     getLoan,
@@ -71,5 +93,8 @@ export function loanMoneyHandlers({ loanMoney: service }: { loanMoney: LoanMoney
     listLoanReversals,
     confirmLoanReversal,
     withdrawLoanReversal,
+    recordLoanRepayment,
+    requestLoanRepaymentReversal,
+    confirmLoanRepaymentReversal,
   };
 }

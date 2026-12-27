@@ -133,6 +133,7 @@
 20261226001300_product_access safe adds a table and functions; a replaced function keeps its call and only holds back permissions of products the release before cannot use
 20261226001400_loan_disbursement safe adds tables, columns and functions; a replaced function keeps its call, and the savings history answers extra columns the release before does not read
 20261226001450_role_permissions_audit_limit safe only raises a limit of the activity record's catalogue
+20261226001500_loan_repayment safe adds columns, a table and functions; the states it adds are written only by the new commands
 20261226120150_repeat_anonymisation_cancel_reasons safe a replaced operator function keeps its call and clears more
 20261226130000_removed_customer_words safe replaced functions keep their calls and answers; the database, not the app, stops writing the reason to the activity record, and the catalogue's allowlist keeps the key
 20261226130100_removed_customer_words_loans safe replaced functions keep their calls and clear more

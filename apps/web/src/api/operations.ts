@@ -60,6 +60,13 @@ export const OPERATIONS = [
   ['get', '/v1/merchant/loan-reversal-requests', 'listLoanReversals'],
   ['post', '/v1/merchant/loan-reversal-requests/{reversalId}/confirmation', 'confirmLoanReversal'],
   ['post', '/v1/merchant/loan-reversal-requests/{reversalId}/withdrawal', 'withdrawLoanReversal'],
+  ['post', '/v1/merchant/loans/{loanId}/repayments', 'recordLoanRepayment'],
+  ['post', '/v1/merchant/loans/{loanId}/repayment-reversal-requests', 'requestLoanRepaymentReversal'],
+  [
+    'post',
+    '/v1/merchant/loan-repayment-reversal-requests/{reversalId}/confirmation',
+    'confirmLoanRepaymentReversal',
+  ],
   ['get', '/v1/merchant/profile', 'getMerchantProfile'],
   ['patch', '/v1/merchant/profile', 'updateMerchantProfile'],
   ['get', '/v1/merchant/branches', 'listBranches'],

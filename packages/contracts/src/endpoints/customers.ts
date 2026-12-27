@@ -314,7 +314,9 @@ export const anonymiseCustomer = defineEndpoint({
     ...forbidden('merchant.customers.anonymise'),
     ...notFound,
     409: error('INVALID_LIFECYCLE_TRANSITION — already removed'),
-    422: error('BALANCE_NOT_ZERO — the customer still has savings or a loan with the business'),
+    422: error(
+      'BALANCE_NOT_ZERO — the customer still has savings, a loan or a waiting collection with the business; settle the savings or loan, and approve or cancel waiting collections, first',
+    ),
   },
 });
 

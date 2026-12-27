@@ -22,7 +22,12 @@ type Hand = {
 };
 const keyboard: Hand = {
   async press(page, target, key = 'Enter') {
-    await tabTo(page, target);
+    if ((await target.getAttribute('type')) === 'radio') {
+      // Tab enters a group of radios at its first; the arrows move within it.
+      await tabTo(page, page.getByRole('radio').first());
+      for (let i = 0; i < 100 && !(await target.evaluate((el) => el === document.activeElement)); i += 1)
+        await page.keyboard.press('ArrowDown');
+    } else await tabTo(page, target);
     await page.keyboard.press(key);
   },
   async fill(page, target, value) {

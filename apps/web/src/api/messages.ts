@@ -55,6 +55,7 @@ const MESSAGES: Record<string, string> = {
   CONFIRMATION_CHANGED: 'Things are no longer as they were asked. Ask again.',
   SECOND_PERSON_NEEDED: 'Someone else must confirm this request.',
   SETTLEMENT_NOT_OPEN: 'Nothing is owed to this customer.',
+  OWNER_ONLY: 'Only the business owner can do this: it is money of a removed customer.',
   NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',
   ACCOUNT_NOT_POSTABLE:
     'A journal line uses an account that cannot accept postings. Choose an active posting account.',

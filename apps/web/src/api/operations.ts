@@ -90,17 +90,7 @@ export const OPERATIONS = [
   ['post', '/v1/merchant/customers/{customerId}/withdrawals', 'createWithdrawal'],
   ['get', '/v1/merchant/customers/{customerId}/savings/movements', 'listSavingsMovements'],
   ['get', '/v1/merchant/customers/{customerId}/settlement', 'getCustomerSettlement'],
-  ['post', '/v1/merchant/customers/{customerId}/settlement/requests', 'requestSettlementPayout'],
-  [
-    'post',
-    '/v1/merchant/customers/{customerId}/settlement/requests/{confirmationId}/confirmation',
-    'confirmSettlementPayout',
-  ],
-  [
-    'post',
-    '/v1/merchant/customers/{customerId}/settlement/requests/{confirmationId}/withdrawal',
-    'withdrawSettlementPayout',
-  ],
+  ['post', '/v1/merchant/customers/{customerId}/settlement/payouts', 'createSettlementPayout'],
   ['get', '/v1/merchant/customers/{customerId}/opening-balances', 'listOpeningBalances'],
   ['post', '/v1/merchant/customers/{customerId}/opening-balances', 'createOpeningBalance'],
   ['post', '/v1/merchant/opening-balances/{openingBalanceId}/reversal', 'reverseOpeningBalance'],

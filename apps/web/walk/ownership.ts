@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Browser, Page } from '@playwright/test';
-import { call, signIn, type SignInAs } from '../e2e/support/browser';
+import { expect, type Browser, type Page } from '@playwright/test';
+import { call, enterRecoveryCode, enterSignIn, type SignInAs } from '../e2e/support/browser';
 import { check, step, watch } from './capture';
 
 type Person = { who: SignInAs; membershipId: string };
@@ -12,7 +12,6 @@ export async function ownershipTransfer(
   merchantId: string,
   to: Person,
   from: { who: SignInAs; roleId: string },
-  business: string,
 ) {
   const res = await call(
     platform,
@@ -33,7 +32,12 @@ export async function ownershipTransfer(
     const context = await browser.newContext();
     const page = await context.newPage();
     watch(page, who);
-    await step(page, `g3-${who}-dashboard`, () => signIn(page, person, business));
+    // A restricted business's owner lands on the subscription page, so no particular heading is waited for.
+    await step(page, `g3-${who}-first-page`, async () => {
+      await enterSignIn(page, person);
+      await enterRecoveryCode(page, person.factor!);
+      await expect(page).not.toHaveURL(/\/login/);
+    });
     await step(page, `g4-${who}-staff`, () => page.goto('/staff'));
     const members = await call(page, 'GET', '/v1/merchant/members');
     check(

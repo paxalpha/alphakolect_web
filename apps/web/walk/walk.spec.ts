@@ -589,6 +589,5 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     merchantId,
     { who: approverSignIn, membershipId: membershipOf(approver.email) },
     { who: owner, roleId: tellerRole },
-    BUSINESS.slice(0, 120),
   );
 });

@@ -231,7 +231,10 @@ describe('who gets in', () => {
   });
 
   it('its effective permissions, resolved by the database on this request — a revocation applies to the next (P5.2)', async () => {
-    const merchantPermissions = PERMISSIONS.filter((p) => p.startsWith('merchant.')).sort();
+    // Every merchant permission but those of a product the platform has not switched on: off by default.
+    const merchantPermissions = PERMISSIONS.filter(
+      (p) => p.startsWith('merchant.') && !/\.(loans|investments)\./.test(p),
+    ).sort();
     const owned = await get(E.merchantRead).set('Cookie', cookie(merchant.token));
     expect([...owned.body.permissions].sort()).toEqual(merchantPermissions);
 

@@ -46,6 +46,7 @@ const APPROVED: Record<string, string> = {
   'merchant.customers.anonymise':
     "Remove a customer's personal details at their request, once they have nothing left with the business. Owner only.",
   'merchant.periods.close': 'Close a month, so that nothing more is dated into it. Owner only.',
+  'merchant.periods.reopen.confirm': 'Confirm the reopening of a closed month that the owner has asked for.',
   'merchant.savings.opening':
     'Record the savings a customer already had before the business used AlphaKolect, and reverse a mistake. Owner only.',
   // P8: the savings permissions — approved by the owner as written on 2026-10-25 (docs/business/P8_OWNER_SAVINGS.md

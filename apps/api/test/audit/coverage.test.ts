@@ -12,7 +12,7 @@ import { AUDIT_CATALOG } from '../../src/modules/audit/catalog.js';
 import { auditRows, FORMER_TRANSITIONAL_PAIRS, failAuditInsert, markerRequestId } from '../support/audit.js';
 import { ledgerBodies, ledgerResources } from '../support/ledger.js';
 import { customerOf, uniquePhone } from '../support/customers.js';
-import { loanResources } from '../support/loans.js';
+import { loanResources, switchOn } from '../support/loans.js';
 import { investmentResources } from '../support/investments.js';
 import { savingsResources } from '../support/savings.js';
 import { paymentResources } from '../support/payments.js';
@@ -225,6 +225,23 @@ const ownerActor = (b: Awaited<ReturnType<typeof fx.business>>) => ({
 const lagosMonth = (ago: number) => {
   const now = new Date(Date.now() + 3_600_000);
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - ago, 1)).toISOString().slice(0, 7);
+};
+const closedMonthOf = async (ledgerId: string) =>
+  (
+    await one(`SELECT to_char(closed_through, 'YYYY-MM') AS month FROM ledger.ledgers WHERE id = $1`, [
+      ledgerId,
+    ])
+  ).month as string;
+/** A business's last month, with an entry in it, closed. */
+const closedMonth = async (b: Awaited<ReturnType<typeof fx.business>>) => {
+  const l = await ledgerResources(owner, b.merchantId);
+  const month = lagosMonth(1);
+  await asOwner(b, 'post', '/v1/merchant/ledger/entries', markerRequestId('cov-setup'), {
+    ...ledgerBodies.postJournalEntry(l),
+    effectiveDate: `${month}-01`,
+  }).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+  await asOwner(b, 'post', '/v1/merchant/ledger/period-closes', markerRequestId('cov-setup'), { month });
+  return month;
 };
 const asOwner = (
   b: Awaited<ReturnType<typeof fx.business>>,
@@ -1307,6 +1324,64 @@ const CASES: Case[] = [
       };
     },
   },
+  ...(
+    [
+      'confirmation.requested',
+      'confirmation.withdrawn',
+      'confirmation.confirmed',
+      'ledger.period_reopened',
+    ] as const
+  ).map((action): Case => ({
+    pair: `${action}/success`,
+    status: action === 'confirmation.requested' ? 201 : 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const month = await closedMonth(b);
+      const ask = (r: string) =>
+        asOwner(b, 'post', '/v1/merchant/ledger/period-reopen-requests', r, {
+          month,
+          reason: 'A receipt was missed',
+        }).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      const asked =
+        action === 'confirmation.requested' ? null : (await ask(markerRequestId('cov-setup'))).body;
+      const path = `/v1/merchant/ledger/period-reopen-requests/${asked?.confirmationId}`;
+      // With nobody else in the business, the owner confirms alone.
+      const res =
+        action === 'confirmation.requested'
+          ? await ask(rid)
+          : action === 'confirmation.withdrawn'
+            ? await asOwner(b, 'post', `${path}/withdrawal`, rid)
+            : await asOwner(b, 'post', `${path}/confirmation`, rid).set(
+                'Idempotency-Key',
+                `cov-${randomBytes(8).toString('hex')}`,
+              );
+      const ledgerId = (await one(`SELECT id FROM ledger.ledgers WHERE merchant_id = $1`, [b.merchantId]))
+        .id as string;
+      const requestId = (asked ?? res.body).confirmationId ?? null;
+      return {
+        res,
+        expected: {
+          ...ownerActor(b),
+          ...(action === 'ledger.period_reopened'
+            ? { target_type: 'ledger', target_id: ledgerId }
+            : { target_type: 'confirmation_request', target_id: requestId }),
+        },
+        changed: async () => {
+          const row = await one(
+            // The ledger fixture leaves a request of its own about another month.
+            `SELECT (SELECT status FROM tenancy.confirmation_requests
+                      WHERE merchant_id = $1 AND subject_id = $3) AS status,
+                      (SELECT closed_through IS NOT NULL FROM ledger.ledgers WHERE id = $2) AS still_closed`,
+            [b.merchantId, ledgerId, month],
+          );
+          if (action === 'confirmation.requested') return row.status === 'waiting';
+          if (action === 'confirmation.withdrawn') return row.status === 'withdrawn';
+          // A month before the books' first: reopening it moves closed_through back a month, never to none.
+          return row.status === 'confirmed' && (await closedMonthOf(ledgerId)) !== month;
+        },
+      };
+    },
+  })),
   ...(['posted', 'reversed'] as const).map((step): Case => ({
     pair: step === 'posted' ? 'ledger.manual_entry_posted/success' : 'ledger.entry_reversed/success',
     status: 201,
@@ -1946,6 +2021,7 @@ const CASES: Case[] = [
     status: 201,
     run: async (rid) => {
       const b = await fx.business();
+      await switchOn(owner, b.merchantId, 'loans');
       const name = `Cover ${randomBytes(3).toString('hex')}`;
       const res = await asOwner(b, 'post', '/v1/merchant/loan-products', rid, {
         name,
@@ -2053,6 +2129,7 @@ const CASES: Case[] = [
     status: 201,
     run: async (rid) => {
       const b = await fx.business();
+      await switchOn(owner, b.merchantId, 'investments');
       const name = `Cover ${randomBytes(3).toString('hex')}`;
       const res = await asOwner(b, 'post', '/v1/merchant/investment-products', rid, {
         name,
@@ -2402,6 +2479,7 @@ const DATABASE_COVERED = [
   'platform.second_factor_reset/success', // the operator reset: second-factor-reset.test.ts (db)
   'customer.anonymisation_repeated/success', // the operator, after a restore: customers.test.ts (db)
   'platform.authorization_containment_set/success', // P5.5 step 6: containment.test.ts (db)
+  'platform.product_access_set/success', // the product switches: product-access.test.ts (db)
   'platform.audit_purged/success',
   'platform.request_metadata_cleared/success',
   'platform.purge_report_delivered/success',

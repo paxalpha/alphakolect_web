@@ -396,6 +396,25 @@ const EXPECTED: Record<string, Grantee[]> = {
   'ledger.first_open_month(uuid)': OWNER_ONLY,
   'ledger.read_periods(uuid)': APP,
   'ledger.close_period(uuid, date, text, text, text)': APP,
+  'ledger.request_period_reopen(uuid, text, text, date, text, text, text, text)': APP,
+  'ledger.confirm_period_reopen(uuid, uuid, text, text, text, text, text)': APP,
+  'tenancy.confirmation_permissions(text)': OWNER_ONLY,
+  'tenancy.is_owner(uuid)': OWNER_ONLY,
+  'tenancy.member_permissions(uuid)': OWNER_ONLY,
+  'tenancy.reaches_branch(uuid, uuid)': OWNER_ONLY,
+  'tenancy.member_may(uuid, text, uuid)': OWNER_ONLY,
+  'tenancy.confirmation_branch(uuid, text, text)': OWNER_ONLY,
+  'tenancy.confirmation_excluded(uuid, text, text)': OWNER_ONLY,
+  'tenancy.hold_waiting_confirmation(uuid, text, text)': OWNER_ONLY,
+  'tenancy.two_people_exist(uuid, text, text, uuid, uuid[])': OWNER_ONLY,
+  'tenancy.open_confirmation(uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text, uuid)':
+    OWNER_ONLY,
+  'tenancy.take_confirmation(uuid, uuid, text)': OWNER_ONLY,
+  'tenancy.judge_confirmation(uuid, uuid, uuid, uuid, uuid[])': OWNER_ONLY,
+  'tenancy.set_aside_confirmation(uuid)': OWNER_ONLY,
+  'tenancy.complete_confirmation(uuid, uuid, uuid, text, text, text)': OWNER_ONLY,
+  'tenancy.withdraw_confirmation(uuid, uuid, text, text, text)': APP,
+  'tenancy.list_confirmations(uuid)': APP,
   // util — id default and RLS helper run as the querying role; the rate limiter is a request path
   'util.current_merchant_id()': APP,
   // P6 (TA-6): a command's key is claimed and released in its own transaction
@@ -407,6 +426,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'util.wat_date(timestamp with time zone)': OWNER_ONLY,
   'util.wat_midnight(date)': OWNER_ONLY,
   'util.set_authorization_containment(boolean, boolean, text)': OWNER_ONLY, // P5.5 step 6: operator only (§11.1)
+  'tenancy.set_product_access(uuid, text, boolean, text, text)': OWNER_ONLY, // the product switches: operator only
 };
 
 /** Functions whose body writes a grant table or the catalog (none in P5.1), in name order. */

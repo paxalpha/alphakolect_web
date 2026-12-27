@@ -20,6 +20,7 @@
     "webhook:proxy": "tsx scripts/webhook-proxy.ts",
     "admin:bootstrap": "tsx --conditions=@alphakolect/source --env-file-if-exists=.env scripts/bootstrap-super-admin.ts",
     "admin:containment": "tsx --conditions=@alphakolect/source --env-file-if-exists=.env scripts/containment.ts",
+    "admin:product-access": "tsx --conditions=@alphakolect/source --env-file-if-exists=.env scripts/product-access.ts",
     "audit:purge": "tsx --conditions=@alphakolect/source --env-file-if-exists=.env scripts/audit-purge.ts run",
     "audit:purge-request-report": "tsx --conditions=@alphakolect/source --env-file-if-exists=.env scripts/audit-purge.ts request-report",
     "audit:purge-request-cancel": "tsx --conditions=@alphakolect/source --env-file-if-exists=.env scripts/audit-purge.ts request-cancel",

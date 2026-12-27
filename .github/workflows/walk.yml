@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { walk: walk, install: chromium, projects: --project=chromium }
-          - { walk: release, install: chromium, projects: --project=chromium }
-          - { walk: browsers, install: 'chromium firefox webkit', projects: --project=firefox --project=webkit }
+          - { walk: walk, install: chromium, projects: --project=chromium, origin: 'http://localhost:3000' }
+          - { walk: release, install: chromium, projects: --project=chromium, origin: 'http://localhost:3000' }
+          - { walk: browsers, install: 'chromium firefox webkit', projects: --project=firefox --project=webkit, origin: 'https://localhost:3443' }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -60,15 +60,23 @@ jobs:
           PAYMENT_PROVIDER: disabled
         run: |
           pnpm --filter @alphakolect/api secrets:local
-          echo "WEB_ORIGINS=http://localhost:3000" >> apps/api/.env
+          echo "WEB_ORIGINS=${{ matrix.origin }}" >> apps/api/.env
           mkdir -p logs
           nohup pnpm --filter @alphakolect/api start > logs/api.log 2>&1 &
           nohup pnpm --filter @alphakolect/web start > logs/web.log 2>&1 &
           for url in http://127.0.0.1:4000/v1/health http://127.0.0.1:3000/login http://127.0.0.1:3000/v1/health; do
             curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-all-errors --output /dev/null "$url"
           done
+      - name: An https front for WebKit
+        if: matrix.walk == 'browsers'
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout logs/key.pem -out logs/cert.pem
+          nohup node apps/web/walk/tls-proxy.mjs logs/key.pem logs/cert.pem > logs/tls.log 2>&1 &
+          curl --insecure --silent --show-error --fail --retry 30 --retry-delay 1 --retry-all-errors --output /dev/null https://localhost:3443/login
       - run: pnpm --filter @alphakolect/web exec playwright install --with-deps ${{ matrix.install }}
       - run: pnpm --filter @alphakolect/web exec playwright test -c walk/playwright.config.ts ${{ matrix.walk }}.spec ${{ matrix.projects }}
+        env:
+          WALK_ORIGIN: ${{ matrix.origin }}
       - name: Keep the pictures and the words
         if: always()
         uses: actions/upload-artifact@v4

@@ -202,7 +202,7 @@ Must print `installed V (not yet current)`. Proves: the file arrived exactly as 
 $N $R/infrastructure/server/make-secrets.mjs database --out $E/database.env
 $N $R/infrastructure/server/make-secrets.mjs api --database-env $E/database.env --out $E/api.env --public-url https://$H
 cp $R/infrastructure/server/web.env.example $E/web.env
-head -c 48 /dev/urandom | base64 -w0 > $E/backup.key
+(umask 077 && head -c 48 /dev/urandom | base64 -w0 > $E/backup.key)
 sed -i "s#^SMTP_URL=.*#SMTP_URL=smtp://127.0.0.1:1025#; s#^MAIL_FROM=.*#MAIL_FROM=no-reply@$H#" $E/api.env
 bash $R/infrastructure/server/accounts.sh
 ls -l $E

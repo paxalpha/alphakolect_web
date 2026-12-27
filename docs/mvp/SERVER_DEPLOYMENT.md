@@ -99,7 +99,7 @@ N=/opt/alphakolect-pilot/tools/node/bin/node
 $N infrastructure/server/make-secrets.mjs database --out /etc/alphakolect-pilot/database.env
 $N infrastructure/server/make-secrets.mjs api --database-env /etc/alphakolect-pilot/database.env --out /etc/alphakolect-pilot/api.env --public-url https://PILOT_HOST
 cp infrastructure/server/web.env.example /etc/alphakolect-pilot/web.env
-head -c 48 /dev/urandom | base64 -w0 > /etc/alphakolect-pilot/backup.key
+(umask 077 && head -c 48 /dev/urandom | base64 -w0 > /etc/alphakolect-pilot/backup.key)
 bash infrastructure/server/accounts.sh   # one account per service, each reading only its own file
 ```
 

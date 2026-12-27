@@ -24,6 +24,16 @@ const unique = (tag: string) => `${tag} ${randomBytes(3).toString('hex')}`;
 const one = async (sql: string, params: unknown[] = []) => (await owner.query(sql, params)).rows[0];
 const call = async (sql: string, params: unknown[] = []) => (await app.query(sql, params)).rows[0];
 
+/** True once the backend is waiting for a lock. */
+async function waits(pid: number) {
+  for (let i = 0; i < 100; i++) {
+    // pg_locks, as the other race tests: another role's wait is hidden in pg_stat_activity
+    if (await one(`SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted`, [pid])) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return false;
+}
+
 async function session(identityId: string, audience: string, membershipId: string) {
   if (audience === 'merchant') await giveSecondFactor(identityId);
   const { rows } = await app.query(
@@ -2296,16 +2306,6 @@ describe('issuing by itself', () => {
     expect(changed.summary).toEqual({ enabled: true });
   });
 
-  /** True once the backend is waiting for a lock. */
-  async function waits(pid: number) {
-    for (let i = 0; i < 100; i++) {
-      // pg_locks, as the other race tests: another role's wait is hidden in pg_stat_activity
-      if (await one(`SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted`, [pid])) return true;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    return false;
-  }
-
   it('gives one invoice when the button is pressed while the run is under way', async () => {
     const b = await due();
     expect(await automatic(b.admin, true)).toBe('ok');
@@ -2721,14 +2721,7 @@ describe('invoice numbers and the document a business prints', () => {
       await overdue((await platformMember('super_admin')) as string, late.merchantId, 5);
       const { pid } = (await button.query(`SELECT pg_backend_pid() AS pid`)).rows[0];
       const pressed = button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [admin]);
-      let waiting = false;
-      for (let i = 0; i < 100 && !waiting; i++) {
-        waiting =
-          (await one(`SELECT wait_event_type AS type FROM pg_stat_activity WHERE pid = $1`, [pid])).type ===
-          'Lock';
-        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      expect(waiting).toBe(true);
+      expect(await waits(pid as number)).toBe(true);
       await run.query('COMMIT');
       expect((await pressed).rows[0].outcome).toBe('ok');
       expect(await numberOf(late.merchantId)).toHaveLength(1);

@@ -84,6 +84,8 @@ function Approve({
           {covered.map((item) => (
             <li key={item.collectionId}>
               {item.collectedOn} — {formatMoney(item.amount)} — <CustomerName customerId={item.customerId} />
+              {/* Two alike are told apart by the reference the reconciliation lists. */}
+              <span className="hint"> Reference {item.collectionId}</span>
             </li>
           ))}
         </ul>

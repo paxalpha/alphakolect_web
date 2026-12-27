@@ -934,10 +934,18 @@ test('an agent records a collection on their page, once, and a reload ends the s
   expect(await theirs.cookies()).toEqual([]);
   expect(await page.evaluate(() => window.localStorage.length + window.sessionStorage.length)).toBe(0);
 
-  // The manager sees it where they approve.
+  // A second collection like it: the same day, amount and customer.
+  await record(saver.customerId, '65000');
+  const twins = (await collectionsOf(saver.customerId))
+    .filter((item) => item.amount.amountMinor === '65000')
+    .map((item) => item.collectionId)
+    .sort();
+  expect(twins).toHaveLength(2);
+
+  // The manager sees them where they approve.
   await owner.goto('/remittances');
   const selected = owner.getByRole('checkbox', { name: /NGN 650\.00/ });
-  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveCount(2);
   const beforeApproval = (await remittances()).length;
   const balanceBefore = await savingsOf(saver.customerId);
   const target = /\/v1\/merchant\/remittances(?:\?.*)?$/;
@@ -951,8 +959,8 @@ test('an agent records a collection on their page, once, and a reload ends the s
     await route.abort();
   });
   try {
-    await selected.check();
-    await owner.getByLabel(/Cash counted/).fill('650');
+    for (const box of await selected.all()) await box.check();
+    await owner.getByLabel(/Cash counted/).fill('1300');
     await owner.getByRole('button', { name: 'Review approval' }).click();
     await confirm(owner).click();
     await expect(owner.getByRole('alert').filter({ hasText: 'approval outcome is unknown' })).toBeVisible();
@@ -970,19 +978,24 @@ test('an agent records a collection on their page, once, and a reload ends the s
     await retry.click();
     await expect(check).toBeEnabled();
     await expect(retry).toHaveCount(0);
-    await expect(approval).toContainText(`NGN 650.00 — ${saver.name}`);
+    // Each is named by what it is, and told from its twin by its reference.
+    const lines = approval.getByRole('listitem');
+    await expect(lines).toHaveCount(2);
+    for (const id of twins) {
+      await expect(lines.filter({ hasText: id })).toContainText(`NGN 650.00 — ${saver.name}`);
+    }
     await check.click();
     const evidence = section(owner, 'Hand-in reconciliation');
     await expect(
       evidence.getByRole('status').filter({ hasText: 'The linked collections match the approved count.' }),
     ).toBeVisible();
-    const reference = await evidence.getByRole('rowheader').innerText();
-    expect([reference]).toEqual(submitted);
+    await expect(evidence.getByRole('rowheader')).toHaveCount(2);
+    expect((await evidence.getByRole('rowheader').allInnerTexts()).sort()).toEqual(twins);
     expect(approvalBodies).toEqual([approvalBodies[0], approvalBodies[0]]);
     expect(await remittances()).toHaveLength(beforeApproval + 1);
     const after = await savingsOf(saver.customerId);
-    expect(BigInt(after.savings) - BigInt(balanceBefore.savings)).toBe(64_350n);
-    expect(BigInt(balanceBefore.awaiting) - BigInt(after.awaiting)).toBe(65_000n);
+    expect(BigInt(after.savings) - BigInt(balanceBefore.savings)).toBe(128_700n);
+    expect(BigInt(balanceBefore.awaiting) - BigInt(after.awaiting)).toBe(130_000n);
   } finally {
     await owner.unroute(target);
   }

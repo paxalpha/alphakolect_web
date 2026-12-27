@@ -112,11 +112,12 @@ const ENTRY_COLUMNS = `id, effective_date::text AS effective_date, entry_type, t
 
 export const ledgerRepository = {
   /** ledger.list_accounts: the chart with balances; empty unless the session holds merchant.ledger.read. */
-  async accounts(tx: TenantTx, includeSubaccounts: boolean): Promise<AccountRow[]> {
+  async accounts(tx: TenantTx, includeSubaccounts: boolean, customerId?: string): Promise<AccountRow[]> {
     const { sessionId } = scopeOf(tx);
-    return tx.query<AccountRow>(`SELECT ${ACCOUNT_COLUMNS} FROM ledger.list_accounts($1, $2)`, [
+    return tx.query<AccountRow>(`SELECT ${ACCOUNT_COLUMNS} FROM ledger.list_accounts($1, $2, $3)`, [
       sessionId,
       includeSubaccounts,
+      customerId ?? null,
     ]);
   },
 

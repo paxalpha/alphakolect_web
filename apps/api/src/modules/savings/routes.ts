@@ -2,6 +2,7 @@ import type {
   AgentCollection,
   AgentCollectionList,
   AgentCollectionListQuery,
+  AgentCollectionTotals,
   CancelCollectionRequest,
   Collection,
   CollectionList,
@@ -191,6 +192,11 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const getAgentCollectionTotals: RequestHandler = async (req, res) => {
+    const body: AgentCollectionTotals = await service.agentCollectionTotals(tenant(req));
+    res.json(body);
+  };
+
   const getCustomerSelfSavings: RequestHandler = async (req, res) => {
     const body: CustomerSavings = await service.selfSavings(tenant(req));
     res.json(body);
@@ -250,6 +256,7 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     setTargetGoal,
     recordCollection,
     listAgentCollections,
+    getAgentCollectionTotals,
     getCustomerSelfSavings,
     listCustomerSelfCollections,
   };

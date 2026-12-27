@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PeriodReopen } from '../src/ledger/period-reopen';
 import { BusinessMembers } from '../src/platform/merchants';
 import { Members } from '../src/staff/members';
+import { SavingsHistory } from '../src/savings/savings-history';
 import { SignedIn } from '../src/session/signed-in';
 
 // Small faults the browser walk of the first release candidate found.
@@ -99,5 +100,22 @@ describe('the staff page without permission to read roles', () => {
     show(<Members />, ['merchant.members.read'], { 'GET /v1/merchant/members': page([member]) });
     expect(await screen.findByText('clerk@example.test')).toBeTruthy();
     expect(screen.queryByText('Role unavailable')).toBeNull();
+  });
+});
+
+describe('a customer’s history links', () => {
+  it('name the wallets in words, without ledger codes', async () => {
+    const account = (accountId: string, code: string, name: string) => ({ accountId, code, name });
+    show(<SavingsHistory customerId="c-1" since="2026-12-01T09:00:00.000Z" />, [], {
+      'GET /v1/merchant/ledger/accounts': {
+        items: [
+          account('a-1', '1300', 'Customer loans'),
+          account('a-2', '2100', 'Customer savings'),
+          account('a-3', '2110', 'Customer target savings'),
+        ],
+      },
+    });
+    const links = await screen.findByRole('list', { name: 'Savings history' });
+    expect(links.textContent).toBe('SavingsTarget savings');
   });
 });

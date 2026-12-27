@@ -3,13 +3,20 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../support/app.js';
 import { uniquePhone } from '../support/customers.js';
+import { switchOn } from '../support/loans.js';
 import { expectError, tenancyFixtures } from '../support/tenancy.js';
 
 // P11 investments, first slice, through the real app and database: products, applications with a preview of the return
 // in whole kobo, approval or rejection by a different person with a reason, the refusals, and no money moved.
 
 const { app, auth } = await createTestApp();
-const { owner, business, member, call } = tenancyFixtures(app, auth);
+const { owner, business: newBusiness, member, call } = tenancyFixtures(app, auth);
+/** A business with investments switched on: it is off until the platform says otherwise. */
+const business = async (name?: string) => {
+  const b = await newBusiness(name);
+  await switchOn(owner, b.merchantId, 'investments');
+  return b;
+};
 
 type Business = Awaited<ReturnType<typeof business>>;
 const key = () => `invest-${randomBytes(8).toString('hex')}`;

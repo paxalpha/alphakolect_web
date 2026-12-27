@@ -45,6 +45,8 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'tenancy.roles': 7,
   'tenancy.branches': 8,
   'tenancy.role_permissions': 9,
+  // the product switches: one row per business and product, written by the operator under the business's row
+  'tenancy.product_access': 9,
   'identity.platform_membership_grants': 9,
   'identity.sessions': 10,
   // the activity record's rows: deleted by id by the purge only (Part 2, §8.6 item 12); nothing else locks them

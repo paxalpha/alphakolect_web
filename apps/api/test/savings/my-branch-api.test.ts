@@ -1,6 +1,7 @@
 import { MyBranch } from '@alphakolect/contracts';
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../support/app.js';
+import { billingResources } from '../support/billing.js';
 import { savingsResources } from '../support/savings.js';
 import { expectError, tenancyFixtures } from '../support/tenancy.js';
 
@@ -141,6 +142,7 @@ describe('my branch', () => {
 
   it('gives a restricted business its branch’s name and no agents', async () => {
     const { b, cashier } = await world();
+    await billingResources(owner, b.merchantId); // gives the business its subscription
     await owner.query(`UPDATE billing.subscriptions SET status = 'suspended' WHERE merchant_id = $1`, [
       b.merchantId,
     ]);

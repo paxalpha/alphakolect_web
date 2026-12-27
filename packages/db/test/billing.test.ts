@@ -2286,6 +2286,91 @@ describe('issuing by itself', () => {
     expect(changed.summary).toEqual({ enabled: true });
   });
 
+  /** True once the backend is waiting for a lock. */
+  async function waits(pid: number) {
+    for (let i = 0; i < 100; i++) {
+      const row = await one(`SELECT wait_event_type AS type FROM pg_stat_activity WHERE pid = $1`, [pid]);
+      if (row?.type === 'Lock') return true;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return false;
+  }
+
+  it('gives one invoice when the button is pressed while the run is under way', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    const run = await connectAs('migrator');
+    const button = await connectAs('app');
+    try {
+      await run.query('BEGIN');
+      await run.query(`SELECT billing.issue_due(5000)`);
+      const { pid } = (await button.query(`SELECT pg_backend_pid() AS pid`)).rows[0];
+      const pressed = button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [b.admin]);
+      expect(await waits(pid as number)).toBe(true);
+      await run.query('COMMIT');
+      expect((await pressed).rows[0].outcome).toBe('ok');
+    } finally {
+      await run.end();
+      await button.end();
+    }
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+  });
+
+  it('gives one invoice when the run starts while the button is working', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    const button = await connectAs('app');
+    try {
+      await button.query('BEGIN');
+      await button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [b.admin]);
+      await runTask(ISSUE);
+      await button.query('COMMIT');
+    } finally {
+      await button.end();
+    }
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+    await runTask(ISSUE);
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+  });
+
+  it('bills the others while one subscription is held', async () => {
+    const held = await due();
+    const free = await due();
+    expect(await automatic(held.admin, true)).toBe('ok');
+    const holder = await connectAs('migrator');
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`SELECT 1 FROM billing.subscriptions WHERE merchant_id = $1 FOR UPDATE`, [
+        held.merchantId,
+      ]);
+      await runTask(ISSUE);
+      expect(await billedOf(free.merchantId)).toHaveLength(1);
+      expect(await billedOf(held.merchantId)).toEqual([]);
+      await holder.query('ROLLBACK');
+    } finally {
+      await holder.end();
+    }
+  });
+
+  it('can be switched off while a run is under way: that run finishes, and the next does nothing', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    const run = await connectAs('migrator');
+    try {
+      await run.query('BEGIN');
+      await run.query(`SELECT billing.issue_due(5000)`);
+      // the switch does not wait for the run
+      expect(await automatic(b.admin, false)).toBe('ok');
+      await run.query('COMMIT');
+    } finally {
+      await run.end();
+    }
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+    const after = await due();
+    await runTask(ISSUE);
+    expect(await billedOf(after.merchantId)).toEqual([]);
+  });
+
   it('passes over a subscription somebody holds, and takes it the next time', async () => {
     const b = await due();
     expect(await automatic(b.admin, true)).toBe('ok');

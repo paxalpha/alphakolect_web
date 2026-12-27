@@ -418,7 +418,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'savings.cancel_collection': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '14:NKU', '16:NKU', '16:S', '16:W', '17:NKU', '+15'],
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '14:NKU', '16:NKU', '16:S', '17:NKU', '+15'],
     writes: [
       'ledger.journal_entries',
       'ledger.journal_lines',
@@ -437,7 +437,6 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       '8:S',
       '14:NKU',
       '16:NKU',
-      '16:W',
       '17:NKU',
       '17:NKU',
       '+17',
@@ -469,7 +468,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   },
   'savings.confirm_settlement': {
     class: 'operation',
-    planned: ['2:S', 'A3:S+NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:NKU', '16:W', '+15', '+17'],
+    planned: ['2:S', 'A3:S+NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:NKU', '+15', '+17'],
     writes: [
       'util.idempotency_records',
       'tenancy.confirmation_requests',
@@ -1732,6 +1731,10 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'the month to close next, of a ledger ledger.read_periods or ledger.close_period took from the session’s business',
   'tenancy.is_owner':
     'whether a membership a command already holds or a confirmation names is the owner’s: by membership id',
+  'tenancy.confirmation_branch':
+    'the branch of the customer a second-person command’s request is about, within the business it took from the session',
+  'tenancy.confirmation_excluded':
+    'the members of the business a second-person command took from the session who may not confirm a payout',
   'tenancy.member_permissions':
     'the permissions of a membership of the business a second-person command took from the session or its request',
   'tenancy.reaches_branch':

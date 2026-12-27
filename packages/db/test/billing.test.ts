@@ -2015,6 +2015,43 @@ describe('where businesses pay AlphaKolect', () => {
     );
   });
 
+  it('an explicit hide withdraws a proposal made while the account was already hidden', async () => {
+    const b = await invoiced();
+    const [first, second] = await two();
+    await set(first, second, '0123456789');
+    expect(await hide(first)).toBe('ok');
+    const later = await propose(second, '9876543210');
+    expect(await hide(first)).toBe('ok');
+    expect(await pending(first)).toEqual([]);
+    expect(await confirm(first, later.change_id!)).toBe('not_proposed');
+    expect(await read(b.session)).toEqual([{ account_number: null, hidden: true }]);
+    expect(
+      (
+        await one(
+          `SELECT summary->>'withdrawnChangeId' AS id FROM audit.audit_events
+            WHERE action = 'billing.payment_account_hidden' ORDER BY id DESC LIMIT 1`,
+        )
+      ).id,
+    ).toBe(later.change_id);
+  });
+
+  it('cannot be confirmed once its proposer may no longer propose', async () => {
+    const b = await invoiced();
+    const confirmer = await platformMember('super_admin');
+    const proposer = await platformMember('support', ['platform.billing.account']);
+    const made = await propose(proposer, '0123456789');
+    expect(made.outcome).toBe('ok');
+    await owner.query(
+      `DELETE FROM identity.platform_membership_grants g USING identity.sessions s
+        WHERE s.id = $1 AND g.platform_membership_id = s.platform_membership_id`,
+      [proposer],
+    );
+    expect(await confirm(confirmer, made.change_id!)).toBe('proposer_lapsed');
+    expect(await read(b.session)).toEqual([{ account_number: null, hidden: false }]);
+    // it still waits, to be replaced or hidden
+    expect(await pending(confirmer)).toMatchObject([{ account_number: '0123456789' }]);
+  });
+
   it('is hidden at once by any one of them, and the waiting proposal goes with it', async () => {
     const b = await invoiced();
     const [first, second] = await two();
@@ -2257,6 +2294,91 @@ describe('issuing by itself', () => {
         ORDER BY occurred_at DESC, id DESC LIMIT 1`,
     );
     expect(changed.summary).toEqual({ enabled: true });
+  });
+
+  /** True once the backend is waiting for a lock. */
+  async function waits(pid: number) {
+    for (let i = 0; i < 100; i++) {
+      const row = await one(`SELECT wait_event_type AS type FROM pg_stat_activity WHERE pid = $1`, [pid]);
+      if (row?.type === 'Lock') return true;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return false;
+  }
+
+  it('gives one invoice when the button is pressed while the run is under way', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    const run = await connectAs('migrator');
+    const button = await connectAs('app');
+    try {
+      await run.query('BEGIN');
+      await run.query(`SELECT billing.issue_due(5000)`);
+      const { pid } = (await button.query(`SELECT pg_backend_pid() AS pid`)).rows[0];
+      const pressed = button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [b.admin]);
+      expect(await waits(pid as number)).toBe(true);
+      await run.query('COMMIT');
+      expect((await pressed).rows[0].outcome).toBe('ok');
+    } finally {
+      await run.end();
+      await button.end();
+    }
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+  });
+
+  it('gives one invoice when the run starts while the button is working', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    const button = await connectAs('app');
+    try {
+      await button.query('BEGIN');
+      await button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [b.admin]);
+      await runTask(ISSUE);
+      await button.query('COMMIT');
+    } finally {
+      await button.end();
+    }
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+    await runTask(ISSUE);
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+  });
+
+  it('bills the others while one subscription is held', async () => {
+    const held = await due();
+    const free = await due();
+    expect(await automatic(held.admin, true)).toBe('ok');
+    const holder = await connectAs('migrator');
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`SELECT 1 FROM billing.subscriptions WHERE merchant_id = $1 FOR UPDATE`, [
+        held.merchantId,
+      ]);
+      await runTask(ISSUE);
+      expect(await billedOf(free.merchantId)).toHaveLength(1);
+      expect(await billedOf(held.merchantId)).toEqual([]);
+      await holder.query('ROLLBACK');
+    } finally {
+      await holder.end();
+    }
+  });
+
+  it('can be switched off while a run is under way: that run finishes, and the next does nothing', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    const run = await connectAs('migrator');
+    try {
+      await run.query('BEGIN');
+      await run.query(`SELECT billing.issue_due(5000)`);
+      // the switch does not wait for the run
+      expect(await automatic(b.admin, false)).toBe('ok');
+      await run.query('COMMIT');
+    } finally {
+      await run.end();
+    }
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+    const after = await due();
+    await runTask(ISSUE);
+    expect(await billedOf(after.merchantId)).toEqual([]);
   });
 
   it('passes over a subscription somebody holds, and takes it the next time', async () => {

@@ -93,6 +93,9 @@ export const AUDIT_CATALOG = [
   atomicA('support.ticket_opened', { category: { type: 'string', max: 16 } }),
   atomicA('support.message_added', { reopened: flag }),
   atomicA('platform.support_message_added', {}),
+  atomicA('support.ticket_closed', {}),
+  atomicA('platform.support_ticket_held', { reason: { type: 'string', max: 300 } }),
+  atomicA('platform.support_ticket_released', { reason: { type: 'string', max: 300 } }),
   atomicA('platform.announcement_published', { allBusinesses: flag, targets: { type: 'integer' } }),
   atomicA('platform.announcement_updated', {}),
   atomicA('platform.faq_set', { published: flag }),
@@ -357,6 +360,7 @@ export const AUDIT_CATALOG = [
     accountName: { type: 'string', max: 100, nullable: true },
     bankName: { type: 'string', max: 100, nullable: true },
     accountNumber: { type: 'string', max: 10, nullable: true },
+    withdrawnChangeId: { type: 'string', max: 36, nullable: true },
   }),
   atomicA('billing.cancellation_requested', {
     billingOn: { type: 'string', max: 10 },

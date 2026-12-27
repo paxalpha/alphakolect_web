@@ -191,7 +191,7 @@ describe('what the relay says', () => {
 
 // After the case above that expects nobody to be there: this one leaves platform staff in the database.
 describe('a change to the payment account', () => {
-  it('tells each member with a billing permission of an account change, once each', async () => {
+  it('tells whoever holds a billing permission at delivery of each step, once each', async () => {
     const member = async (role: 'super_admin' | 'support', grants: string[] = []) => {
       const {
         rows: [identity],
@@ -212,24 +212,35 @@ describe('a change to the payment account', () => {
         );
       return identity.id as string;
     };
-    // a super admin holds every billing permission, and still gets one notice
+    // a super admin holds every billing permission, and still gets one notice of each
     const admin = await member('super_admin');
     const reader = await member('support', ['platform.billing.read']);
     await member('support', ['platform.audit.read']);
+    // no longer a member, or no longer holding the permission when the notice is delivered
+    const left = await member('support', ['platform.billing.read']);
+    const revoked = await member('support', ['platform.billing.account']);
+    const events = ['billing.account.proposed', 'billing.account.confirmed', 'billing.account.hidden'];
+    for (const name of events)
+      await owner.query(`SELECT jobs.enqueue_event($1, 1, NULL, $2, 1, $2, '2026-12-26', '{}')`, [
+        name,
+        `billing:account:relay:${name}`,
+      ]);
     await owner.query(
-      `SELECT jobs.enqueue_event('billing.account.hidden', 1, NULL, 'billing:account:relay', 1,
-                                 'billing:account:relay', '2026-12-26', '{}')`,
+      `UPDATE identity.platform_memberships SET status = 'deactivated', deactivated_at = now()
+        WHERE identity_id = $1`,
+      [left],
+    );
+    await owner.query(
+      `DELETE FROM identity.platform_membership_grants g USING identity.platform_memberships m
+        WHERE g.platform_membership_id = m.id AND m.identity_id = $1`,
+      [revoked],
     );
     await runRelayPass(db, RULES, recorder().logger);
     const { rows } = await owner.query(
-      `SELECT identity_id, count(*)::int AS n FROM notifications.notifications
-        WHERE type = 'billing.account.hidden' GROUP BY identity_id`,
+      `SELECT identity_id, type FROM notifications.notifications WHERE type LIKE 'billing.account.%'`,
     );
-    expect(rows.map((r) => [r.identity_id, r.n]).sort()).toEqual(
-      [
-        [admin, 1],
-        [reader, 1],
-      ].sort(),
+    expect(rows.map((r) => `${r.identity_id} ${r.type}`).sort()).toEqual(
+      [admin, reader].flatMap((who) => events.map((type) => `${who} ${type}`)).sort(),
     );
   });
 });

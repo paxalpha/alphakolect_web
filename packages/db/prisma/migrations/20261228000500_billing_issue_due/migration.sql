@@ -1,6 +1,6 @@
 -- P10: the scheduled run of issuing, hourly, so that a date is billed within an hour of starting. It does nothing while
 -- switched off. It waits for no lock: a business or subscription somebody holds is taken the next time. The scheduler's
--- function is the one of 20261225000200 with this arm added. Forward-only.
+-- function is the one of 20261226001150, with every arm it has, and this one added. Forward-only.
 
 CREATE FUNCTION billing.issue_due(p_batch integer)
 RETURNS integer
@@ -111,6 +111,17 @@ BEGIN
         IF v_count >= v_bound THEN
           v_outcome := 'bound_reached';
         END IF;
+      END IF;
+    -- neither writes a notice or an event, so neither waits on the relay's hold
+    WHEN 'support.close_resolved' THEN
+      v_count := support.close_resolved(v_bound);
+      IF v_count >= v_bound THEN
+        v_outcome := 'bound_reached';
+      END IF;
+    WHEN 'support.purge_closed' THEN
+      v_count := support.purge_closed(v_bound);
+      IF v_count >= v_bound THEN
+        v_outcome := 'bound_reached';
       END IF;
     WHEN 'notifications.purge_old' THEN
       v_count := notifications.purge_old(v_bound);

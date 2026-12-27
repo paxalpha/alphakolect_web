@@ -116,15 +116,22 @@ node "$here/make-secrets.mjs" recovery --out "$ALPHAKOLECT_ETC/recovery.env"
 sed -i "s#^RECOVERY_S3_ENDPOINT=.*#RECOVERY_S3_ENDPOINT=recovery-store#
   s#^RECOVERY_S3_REGION=.*#RECOVERY_S3_REGION=us-east-1#
   s#^RECOVERY_S3_BUCKET=.*#RECOVERY_S3_BUCKET=pilot-recovery#
-  s#^RECOVERY_S3_KEY=.*#RECOVERY_S3_KEY=rehearsal#
+  s#^RECOVERY_S3_KEY=.*#RECOVERY_S3_KEY=backup-key#
+  s#^RECORD_S3_BUCKET=.*#RECORD_S3_BUCKET=pilot-removals#
+  s#^RECORD_S3_KEY=.*#RECORD_S3_KEY=record-key#
+  s#^RECORD_S3_KEY_SECRET=.*#RECORD_S3_KEY_SECRET=$(openssl rand -hex 24)#
   s#^RECOVERY_S3_KEY_SECRET=.*#RECOVERY_S3_KEY_SECRET=$(openssl rand -hex 24)#
   s#^RECOVERY_S3_PORT=.*#RECOVERY_S3_PORT=7070#" "$ALPHAKOLECT_ETC/recovery.env"
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=recovery-store -addext subjectAltName=DNS:recovery-store \
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=recovery-store -addext subjectAltName=DNS:recovery-store,DNS:localhost \
   -keyout "$REHEARSAL_CERTS/store.key" -out "$REHEARSAL_CERTS/store.crt" 2>/dev/null
 chmod 644 "$REHEARSAL_CERTS/store.crt"
 
 echo "── the database with archiving, its schema and synthetic data ──"
+# The stand-in store's own owner: not the server, whose keys are made below.
+printf 'REHEARSAL_STORE_KEY=store-owner\nREHEARSAL_STORE_SECRET=%s\n' "$(openssl rand -hex 24)" >>"$ALPHAKOLECT_ETC/recovery.env"
 recovery up
+# shellcheck source=rehearse-record-store.sh
+. "$here/rehearse-record-store.sh"
 set -a
 # shellcheck source=/dev/null
 . "$ALPHAKOLECT_ETC/database.env"
@@ -161,11 +168,14 @@ sudo rm /etc/systemd/system/alphakolect-pilot-recovery-backup.service.d/zz-real.
 sudo systemctl daemon-reload
 echo "the unit, as root and with the system read-only to it, added a base backup to the store"
 
-echo "── the record of removals: written by its own unit, and by every backup ──"
-record_kept=/data/pilot-recovery/alphakolect/removals
-records_held() { compose exec -T recovery-store sh -c "find $record_kept -type f 2>/dev/null | wc -l" | tr -d '\r '; }
-[ "$(records_held)" -ge 1 ] || { echo "::error::the backup wrote no record of removals"; exit 1; }
-compose exec -T recovery-store rm -rf "$record_kept"
+echo "── the record of removals: written by its own unit, locked, and not again while nothing changes ──"
+records_held() { # [bucket]: how many versions of records it holds, as the store's owner sees it
+  as_store_owner s3api list-object-versions --bucket "${1:-pilot-removals}" --prefix removals/ \
+    --query 'length(Versions || `[]`)' --output text
+}
+use_record_bucket() { sed -i "s#^RECORD_S3_BUCKET=.*#RECORD_S3_BUCKET=$1#" "$ALPHAKOLECT_ETC/recovery.env"; }
+record_bucket_made pilot-removals-empty
+[ "$(records_held)" = 0 ] || { echo "::error::a record was written before the unit ran"; exit 1; }
 printf '%s\n' '[Service]' 'Type=oneshot' "WorkingDirectory=$root" \
   "Environment=ALPHAKOLECT_ETC=$ALPHAKOLECT_ETC RECOVERY_COMPOSE_EXTRA=$RECOVERY_COMPOSE_EXTRA" \
   "Environment=REHEARSAL_CERTS=$REHEARSAL_CERTS" 'StateDirectory=alphakolect-recovery' \
@@ -175,6 +185,7 @@ sudo systemctl daemon-reload
 sudo systemctl start alphakolect-pilot-removals.service ||
   { sudo journalctl -u alphakolect-pilot-removals -n 40 --no-pager; echo "::error::the unit could not write it"; exit 1; }
 [ "$(records_held)" = 1 ] || { echo "::error::the unit wrote no record"; exit 1; }
+# A timer's next minute: nothing changed, so the store is asked for nothing.
 sudo systemctl start alphakolect-pilot-removals.service
 [ "$(records_held)" = 1 ] || { echo "::error::an unchanged record was written again"; exit 1; }
 sudo rm /etc/systemd/system/alphakolect-pilot-removals.service.d/zz-real.conf
@@ -202,8 +213,8 @@ compose rm -f -s postgres >/dev/null
 docker volume rm alphakolect-pilot_pilot-postgres16-data >/dev/null
 echo "the database container and its data volume are destroyed"
 
-# Without any record in the store (a server from before this) a person still has to say what was checked.
-compose exec -T recovery-store rm -rf "$record_kept"
+# A store that holds no record: a person has to say what was checked.
+use_record_bucket pilot-removals-empty
 
 echo "── restore to the latest point, and bring the API back ──"
 # The database cannot be inspected: it is gone. That takes the emergency option, which says what is not proved.
@@ -219,6 +230,9 @@ expect_refusal 'no backup is taken' backup full
 expect_refusal 'a recovery is open' restore
 expect_refusal 'nothing shows whose details came back' complete
 recovery complete --none-found 'rehearsal: no removal was made before the disk was lost'
+grep -q 'record: missing: the store holds no record' "$state/history"
+use_record_bucket pilot-removals
+recovery up
 units_can_start
 start_api
 back_at=$(now)
@@ -354,6 +368,10 @@ removed_last=$(sql "INSERT INTO customers.customers (merchant_id, branch_id, ful
   SELECT merchant_id, branch_id, 'Synthetic Customer Last', '+2340000000009' FROM customers.customers ORDER BY id LIMIT 1
   RETURNING id")
 test -n "$removed_last"
+never_final=$(sql "INSERT INTO customers.customers (merchant_id, branch_id, full_name, phone)
+  SELECT merchant_id, branch_id, 'Synthetic Customer Unrecorded', '+2340000000008' FROM customers.customers ORDER BY id
+  LIMIT 1 RETURNING id")
+test -n "$never_final"
 recovery backup full
 sleep 2
 before_removal=$(sql "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")
@@ -361,6 +379,9 @@ sleep 2
 remove_details "$removed_last"
 recovery init >/dev/null
 recovery record
+# Removed after the last record was written: nobody was ever told that this one is final.
+remove_details "$never_final"
+recovery init >/dev/null
 # Everything this server held is gone: the database, the copies beside it, the lists and the notes. What a person keeps
 # elsewhere remains: the settings files, and the store.
 compose rm -f -s postgres >/dev/null
@@ -379,6 +400,8 @@ echo "refused, nothing changed, while the record could not be read"
 # To a time before the last removal, straight onto the new server: nothing here could have listed it.
 recovery restore --emergency --target "$before_removal" | tee "$work/new-server"
 grep -q 'NOT LISTED' "$work/new-server"
+grep -q 'the record of removals: ok' "$work/new-server"
+grep -q 'every removal shown as final before then is in it' "$work/new-server"
 grep -q "^customer [0-9a-f-]* $removed_last " "$ALPHAKOLECT_REMOVALS_DIR"/redo-*.txt
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_last'")" != anonymised
 units_cannot_start
@@ -387,12 +410,14 @@ for id in "$removed_before" "$removed_after" "$removed_last"; do
   test "$(sql "SELECT status FROM customers.customers WHERE id = '$id'")" = anonymised
 done
 grep -q 'listed from the record in the store' "$state/history"
+# The unrecorded one came back and stays: it was never final, and the operator was told the time the record reaches.
+test "$(sql "SELECT status FROM customers.customers WHERE id = '$never_final'")" != anonymised
 units_can_start
 echo "RESULT server lost: removals read from the store and made again before the application could start"
 
 echo "── what left the machine is encrypted, and useless without the passphrase ──"
 compose exec -T recovery-store sh -euc '
-  cd /data/pilot-recovery
+  cd /data/store
   total=0; plain=0
   for f in $(find . -type f ! -path "./.sgwtmp/*"); do
     total=$((total + 1))
@@ -419,7 +444,7 @@ compose exec -T -u postgres postgres bash -c 'mkdir -p /tmp/cut && cat >/tmp/cut
 /usr/bin/curl "$@" >/tmp/cut/answer
 status=$?
 case "$*" in
-  *list-type*)
+  *versions=*)
     if [ "$CUT" = unnoticed ]; then
       head -c 120 /tmp/cut/answer
     else
@@ -441,4 +466,66 @@ cut_listing() { # <how> <what must be said>
 cut_listing unnoticed 'did not answer with a whole listing'
 cut_listing noticed 'could not be listed'
 echo "a cut listing is refused"
+recovery up
+
+echo "── a record that is stale, unreachable or lost keeps the application closed until a person speaks ──"
+remove_details "$never_final"
+recovery init >/dev/null
+rm -f "$state/recorded"
+recovery record
+sleep 3
+RECORD_STALE_SECONDS=1 recovery restore | tee "$work/stale"
+grep -q 'the record of removals: stale: recording last worked' "$work/stale"
+units_cannot_start
+expect_refusal 'The record of removals is stale' complete
+expect_refusal 'unknown argument' complete --leave-with-money 1
+recovery complete --checked 'rehearsal: the recorder was running until the restore' >/dev/null
+grep -q 'record: stale: .*; checked: rehearsal: the recorder was running' "$state/history"
+use_record_bucket pilot-no-such-bucket
+expect_refusal 'record of removals in the off-machine store cannot be read' restore
+test ! -e "$state/open"
+recovery restore --without-record 'rehearsal: the bucket is gone' >/dev/null
+units_cannot_start
+expect_refusal 'The record of removals is unreadable' complete
+recovery complete --checked 'rehearsal: nothing was removed since' >/dev/null
+grep -q 'record: unreadable: restored without it: rehearsal: the bucket is gone' "$state/history"
+use_record_bucket pilot-removals
+recovery up
+units_can_start
+echo "RESULT fail closed: stale, unreachable and lost records each held the application until a logged statement"
+
+echo "── nothing the server holds can destroy a record ──"
+read -r record_name record_version < <(as_store_owner s3api list-object-versions --bucket pilot-removals \
+  --prefix removals/ --query 'Versions[0].[Key,VersionId]' --output text)
+as_key() { # <which key> <aws arguments>
+  local key=$1 secret=RECORD_S3_KEY_SECRET
+  [ "$key" = backup-key ] && secret=RECOVERY_S3_KEY_SECRET
+  shift
+  AWS_ACCESS_KEY_ID=$key AWS_SECRET_ACCESS_KEY=$(store_setting "$secret") AWS_DEFAULT_REGION=us-east-1 \
+    aws --endpoint-url https://localhost:7070 --ca-bundle "$REHEARSAL_CERTS/store.crt" "$@"
+}
+denied() { # <which key> <aws arguments>
+  if as_key "$@" >"$work/denied" 2>&1; then echo "::error::allowed: $*"; exit 1; fi
+  grep -qiE 'AccessDenied|InvalidRequest|ObjectLocked|retention|403' "$work/denied" || { cat "$work/denied"; exit 1; }
+  echo "refused to $1: $3"
+}
+printf 'junk' >"$work/junk"
+later=$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)
+denied backup-key s3api list-object-versions --bucket pilot-removals
+denied backup-key s3api put-object --bucket pilot-removals --key "$record_name" --body "$work/junk"
+denied backup-key s3api delete-object --bucket pilot-removals --key "$record_name"
+denied backup-key s3api delete-object --bucket pilot-removals --key "$record_name" --version-id "$record_version"
+denied record-key s3api delete-object --bucket pilot-removals --key "$record_name"
+denied record-key s3api delete-object --bucket pilot-removals --key "$record_name" --version-id "$record_version"
+denied record-key s3api put-object-retention --bucket pilot-removals --key "$record_name" --version-id "$record_version" \
+  --retention "Mode=COMPLIANCE,RetainUntilDate=$later"
+# Writing over a record is a new version beside it: the record is still read, and the writing over is counted.
+read_records() { compose exec -T -u postgres postgres removal-record read; }
+read_records >"$work/before-attack"
+as_key record-key s3api put-object --bucket pilot-removals --key "$record_name" --body "$work/junk" >/dev/null
+read_records >"$work/after-attack"
+[ "$(grep -c '^customer ' "$work/after-attack")" = "$(grep -c '^customer ' "$work/before-attack")" ] ||
+  { echo "::error::writing over a record lost removals"; exit 1; }
+grep -qx '# damaged 1' "$work/after-attack"
+echo "RESULT protection: neither of the server's keys deleted, shortened or replaced a record"
 recovery info

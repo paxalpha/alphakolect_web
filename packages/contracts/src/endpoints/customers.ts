@@ -313,7 +313,9 @@ export const anonymiseCustomer = defineEndpoint({
     200: { description: 'The customer, without their details', schema: Customer },
     ...forbidden('merchant.customers.anonymise'),
     ...notFound,
-    409: error('INVALID_LIFECYCLE_TRANSITION — already removed'),
+    409: error(
+      'INVALID_LIFECYCLE_TRANSITION — already removed; COLLECTIONS_WAITING — approve or cancel their waiting collections first',
+    ),
     422: error('BALANCE_NOT_ZERO — the customer still has savings or a loan with the business'),
   },
 });

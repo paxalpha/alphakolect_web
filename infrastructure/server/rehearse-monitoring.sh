@@ -13,6 +13,8 @@ etc=/etc/alphakolect-pilot
 release=/opt/alphakolect-pilot/releases/ci
 export ALPHAKOLECT_ETC=$work/etc REHEARSAL_CERTS=$work/certs
 export RECOVERY_COMPOSE_EXTRA=$here/rehearse-recovery.compose.yaml
+# recovery.sh runs as root on a server, where its folder is; here it runs as the runner.
+export ALPHAKOLECT_RECOVERY_STATE=$work/recovery-state
 mkdir -p "$ALPHAKOLECT_ETC" "$REHEARSAL_CERTS" "$work/sink"
 started=$(date +%s)
 monitor=alphakolect-pilot-monitor

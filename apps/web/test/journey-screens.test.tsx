@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { KEPT_WHEN_RESTRICTED, PERMISSIONS } from '@alphakolect/contracts';
 import { createApiClient } from '@alphakolect/contracts/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -6,14 +7,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CollectionList } from '../src/collections/collection-list';
 import { Remittances } from '../src/collections/remittance';
 import { CustomerCreate } from '../src/customers/customer-create';
+import { Today } from '../src/dashboard/today';
 import { CustomerList } from '../src/customers/customer-list';
 import { Enrolment } from '../src/savings/enrolment';
 import { SavingsSummary } from '../src/savings/savings-view';
-import { SignedIn } from '../src/session/signed-in';
+import { keptWhenRestricted, SignedIn } from '../src/session/signed-in';
 
 type Answer = { status: number; body?: unknown } | 'unreachable';
 const server = vi.hoisted(() => ({
-  routes: {} as Record<string, () => Answer>,
+  routes: {} as Record<string, (url?: URL) => Answer>,
   sent: [] as Array<{ call: string; body: unknown }>,
 }));
 
@@ -25,7 +27,10 @@ vi.mock('../src/api/client', () => ({
         const call = `${request.method} ${new URL(request.url).pathname}`;
         const text = await request.text();
         server.sent.push({ call, body: text ? JSON.parse(text) : undefined });
-        const answer = server.routes[call]?.() ?? { status: 403, body: { error: { code: 'FORBIDDEN' } } };
+        const answer = server.routes[call]?.(new URL(request.url)) ?? {
+          status: 403,
+          body: { error: { code: 'FORBIDDEN' } },
+        };
         if (answer === 'unreachable') throw new TypeError('network');
         return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
           status: answer.status,
@@ -50,7 +55,7 @@ const customer = {
   status: 'active',
 };
 
-function show(under: React.ReactNode, routes: Record<string, () => Answer>) {
+function show(under: React.ReactNode, routes: Record<string, (url?: URL) => Answer>) {
   server.routes = {
     'GET /v1/merchant/membership': ok({
       kind: 'owner',
@@ -80,6 +85,75 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 afterEach(() => {
   cleanup();
   server.sent.length = 0;
+});
+
+describe('a branch-limited person without member or branch permissions', () => {
+  const teller = ok({
+    kind: 'staff',
+    branchId: 'b-1',
+    merchant: { name: 'Synthetic A' },
+    permissions: ['merchant.savings.read', 'merchant.remittances.approve'],
+  });
+  const handIn = {
+    remittanceId: 'r-1',
+    agentMembershipId: 'agent-000001',
+    cash: naira('150050'),
+    feeTotal: naira('0'),
+    collectionCount: 1,
+    createdAt: '2026-12-05T10:00:00.000Z',
+  };
+  const routes = (mine: () => Answer) => ({
+    'GET /v1/merchant/membership': teller,
+    'GET /v1/merchant/collections': page([]),
+    'GET /v1/merchant/remittances': page([handIn]),
+    'GET /v1/merchant/my-branch': mine,
+  });
+
+  it('names the agents of their own branch', async () => {
+    const agent = { membershipId: 'agent-000001', displayName: 'Synthetic Bem', email: 'bem@example.test' };
+    show(<Remittances />, routes(ok({ branchId: 'b-1', name: 'North', agents: [agent] })));
+    expect(await screen.findByRole('cell', { name: 'Synthetic Bem' })).toBeTruthy();
+  });
+
+  it('names nobody once the API refuses it', async () => {
+    show(<Remittances />, routes(refuse(403, 'FORBIDDEN')));
+    expect(await screen.findByRole('cell', { name: 'Agent …000001' })).toBeTruthy();
+  });
+});
+
+describe('a long list', () => {
+  const owner = (permissions: string[]) =>
+    ok({ kind: 'owner', branchId: null, merchant: { name: 'Synthetic A' }, permissions });
+
+  it('is not walked by the dashboard, which asks for one page', async () => {
+    show(<Today />, {
+      'GET /v1/merchant/membership': owner(['merchant.savings.read']),
+      'GET /v1/merchant/collections': ok({ items: Array(100).fill({}), nextCursor: 'more' }),
+    });
+    expect(await screen.findByRole('link', { name: 'Awaiting approval: 100 or more' })).toBeTruthy();
+    expect(calls('GET /v1/merchant/collections')).toHaveLength(1);
+  });
+
+  it('offers an agent from past the first page of members when a customer is added', async () => {
+    const agent = (membershipId: string, displayName: string) => ({
+      membershipId,
+      displayName,
+      email: `${membershipId}@example.test`,
+      kind: 'agent',
+      status: 'active',
+    });
+    show(<CustomerCreate go={vi.fn()} />, {
+      'GET /v1/merchant/membership': owner(['merchant.members.read']),
+      'GET /v1/merchant/branches': ok({ items: [{ branchId: 'b-1', name: 'North', status: 'active' }] }),
+      'GET /v1/merchant/members': (url) => ({
+        status: 200,
+        body: url?.searchParams.get('cursor')
+          ? { items: [agent('a-101', 'Synthetic Last')], nextCursor: null }
+          : { items: [agent('a-1', 'Synthetic First')], nextCursor: 'next' },
+      }),
+    });
+    expect(await screen.findByRole('option', { name: 'Synthetic Last' })).toBeTruthy();
+  });
 });
 
 describe('customers', () => {
@@ -124,6 +198,24 @@ describe('customers', () => {
       fullName: 'Synthetic Ada',
       phone: '+2348000000001',
     });
+  });
+
+  it('sends the email and nickname when given', async () => {
+    show(<CustomerCreate go={vi.fn()} />, { ...branches, 'POST /v1/merchant/customers': ok(customer, 201) });
+    await fill();
+    type('Email (optional)', 'ada@example.test');
+    type('Nickname (optional)', 'Ada');
+    press('Save customer');
+    await vi.waitFor(() => expect(calls('POST /v1/merchant/customers')).toHaveLength(1));
+    expect(calls('POST /v1/merchant/customers')[0]!.body).toMatchObject({
+      email: 'ada@example.test',
+      nickname: 'Ada',
+    });
+  });
+
+  it('says what to ask for when the branches are refused', async () => {
+    show(<CustomerCreate go={vi.fn()} />, { 'GET /v1/merchant/branches': refuse(403, 'FORBIDDEN') });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/branch read permission/);
   });
 
   it('sends nothing while a required field is empty', async () => {
@@ -233,6 +325,38 @@ describe('remittance', () => {
     'POST /v1/merchant/remittances': create,
   });
 
+  it('offers every waiting collection of an agent, past the first page, and never their total', async () => {
+    const waiting = (collectionId: string, agentMembershipId: string) => ({
+      collectionId,
+      customerId: 'c-1',
+      agentMembershipId,
+      amount: naira('10000'),
+      collectedOn: '2026-12-05',
+      status: 'recorded',
+    });
+    const all = [
+      waiting('k-1', 'agent-000001'),
+      waiting('k-2', 'agent-000001'),
+      waiting('k-3', 'agent-000002'),
+    ];
+    show(<Remittances />, {
+      ...routes(refuse(500, 'INTERNAL_ERROR')),
+      // One collection to a page.
+      'GET /v1/merchant/collections': (url) => {
+        const agent = url?.searchParams.get('agentMembershipId');
+        const items = all.filter((item) => !agent || item.agentMembershipId === agent);
+        const at = Number(url?.searchParams.get('cursor') ?? 0);
+        const nextCursor = at + 1 < items.length ? String(at + 1) : null;
+        return { status: 200, body: { items: items.slice(at, at + 1), nextCursor } };
+      },
+    });
+    expect(await screen.findByText(/0 of 2 ticked/)).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Agent' }).querySelectorAll('option')).toHaveLength(2);
+    press('Select all');
+    expect(screen.getByText(/2 of 2 ticked/)).toBeTruthy();
+    expect(screen.queryByText(/200\.00/)).toBeNull();
+  });
+
   async function review(cash: string) {
     fireEvent.click(await screen.findByRole('checkbox'));
     type(/Cash counted/, cash);
@@ -330,6 +454,12 @@ describe('a business restricted for an overdue invoice', () => {
     const notice = await screen.findByRole('region', { name: 'Payment overdue' });
     expect(notice.textContent).toMatch(/Ask the business owner/);
     expect(calls('GET /v1/merchant/subscription')).toHaveLength(0);
+  });
+
+  it('offers only what the contract says a restricted business keeps', () => {
+    expect(PERMISSIONS.filter((p) => p.startsWith('merchant.') && keptWhenRestricted(p))).toEqual([
+      ...KEPT_WHEN_RESTRICTED,
+    ]);
   });
 
   it('says nothing to a business that is not restricted', async () => {

@@ -2,13 +2,18 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { api } from '../api/client';
+import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
 import { useRequestKey } from '../support/thread';
+import { allPages } from '../ui/pages';
 import { Failure, Loading } from '../ui/states';
 import { usePlatformPermission } from './platform-session';
 
-// Where the platform team writes announcements and FAQs.
+// Where the platform team writes announcements and FAQs. Times are typed and shown in West Africa Time, which has
+// no summer time.
+const WAT_MS = 60 * 60 * 1000;
+const instant = (typed: string) => (typed ? new Date(`${typed}:00+01:00`).toISOString() : undefined);
+const typedAs = (timestamp: string) => new Date(Date.parse(timestamp) + WAT_MS).toISOString().slice(0, 16);
 
 export function SupportContent() {
   const read = usePlatformPermission('platform.support.read');
@@ -40,7 +45,9 @@ function Announcements({ manage }: { manage: boolean }) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const only = String(data.get('only'))
+    const only = data
+      .getAll('only')
+      .join(',')
       .split(',')
       .map((id) => id.trim())
       .filter(Boolean);
@@ -48,6 +55,8 @@ function Announcements({ manage }: { manage: boolean }) {
       title: String(data.get('title')),
       body: String(data.get('body')),
       merchantIds: only.length > 0 ? only : undefined,
+      publishAt: instant(String(data.get('publishAt'))),
+      expiresAt: instant(String(data.get('expiresAt'))),
     };
     setError(undefined);
     try {
@@ -79,9 +88,14 @@ function Announcements({ manage }: { manage: boolean }) {
             Words
             <textarea name="body" maxLength={5000} required />
           </label>
+          <Businesses />
           <label>
-            Only these businesses (references separated by commas; empty for every business)
-            <input name="only" />
+            Publish at (WAT; empty for now)
+            <input name="publishAt" type="datetime-local" />
+          </label>
+          <label>
+            Stop showing at (WAT; empty to keep showing)
+            <input name="expiresAt" type="datetime-local" />
           </label>
           {error ? <Failure error={error} /> : null}
           <button type="submit">Publish announcement</button>
@@ -94,10 +108,167 @@ function Announcements({ manage }: { manage: boolean }) {
           <li key={item.id}>
             {item.title} · {item.allBusinesses ? 'every business' : 'chosen businesses'} ·{' '}
             {item.toldAt ? 'owners told' : 'owners not yet told'}
+            {item.expiresAt ? ` · shown until ${typedAs(item.expiresAt).replace('T', ' ')}` : ''}
+            {manage ? <EditAnnouncement item={item} saved={() => list.refetch()} /> : null}
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Who sees an announcement: ticked by name, none for every business. */
+function Businesses() {
+  const mayList = usePlatformPermission('platform.merchants.read');
+  const businesses = useQuery({
+    queryKey: ['platform-merchants', 'every one'],
+    enabled: mayList,
+    queryFn: () =>
+      allPages((cursor) =>
+        unwrap(api().GET('/v1/platform/merchants', { params: { query: { cursor, limit: 100 } } })),
+      ),
+  });
+  if (!mayList || businesses.isError)
+    return (
+      <label>
+        Only these businesses (references separated by commas; empty for every business)
+        <input name="only" />
+      </label>
+    );
+  return (
+    <fieldset>
+      <legend>Only these businesses (none ticked: every business)</legend>
+      {businesses.isPending ? <Loading what="businesses" /> : null}
+      {businesses.data?.map((item) => (
+        <label key={item.merchantId}>
+          <input type="checkbox" name="only" value={item.merchantId} />
+          {item.name}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function EditAnnouncement({
+  item,
+  saved,
+}: {
+  item: Schemas['PlatformAnnouncement'];
+  saved: () => Promise<unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<unknown>();
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setError(undefined);
+    try {
+      await unwrap(
+        api().PUT('/v1/platform/support/announcements/{announcementId}', {
+          params: { path: { announcementId: item.id } },
+          body: {
+            title: String(data.get('title')),
+            body: String(data.get('body')),
+            expiresAt: instant(String(data.get('expiresAt'))) ?? null,
+          },
+        }),
+      );
+      await saved();
+      setOpen(false);
+    } catch (problem) {
+      setError(problem);
+    }
+  }
+
+  if (!open)
+    return (
+      <button type="button" aria-label={`Edit ${item.title}`} onClick={() => setOpen(true)}>
+        Edit
+      </button>
+    );
+  return (
+    <form method="post" aria-label="Edit announcement" onSubmit={(event) => void save(event)}>
+      <p>Notices already sent are not changed.</p>
+      <label>
+        New title
+        <input name="title" defaultValue={item.title} maxLength={150} required />
+      </label>
+      <label>
+        New words
+        <textarea name="body" defaultValue={item.body} maxLength={5000} required />
+      </label>
+      <label>
+        Stop showing at (WAT; empty to keep showing)
+        <input
+          name="expiresAt"
+          type="datetime-local"
+          defaultValue={item.expiresAt ? typedAs(item.expiresAt) : ''}
+        />
+      </label>
+      {error ? <Failure error={error} /> : null}
+      <button type="submit">Save announcement</button>{' '}
+      <button type="button" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+function EditFaq({ faq, saved }: { faq: Schemas['Faq']; saved: () => Promise<unknown> }) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<unknown>();
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    setError(undefined);
+    try {
+      await unwrap(
+        api().PUT('/v1/platform/support/faqs/{faqId}', {
+          params: { path: { faqId: faq.id } },
+          body: {
+            question: String(data.get('question')),
+            answer: String(data.get('answer')),
+            position: (form.elements.namedItem('position') as HTMLInputElement).valueAsNumber,
+            published: faq.published,
+          },
+        }),
+      );
+      await saved();
+      setOpen(false);
+    } catch (problem) {
+      setError(problem);
+    }
+  }
+
+  if (!open)
+    return (
+      <button type="button" aria-label={`Edit ${faq.question}`} onClick={() => setOpen(true)}>
+        Edit
+      </button>
+    );
+  return (
+    <form method="post" aria-label="Edit question" onSubmit={(event) => void save(event)}>
+      <label>
+        New question
+        <input name="question" defaultValue={faq.question} maxLength={200} required />
+      </label>
+      <label>
+        New answer
+        <textarea name="answer" defaultValue={faq.answer} maxLength={5000} required />
+      </label>
+      <label>
+        Place in the list
+        <input name="position" type="number" min={1} step={1} defaultValue={faq.position} required />
+      </label>
+      {error ? <Failure error={error} /> : null}
+      <button type="submit">Save question</button>{' '}
+      <button type="button" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+    </form>
   );
 }
 
@@ -185,9 +356,12 @@ function Faqs({ manage }: { manage: boolean }) {
           <li key={faq.id}>
             {faq.question} · {faq.published ? 'shown' : 'hidden'}
             {manage ? (
-              <button type="button" onClick={() => void show(faq)}>
-                {faq.published ? 'Hide' : 'Show'}
-              </button>
+              <>
+                <button type="button" onClick={() => void show(faq)}>
+                  {faq.published ? 'Hide' : 'Show'}
+                </button>{' '}
+                <EditFaq faq={faq} saved={() => list.refetch()} />
+              </>
             ) : null}
           </li>
         ))}

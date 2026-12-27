@@ -42,9 +42,9 @@ export function ledgerHandlers({ books }: { books: LedgerService }) {
   const idempotencyKey = (req: Request) => req.get('idempotency-key')!;
 
   const listLedgerAccounts: RequestHandler = async (req, res) => {
-    const { includeSubaccounts } = req.query as unknown as LedgerAccountsQuery;
+    const { includeSubaccounts, customerId } = req.query as unknown as LedgerAccountsQuery;
     const body: LedgerAccountList = {
-      items: await books.accounts(tenant(req), includeSubaccounts === 'true'),
+      items: await books.accounts(tenant(req), includeSubaccounts === 'true', customerId),
     };
     res.json(body);
   };

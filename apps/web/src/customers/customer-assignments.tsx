@@ -11,6 +11,7 @@ import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { useCustomerChange } from './customer-change';
 import { formatCustomerDate } from './customer-labels';
+import { personName } from '../people/person-name';
 
 export function CustomerAssignments({ customer }: { customer: Schemas['Customer'] }) {
   const ready = useHydrated();
@@ -39,7 +40,7 @@ export function CustomerAssignments({ customer }: { customer: Schemas['Customer'
   const nameOf = (id: string) => {
     const agent = agents.find((item) => item.membershipId === id);
     return agent
-      ? agent.email + (agent.status === 'deactivated' ? ' (deactivated)' : '')
+      ? personName(agent) + (agent.status === 'deactivated' ? ' (deactivated)' : '')
       : `Agent …${id.slice(-6)}`;
   };
   const [open, setOpen] = useState(false);
@@ -109,7 +110,7 @@ export function CustomerAssignments({ customer }: { customer: Schemas['Customer'
                 {customer.agentMembershipId ? <option value="unassigned">No agent</option> : null}
                 {candidates.map((agent) => (
                   <option key={agent.membershipId} value={agent.membershipId}>
-                    {agent.email}
+                    {personName(agent)}
                   </option>
                 ))}
               </select>

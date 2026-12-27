@@ -196,6 +196,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'payments.template_accounts(uuid, text, jsonb)': OWNER_ONLY,
   // savings — P8: the commands and reads the API calls; the commands' answers, the summary and the lock helpers are
   // called by definer functions only
+  'savings.agent_collection_totals(uuid)': APP,
   'savings.agent_collections(uuid, text, integer, timestamp with time zone, uuid)': APP,
   'savings.approve_remittance(uuid, uuid, uuid[], bigint, text, text, text)': APP,
   'savings.cancel_collection(uuid, uuid, text, text, text, text)': APP,
@@ -316,6 +317,15 @@ const EXPECTED: Record<string, Grantee[]> = {
     APP,
   'support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text, text)': APP,
   'support.update_announcement(uuid, uuid, text, text, timestamp with time zone, text, text, text)': APP,
+  // member names (P14 walk, finding 15): reads and writes beside the lists; the triggers name new rows
+  'savings.read_my_branch(uuid)': APP, // the caller's own branch (P14 walk, finding 24)
+  'tenancy.member_names(uuid, uuid[])': APP,
+  'tenancy.invitation_names(uuid, uuid[])': APP,
+  'identity.platform_staff_names(uuid, uuid[])': APP,
+  'tenancy.name_member(uuid, uuid, text, text, text, text)': APP,
+  'identity.name_platform_staff(uuid, uuid, text, text, text, text)': APP,
+  'tenancy.name_new_row()': OWNER_ONLY,
+  'tenancy.carry_invited_name()': OWNER_ONLY,
   'tenancy.accept_invitation(text, uuid, text, text, text)': APP,
   'tenancy.issue_invitation(uuid, text, text, uuid, uuid, text, text, integer, text, text, text)': APP,
   'tenancy.list_members(uuid, uuid, integer, timestamp with time zone, uuid)': APP, // P5.8: paginated (O9)
@@ -386,7 +396,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'ledger.create_account(uuid, text, text, text, text, text, text)': APP,
   'ledger.post_manual_entry(uuid, text, text, date, text, jsonb, text, text, text)': APP,
   'ledger.reverse_entry(uuid, uuid, text, text, text, text, text, text)': APP,
-  'ledger.list_accounts(uuid, boolean)': APP,
+  'ledger.list_accounts(uuid, boolean, uuid)': APP,
   'ledger.read_account(uuid, uuid)': APP,
   'ledger.read_statement(uuid, uuid, date, date, integer, date, uuid)': APP,
   'ledger.statement_balances(uuid, uuid, date, date)': APP,

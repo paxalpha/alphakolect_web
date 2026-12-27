@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Schemas } from '../src/api/client';
 import { formatMoney } from '../src/money';
-import { section, signIn, fitsPhone } from './support/browser';
+import { heading, section, signIn, fitsPhone } from './support/browser';
 import { script, seed } from './support/demo';
 import { newBusiness, type Person } from './support/synthetic';
 import { lagosDay } from './support/date';
@@ -204,7 +204,7 @@ test('from a new customer to an approved collection on their balance', async ({
 
   await move('target', '500');
   await movements.getByRole('button', { name: 'Confirm withdrawal record' }).click();
-  await expect(movements.getByRole('alert')).toContainText('below its allowed balance');
+  await expect(movements.getByRole('alert')).toContainText('in that wallet');
   await expect(section(page, 'Savings')).toContainText('Target savings balanceNGN 400.00');
   await movements.getByRole('button', { name: 'Back' }).click();
   await move('target', '100');
@@ -223,15 +223,15 @@ test('from a new customer to an approved collection on their balance', async ({
 
   await page.getByRole('link', { name: 'Audit activity' }).click();
   const history = page.getByRole('table', { name: 'Audit history' });
-  await expect(history.getByRole('rowheader', { name: 'savings.money_moved', exact: true })).toHaveCount(3);
-  const latest = history.getByRole('row').filter({ hasText: 'savings.money_moved' }).first();
+  await expect(history.getByRole('rowheader', { name: 'Money moved (savings)', exact: true })).toHaveCount(3);
+  const latest = history.getByRole('row').filter({ hasText: 'Money moved (savings)' }).first();
   await latest.getByText('Event details', { exact: true }).click();
   await expect(latest).toContainText('savings_withdrawal');
   const today = lagosDay();
   await page.getByLabel('From (WAT)').fill(today);
   await page.getByLabel('To (WAT)').fill(today);
   await page.getByRole('button', { name: 'Show activity' }).click();
-  await expect(history.getByRole('rowheader', { name: 'savings.money_moved', exact: true })).toHaveCount(3);
+  await expect(history.getByRole('rowheader', { name: 'Money moved (savings)', exact: true })).toHaveCount(3);
 
   // This business was never switched on for loans or investments: neither is offered in the menu, on a customer's
   // page or by address.
@@ -253,7 +253,7 @@ test('from a new customer to an approved collection on their balance', async ({
   const theirs = await other.newPage();
   await signIn(theirs, stranger, stranger.business);
   await theirs.goto(customerUrl);
-  await expect(theirs.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await expect(heading(theirs, 'Customer not found')).toBeVisible();
   await expect(theirs.getByText(name)).toHaveCount(0);
   await theirs.goto(journalUrl);
   await expect(theirs.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();

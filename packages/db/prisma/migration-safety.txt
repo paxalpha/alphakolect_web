@@ -127,7 +127,11 @@
 20261226001000_financial_dates_in_lagos safe replaced functions keep their calls and answers; only which day "today" is changes, for one hour a night
 20261226001100_ledger_period_close safe adds a nullable column, functions and a permission; the release before cannot close a month, and in one already closed its manual entry is refused with a general error and nothing is written
 20261226001150_scheduler_support_arms safe a replaced function keeps its call and only gains arms
+20261226001170_member_display_names safe adds nullable columns, functions and triggers; one read is recreated with a column added at the end, and the release before names its columns
+20261226001180_my_branch_read safe adds one function
 20261226120000_customers_repeat_anonymisation safe adds an operator function and an audit catalogue entry
 20261226001200_second_person safe adds a table and functions; a replaced function keeps its call and clears more
 20261226120100_repeat_anonymisation_requests safe a replaced operator function keeps its call and clears more
 20261226001300_product_access safe adds a table and functions; a replaced function keeps its call and only holds back permissions of products the release before cannot use
+20261227000100_agent_collection_totals safe adds a function and an index
+20261227000200_ledger_accounts_of_a_customer safe the replaced function takes one more argument that has a default, so the earlier call still works

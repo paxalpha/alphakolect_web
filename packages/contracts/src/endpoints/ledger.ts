@@ -63,6 +63,8 @@ export type LedgerAccountList = z.infer<typeof LedgerAccountList>;
 export const LedgerAccountsQuery = z.object({
   /** Also list every customer's and agent's sub-account. */
   includeSubaccounts: z.enum(['true', 'false']).default('false'),
+  /** Only this customer's sub-accounts, whatever includeSubaccounts says. */
+  customerId: Id.optional(),
 });
 export type LedgerAccountsQuery = z.infer<typeof LedgerAccountsQuery>;
 

@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
 import { useHydrated } from '../ui/use-hydrated';
@@ -36,6 +36,19 @@ export function SavingsMove({ customerId }: { customerId: string }) {
     if (action !== 'transfer' && action !== 'savings' && action !== 'target') return;
     setInvalid(false);
     setIntent({ action, amountMinor });
+  }
+
+  async function explain(action: Action, error: unknown) {
+    if (!(error instanceof ApiError && error.code === 'INSUFFICIENT_BALANCE')) return undefined;
+    try {
+      const now = await unwrap(
+        api().GET('/v1/merchant/customers/{customerId}/savings', { params: { path: { customerId } } }),
+      );
+      const held = action === 'target' ? now.targetSavings : now.savings;
+      return `There is ${formatMoney(held)} in that wallet: enter that or less. Nothing was recorded.`;
+    } catch {
+      return 'There is not that much in that wallet. Nothing was recorded.';
+    }
   }
 
   async function save(draft: Intent, key: string) {
@@ -94,6 +107,7 @@ export function SavingsMove({ customerId }: { customerId: string }) {
         <IdempotentConfirmation
           action={intent.action === 'transfer' ? 'Confirm transfer' : 'Confirm withdrawal record'}
           reviewRecord="the customer's movement history"
+          explain={(error) => explain(intent.action, error)}
           onEdit={() => setIntent(undefined)}
           send={(key) => save(intent, key)}
         >

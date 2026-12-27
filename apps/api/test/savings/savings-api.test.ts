@@ -362,6 +362,38 @@ describe('what an agent’s screen counts', () => {
   });
 });
 
+describe('one customer’s accounts alone', () => {
+  const list = async (accessToken: string, query: string) =>
+    LedgerAccountList.parse((await call(accessToken, 'get', `/v1/merchant/ledger/accounts${query}`)).body)
+      .items;
+
+  it('are that customer’s wallets only, never another’s, and nothing of another business', async () => {
+    const { b, agent, customerId } = await saver();
+    const other = await call(b.owner.token, 'post', '/v1/merchant/customers', {
+      branchId: b.branchId,
+      fullName: 'Bola Ade',
+      phone: uniquePhone(),
+      agentMembershipId: agent.membershipId,
+    });
+    expect(other.status, JSON.stringify(other.body)).toBe(201);
+    const all = await list(b.owner.token, '?includeSubaccounts=true');
+    const own = all.filter((a) => a.subject?.id === customerId);
+    expect(own.length).toBeGreaterThan(0);
+    expect(await list(b.owner.token, `?customerId=${customerId}`)).toEqual(own);
+    expect(await list(b.owner.token, `?customerId=${customerId}&includeSubaccounts=true`)).toEqual(own);
+    const elsewhere = await saver();
+    expect(await list(b.owner.token, `?customerId=${elsewhere.customerId}`)).toEqual([]);
+    // Without the parameter, as before.
+    expect((await list(b.owner.token, '')).every((a) => a.subject === null)).toBe(true);
+    expect(await list(b.owner.token, '?includeSubaccounts=true')).toEqual(all);
+    expectError(
+      await call(b.owner.token, 'get', '/v1/merchant/ledger/accounts?customerId=not-an-id'),
+      400,
+      'VALIDATION_ERROR',
+    );
+  });
+});
+
 describe('withdrawals and target savings (BR-7, Q9)', () => {
   it('pays cash, moves to target savings, never above the balance; a retry pays once', async () => {
     const { b, agent, customerId } = await saver({

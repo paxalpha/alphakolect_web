@@ -387,7 +387,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'ledger.create_account(uuid, text, text, text, text, text, text)': APP,
   'ledger.post_manual_entry(uuid, text, text, date, text, jsonb, text, text, text)': APP,
   'ledger.reverse_entry(uuid, uuid, text, text, text, text, text, text)': APP,
-  'ledger.list_accounts(uuid, boolean)': APP,
+  'ledger.list_accounts(uuid, boolean, uuid)': APP,
   'ledger.read_account(uuid, uuid)': APP,
   'ledger.read_statement(uuid, uuid, date, date, integer, date, uuid)': APP,
   'ledger.statement_balances(uuid, uuid, date, date)': APP,

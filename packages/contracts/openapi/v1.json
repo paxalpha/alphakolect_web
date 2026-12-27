@@ -8922,6 +8922,13 @@
                 "false"
               ]
             }
+          },
+          {
+            "in": "query",
+            "name": "customerId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
           }
         ],
         "responses": {

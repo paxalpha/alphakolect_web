@@ -116,6 +116,50 @@ describe('my branch', () => {
     expectError(await read(b.owner.token), 404, 'NOT_FOUND');
   });
 
+  it('drops the agents on the next request once the approval permission is revoked', async () => {
+    const { b, here, cashier } = await world();
+    expect(await agentIds(cashier.token)).toEqual([here.agentMembershipId]);
+    await owner.query(`SELECT tenancy.set_role_permissions($1, $2, ARRAY[]::text[])`, [
+      b.owner.sessionId,
+      b.roleId,
+    ]);
+    const res = await read(cashier.token); // the same session
+    expect(res.body).toMatchObject({ branchId: b.branchId, agents: null });
+  });
+
+  it('keeps the first agent while their collections wait, after the customer is given to another', async () => {
+    const { b, here, cashier } = await world();
+    const next = await fx.member(b, 'agent');
+    const moved = await call(b.owner.token, 'put', `/v1/merchant/customers/${here.customerId}/agent`, {
+      agentMembershipId: next.membershipId,
+    });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect((await agentIds(cashier.token))?.sort()).toEqual(
+      [here.agentMembershipId, next.membershipId].sort(),
+    );
+  });
+
+  it('gives a restricted business its branch’s name and no agents', async () => {
+    const { b, cashier } = await world();
+    await owner.query(`UPDATE billing.subscriptions SET status = 'suspended' WHERE merchant_id = $1`, [
+      b.merchantId,
+    ]);
+    const res = await read(cashier.token);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ branchId: b.branchId, agents: null });
+  });
+
+  it('never reaches another business’s branch', async () => {
+    const mine = await world();
+    const theirs = await world();
+    await expect(limit(mine.cashier.membershipId, theirs.b.branchId)).rejects.toMatchObject({
+      code: '23503',
+    });
+    expect((await read(mine.cashier.token)).body).toMatchObject({ branchId: mine.b.branchId });
+    expect(await agentIds(mine.cashier.token)).toEqual([mine.here.agentMembershipId]);
+    expect(await agentIds(theirs.cashier.token)).toEqual([theirs.here.agentMembershipId]);
+  });
+
   it('is not for an agent’s session', async () => {
     const { b } = await world();
     const agent = await fx.member(b, 'agent');

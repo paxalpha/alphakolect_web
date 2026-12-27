@@ -196,6 +196,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'payments.template_accounts(uuid, text, jsonb)': OWNER_ONLY,
   // savings — P8: the commands and reads the API calls; the commands' answers, the summary and the lock helpers are
   // called by definer functions only
+  'savings.agent_collection_totals(uuid)': APP,
   'savings.agent_collections(uuid, text, integer, timestamp with time zone, uuid)': APP,
   'savings.approve_remittance(uuid, uuid, uuid[], bigint, text, text, text)': APP,
   'savings.cancel_collection(uuid, uuid, text, text, text, text)': APP,

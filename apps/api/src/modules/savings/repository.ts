@@ -53,6 +53,13 @@ export type CollectionFields = {
   cancel_reason: string | null;
 };
 export type CollectionRow = CollectionFields & Positioned;
+export type AgentTotalsRow = {
+  day: string;
+  today_minor: string;
+  today_count: number;
+  waiting_minor: string;
+  waiting_count: number;
+};
 export type CollectionOutcome =
   | 'ok'
   | 'replayed'
@@ -394,6 +401,17 @@ export const savingsRepository = {
          FROM savings.agent_collections($1, $2, $3, $4::timestamptz, $5)`,
       [sessionId, status, page.limit, page.after?.at ?? null, page.after?.id ?? null],
     );
+  },
+
+  /** savings.agent_collection_totals: today's and the still waiting, of the agent's own. */
+  async agentCollectionTotals(tx: TenantTx): Promise<AgentTotalsRow | null> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<AgentTotalsRow>(
+      `SELECT day::text AS day, today_minor, today_count, waiting_minor, waiting_count
+         FROM savings.agent_collection_totals($1)`,
+      [sessionId],
+    );
+    return row ?? null;
   },
 
   /** savings.self_savings: the signed-in customer's own savings. */

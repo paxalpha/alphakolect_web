@@ -1,6 +1,7 @@
 import {
   AccountStatement,
   AgentCollection,
+  AgentCollectionTotals,
   AgentCollectionList,
   Collection,
   CollectionList,
@@ -281,6 +282,83 @@ describe('collections and remittances (BR-3, 5.3, 5.6, 6.1, 6.2; D1; TA-13)', ()
       409,
       'INVALID_LIFECYCLE_TRANSITION',
     );
+  });
+});
+
+describe('what an agent’s screen counts', () => {
+  const totals = async (agentToken: string) => {
+    const res = await bearer('get', '/v1/agent/collections/totals', agentToken);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return AgentCollectionTotals.parse(res.body);
+  };
+  const of = (amountMinor: string, count: number) => ({ amount: { amountMinor, currency: 'NGN' }, count });
+  const lagos = async (daysAgo: number) =>
+    (await owner.query(`SELECT (util.wat_date() - $1::int)::text AS d`, [daysAgo])).rows[0].d as string;
+  const collect = async (agentToken: string, customerId: string, amountMinor: string) =>
+    AgentCollection.parse((await record(agentToken, customerId, amountMinor)).body).collectionId;
+  const collectedOn = async (collectionId: string, daysAgo: number) =>
+    owner.query(`UPDATE savings.collections SET collected_on = $2 WHERE id = $1`, [
+      collectionId,
+      await lagos(daysAgo),
+    ]);
+
+  it('counts today in Lagos without the cancelled, and everything still waiting whatever its day', async () => {
+    const { b, agent, customerId } = await saver();
+    expect(await totals(agent.token)).toEqual({
+      date: await lagos(0),
+      today: of('0', 0),
+      waiting: of('0', 0),
+    });
+    await collect(agent.token, customerId, '100000'); // today, waiting
+    const approved = await collect(agent.token, customerId, '200000'); // today, approved
+    const cancelled = await collect(agent.token, customerId, '300000');
+    // Either side of Lagos midnight: the last day's is waiting still, and is not today's.
+    await collectedOn(await collect(agent.token, customerId, '400000'), 1);
+    await collectedOn(await collect(agent.token, customerId, '500000'), 40);
+    const remitted = await call(b.owner.token, 'post', '/v1/merchant/remittances', {
+      agentMembershipId: agent.membershipId,
+      collectionIds: [approved],
+      cashMinor: '200000',
+    });
+    expect(remitted.status, JSON.stringify(remitted.body)).toBe(201);
+    const undone = await call(b.owner.token, 'post', `/v1/merchant/collections/${cancelled}/cancellation`, {
+      reason: 'Recorded twice',
+    });
+    expect(undone.status, JSON.stringify(undone.body)).toBe(200);
+    expect(await totals(agent.token)).toMatchObject({
+      today: of('300000', 2),
+      waiting: of('1000000', 3),
+    });
+  });
+
+  it('adds up a long history exactly', async () => {
+    const { agent, customerId } = await saver();
+    const first = await collect(agent.token, customerId, '100000');
+    await owner.query(
+      `INSERT INTO savings.collections
+         (merchant_id, customer_id, agent_membership_id, package_id, amount_minor, days, collected_on, idem_key,
+          recorded_entry_id)
+       SELECT merchant_id, customer_id, agent_membership_id, package_id, amount_minor, days,
+              collected_on - (n % 2), idem_key || '-' || n, recorded_entry_id
+         FROM savings.collections, generate_series(1, 3000) AS n WHERE id = $1`,
+      [first],
+    );
+    expect(await totals(agent.token)).toMatchObject({
+      today: of('150100000', 1501),
+      waiting: of('300100000', 3001),
+    });
+  });
+
+  it('is the signed-in agent’s own: nothing of another agent or another business, and agents alone ask', async () => {
+    const { b, agent, customerId } = await saver();
+    await collect(agent.token, customerId, '100000');
+    const colleague = await member(b, 'agent');
+    const elsewhere = await saver();
+    await collect(elsewhere.agent.token, elsewhere.customerId, '700000');
+    expect(await totals(colleague.token)).toMatchObject({ today: of('0', 0), waiting: of('0', 0) });
+    expect(await totals(agent.token)).toMatchObject({ today: of('100000', 1), waiting: of('100000', 1) });
+    expect((await bearer('get', '/v1/agent/collections/totals', b.owner.token)).status).toBe(401);
+    expect((await request(app).get('/v1/agent/collections/totals')).status).toBe(401);
   });
 });
 

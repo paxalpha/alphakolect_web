@@ -14686,6 +14686,46 @@
         }
       }
     },
+    "/v1/agent/collections/totals": {
+      "get": {
+        "operationId": "getAgentCollectionTotals",
+        "summary": "What the signed-in agent collected today, and what of theirs still awaits approval",
+        "tags": [
+          "agent"
+        ],
+        "x-audience": "agent",
+        "x-authorization": {
+          "class": "self"
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCollectionTotals"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/customer/savings": {
       "get": {
         "operationId": "getCustomerSelfSavings",
@@ -22573,6 +22613,45 @@
         ],
         "additionalProperties": false,
         "description": "Oldest first"
+      },
+      "AgentCollectionTotals": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/LedgerDate"
+          },
+          "today": {
+            "$ref": "#/components/schemas/CollectionTotal"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/CollectionTotal"
+          }
+        },
+        "required": [
+          "date",
+          "today",
+          "waiting"
+        ],
+        "additionalProperties": false,
+        "description": "date is today in Lagos. today: collected that day, cancelled ones left out. waiting: awaiting approval, whatever its day."
+      },
+      "CollectionTotal": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "amount",
+          "count"
+        ],
+        "additionalProperties": false
       },
       "CustomerCollectionList": {
         "type": "object",

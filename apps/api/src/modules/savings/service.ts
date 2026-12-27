@@ -2,6 +2,7 @@ import type {
   AgentCollection,
   AgentCollectionList,
   AgentCollectionListQuery,
+  AgentCollectionTotals,
   Collection,
   CollectionList,
   CollectionListQuery,
@@ -593,6 +594,17 @@ export class SavingsService {
       repo.agentCollections(tx, query.status ?? null, { limit: query.limit, after }),
     );
     return pageOf(rows, query.limit, scope, toAgentCollection);
+  }
+
+  async agentCollectionTotals(tenant: TenantContext): Promise<AgentCollectionTotals> {
+    const row = await withTenant(this.deps.db, tenant, (tx) => repo.agentCollectionTotals(tx));
+    // validate_session established the agent on this request; absent only if it changed in between.
+    if (!row) throw unauthenticated();
+    return {
+      date: row.day,
+      today: { amount: money(row.today_minor), count: row.today_count },
+      waiting: { amount: money(row.waiting_minor), count: row.waiting_count },
+    };
   }
 
   // ── the customer audience (BR-5.6) ──

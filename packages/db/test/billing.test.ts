@@ -2005,6 +2005,43 @@ describe('where businesses pay AlphaKolect', () => {
     );
   });
 
+  it('an explicit hide withdraws a proposal made while the account was already hidden', async () => {
+    const b = await invoiced();
+    const [first, second] = await two();
+    await set(first, second, '0123456789');
+    expect(await hide(first)).toBe('ok');
+    const later = await propose(second, '9876543210');
+    expect(await hide(first)).toBe('ok');
+    expect(await pending(first)).toEqual([]);
+    expect(await confirm(first, later.change_id!)).toBe('not_proposed');
+    expect(await read(b.session)).toEqual([{ account_number: null, hidden: true }]);
+    expect(
+      (
+        await one(
+          `SELECT summary->>'withdrawnChangeId' AS id FROM audit.audit_events
+            WHERE action = 'billing.payment_account_hidden' ORDER BY id DESC LIMIT 1`,
+        )
+      ).id,
+    ).toBe(later.change_id);
+  });
+
+  it('cannot be confirmed once its proposer may no longer propose', async () => {
+    const b = await invoiced();
+    const confirmer = await platformMember('super_admin');
+    const proposer = await platformMember('support', ['platform.billing.account']);
+    const made = await propose(proposer, '0123456789');
+    expect(made.outcome).toBe('ok');
+    await owner.query(
+      `DELETE FROM identity.platform_membership_grants g USING identity.sessions s
+        WHERE s.id = $1 AND g.platform_membership_id = s.platform_membership_id`,
+      [proposer],
+    );
+    expect(await confirm(confirmer, made.change_id!)).toBe('proposer_lapsed');
+    expect(await read(b.session)).toEqual([{ account_number: null, hidden: false }]);
+    // it still waits, to be replaced or hidden
+    expect(await pending(confirmer)).toMatchObject([{ account_number: '0123456789' }]);
+  });
+
   it('is hidden at once by any one of them, and the waiting proposal goes with it', async () => {
     const b = await invoiced();
     const [first, second] = await two();

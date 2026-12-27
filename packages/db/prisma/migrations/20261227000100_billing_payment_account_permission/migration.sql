@@ -18,7 +18,8 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
   ('billing.payment_account_hidden', 'success', 'atomic', 'A',
    '{"accountName": {"type": "string", "max": 100, "nullable": true},
      "bankName": {"type": "string", "max": 100, "nullable": true},
-     "accountNumber": {"type": "string", "max": 10, "nullable": true}}'),
+     "accountNumber": {"type": "string", "max": 10, "nullable": true},
+     "withdrawnChangeId": {"type": "string", "max": 36, "nullable": true}}'),
   ('billing.payment_account_proposed', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}'),
   ('billing.payment_account_confirmed', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}'),
   ('billing.payment_account_hidden', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}');

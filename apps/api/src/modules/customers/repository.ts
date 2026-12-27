@@ -68,7 +68,8 @@ export type CustomerOutcome =
   | 'invalid_status'
   | 'invalid_transition'
   | 'phone_taken'
-  | 'balance_not_zero';
+  | 'balance_not_zero'
+  | 'collections_waiting';
 /** A command's answer: the customer it wrote with 'ok' (every field set), nothing with a refusal. */
 export type CustomerWrite = { outcome: CustomerOutcome } & {
   [K in keyof CustomerFields]: CustomerFields[K] | null;
@@ -131,6 +132,16 @@ export const customersRepository = {
       [sessionId, customerId],
     );
     return row ?? null;
+  },
+
+  /** customers.removal_recorded: when the removal of this customer's details was recorded off this server. */
+  async removalRecordedAt(tx: TenantTx, customerId: string): Promise<Date | null> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ recorded_at: Date | null }>(
+      'SELECT customers.removal_recorded($1, $2) AS recorded_at',
+      [sessionId, customerId],
+    );
+    return row?.recorded_at ?? null;
   },
 
   /** customers.branch_of: the branch of one of the business's customers, for the branch-scope decision (§7.6). */

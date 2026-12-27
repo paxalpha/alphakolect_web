@@ -11644,7 +11644,7 @@
             }
           },
           "409": {
-            "description": "INVALID_LIFECYCLE_TRANSITION — already removed",
+            "description": "INVALID_LIFECYCLE_TRANSITION — already removed; COLLECTIONS_WAITING — approve or cancel their waiting collections first",
             "content": {
               "application/json": {
                 "schema": {
@@ -22278,6 +22278,16 @@
             ]
           },
           "anonymisedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "removalRecordedAt": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Timestamp"

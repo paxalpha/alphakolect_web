@@ -133,9 +133,11 @@
 20261226001200_second_person safe adds a table and functions; a replaced function keeps its call and clears more
 20261226120100_repeat_anonymisation_requests safe a replaced operator function keeps its call and clears more
 20261226001300_product_access safe adds a table and functions; a replaced function keeps its call and only holds back permissions of products the release before cannot use
+20261226130000_removed_customer_words safe replaced functions keep their calls and answers; the database, not the app, stops writing the reason to the activity record, and the catalogue's allowlist keeps the key
 20261227000100_agent_collection_totals safe adds a function and an index
 20261227000200_ledger_accounts_of_a_customer safe the replaced function takes one more argument that has a default, so the earlier call still works
 20261227000100_billing_payment_account_permission safe adds catalogue entries and notice types that only the new functions write
 20261227000200_billing_payment_account safe adds two tables
 20261227000300_billing_change_payment_account safe adds functions
 20261227000400_billing_current_payment_account safe adds functions
+20261227100000_removal_recorded safe adds a column the release before does not read, two functions, and replaces an operator function that keeps its call and answers

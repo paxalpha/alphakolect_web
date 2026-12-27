@@ -58,6 +58,12 @@ export const Customer = z
     updatedAt: Timestamp,
     deactivatedAt: Timestamp.nullable(),
     anonymisedAt: Timestamp.nullable(),
+    /**
+     * On one removed customer's record, and in the answer to removing them: when the removal was written to the record
+     * kept outside this server. Null means removed here but not final yet; it stays null where there is no such record.
+     * Not sent in lists, or for a customer who is not removed.
+     */
+    removalRecordedAt: Timestamp.nullable().optional(),
   })
   .meta({ id: 'Customer', description: 'One of the business’s customers' });
 export type Customer = z.infer<typeof Customer>;
@@ -313,7 +319,9 @@ export const anonymiseCustomer = defineEndpoint({
     200: { description: 'The customer, without their details', schema: Customer },
     ...forbidden('merchant.customers.anonymise'),
     ...notFound,
-    409: error('INVALID_LIFECYCLE_TRANSITION — already removed'),
+    409: error(
+      'INVALID_LIFECYCLE_TRANSITION — already removed; COLLECTIONS_WAITING — approve or cancel their waiting collections first',
+    ),
     422: error('BALANCE_NOT_ZERO — the customer still has savings or a loan with the business'),
   },
 });

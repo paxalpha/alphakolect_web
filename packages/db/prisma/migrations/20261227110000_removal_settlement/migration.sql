@@ -738,8 +738,7 @@ BEGIN
   PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
   PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
   PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
-  IF tenancy.assert_authority(p_session_id, 'merchant.withdrawals.create') <> 'ok'
-     OR tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
+  IF tenancy.assert_authority(p_session_id, 'merchant.withdrawals.create') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden', NULL::uuid;
     RETURN;
   END IF;
@@ -764,6 +763,11 @@ BEGIN
   END IF;
   IF v_customer.settlement_open_at IS NULL THEN
     RETURN QUERY SELECT 'not_open', NULL::uuid;
+    RETURN;
+  END IF;
+  -- Money of a removed customer is handled only by someone who may also remove customers.
+  IF tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid;
     RETURN;
   END IF;
   IF p_amount_minor > coalesce(
@@ -846,8 +850,7 @@ BEGIN
    WHERE mm.id = v_asker AND mm.merchant_id = v_merchant;
   PERFORM tenancy.lock_roles(ARRAY[v_actor_role] || v_asker_role, NULL);
   PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
-  IF tenancy.assert_authority(p_session_id, 'merchant.withdrawals.create') <> 'ok'
-     OR tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
+  IF tenancy.assert_authority(p_session_id, 'merchant.withdrawals.create') <> 'ok' THEN
     RETURN QUERY SELECT 'forbidden';
     RETURN;
   END IF;
@@ -865,6 +868,10 @@ BEGIN
   IF v_customer.id IS NULL OR v_taken.subject_id <> v_customer.id::text
      OR NOT tenancy.reaches_branch(v_actor_branch, v_customer.branch_id) THEN
     RETURN QUERY SELECT 'not_found';
+    RETURN;
+  END IF;
+  IF tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden';
     RETURN;
   END IF;
   SELECT * INTO v_judged FROM tenancy.judge_confirmation(v_merchant, v_actor, p_confirmation_id, v_customer.branch_id,

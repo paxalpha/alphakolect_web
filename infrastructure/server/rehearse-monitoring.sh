@@ -13,8 +13,8 @@ etc=/etc/alphakolect-pilot
 release=/opt/alphakolect-pilot/releases/ci
 export ALPHAKOLECT_ETC=$work/etc REHEARSAL_CERTS=$work/certs
 export RECOVERY_COMPOSE_EXTRA=$here/rehearse-recovery.compose.yaml
-# recovery.sh runs as root on a server, where its folder is; here it runs as the runner.
-export ALPHAKOLECT_RECOVERY_STATE=$work/recovery-state
+# recovery.sh runs as root on a server; here it runs as the runner, which is given its folder, where the monitor looks.
+sudo install -d -o "$(id -un)" -m 755 /var/lib/alphakolect-recovery
 mkdir -p "$ALPHAKOLECT_ETC" "$REHEARSAL_CERTS" "$work/sink"
 started=$(date +%s)
 monitor=alphakolect-pilot-monitor
@@ -277,6 +277,21 @@ archive_recovered() { [ "$(sql "SELECT coalesce(last_archived_time > last_failed
 wait_for "archiving again" archive_recovered
 look
 told 'RESOLVED: no WAL has reached'
+forget
+
+echo "── the record of removals is no longer written ──"
+compose stop recovery-store >/dev/null
+if bash "$here/recovery.sh" record >/dev/null 2>&1; then fail "the record was called written with no store"; fi
+# As if that had gone on for two hours.
+touch -d '2 hours ago' /var/lib/alphakolect-recovery/recorded-at
+look
+told 'the record of removals was last written 2.0 h ago'
+forget
+compose start recovery-store >/dev/null
+record_written() { bash "$here/recovery.sh" record >/dev/null 2>&1; }
+wait_for "the record to be written again" record_written
+look
+told 'RESOLVED: the record of removals was last written'
 forget
 
 echo "── nobody can be reached ──"

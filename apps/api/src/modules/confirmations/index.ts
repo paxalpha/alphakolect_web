@@ -20,7 +20,10 @@ export type ConfirmationOutcome =
   | 'changed'
   | 'second_person_needed'
   /** Period reopen: only the latest closed month. */
-  | 'not_latest';
+  | 'not_latest'
+  /** Payout to a removed customer: nothing is owed, or more was asked than is held. */
+  | 'not_open'
+  | 'insufficient_balance';
 
 export type ConfirmationResult = { outcome: ConfirmationOutcome; confirmation_id: string | null };
 
@@ -46,6 +49,10 @@ export function confirmationRefusal(outcome: Refused): AppError {
       return new AppError(403, 'SECOND_PERSON_NEEDED', 'Someone else must confirm this request');
     case 'not_latest':
       return new AppError(409, 'PERIOD_NOT_LATEST', 'Only the latest closed month can be reopened');
+    case 'not_open':
+      return new AppError(409, 'SETTLEMENT_NOT_OPEN', 'Nothing is owed to this customer');
+    case 'insufficient_balance':
+      return new AppError(422, 'INSUFFICIENT_BALANCE', 'More than the wallet holds');
   }
 }
 

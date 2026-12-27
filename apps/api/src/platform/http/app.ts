@@ -12,6 +12,7 @@ import { customerHandlers } from '../../modules/customers/routes.js';
 import { LoansService } from '../../modules/loans/service.js';
 import { InvestmentsService } from '../../modules/investments/service.js';
 import { SavingsService } from '../../modules/savings/service.js';
+import { SettlementService } from '../../modules/savings/settlement.js';
 import { notificationHandlers } from '../../modules/notifications/routes.js';
 import { supportContentHandlers } from '../../modules/support/content.js';
 import { supportHandlers } from '../../modules/support/routes.js';
@@ -179,6 +180,7 @@ export function createApp({
     customerApp,
   });
   const savings = new SavingsService({ db, audit });
+  const settlement = new SettlementService({ db, audit, idempotency: new IdempotencyStore(db) });
   const loans = new LoansService({ db, audit });
   const investments = new InvestmentsService({ db, audit });
   // None when payments are disabled: every payment route then answers unavailable.
@@ -205,7 +207,7 @@ export function createApp({
     ...agentHandlers({ identity: auth.identity, sessions, limiter, settings }),
     ...customerAuthHandlers({ identity: auth.identity, sessions, limiter }),
     ...customerHandlers({ customers }),
-    ...savingsHandlers({ savings }),
+    ...savingsHandlers({ savings, settlement }),
     ...loanHandlers({ loans }),
     ...investmentHandlers({ investments }),
     ...notificationHandlers({ db }),

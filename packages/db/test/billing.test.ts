@@ -2566,6 +2566,28 @@ describe('what the business and the team are told about money and price', () => 
     expect(await eventsOf('charge_coming', await due(1))).toHaveLength(1);
   });
 
+  it('no coming charge while the business is deactivated, and one once it is back in time', async () => {
+    const b = await invoiced();
+    expect(await lifecycle(b.admin, b.merchantId, 'deactivate')).toBe('ok');
+    await owner.query(
+      `UPDATE billing.subscriptions SET next_invoice_on = util.wat_date() + 5 WHERE merchant_id = $1`,
+      [b.merchantId],
+    );
+    const { subject } = await one(
+      `SELECT md5(id::text || ':' || next_invoice_on::text)::uuid AS subject FROM billing.subscriptions
+        WHERE merchant_id = $1`,
+      [b.merchantId],
+    );
+    await queueNotices();
+    expect(await eventsOf('charge_coming', subject as string)).toEqual([]);
+    expect(await lifecycle(b.admin, b.merchantId, 'reactivate')).toBe('ok');
+    await queueNotices();
+    await queueNotices();
+    expect(await eventsOf('charge_coming', subject as string)).toEqual([
+      { event_name: 'billing.charge.coming', merchant_id: b.merchantId },
+    ]);
+  });
+
   it('a price change when it is set, to those it can reach', async () => {
     const b = await invoiced();
     expect(await setPrice(b.admin, b.merchantId, 9000000)).toBe('ok');

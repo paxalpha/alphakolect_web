@@ -49,6 +49,8 @@ BEGIN
       SELECT 'charge_coming', s.merchant_id, md5(s.id::text || ':' || s.next_invoice_on::text)::uuid, s.updated_at
         FROM billing.subscriptions s
        WHERE s.status <> 'cancelled' AND s.next_invoice_on BETWEEN v_today + 1 AND v_today + 7
+         -- a deactivated business is not billed, so it is told of no charge; reactivated in time, it is told then
+         AND EXISTS (SELECT 1 FROM tenancy.merchants m WHERE m.id = s.merchant_id AND m.status <> 'deactivated')
       UNION ALL
       SELECT 'price_changed', c.merchant_id, c.id, c.set_at
         FROM billing.custom_prices c

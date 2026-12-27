@@ -21,6 +21,8 @@ export async function loansOff(owner: Page, others: { who: string; page: Page }[
     minPrincipalMinor: '1000000',
     maxPrincipalMinor: '10000000000',
   };
+  // Shaped as the server's own ids are, so that the switch answers and not the body's validation.
+  const noProduct = '01900000-0000-7000-8000-000000000000';
   const refused = async (method: 'GET' | 'POST', path: string, body?: unknown) => {
     const res = await call(owner, method, path, body, { idempotencyKey: randomUUID() });
     const off = res.status === 403 || res.status === 404 || res.status === 409;
@@ -31,14 +33,14 @@ export async function loansOff(owner: Page, others: { who: string; page: Page }[
   await refused('GET', '/v1/merchant/loan-products');
   await refused('GET', '/v1/merchant/loan-applications');
   await refused('POST', `/v1/merchant/customers/${customerId}/loan-applications`, {
-    productId: loan?.productId ?? randomUUID(),
+    productId: loan?.productId ?? noProduct,
     principalMinor: '5000000',
   });
   const investment = await refused('POST', '/v1/merchant/investment-products', plan);
   await refused('GET', '/v1/merchant/investment-products');
   await refused('GET', '/v1/merchant/investment-applications');
   await refused('POST', `/v1/merchant/customers/${customerId}/investment-applications`, {
-    productId: investment?.productId ?? randomUUID(),
+    productId: investment?.productId ?? noProduct,
     principalMinor: '10000000',
   });
   for (const { who, page } of [{ who: 'owner', page: owner }, ...others]) {

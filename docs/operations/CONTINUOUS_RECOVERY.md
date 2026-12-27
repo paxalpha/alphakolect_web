@@ -156,7 +156,8 @@ again by itself, but a **hold** set after the restore point is lost: set holds a
 A detail removed by **editing** a customer (an email address cleared, say) also returns, and is not listed.
 
 **The record in the store.** Which customers' details were removed (ids only) is also written to the off-machine
-store, encrypted like the backups: every five minutes when it changed, and with every backup. Each writing is a new
+store, encrypted with the same passphrase before it leaves the machine
+(`postgres-recovery/removal-record.sh`): every five minutes when it changed, and with every backup. Each writing is a new
 object and none is written over. A restore reads them all **before it changes anything, and stops if it cannot**, and
 `complete` removes those details again too. So a lost server does not lose the list, apart from removals made in the
 last minutes before the loss, which the restored database itself holds when it is restored to the latest point. The

@@ -365,7 +365,7 @@ docker volume rm alphakolect-pilot_pilot-postgres16-data alphakolect-pilot_pilot
 rm -rf "$ALPHAKOLECT_REMOVALS_DIR"
 sudo find "$state" -mindepth 1 -delete
 # A record that cannot be read stops the recovery before it changes anything.
-printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *repo-ls*) echo "rehearsal: the store does not list" >&2; exit 1 ;; esac' \
+printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *"removal-record read"*) echo "rehearsal: the store does not list" >&2; exit 1 ;; esac' \
   "exec \"$real_docker\" \"\$@\"" >"$work/broken/docker"
 if PATH="$work/broken:$PATH" recovery restore --emergency --target "$before_removal" >"$work/no-record" 2>&1; then
   echo "::error::a restore went on without the record of removals"; exit 1
@@ -404,4 +404,10 @@ if compose exec -T -u postgres -e PGBACKREST_REPO1_CIPHER_PASS=not-the-passphras
   echo "::error::the store was read with a wrong passphrase"; exit 1
 fi
 echo "the store cannot be read with another passphrase"
+if compose exec -T -u postgres -e PGBACKREST_REPO1_CIPHER_PASS=not-the-passphrase postgres removal-record read \
+  >"$work/wrong-key" 2>&1; then
+  echo "::error::the record of removals was read with a wrong passphrase"; exit 1
+fi
+grep -q 'cannot be decrypted' "$work/wrong-key" || { cat "$work/wrong-key"; exit 1; }
+echo "nor can the record of removals"
 recovery info

@@ -144,6 +144,8 @@ CREATE TABLE loans.loans (
   -- Cancelled before the money, or reversed after it.
   closed_by_membership_id   uuid,
   closed_at                 timestamptz(6),
+  -- The words typed stay with the loan, not in the activity record: removing a customer's details removes them.
+  cancel_reason             text,
   CONSTRAINT loans_pkey PRIMARY KEY (id),
   CONSTRAINT loans_merchant_id_id_key UNIQUE (merchant_id, id),
   CONSTRAINT loans_reference_key UNIQUE (merchant_id, reference),
@@ -167,6 +169,7 @@ CREATE TABLE loans.loans (
   CONSTRAINT loans_disbursed_consistent CHECK (
     (status IN ('active', 'reversed')) = (disbursed_at IS NOT NULL)
     AND (disbursed_at IS NULL) = (principal_entry_id IS NULL)),
+  CONSTRAINT loans_cancel_reason_valid CHECK (cancel_reason IS NULL OR status = 'cancelled'),
   CONSTRAINT loans_closed_consistent CHECK ((status IN ('cancelled', 'reversed')) = (closed_at IS NOT NULL))
 );
 CREATE UNIQUE INDEX loans_one_live_per_application ON loans.loans (merchant_id, application_id)
@@ -255,7 +258,7 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
   ('loans.loan_opened', 'success', 'atomic', 'A',
    '{"applicationId": {"type": "string", "max": 36}, "customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}}'),
   ('loans.loan_cancelled', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}, "reason": {"type": "string", "max": 300}}'),
+   '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}}'),
   ('loans.loan_disbursed', 'success', 'atomic', 'A',
    '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}, "interestMinor": {"type": "string", "max": 20}, "chargeMinor": {"type": "string", "max": 20}}'),
   ('loans.disbursement_reversed', 'success', 'atomic', 'A',
@@ -439,15 +442,15 @@ BEGIN
     RETURN QUERY SELECT 'invalid_status', NULL::uuid;
     RETURN;
   END IF;
-  UPDATE loans.loans l SET status = 'cancelled', closed_at = now(), closed_by_membership_id = v_actor
+  UPDATE loans.loans l SET status = 'cancelled', closed_at = now(), closed_by_membership_id = v_actor,
+         cancel_reason = btrim(p_reason)
    WHERE l.id = v_loan.id;
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
      ip, user_agent, request_id, summary)
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.loan_cancelled', 'loan', v_loan.id::text,
           'success', p_ip, left(p_user_agent, 512), p_request_id,
-          jsonb_build_object('customerId', v_loan.customer_id::text, 'principalMinor', v_loan.principal_minor::text,
-                             'reason', btrim(p_reason)));
+          jsonb_build_object('customerId', v_loan.customer_id::text, 'principalMinor', v_loan.principal_minor::text));
   UPDATE util.idempotency_records r
      SET state = 'completed', completed_at = now(), response = jsonb_build_object('loanId', v_loan.id::text)
    WHERE r.id = v_claim;
@@ -961,3 +964,95 @@ GRANT EXECUTE ON FUNCTION loans.confirm_disbursement_reversal(uuid, uuid, text, 
 GRANT EXECUTE ON FUNCTION loans.list_loans(uuid, uuid, uuid, uuid, text, integer, timestamp with time zone, uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.loan_schedule(uuid, uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.list_reversal_requests(uuid) TO alphakolect_app;
+
+-- customers.anonymise_customer, as of 20261226001200, with why a loan was cancelled removed too.
+CREATE OR REPLACE FUNCTION customers.anonymise_customer(p_session_id uuid, p_customer_id uuid, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, branch_id uuid, full_name text, phone text, email text, address text, nickname text, status text, agent_membership_id uuid, app_access boolean, created_at timestamp with time zone, updated_at timestamp with time zone, deactivated_at timestamp with time zone, anonymised_at timestamp with time zone)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  v_merchant uuid;
+  v_actor uuid;
+  v_actor_identity uuid;
+  v_actor_role uuid;
+  v_customer customers.customers%ROWTYPE;
+  v_accounts uuid[];
+  v_request record;
+BEGIN
+  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id
+    INTO v_merchant, v_actor, v_actor_identity, v_actor_role
+    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
+  IF v_merchant IS NULL THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = p_customer_id AND c.merchant_id = v_merchant;
+  SELECT array_agg(a.id ORDER BY a.id) INTO v_accounts
+    FROM ledger.accounts a
+   WHERE a.merchant_id = v_merchant AND a.subject_type = 'customer' AND a.subject_id = v_customer.id;
+  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
+  -- Requests about the customer, held in the lock order: they are confirmed, or cleared, not both.
+  FOR v_request IN SELECT r.id FROM tenancy.confirmation_requests r
+                    WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id ORDER BY r.id LOOP
+    PERFORM 1 FROM tenancy.confirmation_requests r WHERE r.id = v_request.id FOR NO KEY UPDATE;
+  END LOOP;
+  PERFORM ledger.lock_projections(v_accounts, NULL);
+  PERFORM 1 FROM customers.customers c WHERE c.id = v_customer.id FOR NO KEY UPDATE;
+  IF tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('forbidden', NULL);
+    RETURN;
+  END IF;
+  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = v_customer.id;
+  IF v_customer.id IS NULL THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('not_found', NULL);
+    RETURN;
+  END IF;
+  IF v_customer.status = 'anonymised' THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('invalid_status', NULL);
+    RETURN;
+  END IF;
+  -- Nothing left with the business: no savings to pay out, no loan still owed (Q9).
+  IF EXISTS (SELECT 1 FROM ledger.balance_projection p WHERE p.account_id = ANY (v_accounts) AND p.balance_minor <> 0)
+  THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('balance_not_zero', NULL);
+    RETURN;
+  END IF;
+  -- Irreversible: the details and the sign-in go; the record, its ids and every money row stay (BR-11.1). Its
+  -- sessions fail validation from now on (P7-8).
+  UPDATE customers.customers c
+     SET full_name = 'Removed customer', phone = NULL, email = NULL, address = NULL, nickname = NULL,
+         identity_id = NULL, status = 'anonymised', deactivated_at = NULL, anonymised_at = now(), updated_at = now()
+   WHERE c.id = v_customer.id;
+  UPDATE customers.assignments a SET ended_at = now(), ended_by_membership_id = v_actor
+   WHERE a.customer_id = v_customer.id AND a.ended_at IS NULL;
+  UPDATE customers.app_invitations a SET revoked_at = now()
+   WHERE a.customer_id = v_customer.id AND a.accepted_at IS NULL AND a.revoked_at IS NULL;
+  -- The owner's words about the customer go too; the amounts, who and when stay with the entries.
+  UPDATE savings.opening_balances o SET reason = NULL, reversal_reason = NULL
+   WHERE o.customer_id = v_customer.id;
+  -- And the reasons of requests about them. A waiting one could never be confirmed for a removed customer.
+  UPDATE tenancy.confirmation_requests r
+     SET reason = 'Removed with the customer''s details',
+         status = CASE WHEN r.status = 'waiting' THEN 'stale' ELSE r.status END,
+         decided_at = coalesce(r.decided_at, now())
+   WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id;
+  -- And why a loan of theirs was cancelled.
+  FOR v_request IN SELECT l.id FROM loans.loans l
+                    WHERE l.merchant_id = v_merchant AND l.customer_id = v_customer.id AND l.cancel_reason IS NOT NULL
+                    ORDER BY l.id LOOP
+    PERFORM 1 FROM loans.loans l WHERE l.id = v_request.id FOR NO KEY UPDATE;
+  END LOOP;
+  UPDATE loans.loans l SET cancel_reason = 'Removed with the customer''s details'
+   WHERE l.merchant_id = v_merchant AND l.customer_id = v_customer.id AND l.cancel_reason IS NOT NULL;
+  INSERT INTO audit.audit_events
+    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+     ip, user_agent, request_id, summary)
+  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'customer.anonymised', 'customer', v_customer.id::text,
+          'success', p_ip, left(p_user_agent, 512), p_request_id, '{}');
+  RETURN QUERY SELECT * FROM customers.customer_result('ok', v_customer.id);
+END
+$function$;

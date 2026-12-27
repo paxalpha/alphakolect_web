@@ -802,6 +802,28 @@ describe('a removed customer', () => {
       { reason: "Removed with the customer's details", status: 'confirmed', about_customer_id: a.customerId },
     ]);
   });
+
+  it('leaves no words of a cancellation behind, on the loan or in the activity record', async () => {
+    const b = await business();
+    const a = await approved(b, '0', { chargeMinor: '0' });
+    const { loanId } = LoanAccepted.parse((await open(b.owner.token, a.applicationId)).body);
+    const words = 'Moved to another town';
+    expect(
+      (await keyed(b.owner.token, `/v1/merchant/loans/${loanId}/cancellation`, { reason: words })).status,
+    ).toBe(200);
+    const recorded = async () =>
+      (
+        await owner.query(
+          `SELECT count(*)::int AS n FROM audit.audit_events WHERE merchant_id = $1 AND summary::text LIKE $2`,
+          [b.merchantId, `%${words}%`],
+        )
+      ).rows[0].n as number;
+    expect(await recorded()).toBe(0);
+    const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${a.customerId}/anonymisation`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    const { rows } = await owner.query(`SELECT cancel_reason FROM loans.loans WHERE id = $1`, [loanId]);
+    expect(rows).toEqual([{ cancel_reason: "Removed with the customer's details" }]);
+  });
 });
 
 describe('the savings history', () => {

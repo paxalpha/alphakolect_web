@@ -1853,6 +1853,10 @@ model SupportTicket {
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   resolvedAt       DateTime? @map("resolved_at") @db.Timestamptz(6)
+  closedAt         DateTime? @map("closed_at") @db.Timestamptz(6)
+  /// a platform hold: neither the automatic close nor the purge touches the ticket
+  heldAt           DateTime? @map("held_at") @db.Timestamptz(6)
+  holdReason       String?   @map("hold_reason")
 
   merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_merchant_fkey")
   opener   Identity         @relation(fields: [openedBy], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tickets_opened_by_fkey")
@@ -2156,6 +2160,7 @@ model Loan {
   chargeEntryId           String?   @map("charge_entry_id") @db.Uuid
   closedByMembershipId    String?   @map("closed_by_membership_id") @db.Uuid
   closedAt                DateTime? @map("closed_at") @db.Timestamptz(6)
+  cancelReason            String?   @map("cancel_reason")
 
   merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "loans_merchant_fkey")
   application LoanApplication     @relation(fields: [merchantId, applicationId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_application_fkey")

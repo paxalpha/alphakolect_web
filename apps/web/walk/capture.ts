@@ -17,6 +17,13 @@ export const note = (file: string, line: string) => appendFileSync(`${OUT}${file
 export const save = (file: string, value: unknown) =>
   writeFileSync(`${OUT}${file}`, typeof value === 'string' ? value : JSON.stringify(value, null, 1));
 
+/** Something the release must do: written to release.txt and to the run's log, where the runner looks for FAULT. */
+export function check(what: string, ok: boolean, found: string) {
+  const line = `${ok ? 'PASS' : 'FAULT'} ${what}: ${found}`;
+  note('release.txt', line);
+  console.log(line);
+}
+
 /** What the browser complained about, under the name of the screen being looked at. */
 export function watch(page: Page, who: string) {
   page.on('console', (m) => {

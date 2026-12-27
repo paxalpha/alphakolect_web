@@ -1504,3 +1504,93 @@ describe('financial dates are the Lagos day, at the ends of a day and of the yea
     }
   });
 });
+
+describe('my branch (savings.read_my_branch): a branch-limited person’s own branch and no other', () => {
+  const APPROVES = ['merchant.remittances.approve'];
+  const read = async (s: string) =>
+    (await app.query(`SELECT * FROM savings.read_my_branch($1)`, [s])).rows as {
+      branch_id: string;
+      may_list_agents: boolean;
+      agent_membership_id: string | null;
+    }[];
+  const agents = async (s: string) => (await read(s)).map((r) => r.agent_membership_id).filter(Boolean);
+
+  /** An agent in each branch with an enrolled customer and one collection waiting; a cashier limited to branch A. */
+  async function world() {
+    const b = await business();
+    const p = await createPackage(b.session);
+    const serving = async (branchId: string) => {
+      const agent = await member(b, 'agent');
+      const customerId = await customer(b, agent.membershipId, branchId);
+      expect((await enrol(b.session, customerId, p.id)).outcome).toBe('ok');
+      expect((await record(agent.session, customerId, 100_000)).outcome).toBe('ok');
+      return { ...agent, customerId };
+    };
+    const here = await serving(b.branchA);
+    const there = await serving(b.branchB);
+    const cashier = await member(b, 'staff', { permissions: APPROVES, branchId: b.branchA });
+    return { b, here, there, cashier };
+  }
+  const limit = (membershipId: string, branchId: string) =>
+    owner.query(`UPDATE tenancy.merchant_memberships SET branch_id = $2 WHERE id = $1`, [
+      membershipId,
+      branchId,
+    ]);
+
+  it('lists the branch’s agent only: not another branch’s, nor one with nothing to do with it', async () => {
+    const { b, here, cashier } = await world();
+    await member(b, 'agent');
+    expect(await agents(cashier.session)).toEqual([here.membershipId]);
+    expect(await read(here.session)).toEqual([]);
+    expect(await read(b.session)).toEqual([]); // the owner is limited to no branch
+  });
+
+  it('follows a cashier moved to another branch, and answers nothing once that branch is archived', async () => {
+    const { b, there, cashier } = await world();
+    await limit(cashier.membershipId, b.branchB);
+    expect(await agents(cashier.session)).toEqual([there.membershipId]);
+    expect((await read(cashier.session))[0]!.branch_id).toBe(b.branchB);
+    await owner.query(`UPDATE tenancy.branches SET status = 'archived', archived_at = now() WHERE id = $1`, [
+      b.branchB,
+    ]);
+    expect(await read(cashier.session)).toEqual([]);
+  });
+
+  it('keeps the first agent while their collection waits, after the customer is given to another', async () => {
+    const { b, here, cashier } = await world();
+    const next = await member(b, 'agent');
+    const moved = await call(`SELECT outcome FROM customers.assign_agent($1, $2, $3)`, [
+      b.session,
+      here.customerId,
+      next.membershipId,
+    ]);
+    expect(moved.outcome).toBe('ok');
+    expect((await agents(cashier.session)).sort()).toEqual([here.membershipId, next.membershipId].sort());
+  });
+
+  it('lists no agent from the next call once approval is revoked, or the business is restricted', async () => {
+    const revoked = await world();
+    expect(await agents(revoked.cashier.session)).toHaveLength(1);
+    await owner.query(
+      `DELETE FROM tenancy.role_permissions WHERE role_id =
+         (SELECT role_id FROM tenancy.merchant_memberships WHERE id = $1)`,
+      [revoked.cashier.membershipId],
+    );
+    const restricted = await world();
+    await owner.query(`UPDATE billing.subscriptions SET status = 'suspended' WHERE merchant_id = $1`, [
+      restricted.b.merchantId,
+    ]);
+    for (const { cashier, b } of [revoked, restricted]) {
+      expect(await read(cashier.session)).toMatchObject([
+        { branch_id: b.branchA, may_list_agents: false, agent_membership_id: null },
+      ]);
+    }
+  });
+
+  it('never reaches another business’s branch', async () => {
+    const mine = await world();
+    const theirs = await world();
+    await expectSqlState(limit(mine.cashier.membershipId, theirs.b.branchA), SQLSTATE.foreignKeyViolation);
+    expect(await agents(mine.cashier.session)).toEqual([mine.here.membershipId]);
+  });
+});

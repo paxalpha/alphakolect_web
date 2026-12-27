@@ -57,6 +57,7 @@ export function settingsFrom(env) {
     backupHours: number('MONITOR_BACKUP_HOURS', 26),
     recordFile: env.MONITOR_RECORD_FILE ?? '/var/lib/alphakolect-recovery/recorded-at',
     recordSeconds: number('MONITOR_RECORD_SECONDS', 900),
+    removalSeconds: number('MONITOR_REMOVAL_SECONDS', 600),
     archiving: (env.MONITOR_EXPECT_ARCHIVING || 'yes') !== 'no',
     archiveSeconds: number('MONITOR_ARCHIVE_SECONDS', 300),
     overdueSeconds: number('MONITOR_OVERDUE_SECONDS', 900),
@@ -118,6 +119,11 @@ export function evaluate(facts, settings) {
           add('base-backup', `the newest base backup in the store is ${hours(facts.baseBackupAge)} old`);
       }
     }
+    if (settings.archiving && db.removal_waiting > settings.removalSeconds)
+      add(
+        'removal-waiting',
+        `a removal has waited ${Math.round(db.removal_waiting / 60)} minutes to be recorded off this machine, and is not final`,
+      );
     if (has(settings, 'jobs') && db.overdue > settings.overdueSeconds)
       add('scheduler', `the scheduler is ${Math.round(db.overdue / 60)} minutes overdue`);
     if (db.dead_events > 0)
@@ -243,7 +249,12 @@ SELECT json_build_object(
   'failing', (SELECT coalesce(json_object_agg(f.task, f.times), '{}')
                 FROM (SELECT s.task, (to_jsonb(s) ->> 'consecutive_failures')::int AS times FROM jobs.schedules s) f
                WHERE f.times > 0),
-  'relay', (SELECT state FROM jobs.relay_state WHERE id = 1)
+  'relay', (SELECT state FROM jobs.relay_state WHERE id = 1),
+  -- How long the oldest removal has waited for its record off this machine. Read through JSON, so that a database from
+  -- before removals were marked still answers.
+  'removal_waiting', (SELECT coalesce(extract(epoch FROM now() - min(c.anonymised_at))::int, 0)
+                        FROM customers.customers c
+                       WHERE c.status = 'anonymised' AND to_jsonb(c) -> 'removal_recorded_at' = 'null'::jsonb)
 ) FROM pg_stat_archiver a;
 `;
 

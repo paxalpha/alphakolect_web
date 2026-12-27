@@ -16,6 +16,7 @@ received an alert._
 | Continuous recovery        | archiving off; no WAL in the store for 5 minutes or the last attempt failed        |
 | Base backup / daily backup | none readable, or the newest is over 26 hours old                                  |
 | Record of removals | with archiving expected: never written, or not written for 15 minutes |
+| Removal waiting | with archiving expected: a removal not recorded off the machine for 10 minutes |
 | Disk                       | 80% full                                                                           |
 | Certificate                | under 14 days left                                                                 |
 | Scheduler                  | a task that is switched on is 15 minutes overdue                                   |

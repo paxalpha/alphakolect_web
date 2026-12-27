@@ -11,8 +11,11 @@ From a checkout of `walk/p14-web`:
 bash apps/web/walk/run-on.sh <branch, tag or commit>
 ```
 
-It needs `git` and a signed-in `gh`. It fails if the run fails or any step did not work (`problems.txt`). The commit
-must include the billing work of pull request 121 or later.
+It needs `git` and a signed-in `gh`. It fails if the run fails, any step did not work (`problems.txt`) or any release
+check found a fault (`release.txt`). The commit must include the billing work of pull request 121 or later.
+
+`release.txt` holds each thing the release must do, `PASS` or `FAULT`; `reconciliation.txt` the money figures that
+must agree to the kobo. Both are also in the run's log.
 
 ## Reading the result
 

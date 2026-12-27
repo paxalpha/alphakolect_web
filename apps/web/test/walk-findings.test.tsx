@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PeriodReopen } from '../src/ledger/period-reopen';
+import { BusinessMembers } from '../src/platform/merchants';
 import { SignedIn } from '../src/session/signed-in';
 
 // Small faults the browser walk of the first release candidate found.
@@ -60,5 +61,25 @@ describe('the second person of a reopening', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Review reopening' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm reopening' }));
     expect(await screen.findByText(/May 2026 is reopened\./)).toBeTruthy();
+  });
+});
+
+const page = (items: unknown[]) => ({ items, nextCursor: null });
+
+describe('the platform’s list of a business’s members', () => {
+  it('says their kind and status in words, with the name where there is one', async () => {
+    const member = {
+      membershipId: 'm-1',
+      email: 'bem@example.test',
+      displayName: 'Synthetic Bem',
+      kind: 'agent',
+      status: 'active',
+    };
+    show(<BusinessMembers merchantId="b-1" />, [], {
+      'GET /v1/platform/merchants/b-1/members': page([member]),
+    });
+    expect(await screen.findByRole('cell', { name: 'Agent' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: 'Active' })).toBeTruthy();
+    expect(screen.getByText('Synthetic Bem')).toBeTruthy();
   });
 });

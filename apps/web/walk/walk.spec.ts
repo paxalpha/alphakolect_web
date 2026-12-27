@@ -8,6 +8,7 @@ import { all, api, type Json } from './api';
 import { capture, note, save, step, watch } from './capture';
 import { closedMonth } from './closed-month';
 import { reopenMonth } from './reopen';
+import { manyWaiting } from './many-waiting';
 import { invoices } from './invoices';
 import { BRANCHES, BUSINESS, customerName, phone } from './people';
 import { ownershipTransfer } from './ownership';
@@ -570,6 +571,17 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     await expect(section(p, 'Business details')).toBeVisible();
   });
   await capture(o, 'z-owner-last');
+
+  await manyWaiting(
+    o,
+    sessions,
+    [0, 1, 2].map((agent) =>
+      customers
+        .filter((c, i) => c.agent === agent && i < 220)
+        .slice(24, 60)
+        .map((c) => c.id),
+    ),
+  );
 
   // Last, because they change what the business may do.
   await closedMonth(o);

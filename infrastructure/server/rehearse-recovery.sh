@@ -366,7 +366,12 @@ test -e "$state/open"
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" != anonymised
 units_cannot_start
 # Completing removes the details again, before anything of the application can start, and records it.
-recovery complete | tee "$work/completed"
+expect_refusal 'details removed, money kept, a person must settle it: 1 customer' complete
+# Refused the same way the second time: the count does not fall away once the details are gone.
+expect_refusal 'details removed, money kept, a person must settle it: 1 customer' complete --leave-with-money 2
+test -e "$state/open"
+units_cannot_start
+recovery complete --leave-with-money 1 | tee "$work/completed"
 grep -q 'money kept on 1' "$work/completed"
 books >"$work/books-after"
 diff "$work/books-at-target" "$work/books-after" || { echo "::error::the books changed with the removal"; exit 1; }
@@ -403,8 +408,27 @@ before_removal=$(sql "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY
 sleep 2
 remove_details "$removed_last"
 recovery init >/dev/null
+# A stop between the write and the mark: the record is in the store, and the mark fails.
+marked() { sql "SELECT removal_recorded_at IS NOT NULL FROM customers.customers WHERE id = '$removed_last'"; }
+sql "CREATE FUNCTION public.rehearsal_stop() RETURNS trigger LANGUAGE plpgsql AS
+  \$\$ BEGIN RAISE EXCEPTION 'rehearsal: stopped before the mark'; END \$\$;
+  CREATE TRIGGER rehearsal_stop BEFORE UPDATE OF removal_recorded_at ON customers.customers
+  FOR EACH ROW EXECUTE FUNCTION public.rehearsal_stop()" >/dev/null
+before=$(records_held)
+expect_refusal 'rehearsal: stopped before the mark' record
+test "$(records_held)" = $((before + 1))
+test "$(marked)" = f
+sql "DROP TRIGGER rehearsal_stop ON customers.customers; DROP FUNCTION public.rehearsal_stop()" >/dev/null
+# The next run finds it unmarked, though the list has not changed, and marks it from the record already stored.
 recovery record
-test "$(sql "SELECT removal_recorded_at IS NOT NULL FROM customers.customers WHERE id = '$removed_last'")" = t
+test "$(marked)" = t
+test "$(records_held)" = $((before + 1))
+# Rows brought back without the mark are marked again the same way.
+sql "UPDATE customers.customers SET removal_recorded_at = NULL WHERE id = '$removed_last'" >/dev/null
+recovery record
+test "$(marked)" = t
+test "$(records_held)" = $((before + 1))
+echo "RESULT mark: a stop between the write and the mark, and an unmarked row, are both marked on the next run"
 # Removed after the last record was written: nobody was ever told that this one is final.
 remove_details "$never_final"
 test "$(sql "SELECT removal_recorded_at IS NULL FROM customers.customers WHERE id = '$never_final'")" = t
@@ -505,7 +529,7 @@ RECORD_STALE_SECONDS=1 recovery restore | tee "$work/stale"
 grep -q 'the record of removals: stale: recording last worked' "$work/stale"
 units_cannot_start
 expect_refusal 'The record of removals is stale' complete
-expect_refusal 'unknown argument' complete --leave-with-money 1
+expect_refusal 'unknown argument' complete --no-such-argument 1
 recovery complete --checked 'rehearsal: the recorder was running until the restore' >/dev/null
 grep -q 'record: stale: .*; checked: rehearsal: the recorder was running' "$state/history"
 use_record_bucket pilot-no-such-bucket

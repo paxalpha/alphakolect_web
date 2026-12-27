@@ -193,7 +193,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: The shell scripts are well formed
-        run: shellcheck -S warning infrastructure/server/recovery.sh infrastructure/server/rehearse-recovery.sh infrastructure/server/postgres-recovery/removal-record.sh
+        run: shellcheck -S warning infrastructure/server/recovery.sh infrastructure/server/rehearse-recovery.sh infrastructure/server/postgres-recovery/removal-record.sh infrastructure/server/rehearse-record-store.sh
 
       - name: Build the API the rehearsal brings back
         run: pnpm --filter '@alphakolect/api...' build
@@ -240,7 +240,7 @@ jobs:
         run: node --test infrastructure/server/monitor.test.mjs
 
       - name: The shell script is well formed
-        run: shellcheck -S warning infrastructure/server/rehearse-monitoring.sh
+        run: shellcheck -S warning infrastructure/server/rehearse-monitoring.sh infrastructure/server/rehearse-record-store.sh
 
       - name: Build the API the rehearsal watches
         run: pnpm --filter '@alphakolect/api...' build

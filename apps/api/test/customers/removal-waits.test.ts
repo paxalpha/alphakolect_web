@@ -59,6 +59,27 @@ const state = async (s: Saver) =>
     )
   ).rows[0] as { status: string; full_name: string; waiting: number };
 
+describe('a removal is not final until it is recorded outside this server', () => {
+  it('says so on the answer and the record, and then that it is recorded', async () => {
+    const s = await saver();
+    const record = () => call(s.b.owner.token, 'get', `/v1/merchant/customers/${s.customerId}`);
+    expect((await record()).body).not.toHaveProperty('removalRecordedAt');
+
+    const removed = await remove(s);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    expect(removed.body.removalRecordedAt).toBeNull();
+    expect((await record()).body.removalRecordedAt).toBeNull();
+
+    await owner.query(`SELECT customers.mark_removals_recorded($1::uuid[], $2)`, [
+      [s.customerId],
+      '2026-12-27T10:00:00Z',
+    ]);
+    expect((await record()).body.removalRecordedAt).toBe('2026-12-27T10:00:00.000Z');
+    const list = await call(s.b.owner.token, 'get', '/v1/merchant/customers');
+    expect(list.body.items[0]).not.toHaveProperty('removalRecordedAt');
+  });
+});
+
 describe('removing a customer whose collection waits for approval', () => {
   it('is refused with nothing changed, and allowed once the collection is cancelled', async () => {
     const s = await saver();
@@ -146,13 +167,22 @@ describe('removing a customer whose collection waits for approval', () => {
     },
   );
 
-  it('is not repeated after a restore either: it waits for a person', async () => {
+  it('is repeated after a restore: the details go, the waiting collection stays for a person', async () => {
     const s = await saver();
-    await recorded(s);
-    const repeated = await owner.query(`SELECT customers.repeat_anonymisation($1) AS outcome`, [
-      s.customerId,
-    ]);
-    expect(repeated.rows).toEqual([{ outcome: 'money_left' }]);
-    expect(await state(s)).toEqual({ status: 'active', full_name: 'Ada Obi', waiting: 1 });
+    const collectionId = await recorded(s);
+    const repeat = async () =>
+      (await owner.query(`SELECT customers.repeat_anonymisation($1) AS outcome`, [s.customerId])).rows[0]
+        .outcome as string;
+    const amount = async () =>
+      (
+        await owner.query(`SELECT status, amount_minor::text FROM savings.collections WHERE id = $1`, [
+          collectionId,
+        ])
+      ).rows;
+    expect(await repeat()).toBe('money_left');
+    expect(await state(s)).toEqual({ status: 'anonymised', full_name: 'Removed customer', waiting: 1 });
+    expect(await amount()).toEqual([{ status: 'recorded', amount_minor: '100000' }]);
+    expect(await repeat()).toBe('money_left');
+    expect(await amount()).toEqual([{ status: 'recorded', amount_minor: '100000' }]);
   });
 });

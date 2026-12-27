@@ -67,7 +67,7 @@ jobs:
       - name: Say what was built
         run: |
           {
-            echo "Built from commit \`$(git rev-parse HEAD)\`."
+            echo "Built from commit \`$(git rev-parse HEAD)\`, tree \`$(git rev-parse 'HEAD^{tree}')\`."
             echo
             echo "Download **alphakolect-release-$SHORT** under Artifacts, below. It holds:"
             echo

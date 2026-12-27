@@ -143,7 +143,25 @@ async function setting() {
     ok(post(b.owner.token, `/v1/merchant/collections/${id}/cancellation`, { reason: say('collection') }));
   const remove = (customerId: string) =>
     ok(call(b.owner.token, 'post', `/v1/merchant/customers/${customerId}/anonymisation`));
-  return { b, customer, apply, decide, withdraw, cancelCollection, remove };
+  const approve = (collectionIds: string[]) =>
+    ok(
+      post(b.owner.token, '/v1/merchant/remittances', {
+        agentMembershipId: agent.membershipId,
+        collectionIds,
+        cashMinor: String(100000 * collectionIds.length),
+      }),
+    );
+  const collect = async (customerId: string) =>
+    (
+      await ok(
+        request(app)
+          .post('/v1/agent/collections')
+          .set('Authorization', `Bearer ${agent.token}`)
+          .set('Idempotency-Key', key())
+          .send({ customerId, amountMinor: '100000' }),
+      )
+    ).collectionId!;
+  return { b, customer, apply, decide, withdraw, cancelCollection, remove, approve, collect };
 }
 
 describe('the words typed about a removed customer', () => {
@@ -181,6 +199,69 @@ describe('the words typed about a removed customer', () => {
     const repeated = await owner.query(`SELECT customers.repeat_anonymisation($1) AS outcome`, [customerId]);
     expect(repeated.rows).toEqual([{ outcome: 'removed' }]);
     expect(await found()).toEqual([]);
+  });
+
+  it('and every detail are removed after a restore even where money is left, and the books do not move', async () => {
+    const s = await setting();
+    const { customerId, collectionId } = await s.customer();
+    // Two approved (the first is the fee, the second is savings), and one more waiting with the agent.
+    await s.approve([collectionId, await s.collect(customerId)]);
+    await s.cancelCollection(await s.collect(customerId));
+    await s.collect(customerId);
+    await s.decide('loan', await s.apply(customerId, 'loan'));
+    await owner.query(
+      `UPDATE customers.customers SET full_name = $2, nickname = $2, address = $2 WHERE id = $1`,
+      [customerId, say('detail')],
+    );
+    const books = async () => ({
+      balances: (
+        await owner.query(
+          `SELECT p.account_id, p.balance_minor::text FROM ledger.balance_projection p
+             JOIN ledger.accounts a ON a.id = p.account_id WHERE a.merchant_id = $1 ORDER BY p.account_id`,
+          [s.b.merchantId],
+        )
+      ).rows,
+      collections: (
+        await owner.query(
+          `SELECT id, status, amount_minor::text FROM savings.collections WHERE merchant_id = $1 ORDER BY id`,
+          [s.b.merchantId],
+        )
+      ).rows,
+    });
+    const before = await books();
+    expect(before.balances.some((row) => row.balance_minor !== '0')).toBe(true);
+    expect(await found()).not.toEqual([]);
+
+    const repeated = await owner.query(`SELECT customers.repeat_anonymisation($1) AS outcome`, [customerId]);
+    expect(repeated.rows).toEqual([{ outcome: 'money_left' }]);
+    expect(await found()).toEqual([]);
+    expect(await books()).toEqual(before);
+  });
+
+  it('are answered money_left again while a collection waits, and already once it is settled', async () => {
+    const s = await setting();
+    const { customerId, collectionId } = await s.customer();
+    const repeat = async () =>
+      (await owner.query(`SELECT customers.repeat_anonymisation($1) AS outcome`, [customerId])).rows[0]!
+        .outcome;
+    const whole = async () =>
+      (
+        await owner.query(
+          `SELECT to_jsonb(c) AS customer,
+                  (SELECT jsonb_agg(to_jsonb(x) ORDER BY x.id) FROM savings.collections x
+                    WHERE x.customer_id = c.id) AS collections,
+                  (SELECT count(*)::int FROM audit.audit_events e WHERE e.target_id = c.id::text) AS events
+             FROM customers.customers c WHERE c.id = $1`,
+          [customerId],
+        )
+      ).rows[0];
+    expect(await repeat()).toBe('money_left');
+    const between = await whole();
+    expect(await repeat()).toBe('money_left');
+    expect(await whole()).toEqual(between);
+
+    await s.cancelCollection(collectionId);
+    expect(await repeat()).toBe('already');
   });
 
   it('are not kept when they are typed after the removal', async () => {

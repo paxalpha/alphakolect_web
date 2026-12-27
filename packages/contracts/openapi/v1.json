@@ -22286,6 +22286,16 @@
                 "type": "null"
               }
             ]
+          },
+          "removalRecordedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

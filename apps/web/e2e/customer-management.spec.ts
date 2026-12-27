@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { call, heading, section, signIn } from './support/browser';
 import { listed, setUp } from './support/business';
+import { quote, sql } from './support/database';
 import { seed } from './support/demo';
 import { API, mailedToken, person } from './support/synthetic';
 
@@ -196,6 +197,14 @@ test('customer management preserves assignment history and enforces permissions 
   await remove.click();
   await expect(heading(page, 'Removed customer')).toBeVisible();
   await expect(lifecycle.getByRole('status')).toContainText('Personal details removed.');
+  await expect(profile).toContainText(
+    'Details removed on this server. Not final yet: there is no record of it outside this server so far.',
+  );
+  // The operator's script marks it once the off-machine store has confirmed the write.
+  sql(`SELECT customers.mark_removals_recorded(ARRAY[${quote(original.customerId)}]::uuid[], now());`);
+  await page.reload();
+  await expect(profile).toContainText('Removal recorded outside this server.');
+  await expect(profile).not.toContainText('Not final yet');
   await expect(profile).not.toContainText(finalPhone);
   await expect(profile).not.toContainText('Updated address');
   await expect(profile.getByRole('button', { name: 'Edit details' })).toHaveCount(0);

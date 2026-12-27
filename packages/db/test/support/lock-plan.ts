@@ -338,6 +338,12 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'audit.audit_events',
     ],
   },
+  // Removals confirmed by the off-machine store, marked by the operator: the customers, held in id order
+  'customers.mark_removals_recorded': {
+    class: 'operation',
+    planned: ['16:NKU', '16:NKU'],
+    writes: ['customers.customers'],
+  },
   // BR-11.3 after a restore, by the operator only: the same rows in the same order, with no actor to hold
   'customers.repeat_anonymisation': {
     class: 'operation',
@@ -996,6 +1002,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'customers.list_customers': { class: 'reader' },
   'customers.branch_of': { class: 'reader' },
   'customers.list_assignments': { class: 'reader' },
+  'customers.removal_recorded': { class: 'reader' },
   'customers.agent_customers': { class: 'reader' },
   'customers.read_self': { class: 'reader' },
   'customers.current_agent': { class: 'reader' },
@@ -1577,6 +1584,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'customers.branch_of',
   'customers.list_assignments',
   'customers.list_customers',
+  'customers.removal_recorded',
   'customers.read_self',
   'identity.session_authority',
   'ledger.account_movements',

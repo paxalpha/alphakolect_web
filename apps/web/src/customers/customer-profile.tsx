@@ -82,6 +82,13 @@ export function CustomerProfile({ customer }: { customer: Schemas['Customer'] })
           </>
         ) : null}
       </dl>
+      {customer.removalRecordedAt === null ? (
+        <p className="hint">
+          Details removed on this server. Not final yet: there is no record of it outside this server so far.
+        </p>
+      ) : customer.removalRecordedAt ? (
+        <p>Removal recorded outside this server.</p>
+      ) : null}
       {mayReadBranches && branches.isError ? (
         <Failure error={branches.error} retry={() => void branches.refetch()} />
       ) : null}

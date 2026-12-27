@@ -104,6 +104,13 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   ticketId: (t) => t.ticketId,
 };
 
+/** The resolver of one endpoint: the confirmations of one kind take a request of that kind. */
+const resolve = (id: keyof typeof endpoints, p: string, t: Tenant) => {
+  if (p === 'reversalId' && id === 'confirmLoanRepaymentReversal') return t.loans.repaymentReversalId;
+  if (p === 'reversalId' && id === 'confirmLoanWriteOffReversal') return t.loans.writeOffReversalId;
+  return RESOLVERS[p]!(t);
+};
+
 /** A valid request body for each tenant endpoint that takes one (`t` is the CALLER's tenant). */
 const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
   ...ledgerBodies,
@@ -238,7 +245,7 @@ describe('another tenant’s resources are not found (T15)', () => {
     '%s: B’s resource → 404, the same answer as a missing one; B unchanged',
     async (id, e) => {
       const before = await snapshot(B.merchantId);
-      const foreign = await send(id, e, callerFor(e, A), (p) => RESOLVERS[p]!(B), A);
+      const foreign = await send(id, e, callerFor(e, A), (p) => resolve(id, p, B), A);
       const missing = await send(id, e, callerFor(e, A), () => MISSING, A);
       expect(answer(foreign), JSON.stringify(foreign.body)).toEqual({
         status: 404,
@@ -253,7 +260,7 @@ describe('another tenant’s resources are not found (T15)', () => {
   it.each(withParams)(
     '%s: control — the same call on A’s own resource is not a 404 or a 5xx',
     async (id, e) => {
-      const own = await send(id, e, callerFor(e, A), (p) => RESOLVERS[p]!(A), A);
+      const own = await send(id, e, callerFor(e, A), (p) => resolve(id, p, A), A);
       const detail = `${id}: ${own.status} ${JSON.stringify(own.body)}`;
       expect(own.status, detail).not.toBe(404);
       expect(own.status, detail).toBeLessThan(500);

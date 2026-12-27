@@ -35,6 +35,8 @@ const nowhere = () => '01900000-0000-7000-8000-00000000dead';
 const BODIES: Partial<Record<keyof typeof endpoints, () => object>> = {
   ...loanBodies,
   submitLoanApplication: () => loanBodies.submitLoanApplication({ loans: { productId: nowhere() } as never }),
+  requestLoanRepaymentReversal: () =>
+    loanBodies.requestLoanRepaymentReversal({ loans: { repaymentId: nowhere() } as never }),
   ...investmentBodies,
   submitInvestmentApplication: () =>
     investmentBodies.submitInvestmentApplication({ investments: { productId: nowhere() } as never }),

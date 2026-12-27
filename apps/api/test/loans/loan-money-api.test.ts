@@ -605,7 +605,7 @@ describe('repaying a loan', () => {
     for (const amountMinor of ['33333', '33333', '7', '43327'])
       made.push(await repaid(b, loanId, amountMinor));
     // floor(paid × 10,000 / 110,000) after each, less what was earned before it.
-    expect(await earned(b, loanId)).toEqual(['3030', '3030', '0', '3940']);
+    expect(await earned(b, loanId)).toEqual(['3030', '3030', '1', '3939']);
     const after = await balances(b.merchantId);
     expect([after['4200'], after['2300'], after['1300:own']]).toEqual(['10000', undefined, undefined]);
     for (const repaymentId of [...made].reverse()) {

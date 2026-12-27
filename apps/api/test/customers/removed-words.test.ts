@@ -186,12 +186,26 @@ describe('the words typed about a removed customer', () => {
   it('are not kept when they are typed after the removal', async () => {
     const s = await setting();
     const { customerId, collectionId } = await s.customer();
+    await s.cancelCollection(collectionId);
     const loan = await s.apply(customerId, 'loan');
     const investment = await s.apply(customerId, 'investment');
     await s.remove(customerId);
-    await s.cancelCollection(collectionId);
     await s.decide('loan', loan);
     await s.withdraw('investment', investment);
+    // The cancelled collection's reason was typed before the removal and went with it.
+    expect(await found()).toEqual([]);
+  });
+
+  it('are not kept by a collection cancelled for a removed customer, which only old or restored data can hold', async () => {
+    const s = await setting();
+    const { customerId, collectionId } = await s.customer();
+    // A removal is refused while a collection waits, so the state is written directly.
+    await owner.query(
+      `UPDATE customers.customers SET status = 'anonymised', anonymised_at = now(), full_name = 'Removed customer',
+              phone = NULL WHERE id = $1`,
+      [customerId],
+    );
+    await s.cancelCollection(collectionId);
     expect(await found()).toEqual([]);
   });
 });

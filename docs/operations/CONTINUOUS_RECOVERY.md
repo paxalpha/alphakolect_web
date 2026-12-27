@@ -198,11 +198,11 @@ as it was, using ids only:
 - `complete` removes the listed customers' details again, while nobody can reach them, and records it in each business's
   activity record (`customer.anonymisation_repeated`).
 
-**Money left.** A customer for whom the restored books still hold money has their details removed too; the money
-stays on the books, under the removed customer, and **a person must settle it**. `complete` says how many and stays
-closed until that number is accepted: `complete --leave-with-money N` (it counts the same customers on every run while
-the money is there). It names each by id, on the screen, in `money-<time>.txt` beside the other lists, and in the
-history; keep that file until every one is settled. **Nothing opens while any listed customer still has their details.**
+**Money left.** A customer for whom the restored books still show money held or owed, or a collection waiting for
+approval, loses their details all the same. The money and the books stay as they are, under the removed customer, and
+**a person must settle it**. `complete` reports them on every run while anything is left, and stays closed until their
+number is accepted: `complete --leave-with-money N`. It names each by id, on the screen, in `money-<time>.txt` beside
+the other lists, and in the history; keep that file until every one is settled. **Nothing opens while any listed customer still has their details.**
 
 For a `ticket` line: no release deletes a ticket yet. Once deletion by age is switched on, the daily task deletes it
 again by itself, but a **hold** set after the restore point is lost: set holds again before starting the scheduler.

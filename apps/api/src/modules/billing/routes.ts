@@ -166,7 +166,12 @@ export function billingHandlers({ billing: service }: { billing: BillingService 
     res.status(204).end();
   };
 
+  const getPriceOutlook: RequestHandler = async (req, res) => {
+    res.json(await service.priceOutlook(tenant(req)));
+  };
+
   return {
+    getPriceOutlook,
     getAutomaticIssuing,
     setAutomaticIssuing,
     getSubscriptionPaymentAccount,

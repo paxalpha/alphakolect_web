@@ -194,6 +194,7 @@ import {
   hideBillingPaymentAccount,
   getAutomaticIssuing,
   setAutomaticIssuing,
+  getPriceOutlook,
 } from './endpoints/billing.js';
 import {
   createPlatformStaff,
@@ -283,6 +284,7 @@ export const endpoints = {
   hideBillingPaymentAccount,
   getAutomaticIssuing,
   setAutomaticIssuing,
+  getPriceOutlook,
   listNotifications,
   getUnreadNotificationCount,
   markNotificationRead,

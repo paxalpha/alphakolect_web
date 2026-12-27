@@ -137,3 +137,7 @@
 20261228000300_billing_automatic_issuing_events safe adds catalogue entries
 20261228000400_billing_automatic_issuing safe adds a table, switched off, and functions
 20261228000500_billing_issue_due safe adds a scheduled task that does nothing unless switched on; the scheduler's function keeps its call
+20261229000100_billing_more_notice_kinds safe adds notice types and widens a check
+20261229000200_billing_queue_more_notices safe a replaced function keeps its call; the release before cannot deliver the new notices, which end as failed work, and nothing depends on them
+20261229000300_billing_price_outlook safe adds functions
+20261229000400_billing_price_notice_band safe a replaced function keeps its call and answers

@@ -332,6 +332,25 @@ describe('a dead invoice notice', () => {
   });
 });
 
+describe('what a business will be charged', () => {
+  const path = '/v1/merchant/subscription/price-outlook';
+
+  it('is shown to whoever may see the subscription, and to no one else', async () => {
+    const b = await invoiced('Billing Outlook');
+    const colleague = await fx.member(b, 'staff');
+    const body = (await fx.call(b.owner.token, 'get', path).expect(200)).body;
+    expect(body.nextCharge).toMatchObject({
+      agents: 0,
+      expected: { amountMinor: '500000', currency: 'NGN' },
+    });
+    expect(body.prices.length).toBeGreaterThanOrEqual(4);
+    expectError(await fx.call(colleague.token, 'get', path), 403, 'FORBIDDEN');
+    expectError(await fx.call(b.admin.token, 'get', path), 403, 'WRONG_AUDIENCE');
+    const none = await fx.business('Billing Outlook None');
+    expect((await fx.call(none.owner.token, 'get', path).expect(200)).body.nextCharge).toBeNull();
+  });
+});
+
 describe('the automatic issuing switch', () => {
   const path = '/v1/platform/billing/automatic-issuing';
 

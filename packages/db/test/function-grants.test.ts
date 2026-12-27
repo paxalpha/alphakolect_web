@@ -105,6 +105,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'billing.proposed_payment_account(uuid)': APP,
   'billing.protect_account_change()': OWNER_ONLY,
   'billing.current_payment_account(uuid)': APP,
+  'billing.merchant_next_charge(uuid)': APP,
+  'billing.merchant_plans(uuid)': APP,
   'billing.has_waiting_price(uuid)': OWNER_ONLY,
   'billing.issue_subscription_locked(uuid, uuid, uuid, text, text, text)': OWNER_ONLY,
   'billing.issue_due(integer)': OWNER_ONLY,

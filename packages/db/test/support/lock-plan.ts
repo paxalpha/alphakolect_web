@@ -987,7 +987,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'billing.create_price': {
     class: 'operation',
     planned: ['A1:S', '19:NKU', '+19'],
-    writes: ['billing.plans', 'audit.audit_events'],
+    writes: ['billing.plans', 'audit.audit_events', 'billing.queued_notices'],
   },
   'billing.start_subscription': {
     class: 'operation',
@@ -1022,6 +1022,8 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     writes: ['billing.automatic_issuing', 'audit.audit_events'],
   },
   'billing.automatic_issuing_state': { class: 'reader' },
+  'billing.merchant_next_charge': { class: 'reader' },
+  'billing.merchant_plans': { class: 'reader' },
   'billing.platform_list_subscriptions': {
     class: 'operation',
     planned: ['A1:S'],
@@ -1486,6 +1488,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'support.list_tickets',
   'audit.read_merchant_events',
   'billing.merchant_invoices',
+  'billing.merchant_next_charge',
   'billing.merchant_payments',
   'billing.merchant_subscription',
   'customers.agent_customers',

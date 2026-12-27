@@ -8,6 +8,7 @@ import { capture, note, save, step, watch } from './capture';
 import { closedMonth } from './closed-month';
 import { invoices } from './invoices';
 import { BRANCHES, BUSINESS, customerName, phone } from './people';
+import { cashier } from './cashier';
 import { addCustomer } from './add-customer';
 import { secondFactor } from './second-factor';
 
@@ -606,6 +607,7 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     ['97-teller-staff-by-address', '/staff'],
   ] as const)
     await step(t, name, () => t.goto(path));
+  await cashier(t, here, elsewhere);
   await step(t, '98-teller-signed-out-elsewhere', async () => {
     await till.context.clearCookies();
     await t.getByRole('link', { name: 'Customers', exact: true }).click();

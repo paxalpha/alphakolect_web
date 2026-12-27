@@ -472,7 +472,14 @@ test('billing: an invoice is paid by hand and confirmed; an overdue one restrict
   await expect(tenantPage.getByRole('main')).toContainText('Paid');
   await expect(tenantPage.getByRole('region', { name: 'Receipt' })).toBeVisible();
   const printed = new URL(tenantPage.url()).pathname.split('/').at(-1)!;
+  // Printed, the invoice leaves the navigation out; no other page is changed for print.
+  const sections = tenantPage.getByRole('navigation', { name: 'Sections' });
+  await tenantPage.emulateMedia({ media: 'print' });
+  await expect(sections).toBeHidden();
   await tenantPage.goto('/subscription');
+  await expect(summary).toBeVisible();
+  await expect(sections).toBeVisible();
+  await tenantPage.emulateMedia({ media: null });
 
   // A price that starts later is listed with its date; what is owed today does not change.
   const later = new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10);

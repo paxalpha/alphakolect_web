@@ -87,6 +87,19 @@ async function putCash(b: Business, amountMinor: string) {
 
 /** Balances by account code, a customer's own accounts marked `:own`; accounts never posted to are left out. */
 async function balances(merchantId: string) {
+  // Every account's kept balance is the sum of its journal lines, and debits equal credits.
+  const drift = await owner.query(
+    `SELECT a.code FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id
+      WHERE a.merchant_id = $1 AND p.balance_minor <> coalesce((
+        SELECT sum(CASE WHEN l.side = CASE WHEN a.type IN ('asset', 'expense') THEN 'debit' ELSE 'credit' END
+                        THEN l.amount_minor ELSE -l.amount_minor END)
+          FROM ledger.journal_lines l WHERE l.account_id = a.id), 0)
+     UNION ALL
+     SELECT 'unbalanced entry' FROM ledger.journal_lines l WHERE l.merchant_id = $1
+      GROUP BY l.entry_id HAVING sum(CASE WHEN l.side = 'debit' THEN l.amount_minor ELSE -l.amount_minor END) <> 0`,
+    [merchantId],
+  );
+  expect(drift.rows).toEqual([]);
   const { rows } = await owner.query<{ code: string; own: boolean; balance: string }>(
     `SELECT a.code, a.subject_id IS NOT NULL AS own, p.balance_minor::text AS balance
        FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id
@@ -572,6 +585,39 @@ describe('repaying a loan', () => {
     const before = await balances(b.merchantId);
     expectError(await confirmUndo(second.token, confirmationId), 409, 'CONFIRMATION_CHANGED');
     expect(await balances(b.merchantId)).toEqual(before);
+  });
+
+  it('a reversal withdrawn, expired or no longer the asker’s to ask posts nothing', async () => {
+    const { b, loanId } = await disbursed();
+    const second = await staffWith(b, ['merchant.loans.reverse']);
+    const asker = await staffWith(b, ['merchant.loans.reverse']);
+    const made = await repaid(b, loanId, '10000');
+    const before = await balances(b.merchantId);
+    const posted = await entries(b.merchantId);
+    const ask = async (token: string) =>
+      ConfirmationAccepted.parse((await askUndo(token, loanId, made)).body).confirmationId;
+
+    const withdrawn = await ask(asker.token);
+    const withdrawal = `/v1/merchant/loan-reversal-requests/${withdrawn}/withdrawal`;
+    expect((await call(asker.token, 'post', withdrawal)).status).toBe(200);
+    expectError(await confirmUndo(second.token, withdrawn), 409, 'CONFIRMATION_DECIDED');
+
+    const expired = await ask(asker.token);
+    await owner.query(
+      `UPDATE tenancy.confirmation_requests SET expires_at = now() - interval '1 second' WHERE id = $1`,
+      [expired],
+    );
+    expectError(await confirmUndo(second.token, expired), 409, 'CONFIRMATION_EXPIRED');
+
+    const revoked = await ask(asker.token);
+    await owner.query(`DELETE FROM tenancy.role_permissions WHERE merchant_id = $1 AND role_id = $2`, [
+      b.merchantId,
+      asker.roleId,
+    ]);
+    expectError(await confirmUndo(second.token, revoked), 409, 'CONFIRMATION_CHANGED');
+
+    expect(await balances(b.merchantId)).toEqual(before);
+    expect(await entries(b.merchantId)).toBe(posted);
   });
 
   it('a part too small to earn interest is recorded and reversed with no interest entry', async () => {

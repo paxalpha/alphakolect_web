@@ -75,7 +75,8 @@ export function PaymentAccountSettings() {
                 : 'No account is shown: businesses are told none is set.'}
             </p>
           )}
-          {maySet && !query.data.updating ? (
+          {/* Hiding also withdraws a waiting proposal, so either gives it something to do. */}
+          {maySet && !query.data.updating && (account || proposal) ? (
             <button type="button" disabled={change.disabled} onClick={() => void hide()}>
               Hide the account now
             </button>

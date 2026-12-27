@@ -186,6 +186,7 @@ test('manages accounts and safely retries a journal post and reversal', async ({
   await expect(asked).toContainText('there was no second person');
   await asked.getByRole('button', { name: 'Review reopening' }).click();
   await asked.getByRole('button', { name: 'Confirm reopening' }).click();
+  await expect(page.getByRole('status').filter({ hasText: `${month} is reopened.` })).toBeVisible();
   await expect(close).toContainText(`Next to close: ${month}.`);
   await expect(asked).toHaveCount(0);
 });

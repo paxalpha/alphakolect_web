@@ -5,6 +5,7 @@ import { billOverdue, billUnwarned } from '../e2e/support/clock';
 import { lagosDay } from '../e2e/support/date';
 import { API, mailedToken } from '../e2e/support/synthetic';
 import { note, step, watch } from './capture';
+import { whereToPay } from './where-to-pay';
 
 // What happens to a business's subscription when things go wrong: an invoice left unpaid, a notice that did not
 // arrive, and an invoice issued by mistake. The invoices are staged as the browser tests stage them.
@@ -98,7 +99,7 @@ export async function invoices({ owner, agent, admin, browser, request, ownerEma
       admin,
       'PUT',
       `/v1/platform/staff/${id}/permissions`,
-      { permissions: ['platform.billing.read', 'platform.billing.verify'] },
+      { permissions: ['platform.billing.read', 'platform.billing.verify', 'platform.billing.account'] },
       { idempotencyKey: randomUUID() },
     );
     expect(granted.status).toBe(200);
@@ -123,5 +124,6 @@ export async function invoices({ owner, agent, admin, browser, request, ownerEma
     );
   });
   await step(owner, 'd9-owner-after-cancel-notifications', () => owner.goto('/notifications'));
+  await whereToPay(owner, admin, second);
   await context.close();
 }

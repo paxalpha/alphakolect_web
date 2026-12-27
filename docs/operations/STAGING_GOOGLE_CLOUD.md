@@ -46,8 +46,26 @@ script also accepts 24.04, and CI installs on both.
 
 ## 4. Point the name at it
 
-Where your domain's DNS is managed, add an **A** record for the staging name (such as `staging.example.org`) with the
-external IP.
+The server needs a name, because the certificate is issued for a name and not for a number.
+
+**If you own a domain**, add an **A** record for the staging name (such as `staging.example.org`) with the external IP,
+where the domain's DNS is managed. Then go to step 5.
+
+**If you have no domain**, a free name from DuckDNS does for staging. It is for **staging with invented data only**:
+the name is not yours, and it can be lost. Production needs a domain the business owns.
+
+1. Open `www.duckdns.org` and sign in with your own Google or GitHub account. You sign in yourself: nobody else needs
+   this account.
+2. Type a name in the box for a new domain, such as `alphakolect-staging`, and press **add domain**. The full name is
+   then `alphakolect-staging.duckdns.org`; if the name is taken, choose another.
+3. In the row of your name, replace the address in **current ip** with the server's external IP (the site may fill in
+   the address of your own computer: that is the wrong one) and press **update ip**.
+4. Leave **ipv6** empty. An address there would be tried first when the certificate is asked for.
+
+Use that full name wherever these pages say the staging name. **Do not copy the DuckDNS token anywhere, and put nothing
+of DuckDNS on the server**: the address is reserved and does not change, so nothing needs to update it. The names of
+the box and buttons in steps 2 and 3 are only seen after signing in and have not been checked; choose the nearest if
+they differ.
 
 ## 5. The firewall
 
@@ -117,7 +135,8 @@ sudo bash setup-staging.sh ~/ARCHIVE.tar.gz
 It takes several minutes and asks, in this order: the name you pointed at the server; whether you accept Let's Encrypt's
 terms (type `yes`); your email address (nothing shows as you type); the webhook address of your test chat channel
 (nothing shows); and an invented email address for the first administrator (press Enter for `admin@example.test`). It
-ends with `Staging runs.` If it ends with `NOT INSTALLED` or `FAILED`, copy that message to whoever asked you.
+ends with `Staging runs.` Before the certificate it asks Let's Encrypt's test service whether the name leads here,
+which uses up none of the real limits, so it is safe to run again. If it ends with `NOT INSTALLED` or `FAILED`, copy that message to whoever asked you.
 
 ## 7. What is left for you
 
@@ -178,8 +197,8 @@ disk and the address are still billed, the unused address at a higher rate.
    ([Google's page](https://docs.cloud.google.com/resource-manager/docs/delete-restore-projects)).
 2. If nothing else uses the account: **Billing** → **Account management** → **Close billing account**, so that no charge
    can follow. Google warns that a project can still be charged up to the end of the billing month.
-3. Remove the **A** record for the staging name where your DNS is managed, so that the name does not lead to whoever
-   gets the address next.
+3. Remove the **A** record for the staging name where your DNS is managed (at DuckDNS: delete the domain), so that
+   the name does not lead to whoever gets the address next.
 4. Delete the test webhook in your chat tool, and the staging entries in your password manager.
 
 ## Before the trial ends

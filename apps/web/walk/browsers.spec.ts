@@ -15,19 +15,16 @@ test('main path', async ({ browser, request, playwright, browserName }) => {
     await b.o.getByLabel(/^Phone/).fill('+2348035599999');
     await b.o.getByLabel('Branch').selectOption(b.here);
     await b.o.getByLabel(/^Agent/).selectOption(b.agentA.membershipId);
-    await b.o.getByRole('button', { name: /Add customer|Create customer|Save/ }).click();
+    await b.o.getByRole('button', { name: 'Save customer' }).click();
     await expect(b.o.getByRole('heading', { name })).toBeVisible();
   });
   const customerId = b.o.url().split('/').pop()!;
-  await b.o
-    .getByLabel(/Savings package|Package/)
-    .first()
-    .selectOption(b.packageId);
-  await b.o
-    .getByRole('button', { name: /Enrol|Put on|Save/ })
-    .first()
-    .click();
-  await expect(b.o.getByRole('status').first()).toBeVisible();
+  const enrolled = b.o.waitForResponse(
+    (r) => r.request().method() === 'PUT' && r.url().endsWith('/enrolment'),
+  );
+  await b.o.getByLabel('Savings package').selectOption(b.packageId);
+  await b.o.getByRole('button', { name: 'Enrol' }).click();
+  expect((await enrolled).status()).toBeLessThan(300);
 
   const agent = await b.open(`agent-${browserName}`);
   await step(agent.page, `b2-${browserName}-collected`, async () => {

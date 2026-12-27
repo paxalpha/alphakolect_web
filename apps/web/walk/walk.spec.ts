@@ -9,6 +9,7 @@ import { capture, note, save, step, watch } from './capture';
 import { closedMonth } from './closed-month';
 import { invoices } from './invoices';
 import { BRANCHES, BUSINESS, customerName, phone } from './people';
+import { reconcile } from './reconcile';
 import { loansOff } from './loans-off';
 import { lostConnection } from './lost-connection';
 import { support } from './support';
@@ -578,4 +579,5 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
     ownerEmail: owner.email,
     business: BUSINESS.slice(0, 120),
   });
+  await reconcile(o);
 });

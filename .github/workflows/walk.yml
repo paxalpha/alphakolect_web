@@ -77,6 +77,18 @@ jobs:
       - run: pnpm --filter @alphakolect/web exec playwright test -c walk/playwright.config.ts ${{ matrix.walk }}.spec ${{ matrix.projects }}
         env:
           WALK_ORIGIN: ${{ matrix.origin }}
+      # The pictures and words are kept either way; the job's colour says whether the walk passed. A section that did
+      # not run to its end is a FAULT line, and a screen that failed is in problems.txt.
+      - name: Fail on any FAULT or problem
+        if: always()
+        run: |
+          out=apps/web/walk-out
+          pass=$(grep -c '^PASS' $out/release.txt || true)
+          fault=$(grep -c '^FAULT' $out/release.txt || true)
+          echo "${{ matrix.walk }}: ${pass:-0} PASS, ${fault:-0} FAULT"
+          if [ -f $out/problems.txt ]; then echo '--- problems'; cat $out/problems.txt; fi
+          grep '^FAULT' $out/release.txt || true
+          [ "${pass:-0}" -gt 0 ] && [ "${fault:-0}" -eq 0 ] && [ ! -f $out/problems.txt ] && [ ! -f $out/seed-refused.txt ]
       - name: Keep the pictures and the words
         if: always()
         uses: actions/upload-artifact@v4

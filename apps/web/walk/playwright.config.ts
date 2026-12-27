@@ -9,7 +9,13 @@ export default defineConfig({
   timeout: 20 * 60_000,
   expect: { timeout: 15_000 },
   reporter: [['list']],
-  use: { baseURL: 'http://localhost:3000', actionTimeout: 15_000, navigationTimeout: 30_000 },
+  use: {
+    baseURL: process.env.WALK_ORIGIN ?? 'http://localhost:3000',
+    // Only ever the CI job's own certificate on localhost.
+    ignoreHTTPSErrors: true,
+    actionTimeout: 15_000,
+    navigationTimeout: 30_000,
+  },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'firefox', use: { ...devices['Desktop Firefox'] } },

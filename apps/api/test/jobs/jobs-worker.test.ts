@@ -83,7 +83,7 @@ describe('a pass', () => {
   it('runs every due task once, records each, and then has nothing to do', async () => {
     await makeDue();
     const { lines, logger } = recorder();
-    expect(await runDueTasks(db, logger)).toBe(7);
+    expect(await runDueTasks(db, logger)).toBe(8);
     expect(lines.filter((l) => l.level === 'error')).toEqual([]);
     // the relay starts held, so the two outbox purges and the announcements' telling say so and write nothing; the
     // tickets' close does not wait on it, and their deletion ships switched off
@@ -110,7 +110,7 @@ describe('a pass', () => {
     try {
       await makeDue();
       const { logger } = recorder();
-      expect(await runDueTasks(db, logger)).toBe(8);
+      expect(await runDueTasks(db, logger)).toBe(9);
       expect(await recordedRuns()).toContainEqual({ task: 'support.purge_closed', outcome: 'done' });
     } finally {
       await purge(false);
@@ -131,7 +131,7 @@ describe('a pass', () => {
     try {
       await owner.query(`UPDATE jobs.schedules SET last_result = NULL`);
       const { lines, logger } = recorder();
-      expect(await runDueTasks(db, logger)).toBe(6);
+      expect(await runDueTasks(db, logger)).toBe(7);
       expect(lines.filter((l) => l.level === 'error').map((l) => l.obj.task)).toEqual([
         'jobs.purge_terminal',
       ]);

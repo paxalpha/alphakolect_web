@@ -350,6 +350,7 @@ describe('same tenant, wrong kind (T9)', () => {
       // P8: the agent's cash collections, for their own customers (BR-3, D1)
       'recordCollection',
       'listAgentCollections',
+      'getAgentCollectionTotals',
     ]);
   });
 

@@ -153,6 +153,7 @@ const FROZEN: Record<string, unknown> = {
   setTargetGoal: bperm('merchant.withdrawals.create'),
   recordCollection: SELF,
   listAgentCollections: SELF,
+  getAgentCollectionTotals: SELF,
   getCustomerSelfSavings: SELF,
   listCustomerSelfCollections: SELF,
   // P9: payments — the business's Live wallet; the platform team's lists and resolutions; a webhook takes no session
@@ -221,11 +222,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 183 operations, one class each', () => {
+  it('declare exactly the frozen route map: 184 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(183);
+    expect(Object.keys(declared)).toHaveLength(184);
     expect(declared).toEqual(FROZEN);
   });
 

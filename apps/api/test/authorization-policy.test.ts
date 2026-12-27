@@ -396,6 +396,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   replySupportTicket: () => ({ message: 'More' }),
   replyPlatformSupportTicket: () => ({ message: 'Looking' }),
   setPlatformSupportTicketStatus: () => ({ status: 'in_progress' }),
+  setPlatformSupportTicketHold: () => ({ held: true, reason: 'Matrix' }),
   ...billingBodies,
   createBillingPrice: () => ({
     minAgents: 1,

@@ -330,7 +330,11 @@ const EXPECTED: Record<string, Grantee[]> = {
   'support.set_status(uuid, uuid, text, text, text, text)': APP,
   // P12: announcements and FAQs
   'support.fan_out_announcements(integer)': OWNER_ONLY,
+  'support.close_resolved(integer)': OWNER_ONLY,
+  'support.purge_closed(integer)': OWNER_ONLY,
   'support.list_announcements(uuid)': APP,
+  'support.count_purgeable(uuid)': APP,
+  'support.set_hold(uuid, uuid, boolean, text, text, text, text)': APP,
   'support.list_faqs(uuid)': APP,
   'support.list_staff_announcements(uuid)': APP,
   'support.publish_announcement(uuid, text, text, uuid[], timestamp with time zone, timestamp with time zone, text, text, text, text)':
@@ -447,7 +451,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'util.wat_date(timestamp with time zone)': OWNER_ONLY,
   'util.wat_midnight(date)': OWNER_ONLY,
   'util.set_authorization_containment(boolean, boolean, text)': OWNER_ONLY, // P5.5 step 6: operator only (§11.1)
-  'tenancy.set_product_access(uuid, text, boolean, text)': OWNER_ONLY, // the product switches: operator only
+  'tenancy.set_product_access(uuid, text, boolean, text, text)': OWNER_ONLY, // the product switches: operator only
 };
 
 /** Functions whose body writes a grant table or the catalog (none in P5.1), in name order. */

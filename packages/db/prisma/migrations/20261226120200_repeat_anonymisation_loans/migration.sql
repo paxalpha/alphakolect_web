@@ -1,5 +1,5 @@
--- customers.repeat_anonymisation, as of 20261226120100, with a defaulted loan's reason removed too, as
--- customers.anonymise_customer does since 20261226001600.
+-- customers.repeat_anonymisation, as of 20261226120100, with the words about a defaulted loan removed too,
+-- as customers.anonymise_customer does since 20261226001600.
 
 CREATE OR REPLACE FUNCTION customers.repeat_anonymisation(p_customer_id uuid)
  RETURNS text
@@ -47,13 +47,24 @@ BEGIN
          status = CASE WHEN r.status = 'waiting' THEN 'stale' ELSE r.status END,
          decided_at = coalesce(r.decided_at, now())
    WHERE r.merchant_id = v_customer.merchant_id AND r.about_customer_id = v_customer.id;
+  -- And what was written when a loan of theirs was cancelled, marked defaulted or had that mark taken back.
+  FOR v_request IN SELECT l.id FROM loans.loans l
+                    WHERE l.merchant_id = v_customer.merchant_id AND l.customer_id = v_customer.id AND l.cancel_reason IS NOT NULL
+                    ORDER BY l.id LOOP
+    PERFORM 1 FROM loans.loans l WHERE l.id = v_request.id FOR NO KEY UPDATE;
+  END LOOP;
+  UPDATE loans.loans l SET cancel_reason = 'Removed with the customer''s details'
+   WHERE l.merchant_id = v_customer.merchant_id AND l.customer_id = v_customer.id AND l.cancel_reason IS NOT NULL;
   FOR v_request IN SELECT l.id FROM loans.loans l
                     WHERE l.merchant_id = v_customer.merchant_id AND l.customer_id = v_customer.id
-                      AND l.default_reason IS NOT NULL ORDER BY l.id LOOP
+                      AND (l.default_reason IS NOT NULL OR l.default_correction_reason IS NOT NULL)
+                    ORDER BY l.id LOOP
     PERFORM 1 FROM loans.loans l WHERE l.id = v_request.id FOR NO KEY UPDATE;
   END LOOP;
   UPDATE loans.loans l SET default_reason = 'Removed with the customer''s details'
    WHERE l.merchant_id = v_customer.merchant_id AND l.customer_id = v_customer.id AND l.default_reason IS NOT NULL;
+  UPDATE loans.loans l SET default_correction_reason = 'Removed with the customer''s details'
+   WHERE l.merchant_id = v_customer.merchant_id AND l.customer_id = v_customer.id AND l.default_correction_reason IS NOT NULL;
   INSERT INTO audit.audit_events (merchant_id, action, target_type, target_id, outcome, request_id, summary)
   VALUES (v_customer.merchant_id, 'customer.anonymisation_repeated', 'customer', v_customer.id::text, 'success',
           'recovery', '{}');

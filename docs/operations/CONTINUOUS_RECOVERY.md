@@ -70,15 +70,17 @@ Do this before the first real record.
    bash infrastructure/server/recovery.sh info
    ```
 
-5. Take the base backup every night, and confirm it is listed:
+5. Take the base backup every night, confirm it is listed, and record removals every five minutes:
 
    ```sh
    cp infrastructure/server/systemd/later/alphakolect-pilot-recovery-backup.* /etc/systemd/system/
+   cp infrastructure/server/systemd/later/alphakolect-pilot-removals.* /etc/systemd/system/
    systemctl daemon-reload
-   systemctl enable --now alphakolect-pilot-recovery-backup.timer
+   systemctl enable --now alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
    ```
 
-   Nothing alerts yet when it fails or when the WAL stops arriving: that is the monitoring change.
+   The monitor alerts when the record has not been written for 30 minutes. Nothing alerts yet when the backup unit
+   fails: check `systemctl --failed`.
 6. **Always start the database with `recovery.sh up`.** `docker compose up` with `compose.yaml` alone recreates it
    without archiving.
 7. Rehearse a restore on a second machine with the real store, and time it, before the pilot and every quarter.
@@ -89,13 +91,14 @@ A restore replaces the database. It first copies the current data directory asid
 database, restore, complete the recovery, and only then start again:
 
 ```sh
-systemctl stop alphakolect-pilot-recovery-backup.timer alphakolect-pilot-backup.timer
+systemctl stop alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer alphakolect-pilot-backup.timer
 systemctl stop alphakolect-pilot-web alphakolect-pilot-api          # and jobs, relay and worker, where installed
 bash infrastructure/server/recovery.sh restore                       # the latest point the store has
 bash infrastructure/server/recovery.sh restore --target "2026-12-24 09:30:00+00"   # or: just before a mistake
 bash infrastructure/server/recovery.sh complete                      # removes again what came back: see below
 bash infrastructure/server/recovery.sh backup full
-systemctl start alphakolect-pilot-api alphakolect-pilot-web alphakolect-pilot-backup.timer alphakolect-pilot-recovery-backup.timer
+systemctl start alphakolect-pilot-api alphakolect-pilot-web alphakolect-pilot-backup.timer
+systemctl start alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
 ```
 
 **What the script refuses**, each rehearsed:
@@ -153,8 +156,18 @@ again by itself, but a **hold** set after the restore point is lost: set holds a
 
 A detail removed by **editing** a customer (an email address cleared, say) also returns, and is not listed.
 
-**When the database as it was cannot be read** (a new machine, a lost or damaged disk, or a first restore attempt that
-did not list), the restore says `NOT LISTED`, and `complete` refuses until it is told whose details were removed:
+**The record in the store.** Which customers' details were removed (ids only) is also written to the off-machine
+store, encrypted with the same passphrase before it leaves the machine
+(`postgres-recovery/removal-record.sh`): every five minutes when it changed, and with every backup. Each writing is a new
+object and none is written over. A restore reads them all **before it changes anything, and stops if it cannot**, and
+`complete` removes those details again too. So a lost server does not lose the list, apart from removals made in the
+last minutes before the loss, which the restored database itself holds when it is restored to the latest point. The
+store's own account can delete these objects, as it can the backups. Deleted tickets are not in the record: no release
+deletes one.
+
+**When the database as it was cannot be read and the store holds no record** (a server set up before this, or a first
+restore attempt that did not list), the restore says `NOT LISTED`, and `complete` refuses until it is told whose details
+were removed:
 
 1. Gather customer ids, one to a line, from whatever survives:
    - the proxy log, if the server survived (only answers of 200 mean done):
@@ -166,8 +179,8 @@ did not list), the restore says `NOT LISTED`, and `complete` refuses until it is
 3. If nothing names anyone: `complete --none-found "what was checked, and by whom"`. Put no customer's name in it.
    **The removed details then stay back, and nothing says whose they are**, until a business asks again.
 
-On a new machine, restoring to a chosen time: restore to the **latest** point first, then `restore --again --target`.
-The second restore lists from the first.
+On a new machine, restoring to a chosen time is safest in two steps: restore to the **latest** point first, then
+`restore --again --target`. The second restore then also lists from the first.
 
 Delete the lists once the recovery is complete.
 

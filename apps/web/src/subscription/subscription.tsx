@@ -9,6 +9,7 @@ import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { myLastDay } from './last-day';
 import { PaymentForm, paymentMethods, paymentStatuses } from './payment-form';
+import { PayTo, WhereToPay } from './where-to-pay';
 
 // The business's own billing page (P10): its trial, next billing date, amount owed and invoices. Payment is made
 // outside this app, reported here or recorded by AlphaKolect's team, and counts once somebody else confirms it.
@@ -26,6 +27,7 @@ export function Subscription() {
       {mayRead ? (
         <>
           <Summary />
+          <WhereToPay />
           <Invoices />
           <Payments />
         </>
@@ -113,6 +115,7 @@ function Invoices() {
                 label={`Payment for ${invoice.billingOn}`}
                 invoiceId={invoice.invoiceId}
                 amount={invoice.amount}
+                payTo={<PayTo />}
                 action="Report this payment"
                 saved="Reported. The invoice is not paid until AlphaKolect’s team confirms this payment."
                 send={(params, body) =>

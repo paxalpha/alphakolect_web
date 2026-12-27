@@ -57,6 +57,7 @@ export const PERMISSIONS = [
   'platform.billing.read',
   'platform.billing.prices',
   'platform.billing.custom_price',
+  'platform.billing.account',
   'platform.billing.manage',
   'merchant.subscription.pay',
   'platform.billing.record',

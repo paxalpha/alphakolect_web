@@ -54,7 +54,7 @@ quiet() { [ ! -s "$work/sink/webhook.txt" ] && [ ! -s "$work/sink/mail.txt" ] ||
 setting() {
   sed -i "/^$1=/d" "$work/monitor.env"
   echo "$1=$2" >>"$work/monitor.env"
-  sudo install -m 640 -o root -g akpilot "$work/monitor.env" "$etc/monitor.env"
+  sudo install -m 640 -o root -g ak-monitor "$work/monitor.env" "$etc/monitor.env"
 }
 
 sink_pid=""
@@ -123,14 +123,13 @@ sql "UPDATE jobs.schedules SET last_result = NULL" >/dev/null
 sql "SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state WHERE id = 1))" >/dev/null
 
 echo "── the monitor's own unit, installed as on the server ──"
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin akpilot
-sudo usermod -aG docker akpilot
+sudo bash "$here/accounts.sh"
+if sudo runuser -u ak-monitor -- docker ps >/dev/null 2>&1; then fail "the monitor's account can use Docker"; fi
 sudo install -d /opt/alphakolect-pilot/tools/node/bin "$release/infrastructure/server" /var/backups/alphakolect-pilot
 sudo ln -sf "$(command -v node)" /opt/alphakolect-pilot/tools/node/bin/node
 sudo cp "$here/monitor.mjs" "$release/infrastructure/server/"
 sudo ln -sfn "$release" /opt/alphakolect-pilot/current
 sudo touch /var/backups/alphakolect-pilot/rehearsal.dump.enc
-sudo install -d -m 750 -o root -g akpilot "$etc"
 cp "$here/monitor.env.example" "$work/monitor.env"
 setting MONITOR_UNITS alphakolect-pilot-api,alphakolect-pilot-web,alphakolect-pilot-jobs,alphakolect-pilot-relay
 setting ALERT_WEBHOOK_URL http://127.0.0.1:18099/hook

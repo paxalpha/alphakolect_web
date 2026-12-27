@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
 import { FIXTURE } from './support/fixtures.js';
 import { claim, clearOutbox, enqueue, hold, resetOutbox } from './support/outbox.js';
+import { issuingShippedOff, runEveryTask } from './support/scheduled-tasks.js';
 
 // The scheduler and the relay's hold and release (P12 plan §4.7, §20.5, §20.6). The scheduler connects as
 // alphakolect_core_jobs; hold and release are the database owner's.
@@ -11,6 +12,8 @@ import { claim, clearOutbox, enqueue, hold, resetOutbox } from './support/outbox
 const A = FIXTURE.A.merchantId;
 const NOT_RUNNING = '55000';
 const PURGE = 'jobs.purge_terminal';
+/** Shipped switched off: the scheduler offers it only once someone turns it on. */
+const SHIPPED_OFF = 'support.purge_closed';
 const TASKS = [
   'billing.issue_due',
   'billing.queue_notices',
@@ -19,7 +22,9 @@ const TASKS = [
   'jobs.purge_reminder_state',
   PURGE,
   'notifications.purge_old',
+  'support.close_resolved',
   'support.fan_out_announcements',
+  'support.purge_closed',
 ];
 
 let owner: pg.Client;
@@ -86,6 +91,11 @@ describe('the schedule', () => {
     expect(rows).toEqual(TASKS.map((task) => ({ task, scheduled: true })));
   });
 
+  it('ships with every task on but the restriction and the deletion of closed tickets', async () => {
+    const { rows } = await owner.query(`SELECT task FROM jobs.task_catalog WHERE NOT enabled ORDER BY task`);
+    expect(rows).toEqual([{ task: 'billing.restrict_overdue' }, { task: SHIPPED_OFF }]);
+  });
+
   it('has an arm in the scheduler for every task in the catalog, on or off', async () => {
     // A migration that replaces the scheduler's function must carry every arm: this fails if one is dropped.
     for (const task of TASKS) {
@@ -105,6 +115,13 @@ describe('the schedule', () => {
         await owner.query('ROLLBACK');
       }
     }
+  });
+
+  it('runs every task it ships on, and none it ships off', async () => {
+    const { on, off } = await runEveryTask(owner);
+    expect(off).toEqual(['billing.restrict_overdue', SHIPPED_OFF]);
+    expect(on).toEqual(TASKS.filter((t) => !off.includes(t)));
+    await issuingShippedOff(owner);
   });
 
   it('gives the notice sweep its own entry, which runs nothing else and needs the lease', async () => {
@@ -128,22 +145,16 @@ describe('the schedule', () => {
     const off = [PURGE, 'billing.restrict_overdue'];
     await owner.query(`UPDATE jobs.task_catalog SET enabled = false WHERE task = $1`, [PURGE]);
     try {
-      const claimed = [
-        await claimSchedule(),
-        await claimSchedule(),
-        await claimSchedule(),
-        await claimSchedule(),
-        await claimSchedule(),
-        await claimSchedule(),
-        await claimSchedule(),
-      ];
+      const offered = TASKS.filter((t) => !off.includes(t) && t !== SHIPPED_OFF);
+      const claimed = [];
+      for (let i = 0; i <= offered.length; i++) claimed.push(await claimSchedule());
       expect(
         claimed
-          .slice(0, 6)
+          .slice(0, -1)
           .map((c) => c?.task)
           .sort(),
-      ).toEqual(TASKS.filter((t) => !off.includes(t)));
-      expect(claimed[6]).toBeUndefined();
+      ).toEqual(offered);
+      expect(claimed.at(-1)).toBeUndefined();
     } finally {
       await owner.query(`UPDATE jobs.task_catalog SET enabled = true WHERE task = $1`, [PURGE]);
     }

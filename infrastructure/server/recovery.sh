@@ -248,6 +248,18 @@ restore() {
   fi
   sed -i '/^made-safe$/d' "$open"
   compose stop postgres >/dev/null
+  # Which history the data was on before anything was restored over it. A restore makes a new one when it ends, which
+  # forks at its target: a later attempt at a chosen time would follow that fork and never reach the time again.
+  local timeline
+  if [ "$first" = yes ]; then
+    timeline=$(compose run --rm --no-deps -T -u postgres postgres bash -c \
+      'pg_controldata /var/lib/postgresql/data | sed -n "s/^Latest checkpoint.s TimeLineID: *//p"' 2>/dev/null) || timeline=""
+    timeline=${timeline//[$' \t\r\n']/}
+    if [[ $timeline =~ ^[0-9]+$ ]]; then echo "timeline $timeline" >>"$open"; fi
+  elif [ "${#options[@]}" -gt 0 ]; then
+    timeline=$(sed -n 's/^timeline //p' "$open" | head -n 1)
+    if [ -n "$timeline" ]; then options+=("--target-timeline=$timeline"); fi
+  fi
   keep_data_directory "$stamp"
   list_removed "$stamp"
   if [ -n "$before" ]; then echo "list $before" >>"$open"; fi

@@ -2670,6 +2670,89 @@ describe('invoice numbers and the document a business prints', () => {
     expect(rows[0].n).toBe(rows[0].span);
   });
 
+  /** Every number given after `before` is one of an unbroken, unrepeated run. */
+  async function unbroken(before: number) {
+    const row = await one(
+      `SELECT count(*)::int AS n, count(DISTINCT number)::int AS different,
+              (max(number) - min(number) + 1)::int AS span, min(number)::int AS first
+         FROM billing.invoices WHERE number > $1`,
+      [before],
+    );
+    expect(row).toEqual({ n: row.n, different: row.n, span: row.n, first: before + 1 });
+    return row.n as number;
+  }
+  const switched = (on: boolean) => owner.query(`UPDATE billing.automatic_issuing SET enabled = $1`, [on]);
+  const scheduled = async () => (await one(`SELECT billing.issue_due(5000) AS n`)).n as number;
+
+  it('are not repeated or skipped when the run starts while the button holds the counter', async () => {
+    const { admin, first } = await twoDue();
+    const before = await lastNumber();
+    await switched(true);
+    const button = await connectAs('app');
+    try {
+      await button.query('BEGIN');
+      await button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [admin]);
+      // due only now: the run finds it, cannot have the counter, and leaves it
+      const late = await business(100);
+      await overdue((await platformMember('super_admin')) as string, late.merchantId, 5);
+      expect(await scheduled()).toBe(0);
+      expect(await numberOf(late.merchantId)).toEqual([]);
+      await button.query('COMMIT');
+      await scheduled();
+      expect(await numberOf(late.merchantId)).toHaveLength(1);
+    } finally {
+      await button.end();
+      await switched(false);
+    }
+    expect(await numberOf(first.merchantId)).toHaveLength(1);
+    expect(await unbroken(before)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('are not repeated or skipped when the button is pressed while the run holds the counter', async () => {
+    const { admin } = await twoDue();
+    const before = await lastNumber();
+    await switched(true);
+    const run = await connectAs('migrator');
+    const button = await connectAs('app');
+    try {
+      await run.query('BEGIN');
+      await run.query(`SELECT billing.issue_due(5000)`);
+      const late = await business(100);
+      await overdue((await platformMember('super_admin')) as string, late.merchantId, 5);
+      const { pid } = (await button.query(`SELECT pg_backend_pid() AS pid`)).rows[0];
+      const pressed = button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [admin]);
+      let waiting = false;
+      for (let i = 0; i < 100 && !waiting; i++) {
+        waiting =
+          (await one(`SELECT wait_event_type AS type FROM pg_stat_activity WHERE pid = $1`, [pid])).type ===
+          'Lock';
+        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(waiting).toBe(true);
+      await run.query('COMMIT');
+      expect((await pressed).rows[0].outcome).toBe('ok');
+      expect(await numberOf(late.merchantId)).toHaveLength(1);
+    } finally {
+      await run.end();
+      await button.end();
+      await switched(false);
+    }
+    expect(await unbroken(before)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('stay with a cancelled invoice, and are not given again', async () => {
+    const b = await invoiced();
+    const [given] = await numberOf(b.merchantId);
+    const { id } = await askToCancel(b.admin, b.invoiceId);
+    expect(await decideCancel((await platformMember('super_admin')) as string, id!, 'confirmed')).toBe('ok');
+    expect(
+      await one(`SELECT status, number::int AS number FROM billing.invoices WHERE id = $1`, [b.invoiceId]),
+    ).toEqual({ status: 'cancelled', number: given });
+    const { admin, first } = await twoDue();
+    await issue(admin);
+    expect((await numberOf(first.merchantId))[0]).toBeGreaterThan(given!);
+  });
+
   it('do not change once given', async () => {
     const { admin, first } = await twoDue();
     await issue(admin);

@@ -69,9 +69,10 @@ export function Settlement({ customerId }: { customerId: string }) {
         payment here with its date and hand over no cash. Pay only if it was not.
       </p>
       <p>
-        Their personal details do not come back. Find who they are in your own records. Collections they had
-        waiting are approved or cancelled as usual.
+        <strong>Collections still waiting: check whether the agent already handed this cash in.</strong> If
+        so, approve the collection to put the books right, and do not collect the cash again.
       </p>
+      <p>Their personal details do not come back. Find who they are in your own records.</p>
       {change.outcome}
       {waiting ? (
         <article aria-label="Payout waiting to be confirmed">

@@ -271,6 +271,27 @@ ticket=$(sql "INSERT INTO support.tickets (merchant_id, opened_by, category, ide
   SELECT merchant_id, identity_id, 'other', 'rehearsal-ticket', 'Synthetic ticket'
   FROM tenancy.merchant_memberships LIMIT 1 RETURNING id")
 remove_details "$removed_before"
+# Money held for the customer who is removed later, in the books as they should be again after the restore.
+savings=$(sql "SELECT o.account_id FROM customers.customers c
+  JOIN ledger.ledgers l ON l.merchant_id = c.merchant_id,
+  LATERAL ledger.open_subaccount(l.id, '2100', 'customer', c.id) o WHERE c.id = '$removed_after'")
+test -n "$savings"
+money() { # <key> <account debited: cash or savings>: 500 kobo between the office's cash and the customer's savings
+  local posted
+  posted=$(sql "SELECT p.outcome FROM ledger.accounts s
+    JOIN ledger.accounts k ON k.ledger_id = s.ledger_id AND k.code = '1200',
+    LATERAL ledger.post_entry(s.ledger_id, '$1', 'test', CURRENT_DATE, 'Rehearsal', NULL, NULL, jsonb_build_array(
+      jsonb_build_object('accountId', CASE WHEN '$2' = 'cash' THEN k.id ELSE s.id END, 'side', 'debit', 'amountMinor', '500'),
+      jsonb_build_object('accountId', CASE WHEN '$2' = 'cash' THEN s.id ELSE k.id END, 'side', 'credit', 'amountMinor', '500')
+    ), NULL, NULL) p WHERE s.id = '$savings'")
+  [ "$posted" = ok ] || { echo "::error::the money was not posted: $posted"; exit 1; }
+}
+books() { # every balance, then the trial balance, to the kobo
+  sql "SELECT account_id, balance_minor FROM ledger.balance_projection ORDER BY account_id"
+  sql "SELECT account_id, side, sum(amount_minor) FROM ledger.journal_lines GROUP BY 1, 2 ORDER BY 1, 2"
+}
+money rehearsal-deposit cash
+books >"$work/books-at-target"
 recovery backup full
 sql "INSERT INTO drill.probe DEFAULT VALUES" >/dev/null
 keep=$(sql "SELECT max(n) FROM drill.probe")
@@ -278,6 +299,7 @@ sleep 2
 target=$(sql "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")
 sleep 2
 sql "DELETE FROM drill.probe; CREATE TABLE drill.after_the_mistake (n int)"
+money rehearsal-payout savings # paid out, so that the removal after it was allowed
 remove_details "$removed_after"
 sql "DELETE FROM support.tickets WHERE id = '$ticket'" >/dev/null
 recovery init >/dev/null # its check sends the segment that holds the mistake, and proves it arrived
@@ -345,7 +367,10 @@ test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'"
 units_cannot_start
 # Completing removes the details again, before anything of the application can start, and records it.
 recovery complete | tee "$work/completed"
-grep -q 'removed again 1,' "$work/completed"
+grep -q 'money kept on 1' "$work/completed"
+books >"$work/books-after"
+diff "$work/books-at-target" "$work/books-after" || { echo "::error::the books changed with the removal"; exit 1; }
+echo "RESULT money: the customer restored with money is removed again, balances and trial balance equal to the kobo"
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" = anonymised
 test "$(sql "SELECT count(*) FROM audit.audit_events WHERE action = 'customer.anonymisation_repeated'
   AND target_id = '$removed_after'")" = 1
@@ -379,8 +404,10 @@ sleep 2
 remove_details "$removed_last"
 recovery init >/dev/null
 recovery record
+test "$(sql "SELECT removal_recorded_at IS NOT NULL FROM customers.customers WHERE id = '$removed_last'")" = t
 # Removed after the last record was written: nobody was ever told that this one is final.
 remove_details "$never_final"
+test "$(sql "SELECT removal_recorded_at IS NULL FROM customers.customers WHERE id = '$never_final'")" = t
 recovery init >/dev/null
 # Everything this server held is gone: the database, the copies beside it, the lists and the notes. What a person keeps
 # elsewhere remains: the settings files, and the store.

@@ -333,6 +333,7 @@ export const tenancyRepository = {
 
   /** The name of the invitation this transaction is about to issue, taken as the row is written. */
   async nameNewInvitation(tx: TenantTx, displayName: string): Promise<void> {
+    scopeOf(tx);
     await tx.query(`SELECT set_config('alphakolect.new_display_name', $1, true)`, [displayName]);
   },
 

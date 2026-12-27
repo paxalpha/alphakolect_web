@@ -10,7 +10,12 @@ permissions:
 
 jobs:
   walk:
-    name: Walk the web app
+    name: ${{ matrix.walk }}
+    # Each walk has a server and database of its own, so that one does not use up another's sign-in limits.
+    strategy:
+      fail-fast: false
+      matrix:
+        walk: [walk, release]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -60,11 +65,11 @@ jobs:
             curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-all-errors --output /dev/null "$url"
           done
       - run: pnpm --filter @alphakolect/web exec playwright install --with-deps chromium
-      - run: pnpm --filter @alphakolect/web exec playwright test -c walk/playwright.config.ts
+      - run: pnpm --filter @alphakolect/web exec playwright test -c walk/playwright.config.ts ${{ matrix.walk }}.spec
       - name: Keep the pictures and the words
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: walk
+          name: ${{ matrix.walk }}
           path: apps/web/walk-out/
           if-no-files-found: warn

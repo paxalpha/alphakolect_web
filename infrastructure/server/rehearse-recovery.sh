@@ -413,4 +413,32 @@ if compose exec -T -u postgres -e PGBACKREST_REPO1_CIPHER_PASS=not-the-passphras
 fi
 grep -q 'cannot be decrypted' "$work/wrong-key" || { cat "$work/wrong-key"; exit 1; }
 echo "nor can the record of removals"
+# A listing cut on its way, whether curl notices or not, must not read as fewer records.
+compose exec -T -u postgres postgres bash -c 'mkdir -p /tmp/cut && cat >/tmp/cut/curl && chmod 755 /tmp/cut/curl' <<'CUT'
+#!/bin/sh
+/usr/bin/curl "$@" >/tmp/cut/answer
+status=$?
+case "$*" in
+  *list-type*)
+    if [ "$CUT" = unnoticed ]; then
+      head -c 120 /tmp/cut/answer
+    else
+      cat /tmp/cut/answer
+      exit 18
+    fi
+    ;;
+  *) cat /tmp/cut/answer ;;
+esac
+exit "$status"
+CUT
+cut_listing() { # <how> <what must be said>
+  if compose exec -T -u postgres -e CUT="$1" -e PATH=/tmp/cut:/usr/local/bin:/usr/bin:/bin postgres \
+    removal-record read >"$work/cut" 2>&1; then
+    echo "::error::a cut listing was read as a whole one"; exit 1
+  fi
+  grep -q "$2" "$work/cut" || { cat "$work/cut"; exit 1; }
+}
+cut_listing unnoticed 'did not answer with a whole listing'
+cut_listing noticed 'could not be listed'
+echo "a cut listing is refused"
 recovery info

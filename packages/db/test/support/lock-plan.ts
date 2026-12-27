@@ -881,6 +881,7 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
   'identity.validate_session': { class: 'reader' },
   'tenancy.list_members': { class: 'reader' },
   'tenancy.member_names': { class: 'reader' },
+  'savings.read_my_branch': { class: 'reader' },
   'tenancy.invitation_names': { class: 'reader' },
   'identity.platform_staff_names': { class: 'reader' },
   // the B1 read functions (P5.5 step 4)
@@ -1482,6 +1483,7 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'tenancy.list_members',
   'tenancy.member_names',
   'tenancy.invitation_names',
+  'savings.read_my_branch',
   'tenancy.list_roles',
   'tenancy.read_own_membership',
   'tenancy.read_profile',
@@ -1706,6 +1708,7 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "customers.create_customer: mm.kind = 'agent'",
   // P8: a remittance is an agent's (a subject check, not authority)
   "savings.approve_remittance: mm.kind = 'agent'",
+  "savings.read_my_branch: mm.kind = 'agent'",
   // P10: the agents a business is billed for, and the owner whose confirmed email starts its trial (subject checks)
   "billing.active_agents: mm.kind = 'agent'",
   "billing.start_subscription: mm.kind = 'owner'",

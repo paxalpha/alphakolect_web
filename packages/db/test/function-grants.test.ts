@@ -317,6 +317,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text, text)': APP,
   'support.update_announcement(uuid, uuid, text, text, timestamp with time zone, text, text, text)': APP,
   // member names (P14 walk, finding 15): reads and writes beside the lists; the triggers name new rows
+  'savings.read_my_branch(uuid)': APP, // the caller's own branch (P14 walk, finding 24)
   'tenancy.member_names(uuid, uuid[])': APP,
   'tenancy.invitation_names(uuid, uuid[])': APP,
   'identity.platform_staff_names(uuid, uuid[])': APP,

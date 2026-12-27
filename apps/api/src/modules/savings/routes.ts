@@ -14,6 +14,7 @@ import type {
   Enrolment,
   PageQuery,
   RecordCollectionRequest,
+  MyBranch,
   Remittance,
   RemittanceList,
   RemittanceListQuery,
@@ -115,6 +116,11 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
       reason,
       contextOf(req),
     );
+    res.json(body);
+  };
+
+  const getMyBranch: RequestHandler = async (req, res) => {
+    const body: MyBranch = await service.myBranch(tenant(req));
     res.json(body);
   };
 
@@ -243,6 +249,7 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     listSavingsMovements,
     listCollections,
     cancelCollection,
+    getMyBranch,
     listRemittances,
     createRemittance,
     createWithdrawal,

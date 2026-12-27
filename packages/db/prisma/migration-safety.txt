@@ -131,4 +131,4 @@
 20261226001200_second_person safe adds a table and functions; a replaced function keeps its call and clears more
 20261226120100_repeat_anonymisation_requests safe a replaced operator function keeps its call and clears more
 20261226001300_product_access safe adds a table and functions; a replaced function keeps its call and only holds back permissions of products the release before cannot use
-20261226130000_removed_customer_words safe replaced functions keep their calls and answers; the database, not the app, stops writing the reason to the activity record, and the catalogue's allowlist keeps the key
+20261226130000_removed_customer_words safe replaced functions keep their calls and every answer is one the release before knows (a waiting collection refuses a removal with its balance_not_zero); the database, not the app, stops writing the reason to the activity record, the catalogue's allowlist keeps the key, and only removed customers' typed words are rewritten

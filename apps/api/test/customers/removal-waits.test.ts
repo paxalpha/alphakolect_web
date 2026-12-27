@@ -63,7 +63,7 @@ describe('removing a customer whose collection waits for approval', () => {
   it('is refused with nothing changed, and allowed once the collection is cancelled', async () => {
     const s = await saver();
     const collectionId = await recorded(s);
-    expectError(await remove(s), 409, 'COLLECTIONS_WAITING');
+    expectError(await remove(s), 422, 'BALANCE_NOT_ZERO');
     expect(await state(s)).toEqual({ status: 'active', full_name: 'Ada Obi', waiting: 1 });
     await call(s.b.owner.token, 'post', `/v1/merchant/collections/${collectionId}/cancellation`, {
       reason: 'Recorded by mistake',
@@ -133,7 +133,7 @@ describe('removing a customer whose collection waits for approval', () => {
         const [a, b] = await Promise.all([one, two]);
         if (first === 'recording') {
           expect(a.status, JSON.stringify(a.body)).toBe(201);
-          expectError(b, 409, 'COLLECTIONS_WAITING');
+          expectError(b, 422, 'BALANCE_NOT_ZERO');
           expect(await state(s)).toEqual({ status: 'active', full_name: 'Ada Obi', waiting: 1 });
         } else {
           expect(a.status, JSON.stringify(a.body)).toBe(200);

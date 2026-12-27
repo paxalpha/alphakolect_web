@@ -442,7 +442,7 @@ BEGIN
   -- the customer held: a collection being recorded is either seen here or refused for the removed customer.
   IF EXISTS (SELECT 1 FROM savings.collections x
               WHERE x.merchant_id = v_merchant AND x.customer_id = v_customer.id AND x.status = 'recorded') THEN
-    RETURN QUERY SELECT * FROM customers.customer_result('collections_waiting', NULL);
+    RETURN QUERY SELECT * FROM customers.customer_result('balance_not_zero', NULL);
     RETURN;
   END IF;
   -- Irreversible: the details and the sign-in go; the record, its ids and every money row stay (BR-11.1). Its

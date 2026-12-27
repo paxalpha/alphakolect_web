@@ -14,9 +14,7 @@ export type IdempotentOperation =
   | 'ledger.manual_entry'
   | 'ledger.entry_reversal'
   | 'ledger.period_reopen_request'
-  | 'ledger.period_reopen_confirm'
-  | 'savings.settlement_request'
-  | 'savings.settlement_confirm';
+  | 'ledger.period_reopen_confirm';
 
 export type Claim = { key: string; fingerprint: string; operation: IdempotentOperation };
 

@@ -1,3 +1,4 @@
+import type { CustomerSettlement, SettlementPayoutRequest } from '@alphakolect/contracts';
 import type {
   AgentCollection,
   AgentCollectionList,
@@ -170,6 +171,12 @@ const customerNotFound = () => new AppError(404, 'NOT_FOUND', 'Customer not foun
 const transition = () => new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'The status does not allow this');
 const keyReused = () =>
   new AppError(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was used with another request');
+const ownerOnly = () =>
+  new AppError(
+    403,
+    'OWNER_ONLY',
+    'This is money of a removed customer: only the business owner can pay or approve it',
+  );
 /** The session is no longer an active agent's: authentication found it valid moments ago. */
 const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
 
@@ -230,9 +237,7 @@ export class SavingsService {
       getCustomerSavings: ofCustomer,
       listSavingsMovements: ofCustomer,
       getCustomerSettlement: ofCustomer,
-      requestSettlementPayout: ofCustomer,
-      confirmSettlementPayout: ofCustomer,
-      withdrawSettlementPayout: ofCustomer,
+      createSettlementPayout: ofCustomer,
       createWithdrawal: ofCustomer,
       createTargetTransfer: ofCustomer,
       setTargetGoal: ofCustomer,
@@ -405,6 +410,9 @@ export class SavingsService {
         return toRemittance({ ...(r as RemittanceFields), approved_by_membership_id: tenant.membershipId! });
       case 'forbidden':
         throw await this.refused(tenant, 'savings.remittance_approved', null, ctx);
+      case 'owner_only':
+        await this.refused(tenant, 'savings.remittance_approved', null, ctx);
+        throw ownerOnly();
       case 'not_found':
         throw new AppError(404, 'NOT_FOUND', 'A collection is not this agent’s, or not one you can reach');
       case 'invalid_status':
@@ -534,6 +542,46 @@ export class SavingsService {
         throw new AppError(422, 'INSUFFICIENT_BALANCE', 'More than the wallet holds');
       case 'invalid':
         throw new AppError(400, 'VALIDATION_ERROR', 'The request is not valid');
+    }
+  }
+
+  // ── money owed to a removed customer after a restore: every rule is the database's ──
+
+  async settlement(tenant: TenantContext, customerId: string): Promise<CustomerSettlement> {
+    const row = await withTenant(this.deps.db, tenant, (tx) => repo.settlement(tx, customerId));
+    if (!row) throw customerNotFound();
+    return { open: row.open };
+  }
+
+  async paySettlement(
+    tenant: TenantContext,
+    customerId: string,
+    key: string,
+    body: SettlementPayoutRequest,
+    ctx: RequestContext,
+  ): Promise<SavingsMovement> {
+    const r = await withTenant(this.deps.db, tenant, (tx) =>
+      repo.paySettlement(tx, customerId, key, body, ctx),
+    );
+    switch (r.outcome) {
+      case 'ok':
+      case 'replayed':
+        return toMovement(r as MovementFields);
+      case 'forbidden':
+        throw await this.refused(tenant, 'savings.money_moved', customerId, ctx);
+      case 'owner_only':
+        await this.refused(tenant, 'savings.money_moved', customerId, ctx);
+        throw ownerOnly();
+      case 'not_found':
+        throw customerNotFound();
+      case 'not_open':
+        throw new AppError(409, 'SETTLEMENT_NOT_OPEN', 'Nothing is owed to this customer');
+      case 'insufficient_balance':
+        throw new AppError(422, 'INSUFFICIENT_BALANCE', 'More than the wallet holds');
+      case 'key_reused':
+        throw keyReused();
+      case 'invalid':
+        throw new AppError(400, 'VALIDATION_ERROR', 'Check the amount and the day it was paid');
     }
   }
 

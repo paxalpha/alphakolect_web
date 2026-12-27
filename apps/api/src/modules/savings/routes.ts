@@ -19,7 +19,6 @@ import type {
   Remittance,
   RemittanceList,
   RemittanceListQuery,
-  ConfirmationAccepted,
   CustomerSettlement,
   SettlementPayoutRequest,
   SavingsMovement,
@@ -41,7 +40,6 @@ import type { Request, RequestHandler } from 'express';
 import type { RequestContext } from '../../platform/request-context.js';
 import { tenantContextOf } from '../../platform/tenant.js';
 import type { SavingsService } from './service.js';
-import type { SettlementService } from './settlement.js';
 
 // /v1/merchant/packages, …/customers/{customerId}/(enrolment|savings|withdrawals|target-transfers|target-goal),
 // /v1/merchant/collections, /v1/merchant/remittances, /v1/agent/collections and /v1/customer/savings (contracts:
@@ -55,13 +53,7 @@ const contextOf = (req: Request): RequestContext => ({
   requestId: String(req.id),
 });
 
-export function savingsHandlers({
-  savings: service,
-  settlement,
-}: {
-  savings: SavingsService;
-  settlement: SettlementService;
-}) {
+export function savingsHandlers({ savings: service }: { savings: SavingsService }) {
   const tenant = (req: Request) => tenantContextOf(req.auth);
   const customerId = (req: Request) => String(req.params.customerId);
   const idempotencyKey = (req: Request) => req.get('idempotency-key')!;
@@ -253,50 +245,25 @@ export function savingsHandlers({
     res.json(body);
   };
 
-  const confirmationId = (req: Request) => String(req.params.confirmationId);
-
   const getCustomerSettlement: RequestHandler = async (req, res) => {
-    const body: CustomerSettlement = await settlement.state(tenant(req), customerId(req));
+    const body: CustomerSettlement = await service.settlement(tenant(req), customerId(req));
     res.json(body);
   };
 
-  const requestSettlementPayout: RequestHandler = async (req, res) => {
-    const body: ConfirmationAccepted = await settlement.request(
+  const createSettlementPayout: RequestHandler = async (req, res) => {
+    const body: SavingsMovement = await service.paySettlement(
       tenant(req),
-      idempotencyKey(req),
       customerId(req),
+      idempotencyKey(req),
       req.body as SettlementPayoutRequest,
       contextOf(req),
     );
     res.status(201).json(body);
   };
 
-  const confirmSettlementPayout: RequestHandler = async (req, res) => {
-    const body: ConfirmationAccepted = await settlement.confirm(
-      tenant(req),
-      idempotencyKey(req),
-      customerId(req),
-      confirmationId(req),
-      contextOf(req),
-    );
-    res.json(body);
-  };
-
-  const withdrawSettlementPayout: RequestHandler = async (req, res) => {
-    const body: ConfirmationAccepted = await settlement.withdraw(
-      tenant(req),
-      customerId(req),
-      confirmationId(req),
-      contextOf(req),
-    );
-    res.json(body);
-  };
-
   return {
     getCustomerSettlement,
-    requestSettlementPayout,
-    confirmSettlementPayout,
-    withdrawSettlementPayout,
+    createSettlementPayout,
     listOpeningBalances,
     createOpeningBalance,
     reverseOpeningBalance,

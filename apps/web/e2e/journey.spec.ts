@@ -233,6 +233,19 @@ test('from a new customer to an approved collection on their balance', async ({
   await page.getByRole('button', { name: 'Show activity' }).click();
   await expect(history.getByRole('rowheader', { name: 'savings.money_moved', exact: true })).toHaveCount(3);
 
+  // This business was never switched on for loans or investments: neither is offered in the menu, on a customer's
+  // page or by address.
+  await page.goto(customerUrl);
+  await expect(section(page, 'Savings')).toBeVisible();
+  for (const product of ['Loans', 'Investments']) {
+    await expect(page.getByRole('link', { name: product, exact: true })).toHaveCount(0);
+    await expect(section(page, product)).toHaveCount(0);
+  }
+  for (const product of ['loans', 'investments']) {
+    await page.goto(`/${product}`);
+    await expect(page.getByRole('alert').filter({ hasText: `not allowed to view ${product}` })).toBeVisible();
+  }
+
   // Another business cannot open this customer or the journal entry.
 
   const stranger: Person = await newBusiness(request, 'stranger');

@@ -244,13 +244,14 @@ test('a new business sets itself up on its own pages, and its agent records a co
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 990.00');
   await section(page, 'Savings')
     .getByRole('list', { name: 'Savings history' })
-    .getByRole('link')
-    .first()
+    .getByRole('link', { name: '2100 Customer savings' })
     .click();
   await expect(page).toHaveURL(/\/ledger\/accounts\/.+from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
   // Asked of the whole page first, so that a failure shows what it says instead.
   await expect(page.getByRole('main')).toContainText('Running balance');
-  await expect(page.getByRole('table', { name: 'Statement lines' })).toBeVisible();
+  const lines = page.getByRole('table', { name: 'Statement lines' });
+  // 1,000.00 in, less the 10.00 fee.
+  await expect(lines).toContainText('NGN 990.00');
 
   // A recovery code works once: the one this test signed in with is refused, another is taken.
   await page.getByRole('button', { name: 'Sign out' }).click();

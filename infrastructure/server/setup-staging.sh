@@ -277,6 +277,10 @@ monitoring() {
   step "alerts"
   if [ ! -e "$etc/monitor.env" ]; then
     local file=$etc/monitor.env
+    # It will hold the webhook address: nobody else may read it, not even before accounts.sh gives it to the monitor.
+    local mask
+    mask=$(umask)
+    umask 077
     grep -v -e '^ALERT_WEBHOOK_URL=' -e '^MONITOR_UNITS=' -e '^MONITOR_TLS_NAME=' -e '^MONITOR_EXPECT_ARCHIVING=' \
       "$release/infrastructure/server/monitor.env.example" >"$file"
     {
@@ -287,6 +291,7 @@ monitoring() {
       # Written by the shell itself, so that the address is in no program's arguments.
       echo "ALERT_WEBHOOK_URL=$webhook"
     } >>"$file"
+    umask "$mask"
     bash "$release/infrastructure/server/accounts.sh"
   fi
   if grep -qE '^ALERT_(WEBHOOK_URL|EMAIL_TO)=.' "$etc/monitor.env"; then

@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import { unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
+import { personName } from '../people/person-name';
 import { More, useCursorPages } from '../ui/pages';
 import { Failure, Loading } from '../ui/states';
 
@@ -53,7 +54,7 @@ export function OwnershipTransfer({ merchantId }: { merchantId: string }) {
           },
         }),
       );
-      setDone(`${next.email} is now the owner.`);
+      setDone(`${personName(next)} is now the owner.`);
       setChosen('');
     } catch (error) {
       setMessage(changeFailure(error));
@@ -93,7 +94,7 @@ export function OwnershipTransfer({ merchantId }: { merchantId: string }) {
               <option value="">Choose a staff member</option>
               {candidates.map((item) => (
                 <option key={item.membershipId} value={item.membershipId}>
-                  {item.email}
+                  {item.displayName ? `${item.displayName} (${item.email})` : item.email}
                 </option>
               ))}
             </select>
@@ -112,7 +113,7 @@ export function OwnershipTransfer({ merchantId }: { merchantId: string }) {
           </label>
           {review && next ? (
             <p>
-              {next.email} will own the business. The former owner{' '}
+              {personName(next)} will own the business. The former owner{' '}
               {deactivate ? 'will lose access' : 'stays as staff, with the role the new owner holds now'}.
             </p>
           ) : null}

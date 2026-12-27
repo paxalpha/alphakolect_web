@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import { ApiError, unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { useAgents } from '../people/agents';
+import { useMyBranch } from '../people/my-branch';
 import { useMembership } from '../session/signed-in';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
@@ -20,6 +21,7 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
     enabled: own === null,
   });
   const { agents } = useAgents();
+  const mine = useMyBranch();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
 
@@ -107,6 +109,8 @@ export function CustomerCreate({ go }: { go: (path: `/${string}`) => void }) {
               ))}
             </select>
           </label>
+        ) : mine ? (
+          <p>Branch: {mine.name}</p>
         ) : null}
         {agents.length > 0 ? (
           <label>

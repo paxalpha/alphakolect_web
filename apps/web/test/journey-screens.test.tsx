@@ -86,6 +86,40 @@ afterEach(() => {
   server.sent.length = 0;
 });
 
+describe('a branch-limited person without member or branch permissions', () => {
+  const teller = ok({
+    kind: 'staff',
+    branchId: 'b-1',
+    merchant: { name: 'Synthetic A' },
+    permissions: ['merchant.savings.read', 'merchant.remittances.approve'],
+  });
+  const handIn = {
+    remittanceId: 'r-1',
+    agentMembershipId: 'agent-000001',
+    cash: naira('150050'),
+    feeTotal: naira('0'),
+    collectionCount: 1,
+    createdAt: '2026-12-05T10:00:00.000Z',
+  };
+  const routes = (mine: () => Answer) => ({
+    'GET /v1/merchant/membership': teller,
+    'GET /v1/merchant/collections': page([]),
+    'GET /v1/merchant/remittances': page([handIn]),
+    'GET /v1/merchant/my-branch': mine,
+  });
+
+  it('names the agents of their own branch', async () => {
+    const agent = { membershipId: 'agent-000001', displayName: 'Synthetic Bem', email: 'bem@example.test' };
+    show(<Remittances />, routes(ok({ branchId: 'b-1', name: 'North', agents: [agent] })));
+    expect(await screen.findByRole('cell', { name: 'Synthetic Bem' })).toBeTruthy();
+  });
+
+  it('names nobody once the API refuses it', async () => {
+    show(<Remittances />, routes(refuse(403, 'FORBIDDEN')));
+    expect(await screen.findByRole('cell', { name: 'Agent …000001' })).toBeTruthy();
+  });
+});
+
 describe('customers', () => {
   it('lists them', async () => {
     show(<CustomerList />, { 'GET /v1/merchant/customers': page([customer]) });

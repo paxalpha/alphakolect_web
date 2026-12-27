@@ -21,6 +21,7 @@ export const OPERATIONS = [
   ['post', '/v1/auth/mfa/totp/enrollment/password', 'beginTotpEnrollmentWithPassword'],
   ['post', '/v1/auth/mfa/totp/confirm', 'confirmTotpEnrollment'],
   ['get', '/v1/merchant/membership', 'getCurrentMembership'],
+  ['get', '/v1/merchant/my-branch', 'getMyBranch'],
   ['get', '/v1/merchant/support/announcements', 'listAnnouncements'],
   ['get', '/v1/merchant/support/faqs', 'listFaqs'],
   ['get', '/v1/merchant/support/tickets', 'listSupportTickets'],

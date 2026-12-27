@@ -395,6 +395,9 @@ restore() {
   local worked
   worked=$([ -n "$without" ] || sed -n 's/^# alive \([0-9]*\) .*/\1/p' "$record")
   if [ -n "$worked" ]; then
+    # Kept for complete: a removal asked for after this may be in no record.
+    sed -i '/^recorded-until /d' "$open"
+    echo "recorded-until $worked" >>"$open"
     echo "  recording last worked at $(date -u -d "@$worked" +%FT%TZ): every removal shown as final before then is in it"
   fi
   keep_data_directory "$stamp"
@@ -469,7 +472,7 @@ complete_recovery() {
   fi
   local ids
   ids=$(printf '%s\n%s\n' "$from_lists" "$from_given" | sort -u) || fail "the ids could not be sorted"
-  local removed=0 already=0 missing=0 money=0 outcome
+  local removed=0 already=0 missing=0 money=0 outcome with_money=""
   for id in $ids; do
     [[ "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "not a customer id: $id"
   done
@@ -479,7 +482,10 @@ complete_recovery() {
       removed) removed=$((removed + 1)) ;;
       already) already=$((already + 1)) ;;
       not_found) missing=$((missing + 1)) ;;
-      money_left) money=$((money + 1)) ;;
+      money_left)
+        money=$((money + 1))
+        with_money="$with_money $id"
+        ;;
       *) fail "unexpected answer for $id: $outcome" ;;
     esac
   done
@@ -492,16 +498,36 @@ complete_recovery() {
       "SELECT id FROM customers.customers WHERE status <> 'anonymised' AND id = ANY(ARRAY[$wanted]::uuid[])")
     [ -z "$left" ] || fail "these customers still have their details, so the application stays closed: $left"
   fi
+  # Named, by id only, so that each can be settled: here, in a file and in the history.
+  local settle=""
+  if [ "$money" != 0 ]; then
+    settle=$removals/money-$(date -u +%Y%m%d-%H%M%S).txt
+    (umask 077 && mkdir -p "$removals" && tr ' ' '\n' <<<"${with_money# }" >"$settle")
+    echo "removed, with money a person must settle (also in $settle):"
+    sed 's/^/  customer /' "$settle"
+  fi
   # Counted again on every run, for as long as the money is there.
   if [ "$money" != 0 ] && [ "$accepted" != "$money" ]; then
     fail "details removed, money kept, a person must settle it: $money customer(s). The application stays closed until
   that is accepted: complete --leave-with-money $money"
   fi
+  # Whatever the record is worth: what was asked for after recording last worked was never shown as final.
+  local until_when notice
+  until_when=$(sed -n 's/^recorded-until //p' "$open")
+  if [ -n "$until_when" ]; then
+    # Two minutes early: the list is read just before the sign of life is written.
+    until_when=$(date -u -d "@$((until_when - 120))" +%FT%TZ)
+  else
+    until_when="an unknown time (check every removal asked for recently)"
+  fi
+  notice="removals were not final after $until_when: check any customer you removed after that time, and remove them again if they are back."
+  echo "PASS ON TO EVERY BUSINESS: $notice"
   local how="listed from the data as it was"
   if ! grep -qx 'first-list yes' "$open"; then how="listed from the record in the store"; fi
   if [ "$listed" = no ]; then how=${given:+"from a list given by the operator"}; fi
   echo "$(date -u +%Y%m%d-%H%M%S) completed; $(head -n 1 "$open"); removed again $removed; money kept on $money;" \
-    "${how:-nothing listed}; record: $worth${checked:+; checked: $checked}" >>"$state/history"
+    "${how:-nothing listed}; record: $worth${checked:+; checked: $checked}${with_money:+; money to settle:$with_money};" \
+    "to pass on: $notice" >>"$state/history"
   rm -f "$state/recorded"
   rm "$open"
   echo "the recovery is complete: the application may be started. Take a full backup: recovery.sh backup full"

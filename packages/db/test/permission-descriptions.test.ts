@@ -62,6 +62,9 @@ const APPROVED: Record<string, string> = {
   'merchant.loans.manage': 'Add, change and archive loan products.',
   'merchant.loans.apply': 'Record or cancel a loan application for a customer.',
   'merchant.loans.approve': 'Approve or reject loan applications that someone else recorded.',
+  'merchant.loans.disburse':
+    'Open an approved loan, record its money as handed over, or cancel it before that.',
+  'merchant.loans.reverse': "Ask for, or confirm, the reversal of a loan's money records.",
   'merchant.investments.read': 'See investment products and investment applications.',
   'merchant.investments.manage': 'Add, change and archive investment products.',
   'merchant.investments.apply': 'Record or cancel an investment application for a customer.',

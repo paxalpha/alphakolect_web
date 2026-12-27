@@ -1,0 +1,231 @@
+import type { Loan } from '@alphakolect/contracts';
+import type { Position } from '../../platform/pagination.js';
+import type { RequestContext } from '../../platform/request-context.js';
+import { scopeOf, type TenantTx } from '../../platform/tenant.js';
+import type { ConfirmationResult } from '../confirmations/index.js';
+import { loansRepository } from './repository.js';
+
+// The loans.* money functions (migration 20261226000400), one call each.
+
+export type LoanFields = {
+  id: string;
+  application_id: string;
+  customer_id: string;
+  reference: string;
+  principal_minor: string;
+  interest_minor: string;
+  total_minor: string;
+  charge_minor: string;
+  frequency: Loan['frequency'];
+  installments: number;
+  status: Loan['status'];
+  paid_minor: string;
+  opened_at: Date;
+  disbursed_at: Date | null;
+  disbursed_on: string | null;
+  closed_at: Date | null;
+};
+export type LoanRow = LoanFields & { position_at: string };
+
+export type LoanScheduleRow = {
+  number: number;
+  due_on: string;
+  principal_minor: string;
+  interest_minor: string;
+  amount_minor: string;
+};
+
+export type LoanCommandOutcome =
+  | 'ok'
+  | 'forbidden'
+  | 'not_claimed'
+  | 'invalid'
+  | 'not_found'
+  | 'invalid_status'
+  | 'customer_inactive'
+  | 'already_open'
+  | 'insufficient_cash'
+  | 'insufficient_savings';
+export type LoanCommandResult = { outcome: LoanCommandOutcome; loan_id: string | null };
+
+export type WaitingReversal = {
+  id: string;
+  loan_id: string;
+  reference: string;
+  customer_id: string;
+  reason: string;
+  requested_by_membership_id: string;
+  requested_at: Date;
+  expires_at: Date;
+  mine: boolean;
+  may_confirm: boolean;
+  would_be_alone: boolean;
+};
+
+type Claimed = { key: string; fingerprint: string };
+
+// The date is read as text: a driver's Date would move it by the server's time zone.
+const LOAN_FIELDS = `id, application_id, customer_id, reference, principal_minor, interest_minor, total_minor,
+              charge_minor, frequency, installments, status, paid_minor, opened_at, disbursed_at,
+              disbursed_on::text AS disbursed_on, closed_at`;
+// The list's position is when a loan was opened.
+const OPENED_POSITION = `to_char(opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS position_at`;
+const audit = (ctx: RequestContext) => [ctx.ip, ctx.userAgent, ctx.requestId];
+
+export const loanMoneyRepository = {
+  async loans(
+    tx: TenantTx,
+    filter: { applicationId: string | null; customerId: string | null; status: string | null },
+    page: { limit: number; after: Position | null },
+  ): Promise<LoanRow[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<LoanRow>(
+      `SELECT ${LOAN_FIELDS}, ${OPENED_POSITION}
+         FROM loans.list_loans($1, NULL, $2, $3, $4, $5, $6::timestamptz, $7)`,
+      [
+        sessionId,
+        filter.applicationId,
+        filter.customerId,
+        filter.status,
+        page.limit,
+        page.after?.at ?? null,
+        page.after?.id ?? null,
+      ],
+    );
+  },
+
+  async loan(tx: TenantTx, loanId: string): Promise<LoanFields | undefined> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<LoanFields>(`SELECT ${LOAN_FIELDS} FROM loans.list_loans($1, $2)`, [
+      sessionId,
+      loanId,
+    ]);
+    return row;
+  },
+
+  async schedule(tx: TenantTx, loanId: string): Promise<LoanScheduleRow[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<LoanScheduleRow>(
+      `SELECT number, due_on::text AS due_on, principal_minor, interest_minor, amount_minor
+         FROM loans.loan_schedule($1, $2)`,
+      [sessionId, loanId],
+    );
+  },
+
+  async loanBranch(tx: TenantTx, loanId: string): Promise<string | null> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ branch_id: string | null }>(
+      `SELECT loans.loan_branch($1, $2) AS branch_id`,
+      [sessionId, loanId],
+    );
+    return row?.branch_id ?? null;
+  },
+
+  async reversalBranch(tx: TenantTx, reversalId: string): Promise<string | null> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ branch_id: string | null }>(
+      `SELECT loans.reversal_branch($1, $2) AS branch_id`,
+      [sessionId, reversalId],
+    );
+    return row?.branch_id ?? null;
+  },
+
+  async applicationBranch(tx: TenantTx, applicationId: string): Promise<string | null> {
+    return loansRepository.applicationBranch(tx, applicationId);
+  },
+
+  async open(
+    tx: TenantTx,
+    claim: Claimed,
+    applicationId: string,
+    ctx: RequestContext,
+  ): Promise<LoanCommandResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<LoanCommandResult>(
+      `SELECT outcome, loan_id FROM loans.open_loan($1, $2, $3, $4, $5, $6, $7)`,
+      [sessionId, claim.key, claim.fingerprint, applicationId, ...audit(ctx)],
+    );
+    return row!;
+  },
+
+  async cancel(
+    tx: TenantTx,
+    claim: Claimed,
+    loanId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<LoanCommandResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<LoanCommandResult>(
+      `SELECT outcome, loan_id FROM loans.cancel_loan($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [sessionId, claim.key, claim.fingerprint, loanId, reason, ...audit(ctx)],
+    );
+    return row!;
+  },
+
+  async disburse(
+    tx: TenantTx,
+    claim: Claimed,
+    loanId: string,
+    ctx: RequestContext,
+  ): Promise<LoanCommandResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<LoanCommandResult>(
+      `SELECT outcome, loan_id FROM loans.disburse($1, $2, $3, $4, $5, $6, $7)`,
+      [sessionId, claim.key, claim.fingerprint, loanId, ...audit(ctx)],
+    );
+    return row!;
+  },
+
+  async requestReversal(
+    tx: TenantTx,
+    claim: Claimed,
+    loanId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<ConfirmationResult>(
+      `SELECT outcome, confirmation_id FROM loans.request_disbursement_reversal($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [sessionId, claim.key, claim.fingerprint, loanId, reason, ...audit(ctx)],
+    );
+    return row!;
+  },
+
+  async reversals(tx: TenantTx): Promise<WaitingReversal[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<WaitingReversal>(
+      `SELECT id, loan_id, reference, customer_id, reason, requested_by_membership_id, requested_at, expires_at,
+              mine, may_confirm, would_be_alone
+         FROM loans.list_reversal_requests($1)`,
+      [sessionId],
+    );
+  },
+
+  async confirmReversal(
+    tx: TenantTx,
+    claim: Claimed,
+    reversalId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
+      `SELECT outcome FROM loans.confirm_disbursement_reversal($1, $2, $3, $4, $5, $6, $7)`,
+      [sessionId, reversalId, claim.key, claim.fingerprint, ...audit(ctx)],
+    );
+    return { outcome: row!.outcome, confirmation_id: reversalId };
+  },
+
+  async withdraw(
+    tx: TenantTx,
+    reversalId: string,
+    ctx: RequestContext,
+  ): Promise<{ outcome: ConfirmationResult['outcome'] }> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
+      `SELECT outcome FROM tenancy.withdraw_confirmation($1, $2, $3, $4, $5)`,
+      [sessionId, reversalId, ...audit(ctx)],
+    );
+    return row!;
+  },
+};

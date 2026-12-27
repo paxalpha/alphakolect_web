@@ -707,7 +707,47 @@ test('loans and investments are applied for by one person and approved by anothe
   await expect(owner.getByRole('heading', { name: 'Schedule preview' })).toBeVisible();
   await owner.getByLabel(/^Reason/).fill('Known trader');
   await owner.getByRole('button', { name: 'Approve' }).click();
-  await expect(owner.getByText('Approved (no money handed over)')).toBeVisible();
+  await expect(owner.getByText('Approved', { exact: true })).toBeVisible();
+
+  // The owner opens the loan and records the money as handed over; the books need the cash first.
+  const accounts = (await call(owner, 'GET', '/v1/merchant/ledger/accounts')).body.items as Array<{
+    accountId: string;
+    code: string;
+  }>;
+  const account = (code: string) => accounts.find((a) => a.code === code)!.accountId;
+  const cash = await call(
+    owner,
+    'POST',
+    '/v1/merchant/ledger/entries',
+    {
+      effectiveDate: new Date(Date.now() + 3_600_000).toISOString().slice(0, 10), // Lagos is UTC+1.
+      narrative: 'Synthetic cash brought in',
+      lines: [
+        { accountId: account('1200'), side: 'debit', amountMinor: '10000000' },
+        { accountId: account('3000'), side: 'credit', amountMinor: '10000000' },
+      ],
+    },
+    { idempotencyKey: `e2e-loan-cash-${Date.now()}` },
+  );
+  expect(cash.status).toBe(201);
+  const loan = section(owner, 'Loan');
+  await loan.getByRole('button', { name: 'Review opening' }).click();
+  await loan.getByRole('button', { name: 'Open the loan' }).click();
+  await expect(loan.getByText('Waiting for the money to be handed over')).toBeVisible();
+  await loan.getByRole('button', { name: 'Review disbursement' }).click();
+  await loan.getByRole('button', { name: 'Record the money as handed over' }).click();
+  await expect(loan.getByText('Money handed over', { exact: true })).toBeVisible();
+  await expect(loan.getByRole('cell', { name: 'NGN 27,500.00' })).toHaveCount(4);
+
+  // It was a mistake. With nobody else who may reverse, the owner confirms alone and is told what is recorded.
+  const reversal = section(owner, 'Reverse the disbursement');
+  await reversal.getByLabel('Why it must be reversed').fill('The cash was never handed over');
+  await reversal.getByRole('button', { name: 'Review request' }).click();
+  await reversal.getByRole('button', { name: 'Ask to reverse' }).click();
+  await expect(reversal).toContainText('the activity record says there was no second person');
+  await reversal.getByRole('button', { name: 'Review reversal' }).click();
+  await reversal.getByRole('button', { name: 'Confirm reversal' }).click();
+  await expect(loan.getByText('Reversed', { exact: true })).toBeVisible();
 
   // Nobody approves their own: the owner submitted the application made at the start of this file.
   await owner.goto(`/loans/${loanApplicationId}`);

@@ -9,6 +9,7 @@ import { agentHandlers } from '../../modules/identity/agent-routes.js';
 import { customerAuthHandlers } from '../../modules/identity/customer-routes.js';
 import { CustomerService } from '../../modules/customers/service.js';
 import { customerHandlers } from '../../modules/customers/routes.js';
+import { LoanMoneyService } from '../../modules/loans/money.js';
 import { LoansService } from '../../modules/loans/service.js';
 import { InvestmentsService } from '../../modules/investments/service.js';
 import { SavingsService } from '../../modules/savings/service.js';
@@ -16,6 +17,7 @@ import { notificationHandlers } from '../../modules/notifications/routes.js';
 import { supportContentHandlers } from '../../modules/support/content.js';
 import { supportHandlers } from '../../modules/support/routes.js';
 import { jobsHandlers } from '../../modules/jobs/routes.js';
+import { loanMoneyHandlers } from '../../modules/loans/money-routes.js';
 import { loanHandlers } from '../../modules/loans/routes.js';
 import { investmentHandlers } from '../../modules/investments/routes.js';
 import { savingsHandlers } from '../../modules/savings/routes.js';
@@ -180,6 +182,7 @@ export function createApp({
   });
   const savings = new SavingsService({ db, audit });
   const loans = new LoansService({ db, audit });
+  const loanMoney = new LoanMoneyService({ db, audit, idempotency: new IdempotencyStore(db) });
   const investments = new InvestmentsService({ db, audit });
   // None when payments are disabled: every payment route then answers unavailable.
   const paymentRoutes = paymentProvider
@@ -207,6 +210,7 @@ export function createApp({
     ...customerHandlers({ customers }),
     ...savingsHandlers({ savings }),
     ...loanHandlers({ loans }),
+    ...loanMoneyHandlers({ loanMoney }),
     ...investmentHandlers({ investments }),
     ...notificationHandlers({ db }),
     ...supportHandlers({ db }),
@@ -231,6 +235,7 @@ export function createApp({
             ...customers.branchResolvers(),
             ...savings.branchResolvers(),
             ...loans.branchResolvers(),
+            ...loanMoney.branchResolvers(),
             ...investments.branchResolvers(),
           },
         }),

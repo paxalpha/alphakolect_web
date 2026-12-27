@@ -127,6 +127,9 @@ export type MovementFields = {
   amount_minor: string;
   entry_id: string;
   created_at: Date;
+  /** Only the list returns these: a command's movement belongs to no loan. */
+  loan_id?: string | null;
+  reversed_at?: Date | null;
 };
 export type MovementRow = MovementFields & Positioned;
 export type MovementWrite = {
@@ -344,7 +347,7 @@ export const savingsRepository = {
   async movements(tx: TenantTx, customerId: string, page: Page): Promise<MovementRow[]> {
     const { sessionId } = scopeOf(tx);
     return tx.query<MovementRow>(
-      `SELECT ${MOVEMENT_FIELDS}, ${POSITION_AT}
+      `SELECT ${MOVEMENT_FIELDS}, loan_id, reversed_at, ${POSITION_AT}
          FROM savings.list_movements($1, $2, $3, $4::timestamptz, $5)`,
       [sessionId, customerId, page.limit, page.after?.at ?? null, page.after?.id ?? null],
     );

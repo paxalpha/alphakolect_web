@@ -1,6 +1,7 @@
 import { test } from '@playwright/test';
 import { check } from './capture';
 import { deactivatedAgent } from './release-deactivated-agent';
+import { deactivatedCustomer } from './release-deactivated-customer';
 import { keysAndTouch } from './release-keys-touch';
 import { lostAndDouble } from './release-lost';
 import { manyCollections } from './release-many';
@@ -20,6 +21,7 @@ test('release checks', async ({ browser, request, playwright }) => {
     ['sessions', sessions],
     ['more than 200 collections', manyCollections],
     ['removal', removal],
+    ['deactivated customer', deactivatedCustomer],
     ['lost connection and double press', lostAndDouble],
     ['keyboard and touch', keysAndTouch],
   ];

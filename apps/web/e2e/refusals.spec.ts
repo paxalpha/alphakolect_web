@@ -539,7 +539,7 @@ test('another business reaches none of this one’s records, whatever ids it use
 
   // Every screen of the journey: this business's customer is nowhere, by address or in a list.
   await page.goto(`/customers/${saver.customerId}`);
-  await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await expect(heading(page, 'Customer not found')).toBeVisible();
   await expect(page.getByText(saver.name)).toHaveCount(0);
   await expect(section(page, 'Savings')).toHaveCount(0);
   await page.goto('/customers');

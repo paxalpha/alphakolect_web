@@ -119,6 +119,8 @@ test('an announcement reaches the business it is for, and only that one', async 
   await faq.getByRole('button', { name: 'Save question' }).click();
   await expect(faq).toHaveCount(0);
   await page.reload();
+  // An answer is folded under its question.
+  await page.getByText(question).click();
   await expect(page.getByText('A corrected synthetic answer.')).toBeVisible();
 
   // The platform hands the second business to one of its staff.

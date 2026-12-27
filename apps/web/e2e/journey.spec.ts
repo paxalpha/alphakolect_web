@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Schemas } from '../src/api/client';
 import { formatMoney } from '../src/money';
-import { section, signIn, fitsPhone } from './support/browser';
+import { heading, section, signIn, fitsPhone } from './support/browser';
 import { script, seed } from './support/demo';
 import { newBusiness, type Person } from './support/synthetic';
 import { lagosDay } from './support/date';
@@ -240,7 +240,7 @@ test('from a new customer to an approved collection on their balance', async ({
   const theirs = await other.newPage();
   await signIn(theirs, stranger, stranger.business);
   await theirs.goto(customerUrl);
-  await expect(theirs.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await expect(heading(theirs, 'Customer not found')).toBeVisible();
   await expect(theirs.getByText(name)).toHaveCount(0);
   await theirs.goto(journalUrl);
   await expect(theirs.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();

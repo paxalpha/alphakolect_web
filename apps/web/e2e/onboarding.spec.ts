@@ -246,6 +246,9 @@ test('a new business sets itself up on its own pages, and its agent records a co
     .getByRole('link')
     .first()
     .click();
+  await expect(page).toHaveURL(/\/ledger\/accounts\/.+from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
+  // Asked of the whole page first, so that a failure shows what it says instead.
+  await expect(page.getByRole('main')).toContainText('Running balance');
   await expect(page.getByRole('table', { name: 'Statement lines' })).toBeVisible();
 
   // A recovery code works once: the one this test signed in with is refused, another is taken.

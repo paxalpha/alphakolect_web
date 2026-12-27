@@ -108,7 +108,7 @@ test('platform admins manage businesses and audit history while read grants and 
   await expect(trail.getByRole('rowheader', { name: 'Merchant reactivated (platform)' })).toBeVisible();
   await page.getByLabel('Event identifier').fill('platform.merchant_deactivated');
   await page.getByRole('button', { name: 'Show activity' }).click();
-  const off = trail.getByRole('row').filter({ hasText: 'platform.merchant_deactivated' });
+  const off = trail.getByRole('row').filter({ hasText: 'Merchant deactivated (platform)' });
   await expect(off).toHaveCount(1);
   await off.getByText('Event details', { exact: true }).click();
   await expect(off).toContainText(reason);

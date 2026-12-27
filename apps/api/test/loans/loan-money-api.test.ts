@@ -297,7 +297,9 @@ describe('handing a loan over', () => {
     const stranger = await business();
     expectError(await disburse(stranger.owner.token, loanId), 404, 'NOT_FOUND');
 
-    await owner.query(`SELECT * FROM tenancy.set_product_access($1, 'loans', false, 'test')`, [b.merchantId]);
+    await owner.query(`SELECT * FROM tenancy.set_product_access($1, 'loans', false, 'test', 'test')`, [
+      b.merchantId,
+    ]);
     expectError(await disburse(b.owner.token, loanId), 403, 'FORBIDDEN');
     expect(await balances(b.merchantId)).toEqual(BEFORE);
   });
@@ -560,7 +562,7 @@ describe('P14 proof: the only other reverser belongs to an archived branch', () 
 
 const switchOff = async (b: Business) => {
   const { rows } = await owner.query(
-    `SELECT outcome FROM tenancy.set_product_access($1, 'loans', false, 'Paused')`,
+    `SELECT outcome FROM tenancy.set_product_access($1, 'loans', false, 'Paused', 'test')`,
     [b.merchantId],
   );
   expect(rows[0].outcome).toBe('ok');

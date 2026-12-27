@@ -201,9 +201,13 @@ export class CustomerService {
   }
 
   async get(tenant: TenantContext, customerId: string): Promise<Customer> {
-    const row = await withTenant(this.deps.db, tenant, (tx) => repo.get(tx, customerId));
+    const { row, recordedAt } = await withTenant(this.deps.db, tenant, async (tx) => {
+      const row = await repo.get(tx, customerId);
+      return { row, recordedAt: row?.anonymised_at ? await repo.removalRecordedAt(tx, customerId) : null };
+    });
     if (!row) throw notFound();
-    return toCustomer(row);
+    const customer = toCustomer(row);
+    return row.anonymised_at ? { ...customer, removalRecordedAt: recordedAt?.toISOString() ?? null } : customer;
   }
 
   async create(tenant: TenantContext, input: CreateCustomerRequest, ctx: RequestContext): Promise<Customer> {
@@ -261,9 +265,11 @@ export class CustomerService {
   }
 
   async anonymise(tenant: TenantContext, customerId: string, ctx: RequestContext): Promise<Customer> {
-    return this.write(tenant, 'customer.anonymised', customerId, ctx, (tx) =>
+    const customer = await this.write(tenant, 'customer.anonymised', customerId, ctx, (tx) =>
       repo.anonymise(tx, customerId, ctx),
     );
+    // Removed here just now; nothing has yet written it to the record outside this server.
+    return { ...customer, removalRecordedAt: null };
   }
 
   /** The app link (Q7): the answer is the same whatever the address belongs to (D12). */

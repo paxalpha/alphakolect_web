@@ -22,13 +22,20 @@ const ARGON = `$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$x`;
 const email = () => `product-${randomBytes(6).toString('hex')}@example.test`;
 const one = async (sql: string, params: unknown[] = []) => (await op.query(sql, params)).rows[0];
 
-const set = async (merchantId: string, product: string, enabled: boolean | null, reason: string | null) =>
+const set = async (
+  merchantId: string,
+  product: string,
+  enabled: boolean | null,
+  reason: string | null,
+  by: string | null = 'Ada Operator',
+) =>
   (
-    await one(`SELECT outcome FROM tenancy.set_product_access($1, $2, $3, $4)`, [
+    await one(`SELECT outcome FROM tenancy.set_product_access($1, $2, $3, $4, $5)`, [
       merchantId,
       product,
       enabled,
       reason,
+      by,
     ])
   ).outcome as string;
 
@@ -144,7 +151,7 @@ describe('the product switches', () => {
   it('are the operator’s alone, and need a product, a state, a reason and a business', async () => {
     const b = await business();
     await expectSqlState(
-      app.query(`SELECT * FROM tenancy.set_product_access($1, 'loans', true, 'Self-service')`, [
+      app.query(`SELECT * FROM tenancy.set_product_access($1, 'loans', true, 'Self-service', 'x')`, [
         b.merchantId,
       ]),
       SQLSTATE.insufficientPrivilege,
@@ -154,7 +161,27 @@ describe('the product switches', () => {
     expect(await set(b.merchantId, 'loans', null, 'x')).toBe('invalid');
     expect(await set(b.merchantId, 'loans', true, '  ')).toBe('invalid');
     expect(await set('00000000-0000-7000-8000-000000000000', 'loans', true, 'x')).toBe('not_found');
+    expect(await set(b.merchantId, 'loans', true, 'x', ' ')).toBe('invalid');
+    expect(await set(b.merchantId, 'loans', true, 'x', null)).toBe('invalid');
     expect(await held(b.owner, 'loans')).toEqual([]);
+  });
+
+  it('record the name the operator gave, with no authenticated actor', async () => {
+    const b = await business();
+    await set(b.merchantId, 'loans', true, 'Pilot', '  Ada Operator  ');
+    const event = await one(
+      `SELECT actor_identity_id, summary FROM audit.audit_events
+        WHERE action = 'platform.product_access_set' AND target_id = $1`,
+      [b.merchantId],
+    );
+    expect(event.actor_identity_id).toBeNull();
+    expect(event.summary).toEqual({
+      merchantId: b.merchantId,
+      product: 'loans',
+      enabled: true,
+      reason: 'Pilot',
+      by: 'Ada Operator',
+    });
   });
 });
 

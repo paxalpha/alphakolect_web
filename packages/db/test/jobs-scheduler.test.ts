@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectAs, expectSqlState, SQLSTATE } from './support/db.js';
 import { FIXTURE } from './support/fixtures.js';
 import { claim, clearOutbox, enqueue, hold, resetOutbox } from './support/outbox.js';
+import { issuingShippedOff, runEveryTask } from './support/scheduled-tasks.js';
 
 // The scheduler and the relay's hold and release (P12 plan §4.7, §20.5, §20.6). The scheduler connects as
 // alphakolect_core_jobs; hold and release are the database owner's.
@@ -114,6 +115,13 @@ describe('the schedule', () => {
         await owner.query('ROLLBACK');
       }
     }
+  });
+
+  it('runs every task it ships on, and none it ships off', async () => {
+    const { on, off } = await runEveryTask(owner);
+    expect(off).toEqual(['billing.restrict_overdue', SHIPPED_OFF]);
+    expect(on).toEqual(TASKS.filter((t) => !off.includes(t)));
+    await issuingShippedOff(owner);
   });
 
   it('gives the notice sweep its own entry, which runs nothing else and needs the lease', async () => {

@@ -443,7 +443,10 @@ BEGIN
     RETURN;
   END IF;
   UPDATE loans.loans l SET status = 'cancelled', closed_at = now(), closed_by_membership_id = v_actor,
-         cancel_reason = btrim(p_reason)
+         -- Nothing clears words typed after the customer was removed, so the removal's own text is kept instead.
+         cancel_reason = CASE WHEN EXISTS (SELECT 1 FROM customers.customers c
+                                            WHERE c.id = v_loan.customer_id AND c.status = 'anonymised')
+                              THEN 'Removed with the customer''s details' ELSE btrim(p_reason) END
    WHERE l.id = v_loan.id;
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,

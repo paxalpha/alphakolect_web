@@ -897,9 +897,15 @@ describe('repayments under the same rules', () => {
 });
 
 const mark = (token: string, loanId: string) =>
-  keyed(token, `/v1/merchant/loans/${loanId}/default`, { reason: 'No payment in two months' });
+  keyed(token, `/v1/merchant/loans/${loanId}/default`, {
+    reasonCode: 'missed_repayments',
+    reason: 'No payment in two months',
+  });
 const correct = (token: string, loanId: string) =>
-  keyed(token, `/v1/merchant/loans/${loanId}/default-correction`, { reason: 'Marked the wrong loan' });
+  keyed(token, `/v1/merchant/loans/${loanId}/default-correction`, {
+    reasonCode: 'marked_in_error',
+    reason: 'Marked the wrong loan',
+  });
 const askWriteOff = (token: string, loanId: string) =>
   keyed(token, `/v1/merchant/loans/${loanId}/write-off-requests`, { reason: 'The borrower is gone' });
 const confirmWriteOff = (token: string, requestId: string) =>
@@ -1048,6 +1054,13 @@ describe('the words typed when a default is marked or taken back', () => {
         )
       ).rows[0].n as number;
     expect(await kept()).toEqual({ default_reason: MARKED, default_correction_reason: CORRECTED });
+    // The activity record keeps the codes instead.
+    const codes = await owner.query(
+      `SELECT DISTINCT summary ->> 'reasonCode' AS code FROM audit.audit_events
+        WHERE merchant_id = $1 AND action IN ('loans.loan_defaulted', 'loans.default_corrected') ORDER BY 1`,
+      [b.merchantId],
+    );
+    expect(codes.rows).toEqual([{ code: 'marked_in_error' }, { code: 'missed_repayments' }]);
     expect(await elsewhereKept()).toBe(0);
 
     const gone = "Removed with the customer's details";
@@ -1057,7 +1070,8 @@ describe('the words typed when a default is marked or taken back', () => {
 
     // A restored backup holds the customer and the words again; the removal is then repeated.
     await owner.query(
-      `UPDATE customers.customers SET status = 'active', anonymised_at = NULL, full_name = 'Restored Person'
+      `UPDATE customers.customers SET status = 'active', anonymised_at = NULL, full_name = 'Restored Person',
+              phone = '+2348039990001'
         WHERE id = $1`,
       [a.customerId],
     );

@@ -2075,13 +2075,17 @@ const CASES: Case[] = [
       const setUp = (path: string, body?: object) => send(path, markerRequestId('cov-setup'), body);
       const reason = { reason: 'Nothing paid for months' };
       const loan = `/v1/merchant/loans/${loanId}`;
+      const mark = { reasonCode: 'missed_repayments', ...reason };
       await setUp(`${loan}/disbursement`);
       let res;
       if (identifier === 'loans.loan_defaulted') {
-        res = await send(`${loan}/default`, rid, reason);
+        res = await send(`${loan}/default`, rid, mark);
       } else if (identifier === 'loans.default_corrected') {
-        await setUp(`${loan}/default`, reason);
-        res = await send(`${loan}/default-correction`, rid, { reason: 'Marked on the wrong loan' });
+        await setUp(`${loan}/default`, mark);
+        res = await send(`${loan}/default-correction`, rid, {
+          reasonCode: 'marked_in_error',
+          reason: 'Marked on the wrong loan',
+        });
       } else {
         const asked = await setUp(`${loan}/write-off-requests`, reason);
         const confirmation = `/v1/merchant/loan-write-off-requests/${asked.body.confirmationId}/confirmation`;

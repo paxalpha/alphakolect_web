@@ -1,5 +1,6 @@
 import type {
   LoanCancellationRequest,
+  LoanDefaultCorrectionRequest,
   LoanDefaultRequest,
   LoanListQuery,
   LoanRepaymentRequest,
@@ -91,7 +92,7 @@ export function loanMoneyHandlers({ loanMoney: service }: { loanMoney: LoanMoney
   };
 
   const correctLoanDefault: RequestHandler = async (req, res) => {
-    const body = req.body as LoanDefaultRequest;
+    const body = req.body as LoanDefaultCorrectionRequest;
     res.json(await service.correctDefault(tenant(req), key(req), loanId(req), body, contextOf(req)));
   };
 

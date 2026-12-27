@@ -2,6 +2,7 @@ import type {
   ConfirmationAccepted,
   Loan,
   LoanAccepted,
+  LoanDefaultCorrectionRequest,
   LoanDefaultRequest,
   LoanDetail,
   LoanList,
@@ -451,7 +452,7 @@ export class LoanMoneyService {
     return this.keyed(
       tenant,
       claim,
-      () => withTenant(this.deps.db, tenant, (tx) => repo.markDefaulted(tx, claim, loanId, body.reason, ctx)),
+      () => withTenant(this.deps.db, tenant, (tx) => repo.markDefaulted(tx, claim, loanId, body, ctx)),
       loanNotFound,
       () => this.refused(tenant, 'loans.loan_defaulted', loanId, ctx),
     );
@@ -461,7 +462,7 @@ export class LoanMoneyService {
     tenant: TenantContext,
     key: string,
     loanId: string,
-    body: LoanDefaultRequest,
+    body: LoanDefaultCorrectionRequest,
     ctx: RequestContext,
   ): Promise<LoanAccepted> {
     const claim: Claim = {
@@ -472,8 +473,7 @@ export class LoanMoneyService {
     return this.keyed(
       tenant,
       claim,
-      () =>
-        withTenant(this.deps.db, tenant, (tx) => repo.correctDefault(tx, claim, loanId, body.reason, ctx)),
+      () => withTenant(this.deps.db, tenant, (tx) => repo.correctDefault(tx, claim, loanId, body, ctx)),
       loanNotFound,
       () => this.refused(tenant, 'loans.default_corrected', loanId, ctx),
     );

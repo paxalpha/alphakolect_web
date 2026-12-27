@@ -274,10 +274,22 @@ export const LoanReversalRequest = z
   .meta({ id: 'LoanReversalRequest' });
 export type LoanReversalRequest = z.infer<typeof LoanReversalRequest>;
 
+// The code is what the activity record keeps. The words stay on the loan, where removing the customer clears them.
 export const LoanDefaultRequest = z
-  .object({ reason: z.string().trim().min(1).max(500) })
+  .object({
+    reasonCode: z.enum(['missed_repayments', 'borrower_unreachable', 'borrower_cannot_repay', 'other']),
+    reason: z.string().trim().min(1).max(500),
+  })
   .meta({ id: 'LoanDefaultRequest' });
 export type LoanDefaultRequest = z.infer<typeof LoanDefaultRequest>;
+
+export const LoanDefaultCorrectionRequest = z
+  .object({
+    reasonCode: z.enum(['marked_in_error', 'repayment_received', 'new_terms_agreed', 'other']),
+    reason: z.string().trim().min(1).max(500),
+  })
+  .meta({ id: 'LoanDefaultCorrectionRequest' });
+export type LoanDefaultCorrectionRequest = z.infer<typeof LoanDefaultCorrectionRequest>;
 
 export const LoanWriteOffRequest = z
   .object({ reason: z.string().trim().min(1).max(500) })
@@ -778,7 +790,7 @@ export const correctLoanDefault = defineEndpoint({
   security: ['cookieSession'],
   summary:
     'Correct a default marked by mistake: someone other than the one who marked it, where anyone else may',
-  request: { params: loanParams, headers: IdempotencyKeyHeader, body: LoanDefaultRequest },
+  request: { params: loanParams, headers: IdempotencyKeyHeader, body: LoanDefaultCorrectionRequest },
   responses: {
     200: { description: 'Active again (or, for a retry, the first answer)', schema: LoanAccepted },
     400: error('VALIDATION_ERROR'),

@@ -329,10 +329,12 @@ export const AUDIT_CATALOG = [
   }),
   atomicA('loans.loan_defaulted', {
     customerId: uuid,
+    reasonCode: { type: 'string', max: 32 },
     outstandingMinor: { type: 'string', max: 20 },
   }),
   atomicA('loans.default_corrected', {
     customerId: uuid,
+    reasonCode: { type: 'string', max: 32 },
     markedByMembershipId: uuid,
     secondPerson: flag,
   }),

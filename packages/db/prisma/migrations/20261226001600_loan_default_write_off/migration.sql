@@ -122,9 +122,9 @@ GRANT SELECT ON loans.write_offs TO alphakolect_readonly;
 
 INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, summary_allowlist) VALUES
   ('loans.loan_defaulted', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "outstandingMinor": {"type": "string", "max": 20}}'),
+   '{"customerId": {"type": "string", "max": 36}, "reasonCode": {"type": "string", "max": 32}, "outstandingMinor": {"type": "string", "max": 20}}'),
   ('loans.default_corrected', 'success', 'atomic', 'A',
-   '{"customerId": {"type": "string", "max": 36}, "markedByMembershipId": {"type": "string", "max": 36}, "secondPerson": {"type": "boolean"}}'),
+   '{"customerId": {"type": "string", "max": 36}, "reasonCode": {"type": "string", "max": 32}, "markedByMembershipId": {"type": "string", "max": 36}, "secondPerson": {"type": "boolean"}}'),
   ('loans.loan_written_off', 'success', 'atomic', 'A',
    '{"customerId": {"type": "string", "max": 36}, "principalMinor": {"type": "string", "max": 20}, "interestMinor": {"type": "string", "max": 20}, "secondPerson": {"type": "boolean"}}'),
   ('loans.write_off_reversed', 'success', 'atomic', 'A',
@@ -136,7 +136,7 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
 
 -- Mark an active loan defaulted, by hand. Posts nothing. Outcomes: 'ok', 'forbidden', 'not_claimed', 'invalid',
 -- 'not_found', 'invalid_status'.
-CREATE FUNCTION loans.mark_defaulted(p_session_id uuid, p_idempotency_key text, p_fingerprint text, p_loan_id uuid, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+CREATE FUNCTION loans.mark_defaulted(p_session_id uuid, p_idempotency_key text, p_fingerprint text, p_loan_id uuid, p_reason_code text, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, loan_id uuid)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -183,7 +183,8 @@ BEGIN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
     RETURN;
   END IF;
-  IF char_length(coalesce(btrim(p_reason), '')) NOT BETWEEN 1 AND 500 THEN
+  IF coalesce(p_reason_code, '') NOT IN ('missed_repayments', 'borrower_unreachable', 'borrower_cannot_repay', 'other')
+     OR char_length(coalesce(btrim(p_reason), '')) NOT BETWEEN 1 AND 500 THEN
     RETURN QUERY SELECT 'invalid', NULL::uuid;
     RETURN;
   END IF;
@@ -200,7 +201,7 @@ BEGIN
      ip, user_agent, request_id, summary)
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.loan_defaulted', 'loan', v_loan.id::text,
           'success', p_ip, left(p_user_agent, 512), p_request_id,
-          jsonb_build_object('customerId', v_loan.customer_id::text,
+          jsonb_build_object('customerId', v_loan.customer_id::text, 'reasonCode', p_reason_code,
                              'outstandingMinor', (v_loan.total_minor - v_loan.paid_minor)::text));
   UPDATE util.idempotency_records r
      SET state = 'completed', completed_at = now(), response = jsonb_build_object('loanId', v_loan.id::text)
@@ -212,7 +213,7 @@ $function$;
 -- Correct a default marked by mistake: the loan is active again and nothing posts. Someone other than the one who
 -- marked it; where nobody else may, the owner alone, recorded as such. Outcomes: 'ok', 'forbidden', 'not_claimed',
 -- 'invalid', 'not_found', 'invalid_status', 'second_person_needed'.
-CREATE FUNCTION loans.correct_default(p_session_id uuid, p_idempotency_key text, p_fingerprint text, p_loan_id uuid, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+CREATE FUNCTION loans.correct_default(p_session_id uuid, p_idempotency_key text, p_fingerprint text, p_loan_id uuid, p_reason_code text, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, loan_id uuid)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -261,7 +262,8 @@ BEGIN
     RETURN QUERY SELECT 'not_found', NULL::uuid;
     RETURN;
   END IF;
-  IF char_length(coalesce(btrim(p_reason), '')) NOT BETWEEN 1 AND 500 THEN
+  IF coalesce(p_reason_code, '') NOT IN ('marked_in_error', 'repayment_received', 'new_terms_agreed', 'other')
+     OR char_length(coalesce(btrim(p_reason), '')) NOT BETWEEN 1 AND 500 THEN
     RETURN QUERY SELECT 'invalid', NULL::uuid;
     RETURN;
   END IF;
@@ -285,7 +287,7 @@ BEGIN
      ip, user_agent, request_id, summary)
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'loans.default_corrected', 'loan', v_loan.id::text,
           'success', p_ip, left(p_user_agent, 512), p_request_id,
-          jsonb_build_object('customerId', v_loan.customer_id::text,
+          jsonb_build_object('customerId', v_loan.customer_id::text, 'reasonCode', p_reason_code,
                              'markedByMembershipId', v_loan.defaulted_by_membership_id::text,
                              'secondPerson', v_second));
   UPDATE util.idempotency_records r
@@ -1302,8 +1304,8 @@ AS $function$
    WHERE s.audience = 'merchant';
 $function$;
 
-REVOKE ALL ON FUNCTION loans.mark_defaulted(uuid, text, text, uuid, text, text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION loans.correct_default(uuid, text, text, uuid, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION loans.mark_defaulted(uuid, text, text, uuid, text, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION loans.correct_default(uuid, text, text, uuid, text, text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION loans.request_write_off(uuid, text, text, uuid, text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION loans.confirm_write_off(uuid, uuid, text, text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION loans.request_write_off_reversal(uuid, text, text, uuid, text, text, text, text) FROM PUBLIC;
@@ -1312,8 +1314,8 @@ REVOKE ALL ON FUNCTION loans.list_write_off_requests(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION loans.write_off_branch(uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION loans.loan_default(uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION loans.list_write_offs(uuid, uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION loans.mark_defaulted(uuid, text, text, uuid, text, text, text, text) TO alphakolect_app;
-GRANT EXECUTE ON FUNCTION loans.correct_default(uuid, text, text, uuid, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION loans.mark_defaulted(uuid, text, text, uuid, text, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION loans.correct_default(uuid, text, text, uuid, text, text, text, text, text) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.request_write_off(uuid, text, text, uuid, text, text, text, text) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.confirm_write_off(uuid, uuid, text, text, text, text, text) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION loans.request_write_off_reversal(uuid, text, text, uuid, text, text, text, text) TO alphakolect_app;

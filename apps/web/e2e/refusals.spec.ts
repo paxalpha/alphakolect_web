@@ -756,6 +756,7 @@ test('loans and investments are applied for by one person and approved by anothe
 
   // In default, then written off; the write-off and the default are both undone.
   const marking = section(owner, 'Mark as defaulted');
+  await marking.getByLabel('Kind of reason').selectOption('missed_repayments');
   await marking.getByLabel('Why it is in default').fill('No payment since it was due');
   await marking.getByRole('button', { name: 'Review default' }).click();
   await marking.getByRole('button', { name: 'Mark the loan as defaulted' }).click();
@@ -779,6 +780,7 @@ test('loans and investments are applied for by one person and approved by anothe
   await expect(loan.getByText('Defaulted', { exact: true })).toBeVisible();
 
   const correction = section(owner, 'Correct the default');
+  await correction.getByLabel('Kind of reason').selectOption('new_terms_agreed');
   await correction.getByLabel('Why it was a mistake').fill('Payment was arranged');
   await correction.getByRole('button', { name: 'Review correction' }).click();
   await correction.getByRole('button', { name: 'Remove the default' }).click();

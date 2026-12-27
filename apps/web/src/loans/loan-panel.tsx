@@ -510,6 +510,7 @@ function ReasonedStep({
   review,
   action,
   says,
+  codes,
   send,
 }: {
   legend: string;
@@ -517,9 +518,12 @@ function ReasonedStep({
   review: string;
   action: string;
   says: string;
-  send: (reason: string, key: string) => Promise<void>;
+  /** Where the activity record keeps a code rather than the words: the codes to choose from, value to wording. */
+  codes?: Record<string, string>;
+  send: (reason: string, key: string, code: string) => Promise<void>;
 }) {
   const [reason, setReason] = useState<string>();
+  const [code, setCode] = useState('');
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -532,6 +536,19 @@ function ReasonedStep({
       <form method="post" onSubmit={submit} hidden={reason !== undefined}>
         <fieldset disabled={reason !== undefined}>
           <legend>{legend}</legend>
+          {codes ? (
+            <label>
+              Kind of reason
+              <select required value={code} onChange={(event) => setCode(event.target.value)}>
+                <option value="">Choose one</option>
+                {Object.entries(codes).map(([value, wording]) => (
+                  <option key={value} value={value}>
+                    {wording}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label>
             {label}
             <input name="reason" required maxLength={500} />
@@ -545,7 +562,7 @@ function ReasonedStep({
           reviewRecord="this application"
           onEdit={() => setReason(undefined)}
           send={async (key) => {
-            await send(reason, key);
+            await send(reason, key, code);
             setReason(undefined);
           }}
         >
@@ -557,6 +574,19 @@ function ReasonedStep({
     </>
   );
 }
+
+const DEFAULT_CODES = {
+  missed_repayments: 'Repayments missed',
+  borrower_unreachable: 'Borrower cannot be reached',
+  borrower_cannot_repay: 'Borrower cannot repay',
+  other: 'Something else',
+};
+const CORRECTION_CODES = {
+  marked_in_error: 'Marked by mistake',
+  repayment_received: 'Repayment received',
+  new_terms_agreed: 'New terms agreed',
+  other: 'Something else',
+};
 
 /** Marking a loan defaulted posts nothing; a mark made by mistake is corrected by someone else. */
 function Default({ loan }: { loan: Loan }) {
@@ -581,12 +611,19 @@ function Default({ loan }: { loan: Loan }) {
             ? 'The loan is active again. Someone other than whoever marked it must do this, where anyone else may.'
             : 'Nothing is posted. The loan can still be repaid.'
         }
-        send={async (reason, key) => {
+        codes={marked ? CORRECTION_CODES : DEFAULT_CODES}
+        send={async (reason, key, code) => {
           const params = { path: { loanId }, header: { 'idempotency-key': key } };
           await unwrap(
             marked
-              ? api().POST('/v1/merchant/loans/{loanId}/default-correction', { params, body: { reason } })
-              : api().POST('/v1/merchant/loans/{loanId}/default', { params, body: { reason } }),
+              ? api().POST('/v1/merchant/loans/{loanId}/default-correction', {
+                  params,
+                  body: { reasonCode: code as keyof typeof CORRECTION_CODES, reason },
+                })
+              : api().POST('/v1/merchant/loans/{loanId}/default', {
+                  params,
+                  body: { reasonCode: code as keyof typeof DEFAULT_CODES, reason },
+                }),
           );
           void cache.invalidateQueries();
         }}

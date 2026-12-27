@@ -207,8 +207,8 @@ export const loanBodies = {
     repaymentId: w.loans.repaymentId,
     reason: 'Matrix',
   }),
-  recordLoanDefault: () => ({ reason: 'Matrix' }),
-  correctLoanDefault: () => ({ reason: 'Matrix' }),
+  recordLoanDefault: () => ({ reasonCode: 'other', reason: 'Matrix' }),
+  correctLoanDefault: () => ({ reasonCode: 'other', reason: 'Matrix' }),
   requestLoanWriteOff: () => ({ reason: 'Matrix' }),
   requestLoanWriteOffReversal: () => ({ reason: 'Matrix' }),
 };

@@ -347,13 +347,13 @@ export const loanMoneyRepository = {
     tx: TenantTx,
     claim: Claimed,
     loanId: string,
-    reason: string,
+    body: { reasonCode: string; reason: string },
     ctx: RequestContext,
   ): Promise<LoanCommandResult> {
     const { sessionId } = scopeOf(tx);
     const [row] = await tx.query<LoanCommandResult>(
-      `SELECT outcome, loan_id FROM loans.mark_defaulted($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [sessionId, claim.key, claim.fingerprint, loanId, reason, ...audit(ctx)],
+      `SELECT outcome, loan_id FROM loans.mark_defaulted($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [sessionId, claim.key, claim.fingerprint, loanId, body.reasonCode, body.reason, ...audit(ctx)],
     );
     return row!;
   },
@@ -362,13 +362,13 @@ export const loanMoneyRepository = {
     tx: TenantTx,
     claim: Claimed,
     loanId: string,
-    reason: string,
+    body: { reasonCode: string; reason: string },
     ctx: RequestContext,
   ): Promise<LoanCommandResult> {
     const { sessionId } = scopeOf(tx);
     const [row] = await tx.query<LoanCommandResult>(
-      `SELECT outcome, loan_id FROM loans.correct_default($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [sessionId, claim.key, claim.fingerprint, loanId, reason, ...audit(ctx)],
+      `SELECT outcome, loan_id FROM loans.correct_default($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [sessionId, claim.key, claim.fingerprint, loanId, body.reasonCode, body.reason, ...audit(ctx)],
     );
     return row!;
   },

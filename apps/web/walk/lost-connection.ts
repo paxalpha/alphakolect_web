@@ -27,6 +27,8 @@ export async function lostConnection(approver: Page, agentId: string) {
       await approver.waitForTimeout(500);
     }
     const boxes = approver.getByRole('checkbox');
+    // The agent's own list is read after the agent is chosen: ticking before it arrives ticks nothing.
+    await expect(boxes.first()).toBeVisible();
     for (let i = 0; i < (await boxes.count()); i += 1) await boxes.nth(i).check();
     await approver.getByLabel(/Cash counted/).fill(`${cash / 100n}.${String(cash % 100n).padStart(2, '0')}`);
     await approver.getByRole('button', { name: 'Review approval' }).click();

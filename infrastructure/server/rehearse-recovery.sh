@@ -371,8 +371,13 @@ expect_refusal 'details removed, money kept, a person must settle it: 1 customer
 expect_refusal 'details removed, money kept, a person must settle it: 1 customer' complete --leave-with-money 2
 test -e "$state/open"
 units_cannot_start
+# Refused, the customer is already named, on the screen and in a file.
+grep -q "customer $removed_after" "$work/refused"
+grep -qx "$removed_after" "$ALPHAKOLECT_REMOVALS_DIR"/money-*.txt
 recovery complete --leave-with-money 1 | tee "$work/completed"
 grep -q 'money kept on 1' "$work/completed"
+grep -q "customer $removed_after" "$work/completed"
+grep -q "money to settle: $removed_after" "$state/history"
 books >"$work/books-after"
 diff "$work/books-at-target" "$work/books-after" || { echo "::error::the books changed with the removal"; exit 1; }
 echo "RESULT money: the customer restored with money is removed again, balances and trial balance equal to the kobo"
@@ -461,6 +466,8 @@ for id in "$removed_before" "$removed_after" "$removed_last"; do
   test "$(sql "SELECT status FROM customers.customers WHERE id = '$id'")" = anonymised
 done
 grep -q 'listed from the record in the store' "$state/history"
+grep -q 'PASS ON TO EVERY BUSINESS: removals were not final after 20..-..-..T' "$work/new-server-completed"
+grep -q 'to pass on: removals were not final after 20..-..-..T' "$state/history"
 # The unrecorded one came back and stays: it was never final, and the operator was told the time the record reaches.
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$never_final'")" != anonymised
 units_can_start

@@ -141,7 +141,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'customers.read_self(uuid)': APP,
   // BR-11.3 after a restore: the operator only
   'customers.repeat_anonymisation(uuid)': OWNER_ONLY,
-  'customers.mark_removals_recorded(uuid[],timestamp with time zone)': OWNER_ONLY,
+  'customers.mark_removals_recorded(uuid[], timestamp with time zone)': OWNER_ONLY,
   'customers.removal_recorded(uuid, uuid)': APP,
   'customers.set_customer_status(uuid, uuid, text, text, text, text)': APP,
   'customers.update_customer(uuid, uuid, jsonb, text, text, text)': APP,

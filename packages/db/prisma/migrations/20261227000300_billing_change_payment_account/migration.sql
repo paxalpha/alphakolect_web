@@ -89,7 +89,7 @@ BEGIN
   SELECT m.id INTO v_proposer FROM billing.payment_account_changes c
     JOIN identity.platform_memberships m ON m.identity_id = c.proposed_by_identity_id
    WHERE c.id = p_change_id;
-  PERFORM identity.lock_platform_memberships(ARRAY[v_actor, v_proposer], NULL);
+  PERFORM identity.lock_platform_memberships(ARRAY[v_actor] || v_proposer, NULL);
   -- every change to the account queues here
   SELECT a.hidden INTO v_hidden FROM billing.payment_account a WHERE a.id = 1 FOR NO KEY UPDATE;
   IF tenancy.assert_authority(p_session_id, 'platform.billing.account') <> 'ok' THEN

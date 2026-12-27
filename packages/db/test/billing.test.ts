@@ -2028,10 +2028,10 @@ describe('where businesses pay AlphaKolect', () => {
     expect(
       (
         await one(
-          `SELECT summary->>'withdrawnChangeId' AS id FROM audit.audit_events
+          `SELECT summary->>'withdrawnChangeId' AS withdrawn FROM audit.audit_events
             WHERE action = 'billing.payment_account_hidden' ORDER BY id DESC LIMIT 1`,
         )
-      ).id,
+      ).withdrawn,
     ).toBe(later.change_id);
   });
 

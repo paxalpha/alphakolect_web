@@ -246,7 +246,7 @@ describe('the registry’s declarations', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(202);
+    expect(Object.keys(declared)).toHaveLength(204);
     expect(declared).toEqual(FROZEN);
   });
 

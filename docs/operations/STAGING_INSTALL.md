@@ -70,8 +70,9 @@ It gives each service its account and its file, installs this release's units, r
 ### 1. Build the release
 
 Without the GitHub command line, use the browser: [STAGING_GOOGLE_CLOUD.md](STAGING_GOOGLE_CLOUD.md) step 6 gives the
-clicks, and the file downloaded there is the same. To build a commit other than the latest, add
-`-f commit=FULL_NUMBER` to the first command.
+clicks, and the file downloaded there is the same. A release candidate that is not on `main` is built from its
+`release/…` branch: use `--ref release/NAME` and add `-f commit=FULL_NUMBER`. Either way a commit is built only when
+all its checks passed.
 
 ```powershell
 gh workflow run releases.yml --ref main
@@ -88,10 +89,10 @@ gh run watch RUN_ID
 ```
 
 ```powershell
-gh run download RUN_ID -n release -D release
+gh run download RUN_ID -D release
 ```
 
-You now have `release\alphakolect-VERSION.tar.gz` and its `.sha256`. Write `VERSION` down (below: `V`).
+You now have `alphakolect-VERSION.tar.gz` and its `.sha256` in the `release` folder (or in a folder inside it: move them up). Write `VERSION` down (below: `V`).
 
 Proves: that commit of `main` builds. Before going on, check on GitHub that the other checks on the same commit are
 green.

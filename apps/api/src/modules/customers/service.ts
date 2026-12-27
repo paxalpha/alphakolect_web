@@ -130,6 +130,12 @@ function refusal(outcome: CustomerWrite['outcome']): AppError {
         'BALANCE_NOT_ZERO',
         'The customer still has savings or a loan with the business; settle them first',
       );
+    case 'collections_waiting':
+      return new AppError(
+        409,
+        'COLLECTIONS_WAITING',
+        'Approve or cancel the customer’s waiting collections first',
+      );
     case 'ok':
     case 'forbidden':
       throw new Error(`not a refusal: ${outcome}`);

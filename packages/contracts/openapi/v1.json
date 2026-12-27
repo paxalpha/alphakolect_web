@@ -13764,6 +13764,804 @@
         }
       }
     },
+    "/v1/merchant/loans/{loanId}/default": {
+      "post": {
+        "operationId": "recordLoanDefault",
+        "summary": "Mark an active loan as defaulted: nothing is posted, and it can still be repaid",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.default",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loanId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanDefaultRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Marked (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.default",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such loan in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_LIFECYCLE_TRANSITION — only an active loan; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/loans/{loanId}/default-correction": {
+      "post": {
+        "operationId": "correctLoanDefault",
+        "summary": "Correct a default marked by mistake: someone other than the one who marked it, where anyone else may",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.default",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loanId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanDefaultCorrectionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Active again (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.default; SECOND_PERSON_NEEDED — someone else must correct it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such loan in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_LIFECYCLE_TRANSITION — the loan is not defaulted; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/loans/{loanId}/write-off-requests": {
+      "post": {
+        "operationId": "requestLoanWriteOff",
+        "summary": "Ask for a loan to be written off: nothing changes until someone else confirms",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.write_off",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loanId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanWriteOffRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The request (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.write_off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such loan in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIRMATION_WAITING; INVALID_LIFECYCLE_TRANSITION — nothing to write off; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/loan-write-off-requests": {
+      "get": {
+        "operationId": "listLoanWriteOffRequests",
+        "summary": "The write-offs waiting for a second person",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.write_off",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanWriteOffList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.write_off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/loan-write-off-requests/{writeOffRequestId}/confirmation": {
+      "post": {
+        "operationId": "confirmLoanWriteOff",
+        "summary": "Confirm a write-off someone else asked for: unearned interest is cancelled, unpaid principal is a bad debt",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.write_off",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "writeOffRequestId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Written off (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.write_off; SECOND_PERSON_NEEDED — someone else must confirm",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such write-off request in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED — no longer as asked, ask again; INVALID_LIFECYCLE_TRANSITION — the customer is deactivated; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/loan-write-off-requests/{writeOffRequestId}/withdrawal": {
+      "post": {
+        "operationId": "withdrawLoanWriteOff",
+        "summary": "Withdraw a waiting write-off request",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.write_off",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "writeOffRequestId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Withdrawn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.write_off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such write-off request in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIRMATION_DECIDED; CONFIRMATION_NOT_YOURS — only the asker or the owner withdraws",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/loans/{loanId}/write-off-reversal-requests": {
+      "post": {
+        "operationId": "requestLoanWriteOffReversal",
+        "summary": "Ask for a write-off made by mistake to be reversed: nothing changes until someone else confirms",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.reverse",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loanId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanReversalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The request (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.reverse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such loan in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIRMATION_WAITING; INVALID_LIFECYCLE_TRANSITION — not written off; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/loan-write-off-reversal-requests/{reversalId}/confirmation": {
+      "post": {
+        "operationId": "confirmLoanWriteOffReversal",
+        "summary": "Confirm a write-off reversal someone else asked for: the mirror entries are posted",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.loans.reverse",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reversalId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reversed (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.loans.reverse; SECOND_PERSON_NEEDED — someone else must confirm",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such request in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED — no longer as asked, ask again; INVALID_LIFECYCLE_TRANSITION — the customer is deactivated; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/merchant/loans/{loanId}/disbursement": {
       "post": {
         "operationId": "disburseLoan",
@@ -18588,18 +19386,64 @@
           "reason"
         ]
       },
-      "LoanStatus": {
-        "type": "string",
-        "enum": [
-          "awaiting_disbursement",
-          "active",
-          "defaulted",
-          "repaid",
-          "written_off",
-          "cancelled",
-          "reversed"
-        ],
-        "description": "awaiting_disbursement: no money has moved; active: the money was handed over; defaulted: marked as not being repaid; repaid: paid in full; written_off: the rest was recorded as a bad debt; cancelled before the money moved; reversed after it"
+      "LoanDefaultRequest": {
+        "type": "object",
+        "properties": {
+          "reasonCode": {
+            "type": "string",
+            "enum": [
+              "missed_repayments",
+              "borrower_unreachable",
+              "borrower_cannot_repay",
+              "other"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reasonCode",
+          "reason"
+        ]
+      },
+      "LoanDefaultCorrectionRequest": {
+        "type": "object",
+        "properties": {
+          "reasonCode": {
+            "type": "string",
+            "enum": [
+              "marked_in_error",
+              "repayment_received",
+              "new_terms_agreed",
+              "other"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reasonCode",
+          "reason"
+        ]
+      },
+      "LoanWriteOffRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ]
       },
       "LoanReversalRequest": {
         "type": "object",
@@ -18613,6 +19457,19 @@
         "required": [
           "reason"
         ]
+      },
+      "LoanStatus": {
+        "type": "string",
+        "enum": [
+          "awaiting_disbursement",
+          "active",
+          "defaulted",
+          "repaid",
+          "written_off",
+          "cancelled",
+          "reversed"
+        ],
+        "description": "awaiting_disbursement: no money has moved; active: the money was handed over; defaulted: marked as not being repaid; repaid: paid in full; written_off: the rest was recorded as a bad debt; cancelled before the money moved; reversed after it"
       },
       "CreatePackageRequest": {
         "type": "object",
@@ -23521,6 +24378,78 @@
         ],
         "additionalProperties": false
       },
+      "LoanWriteOffList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WaitingLoanWriteOff"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "Newest first"
+      },
+      "WaitingLoanWriteOff": {
+        "type": "object",
+        "properties": {
+          "writeOffRequestId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "loanId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "customerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedByMembershipId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "requestedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "expiresAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "mayConfirm": {
+            "type": "boolean"
+          },
+          "wouldBeAlone": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "writeOffRequestId",
+          "loanId",
+          "reference",
+          "customerId",
+          "amount",
+          "reason",
+          "requestedByMembershipId",
+          "requestedAt",
+          "expiresAt",
+          "mine",
+          "mayConfirm",
+          "wouldBeAlone"
+        ],
+        "additionalProperties": false
+      },
       "LoanDetail": {
         "type": "object",
         "properties": {
@@ -23597,6 +24526,22 @@
               }
             ]
           },
+          "defaultMark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoanDefaultMark"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "writeOffs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoanWriteOff"
+            }
+          },
           "repayments": {
             "type": "array",
             "items": {
@@ -23660,8 +24605,81 @@
           "disbursedAt",
           "disbursedOn",
           "closedAt",
+          "defaultMark",
+          "writeOffs",
           "repayments",
           "schedule"
+        ],
+        "additionalProperties": false
+      },
+      "LoanDefaultMark": {
+        "type": "object",
+        "properties": {
+          "markedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "markedByMembershipId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "markedAt",
+          "markedByMembershipId",
+          "reason",
+          "mine"
+        ],
+        "additionalProperties": false
+      },
+      "LoanWriteOff": {
+        "type": "object",
+        "properties": {
+          "writeOffId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "principal": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "interest": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "writtenOffAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "writtenOffOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "reversedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "writeOffId",
+          "number",
+          "principal",
+          "interest",
+          "writtenOffAt",
+          "writtenOffOn",
+          "reversedAt"
         ],
         "additionalProperties": false
       },

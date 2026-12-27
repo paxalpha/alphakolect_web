@@ -84,6 +84,7 @@ model Merchant {
   loans                  Loan[]
   loanInstallmentRows    LoanInstallment[]
   loanRepayments         LoanRepayment[]
+  loanWriteOffs          LoanWriteOff[]
 
   @@index([createdAt, id], map: "merchants_created_at_id_idx")
   @@map("merchants")
@@ -819,6 +820,10 @@ model MerchantMembership {
   loansClosed                     Loan[]                  @relation("loanClosedBy")
   loanRepaymentsRecorded          LoanRepayment[]         @relation("loanRepaymentRecordedBy")
   loanRepaymentsReversed          LoanRepayment[]         @relation("loanRepaymentReversedBy")
+  loansDefaulted                  Loan[]                  @relation("loanDefaultedBy")
+  loanWriteOffsRequested          LoanWriteOff[]          @relation("loanWriteOffRequestedBy")
+  loanWriteOffsConfirmed          LoanWriteOff[]          @relation("loanWriteOffConfirmedBy")
+  loanWriteOffsReversed           LoanWriteOff[]          @relation("loanWriteOffReversedBy")
 
   @@unique([merchantId, id])
   @@unique([merchantId, identityId])
@@ -870,6 +875,7 @@ model Customer {
   openingBalances        SavingsOpeningBalance[]
   loans                  Loan[]
   loanRepayments         LoanRepayment[]
+  loanWriteOffs          LoanWriteOff[]
   confirmationRequests   ConfirmationRequest[]
 
   @@unique([merchantId, id], map: "customers_merchant_id_id_key")
@@ -2160,6 +2166,10 @@ model Loan {
   chargeEntryId           String?   @map("charge_entry_id") @db.Uuid
   closedByMembershipId    String?   @map("closed_by_membership_id") @db.Uuid
   closedAt                DateTime? @map("closed_at") @db.Timestamptz(6)
+  defaultedAt             DateTime? @map("defaulted_at") @db.Timestamptz(6)
+  defaultedByMembershipId String?   @map("defaulted_by_membership_id") @db.Uuid
+  defaultReason           String?   @map("default_reason")
+  defaultCorrectionReason String?   @map("default_correction_reason")
   cancelReason            String?   @map("cancel_reason")
 
   merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "loans_merchant_fkey")
@@ -2168,8 +2178,10 @@ model Loan {
   openedBy    MerchantMembership  @relation("loanOpenedBy", fields: [merchantId, openedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_opened_by_fkey")
   disbursedBy MerchantMembership? @relation("loanDisbursedBy", fields: [merchantId, disbursedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_disbursed_by_fkey")
   closedBy    MerchantMembership? @relation("loanClosedBy", fields: [merchantId, closedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_closed_by_fkey")
+  defaultedBy MerchantMembership? @relation("loanDefaultedBy", fields: [merchantId, defaultedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "loans_defaulted_by_fkey")
   schedule    LoanInstallment[]
   repayments  LoanRepayment[]
+  writeOffs   LoanWriteOff[]
   savingsMovements SavingsMovement[]
 
   @@unique([merchantId, id], map: "loans_merchant_id_id_key")
@@ -2207,6 +2219,38 @@ model LoanRepayment {
   @@unique([merchantId, id], map: "repayments_merchant_id_id_key")
   @@unique([merchantId, loanId, number], map: "repayments_number_key")
   @@map("repayments")
+  @@schema("loans")
+}
+
+/// A loan written off as a bad debt; reversed rows are kept, and at most one stands.
+model LoanWriteOff {
+  id                      String    @id @db.Uuid
+  merchantId              String    @map("merchant_id") @db.Uuid
+  loanId                  String    @map("loan_id") @db.Uuid
+  customerId              String    @map("customer_id") @db.Uuid
+  number                  Int
+  principalMinor          BigInt    @map("principal_minor")
+  interestMinor           BigInt    @map("interest_minor")
+  previousStatus          String    @map("previous_status")
+  principalEntryId        String?   @map("principal_entry_id") @db.Uuid
+  interestEntryId         String?   @map("interest_entry_id") @db.Uuid
+  requestedByMembershipId String    @map("requested_by_membership_id") @db.Uuid
+  confirmedByMembershipId String    @map("confirmed_by_membership_id") @db.Uuid
+  writtenOffAt            DateTime  @default(now()) @map("written_off_at") @db.Timestamptz(6)
+  writtenOffOn            DateTime  @map("written_off_on") @db.Date
+  reversedByMembershipId  String?   @map("reversed_by_membership_id") @db.Uuid
+  reversedAt              DateTime? @map("reversed_at") @db.Timestamptz(6)
+
+  merchant    Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "write_offs_merchant_fkey")
+  loan        Loan                @relation(fields: [merchantId, loanId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "write_offs_loan_fkey")
+  customer    Customer            @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "write_offs_customer_fkey")
+  requestedBy MerchantMembership  @relation("loanWriteOffRequestedBy", fields: [merchantId, requestedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "write_offs_requested_by_fkey")
+  confirmedBy MerchantMembership  @relation("loanWriteOffConfirmedBy", fields: [merchantId, confirmedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "write_offs_confirmed_by_fkey")
+  reversedBy  MerchantMembership? @relation("loanWriteOffReversedBy", fields: [merchantId, reversedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "write_offs_reversed_by_fkey")
+
+  @@unique([merchantId, id], map: "write_offs_merchant_id_id_key")
+  @@unique([merchantId, loanId, number], map: "write_offs_number_key")
+  @@map("write_offs")
   @@schema("loans")
 }
 

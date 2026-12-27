@@ -60,6 +60,18 @@ export const OPERATIONS = [
   ['get', '/v1/merchant/loan-reversal-requests', 'listLoanReversals'],
   ['post', '/v1/merchant/loan-reversal-requests/{reversalId}/confirmation', 'confirmLoanReversal'],
   ['post', '/v1/merchant/loan-reversal-requests/{reversalId}/withdrawal', 'withdrawLoanReversal'],
+  ['post', '/v1/merchant/loans/{loanId}/default', 'recordLoanDefault'],
+  ['post', '/v1/merchant/loans/{loanId}/default-correction', 'correctLoanDefault'],
+  ['post', '/v1/merchant/loans/{loanId}/write-off-requests', 'requestLoanWriteOff'],
+  ['get', '/v1/merchant/loan-write-off-requests', 'listLoanWriteOffRequests'],
+  ['post', '/v1/merchant/loan-write-off-requests/{writeOffRequestId}/confirmation', 'confirmLoanWriteOff'],
+  ['post', '/v1/merchant/loan-write-off-requests/{writeOffRequestId}/withdrawal', 'withdrawLoanWriteOff'],
+  ['post', '/v1/merchant/loans/{loanId}/write-off-reversal-requests', 'requestLoanWriteOffReversal'],
+  [
+    'post',
+    '/v1/merchant/loan-write-off-reversal-requests/{reversalId}/confirmation',
+    'confirmLoanWriteOffReversal',
+  ],
   ['post', '/v1/merchant/loans/{loanId}/repayments', 'recordLoanRepayment'],
   ['post', '/v1/merchant/loans/{loanId}/repayment-reversal-requests', 'requestLoanRepaymentReversal'],
   [

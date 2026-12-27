@@ -14,6 +14,8 @@ const DEALT_WITH = [
   'loans.applications.decision_reason',
   'loans.applications.purpose',
   'loans.loans.cancel_reason',
+  'loans.loans.default_correction_reason',
+  'loans.loans.default_reason',
   'savings.collections.cancel_reason',
   'savings.opening_balances.reason',
   'savings.opening_balances.reversal_reason',

@@ -19,10 +19,16 @@ export type LoanResources = {
    * it is answered as changed.
    */
   reversalId: string;
-  /** A repayment recorded on that loan. */
+  /**
+   * A waiting request to write off a loan of its own, asked by the submitter, who may no longer ask: confirming it is
+   * answered as changed.
+   */
+  writeOffRequestId: string;
+  /** A repayment recorded on the first loan. */
   repaymentId: string;
-  /** A waiting request to reverse the repayment of another loan: one request waits per loan. */
+  /** Waiting requests to reverse a repayment and a write-off, each on a loan of its own. */
   repaymentReversalId: string;
+  writeOffReversalId: string;
 };
 
 /** Switch a product on for a business, as an operator does: both are off until then. */
@@ -112,28 +118,40 @@ export async function loanResources(
       [merchantId, loanId, submitter],
     )
   ).id as string;
-  const secondApprovedId = (
-    await one(
-      `INSERT INTO loans.applications
-         (merchant_id, customer_id, product_id, product_name, interest_rate_bp, frequency, installments, charge_minor,
-          principal_minor, interest_minor, total_minor, submitted_by_membership_id, idem_key, status,
-          decided_by_membership_id, decided_at, decision_reason)
-       SELECT merchant_id, customer_id, product_id, product_name, interest_rate_bp, frequency, installments,
-              charge_minor, principal_minor, interest_minor, total_minor, submitted_by_membership_id, idem_key || '-b',
-              status, decided_by_membership_id, decided_at, decision_reason
-         FROM loans.applications WHERE id = $1 RETURNING id`,
-      [approvedId],
-    )
-  ).id as string;
-  const secondLoanId = (
-    await one(
-      `INSERT INTO loans.loans
-         (merchant_id, application_id, customer_id, reference, principal_minor, interest_minor, total_minor,
-          charge_minor, frequency, installments, opened_by_membership_id)
-       VALUES ($1, $2, $3, $4, 100000, 10000, 110000, 0, 'weekly', 4, $5) RETURNING id`,
-      [merchantId, secondApprovedId, applicantId, randomBytes(4).toString('hex').toUpperCase(), submitter],
-    )
-  ).id as string;
+  // One request at most waits for a loan, so every further request has a loan of its own.
+  const anotherLoan = async (suffix: string) => {
+    const application = (
+      await one(
+        `INSERT INTO loans.applications
+           (merchant_id, customer_id, product_id, product_name, interest_rate_bp, frequency, installments, charge_minor,
+            principal_minor, interest_minor, total_minor, submitted_by_membership_id, idem_key, status,
+            decided_by_membership_id, decided_at, decision_reason)
+         SELECT merchant_id, customer_id, product_id, product_name, interest_rate_bp, frequency, installments,
+                charge_minor, principal_minor, interest_minor, total_minor, submitted_by_membership_id,
+                idem_key || $2, status, decided_by_membership_id, decided_at, decision_reason
+           FROM loans.applications WHERE id = $1 RETURNING id`,
+        [approvedId, suffix],
+      )
+    ).id as string;
+    return (
+      await one(
+        `INSERT INTO loans.loans
+           (merchant_id, application_id, customer_id, reference, principal_minor, interest_minor, total_minor,
+            charge_minor, frequency, installments, opened_by_membership_id)
+         VALUES ($1, $2, $3, $4, 100000, 10000, 110000, 0, 'weekly', 4, $5) RETURNING id`,
+        [merchantId, application, applicantId, randomBytes(4).toString('hex').toUpperCase(), submitter],
+      )
+    ).id as string;
+  };
+  const request = async (kind: string, loan: string, facts: object) =>
+    (
+      await one(
+        `INSERT INTO tenancy.confirmation_requests
+           (merchant_id, kind, subject_type, subject_id, reason, facts, requested_by_membership_id, expires_at)
+         VALUES ($1, $2, 'loan', $3, 'Matrix', $4, $5, now() + interval '1 day') RETURNING id`,
+        [merchantId, kind, loan, JSON.stringify(facts), submitter],
+      )
+    ).id as string;
   const repayment = async (loan: string) =>
     (
       await one(
@@ -144,17 +162,24 @@ export async function loanResources(
         [merchantId, loan, applicantId, submitter],
       )
     ).id as string;
+  const writeOffRequestId = await request('loans.write_off', await anotherLoan('-w'), { paidMinor: '0' });
   const repaymentId = await repayment(loanId);
-  const repaymentReversalId = (
-    await one(
-      `INSERT INTO tenancy.confirmation_requests
-         (merchant_id, kind, subject_type, subject_id, reason, facts, requested_by_membership_id, expires_at)
-       VALUES ($1, 'loans.repayment_reversal', 'loan', $2, 'Matrix', jsonb_build_object('repaymentId', $3::text), $4,
-               now() + interval '1 day') RETURNING id`,
-      [merchantId, secondLoanId, await repayment(secondLoanId), submitter],
-    )
-  ).id as string;
-  return { productId, applicationId, applicantId, loanId, reversalId, repaymentId, repaymentReversalId };
+  const repaidLoanId = await anotherLoan('-b');
+  const repaymentReversalId = await request('loans.repayment_reversal', repaidLoanId, {
+    repaymentId: await repayment(repaidLoanId),
+  });
+  const writeOffReversalId = await request('loans.write_off_reversal', await anotherLoan('-r'), {});
+  return {
+    productId,
+    applicationId,
+    applicantId,
+    loanId,
+    reversalId,
+    writeOffRequestId,
+    repaymentId,
+    repaymentReversalId,
+    writeOffReversalId,
+  };
 }
 
 /** Valid request bodies of the loan commands. */
@@ -182,6 +207,10 @@ export const loanBodies = {
     repaymentId: w.loans.repaymentId,
     reason: 'Matrix',
   }),
+  recordLoanDefault: () => ({ reasonCode: 'other', reason: 'Matrix' }),
+  correctLoanDefault: () => ({ reasonCode: 'other', reason: 'Matrix' }),
+  requestLoanWriteOff: () => ({ reason: 'Matrix' }),
+  requestLoanWriteOffReversal: () => ({ reason: 'Matrix' }),
 };
 
 /** The business's loan rows, for the snapshots that prove a refused call changed nothing. */
@@ -191,5 +220,6 @@ export const LOANS_SNAPSHOT_SQL = `
   'loanInstallments', (SELECT count(*) FROM loans.application_installments i WHERE i.merchant_id = $1),
   'loans', (SELECT json_agg(l ORDER BY l.id) FROM loans.loans l WHERE l.merchant_id = $1),
   'loanSchedules', (SELECT count(*) FROM loans.installments i WHERE i.merchant_id = $1),
+  'loanWriteOffs', (SELECT count(*) FROM loans.write_offs w WHERE w.merchant_id = $1),
   'loanReversals', (SELECT json_agg(r ORDER BY r.id) FROM tenancy.confirmation_requests r
                      WHERE r.merchant_id = $1 AND r.kind LIKE 'loans.%')`;

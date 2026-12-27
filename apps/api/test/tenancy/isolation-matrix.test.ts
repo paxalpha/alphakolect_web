@@ -93,6 +93,7 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   applicationId: (t) => t.loans.applicationId,
   loanId: (t) => t.loans.loanId,
   reversalId: (t) => t.loans.reversalId,
+  writeOffRequestId: (t) => t.loans.writeOffRequestId,
   investmentProductId: (t) => t.investments.productId,
   investmentApplicationId: (t) => t.investments.applicationId,
   collectionId: (t) => t.savings.collectionId,
@@ -103,9 +104,12 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   ticketId: (t) => t.ticketId,
 };
 
-/** The resolver of one endpoint: a repayment's confirmation takes a request of its own kind. */
-const resolve = (id: keyof typeof endpoints, p: string, t: Tenant) =>
-  id === 'confirmLoanRepaymentReversal' ? t.loans.repaymentReversalId : RESOLVERS[p]!(t);
+/** The resolver of one endpoint: the confirmations of one kind take a request of that kind. */
+const resolve = (id: keyof typeof endpoints, p: string, t: Tenant) => {
+  if (p === 'reversalId' && id === 'confirmLoanRepaymentReversal') return t.loans.repaymentReversalId;
+  if (p === 'reversalId' && id === 'confirmLoanWriteOffReversal') return t.loans.writeOffReversalId;
+  return RESOLVERS[p]!(t);
+};
 
 /** A valid request body for each tenant endpoint that takes one (`t` is the CALLER's tenant). */
 const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {

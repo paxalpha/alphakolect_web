@@ -327,6 +327,25 @@ export const AUDIT_CATALOG = [
     amountMinor: { type: 'string', max: 20 },
     secondPerson: flag,
   }),
+  atomicA('loans.loan_defaulted', {
+    customerId: uuid,
+    reasonCode: { type: 'string', max: 32 },
+    outstandingMinor: { type: 'string', max: 20 },
+  }),
+  atomicA('loans.default_corrected', {
+    customerId: uuid,
+    reasonCode: { type: 'string', max: 32 },
+    markedByMembershipId: uuid,
+    secondPerson: flag,
+  }),
+  ...(['loans.loan_written_off', 'loans.write_off_reversed'] as const).map((identifier) =>
+    atomicA(identifier, {
+      customerId: uuid,
+      principalMinor: { type: 'string', max: 20 },
+      interestMinor: { type: 'string', max: 20 },
+      secondPerson: flag,
+    }),
+  ),
   // investments (P11): identifiers and amounts only (TA-14)
   atomicA('investments.product_created', {}),
   atomicA('investments.product_updated', {
@@ -557,6 +576,8 @@ export const AUDIT_CATALOG = [
       'loans.loan_cancelled',
       'loans.loan_disbursed',
       'loans.repayment_recorded',
+      'loans.loan_defaulted',
+      'loans.default_corrected',
     ] as const
   ).map((identifier) => bestEffort(identifier, 'denied', denial)),
   ...(

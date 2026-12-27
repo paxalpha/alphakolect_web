@@ -906,6 +906,20 @@ describe('a removed customer', () => {
     );
     expect(rows).toEqual([{ n: 0 }]);
   });
+  it('is refused a request to reverse their write-off, and no words are stored', async () => {
+    const { b, loanId, customerId } = await disbursed('2000'); // savings that the charge takes whole: a balance keeps a customer
+    expect((await mark(b.owner.token, loanId)).status).toBe(200);
+    const asked = requestId((await askWriteOff(b.owner.token, loanId)).body);
+    expect((await confirmWriteOff(b.owner.token, asked)).status).toBe(200);
+    const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${customerId}/anonymisation`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    expectError(await askWriteOffUndo(b.owner.token, loanId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+    const { rows } = await owner.query(
+      `SELECT count(*)::int AS n FROM tenancy.confirmation_requests WHERE merchant_id = $1 AND kind LIKE 'loans.%'`,
+      [b.merchantId],
+    );
+    expect(rows).toEqual([{ n: 1 }]);
+  });
 });
 
 describe('the savings history', () => {
@@ -973,5 +987,197 @@ describe('repayments under the same rules', () => {
     expect((await confirmUndo(second.token, confirmationId)).status).toBe(200);
     await repaid(b, loanId, '110000'); // settlement
     expect((await loanOf(b, loanId)).status).toBe('repaid');
+  });
+});
+
+const mark = (token: string, loanId: string) =>
+  keyed(token, `/v1/merchant/loans/${loanId}/default`, {
+    reasonCode: 'missed_repayments',
+    reason: 'No payment in two months',
+  });
+const correct = (token: string, loanId: string) =>
+  keyed(token, `/v1/merchant/loans/${loanId}/default-correction`, {
+    reasonCode: 'marked_in_error',
+    reason: 'Marked the wrong loan',
+  });
+const askWriteOff = (token: string, loanId: string) =>
+  keyed(token, `/v1/merchant/loans/${loanId}/write-off-requests`, { reason: 'The borrower is gone' });
+const confirmWriteOff = (token: string, requestId: string) =>
+  keyed(token, `/v1/merchant/loan-write-off-requests/${requestId}/confirmation`);
+const askWriteOffUndo = (token: string, loanId: string) =>
+  keyed(token, `/v1/merchant/loans/${loanId}/write-off-reversal-requests`, { reason: 'Found again' });
+const confirmWriteOffUndo = (token: string, requestId: string) =>
+  keyed(token, `/v1/merchant/loan-write-off-reversal-requests/${requestId}/confirmation`);
+const badDebts = async (merchantId: string) =>
+  (
+    await owner.query(
+      `SELECT coalesce(sum(p.balance_minor), 0)::text AS n FROM ledger.accounts a
+         JOIN ledger.balance_projection p ON p.account_id = a.id
+        WHERE a.merchant_id = $1 AND a.code = '5400'`,
+      [merchantId],
+    )
+  ).rows[0].n as string;
+const requestId = (body: unknown) => ConfirmationAccepted.parse(body).confirmationId;
+
+describe('a defaulted loan', () => {
+  it('posts nothing, still takes repayments, and is corrected by someone else', async () => {
+    const { b, loanId } = await disbursed();
+    const second = await staffWith(b, ['merchant.loans.default']);
+    const posted = await entries(b.merchantId);
+    expect((await mark(b.owner.token, loanId)).status).toBe(200);
+    expect(await entries(b.merchantId)).toBe(posted);
+    await repaid(b, loanId, '10000');
+    expect((await loanOf(b, loanId)).status).toBe('defaulted');
+    expectError(await correct(b.owner.token, loanId), 403, 'SECOND_PERSON_NEEDED');
+    expect((await correct(second.token, loanId)).status).toBe(200);
+    const loan = await loanOf(b, loanId);
+    expect([loan.status, loan.defaultMark]).toEqual(['active', null]);
+    expectError(await correct(second.token, loanId), 409, 'INVALID_LIFECYCLE_TRANSITION');
+  });
+});
+
+describe('writing a loan off', () => {
+  it('cancels the unearned interest, records the principal as a bad debt, and is undone exactly', async () => {
+    const { b, loanId } = await disbursed('40000');
+    const second = await staffWith(b, ['merchant.loans.write_off', 'merchant.loans.reverse']);
+    expect((await mark(b.owner.token, loanId)).status).toBe(200);
+    await repaid(b, loanId, '10000');
+    await repaid(b, loanId, '27500');
+    expect(await earned(b, loanId)).toEqual(['909', '2500']); // 3,409 earned of 10,000
+    const before = await balances(b.merchantId);
+
+    const asked = requestId((await askWriteOff(b.owner.token, loanId)).body);
+    expectError(await confirmWriteOff(b.owner.token, asked), 403, 'SECOND_PERSON_NEEDED');
+    expect((await confirmWriteOff(second.token, asked)).status).toBe(200);
+    expect((await loanOf(b, loanId)).status).toBe('written_off');
+    expect((await loanOf(b, loanId)).writeOffs).toMatchObject([
+      { principal: { amountMinor: '65909' }, interest: { amountMinor: '6591' }, reversedAt: null },
+    ]);
+    expect(await balances(b.merchantId)).toEqual({
+      '1200': '437500',
+      '2100:own': '38000',
+      '4200': '3409',
+      '4300': '2000',
+    });
+    expect(await badDebts(b.merchantId)).toBe('65909');
+    expectError(await repay(b.owner.token, loanId, '1'), 409, 'INVALID_LIFECYCLE_TRANSITION');
+
+    const undo = requestId((await askWriteOffUndo(b.owner.token, loanId)).body);
+    expect((await confirmWriteOffUndo(second.token, undo)).status).toBe(200);
+    expect((await loanOf(b, loanId)).status).toBe('defaulted');
+    expect(await balances(b.merchantId)).toEqual(before);
+    expect(await badDebts(b.merchantId)).toBe('0');
+  });
+
+  it('a repayment after asking: the confirmation is refused as changed', async () => {
+    const { b, loanId } = await disbursed();
+    const second = await staffWith(b, ['merchant.loans.write_off']);
+    const asked = requestId((await askWriteOff(b.owner.token, loanId)).body);
+    await repaid(b, loanId, '10000');
+    const before = await balances(b.merchantId);
+    expectError(await confirmWriteOff(second.token, asked), 409, 'CONFIRMATION_CHANGED');
+    expect(await balances(b.merchantId)).toEqual(before);
+  });
+
+  it('is not confirmed from a branch the customer has left', async () => {
+    const { b, loanId, customerId } = await disbursed();
+    const there = await staffWith(b, ['merchant.loans.write_off'], b.branchId);
+    const asked = requestId((await askWriteOff(b.owner.token, loanId)).body);
+    await owner.query(`UPDATE customers.customers SET branch_id = $2 WHERE id = $1`, [
+      customerId,
+      await elsewhere(b),
+    ]);
+    expectError(await confirmWriteOff(there.token, asked), 404, 'NOT_FOUND');
+    expect(await badDebts(b.merchantId)).toBe('0');
+  });
+
+  it('leaves no words about a removed customer behind', async () => {
+    const b = await business();
+    await putCash(b, '500000');
+    const a = await approved(b, '0', { chargeMinor: '0' });
+    const { loanId } = LoanAccepted.parse((await open(b.owner.token, a.applicationId)).body);
+    expect((await disburse(b.owner.token, loanId)).status).toBe(200);
+    expect((await mark(b.owner.token, loanId)).status).toBe(200);
+    const asked = requestId((await askWriteOff(b.owner.token, loanId)).body);
+    expect((await confirmWriteOff(b.owner.token, asked)).status).toBe(200);
+    const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${a.customerId}/anonymisation`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    const { rows } = await owner.query(
+      `SELECT l.default_reason, r.reason FROM loans.loans l, tenancy.confirmation_requests r
+        WHERE l.id = $1 AND r.id = $2`,
+      [loanId, asked],
+    );
+    expect(rows).toEqual([
+      {
+        default_reason: "Removed with the customer's details",
+        reason: "Removed with the customer's details",
+      },
+    ]);
+  });
+});
+
+describe('the words typed when a default is marked or taken back', () => {
+  const MARKED = 'No payment in two months';
+  const CORRECTED = 'Marked the wrong loan';
+
+  it('never reach the activity record or the outbox, and go with the customer, also after a restore', async () => {
+    const b = await business();
+    await putCash(b, '500000');
+    const a = await approved(b, '0', { chargeMinor: '0' });
+    const { loanId } = LoanAccepted.parse((await open(b.owner.token, a.applicationId)).body);
+    expect((await disburse(b.owner.token, loanId)).status).toBe(200);
+    const second = await staffWith(b, ['merchant.loans.default']);
+    expect((await mark(b.owner.token, loanId)).status).toBe(200);
+    expect((await correct(second.token, loanId)).status).toBe(200);
+    expect((await mark(b.owner.token, loanId)).status).toBe(200);
+    const asked = requestId((await askWriteOff(b.owner.token, loanId)).body);
+    expect((await confirmWriteOff(b.owner.token, asked)).status).toBe(200);
+
+    const kept = async () =>
+      (
+        await owner.query(`SELECT default_reason, default_correction_reason FROM loans.loans WHERE id = $1`, [
+          loanId,
+        ])
+      ).rows[0] as object;
+    const elsewhereKept = async () =>
+      (
+        await owner.query(
+          `SELECT (SELECT count(*) FROM audit.audit_events e WHERE e.merchant_id = $1 AND to_jsonb(e)::text ~ $2)::int
+                  + (SELECT count(*) FROM jobs.outbox_events o WHERE to_jsonb(o)::text ~ $2)::int AS n`,
+          [b.merchantId, `${MARKED}|${CORRECTED}`],
+        )
+      ).rows[0].n as number;
+    expect(await kept()).toEqual({ default_reason: MARKED, default_correction_reason: CORRECTED });
+    // The activity record keeps the codes instead.
+    const codes = await owner.query(
+      `SELECT DISTINCT summary ->> 'reasonCode' AS code FROM audit.audit_events
+        WHERE merchant_id = $1 AND action IN ('loans.loan_defaulted', 'loans.default_corrected') ORDER BY 1`,
+      [b.merchantId],
+    );
+    expect(codes.rows).toEqual([{ code: 'marked_in_error' }, { code: 'missed_repayments' }]);
+    expect(await elsewhereKept()).toBe(0);
+
+    const gone = "Removed with the customer's details";
+    const removed = await call(b.owner.token, 'post', `/v1/merchant/customers/${a.customerId}/anonymisation`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    expect(await kept()).toEqual({ default_reason: gone, default_correction_reason: gone });
+
+    // A restored backup holds the customer and the words again; the removal is then repeated.
+    await owner.query(
+      `UPDATE customers.customers SET status = 'active', anonymised_at = NULL, full_name = 'Restored Person',
+              phone = '+2348039990001'
+        WHERE id = $1`,
+      [a.customerId],
+    );
+    await owner.query(
+      `UPDATE loans.loans SET default_reason = $2, default_correction_reason = $3 WHERE id = $1`,
+      [loanId, MARKED, CORRECTED],
+    );
+    const repeated = await owner.query(`SELECT customers.repeat_anonymisation($1) AS outcome`, [
+      a.customerId,
+    ]);
+    expect(repeated.rows).toEqual([{ outcome: 'removed' }]);
+    expect(await kept()).toEqual({ default_reason: gone, default_correction_reason: gone });
+    expect(await elsewhereKept()).toBe(0);
   });
 });

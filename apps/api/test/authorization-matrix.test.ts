@@ -212,6 +212,7 @@ const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
   applicationId: (w) => w.loans.applicationId,
   loanId: (w) => w.loans.loanId,
   reversalId: (w) => w.loans.reversalId,
+  writeOffRequestId: (w) => w.loans.writeOffRequestId,
   investmentProductId: (w) => w.investments.productId,
   investmentApplicationId: (w) => w.investments.applicationId,
   collectionId: (w) => w.savings.collectionId,

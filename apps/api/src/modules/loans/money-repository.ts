@@ -58,7 +58,8 @@ export type LoanCommandOutcome =
   | 'already_open'
   | 'insufficient_cash'
   | 'insufficient_savings'
-  | 'overpayment';
+  | 'overpayment'
+  | 'second_person_needed';
 export type LoanCommandResult = {
   outcome: LoanCommandOutcome;
   loan_id?: string | null;
@@ -79,6 +80,38 @@ export type WaitingReversal = {
   would_be_alone: boolean;
   kind: string;
   repayment_id: string | null;
+  amount_minor: string;
+};
+
+export type LoanDefaultRow = {
+  marked_at: Date;
+  marked_by_membership_id: string;
+  reason: string;
+  mine: boolean;
+};
+
+export type LoanWriteOffRow = {
+  id: string;
+  number: number;
+  principal_minor: string;
+  interest_minor: string;
+  written_off_at: Date;
+  written_off_on: string;
+  reversed_at: Date | null;
+};
+
+export type WaitingWriteOff = {
+  id: string;
+  loan_id: string;
+  reference: string;
+  customer_id: string;
+  reason: string;
+  requested_by_membership_id: string;
+  requested_at: Date;
+  expires_at: Date;
+  mine: boolean;
+  may_confirm: boolean;
+  would_be_alone: boolean;
   amount_minor: string;
 };
 
@@ -289,6 +322,132 @@ export const loanMoneyRepository = {
       [sessionId, reversalId, claim.key, claim.fingerprint, ...audit(ctx)],
     );
     return { outcome: row!.outcome, confirmation_id: reversalId };
+  },
+
+  async defaultMark(tx: TenantTx, loanId: string): Promise<LoanDefaultRow | undefined> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<LoanDefaultRow>(
+      `SELECT marked_at, marked_by_membership_id, reason, mine FROM loans.loan_default($1, $2)`,
+      [sessionId, loanId],
+    );
+    return row;
+  },
+
+  async writeOffs(tx: TenantTx, loanId: string): Promise<LoanWriteOffRow[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<LoanWriteOffRow>(
+      `SELECT id, number, principal_minor, interest_minor, written_off_at, written_off_on::text AS written_off_on,
+              reversed_at
+         FROM loans.list_write_offs($1, $2)`,
+      [sessionId, loanId],
+    );
+  },
+
+  async markDefaulted(
+    tx: TenantTx,
+    claim: Claimed,
+    loanId: string,
+    body: { reasonCode: string; reason: string },
+    ctx: RequestContext,
+  ): Promise<LoanCommandResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<LoanCommandResult>(
+      `SELECT outcome, loan_id FROM loans.mark_defaulted($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [sessionId, claim.key, claim.fingerprint, loanId, body.reasonCode, body.reason, ...audit(ctx)],
+    );
+    return row!;
+  },
+
+  async correctDefault(
+    tx: TenantTx,
+    claim: Claimed,
+    loanId: string,
+    body: { reasonCode: string; reason: string },
+    ctx: RequestContext,
+  ): Promise<LoanCommandResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<LoanCommandResult>(
+      `SELECT outcome, loan_id FROM loans.correct_default($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [sessionId, claim.key, claim.fingerprint, loanId, body.reasonCode, body.reason, ...audit(ctx)],
+    );
+    return row!;
+  },
+
+  async requestWriteOff(
+    tx: TenantTx,
+    claim: Claimed,
+    loanId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<ConfirmationResult>(
+      `SELECT outcome, confirmation_id FROM loans.request_write_off($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [sessionId, claim.key, claim.fingerprint, loanId, reason, ...audit(ctx)],
+    );
+    return row!;
+  },
+
+  async confirmWriteOff(
+    tx: TenantTx,
+    claim: Claimed,
+    requestId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
+      `SELECT outcome FROM loans.confirm_write_off($1, $2, $3, $4, $5, $6, $7)`,
+      [sessionId, requestId, claim.key, claim.fingerprint, ...audit(ctx)],
+    );
+    return { outcome: row!.outcome, confirmation_id: requestId };
+  },
+
+  async requestWriteOffReversal(
+    tx: TenantTx,
+    claim: Claimed,
+    loanId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<ConfirmationResult>(
+      `SELECT outcome, confirmation_id FROM loans.request_write_off_reversal($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [sessionId, claim.key, claim.fingerprint, loanId, reason, ...audit(ctx)],
+    );
+    return row!;
+  },
+
+  async confirmWriteOffReversal(
+    tx: TenantTx,
+    claim: Claimed,
+    requestId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
+      `SELECT outcome FROM loans.confirm_write_off_reversal($1, $2, $3, $4, $5, $6, $7)`,
+      [sessionId, requestId, claim.key, claim.fingerprint, ...audit(ctx)],
+    );
+    return { outcome: row!.outcome, confirmation_id: requestId };
+  },
+
+  async waitingWriteOffs(tx: TenantTx): Promise<WaitingWriteOff[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<WaitingWriteOff>(
+      `SELECT id, loan_id, reference, customer_id, reason, requested_by_membership_id, requested_at, expires_at,
+              mine, may_confirm, would_be_alone, amount_minor
+         FROM loans.list_write_off_requests($1)`,
+      [sessionId],
+    );
+  },
+
+  async writeOffBranch(tx: TenantTx, requestId: string): Promise<string | null> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ branch_id: string | null }>(
+      `SELECT loans.write_off_branch($1, $2) AS branch_id`,
+      [sessionId, requestId],
+    );
+    return row?.branch_id ?? null;
   },
 
   async withdraw(

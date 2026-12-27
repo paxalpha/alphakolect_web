@@ -113,6 +113,8 @@ const REFUSAL_MESSAGE: Record<Permission, string> = {
   'merchant.loans.disburse': ASK_THE_OWNER,
   'merchant.loans.reverse': ASK_THE_OWNER,
   'merchant.loans.repay': ASK_THE_OWNER,
+  'merchant.loans.default': ASK_THE_OWNER,
+  'merchant.loans.write_off': ASK_THE_OWNER,
   // P11: investments, all four grantable
   'merchant.investments.read': ASK_THE_OWNER,
   'merchant.investments.manage': ASK_THE_OWNER,

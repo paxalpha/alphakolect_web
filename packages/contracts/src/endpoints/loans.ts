@@ -200,7 +200,38 @@ export const LoanRepayment = z
   .meta({ id: 'LoanRepayment' });
 export type LoanRepayment = z.infer<typeof LoanRepayment>;
 
+export const LoanDefaultMark = z
+  .object({
+    markedAt: Timestamp,
+    markedByMembershipId: Id,
+    reason: z.string(),
+    /** The caller marked it, so someone else must correct it, where anyone else may. */
+    mine: z.boolean(),
+  })
+  .meta({ id: 'LoanDefaultMark' });
+export type LoanDefaultMark = z.infer<typeof LoanDefaultMark>;
+
+export const LoanWriteOff = z
+  .object({
+    writeOffId: Id,
+    /** 1, 2, 3… for the loan, reversed ones included. */
+    number: z.number().int(),
+    /** The unpaid principal recorded as a bad debt. */
+    principal: Money,
+    /** The interest not yet earned, cancelled. */
+    interest: Money,
+    writtenOffAt: Timestamp,
+    writtenOffOn: z.iso.date(),
+    reversedAt: Timestamp.nullable(),
+  })
+  .meta({ id: 'LoanWriteOff' });
+export type LoanWriteOff = z.infer<typeof LoanWriteOff>;
+
 export const LoanDetail = Loan.extend({
+  /** The default mark, while one stands: a loan repaid or written off after it keeps it. */
+  defaultMark: LoanDefaultMark.nullable(),
+  /** Oldest first; empty unless the loan has been written off. */
+  writeOffs: z.array(LoanWriteOff),
   /** Oldest first; empty until something is repaid. */
   repayments: z.array(LoanRepayment),
   /** Empty until the money is handed over. */
@@ -242,6 +273,53 @@ export const LoanReversalRequest = z
   .object({ reason: z.string().trim().min(1).max(500) })
   .meta({ id: 'LoanReversalRequest' });
 export type LoanReversalRequest = z.infer<typeof LoanReversalRequest>;
+
+// The code is what the activity record keeps. The words stay on the loan, where removing the customer clears them.
+export const LoanDefaultRequest = z
+  .object({
+    reasonCode: z.enum(['missed_repayments', 'borrower_unreachable', 'borrower_cannot_repay', 'other']),
+    reason: z.string().trim().min(1).max(500),
+  })
+  .meta({ id: 'LoanDefaultRequest' });
+export type LoanDefaultRequest = z.infer<typeof LoanDefaultRequest>;
+
+export const LoanDefaultCorrectionRequest = z
+  .object({
+    reasonCode: z.enum(['marked_in_error', 'repayment_received', 'new_terms_agreed', 'other']),
+    reason: z.string().trim().min(1).max(500),
+  })
+  .meta({ id: 'LoanDefaultCorrectionRequest' });
+export type LoanDefaultCorrectionRequest = z.infer<typeof LoanDefaultCorrectionRequest>;
+
+export const LoanWriteOffRequest = z
+  .object({ reason: z.string().trim().min(1).max(500) })
+  .meta({ id: 'LoanWriteOffRequest' });
+export type LoanWriteOffRequest = z.infer<typeof LoanWriteOffRequest>;
+
+export const WaitingLoanWriteOff = z
+  .object({
+    writeOffRequestId: Id,
+    loanId: Id,
+    reference: z.string(),
+    customerId: Id,
+    /** What is unpaid now: the principal and the interest a confirmation would write off. */
+    amount: Money,
+    reason: z.string(),
+    requestedByMembershipId: Id,
+    requestedAt: Timestamp,
+    expiresAt: Timestamp,
+    mine: z.boolean(),
+    mayConfirm: z.boolean(),
+    /** Nobody else may confirm it, so the owner who asked may: recorded as having no second person. */
+    wouldBeAlone: z.boolean(),
+  })
+  .meta({ id: 'WaitingLoanWriteOff' });
+export type WaitingLoanWriteOff = z.infer<typeof WaitingLoanWriteOff>;
+
+export const LoanWriteOffList = z
+  .object({ items: z.array(WaitingLoanWriteOff) })
+  .meta({ id: 'LoanWriteOffList', description: 'Newest first' });
+export type LoanWriteOffList = z.infer<typeof LoanWriteOffList>;
 
 export const LoanRepaymentRequest = z
   .object({ amountMinor: PositiveAmountMinor, source: LoanRepaymentSource })
@@ -295,7 +373,9 @@ const permission = (
     | 'merchant.loans.approve'
     | 'merchant.loans.disburse'
     | 'merchant.loans.reverse'
-    | 'merchant.loans.repay',
+    | 'merchant.loans.repay'
+    | 'merchant.loans.default'
+    | 'merchant.loans.write_off',
   branchScope: 'branch' | 'merchant_wide',
 ) => ({ class: 'permission', permission: name, branchScope }) as const;
 const forbidden = (name: string) => ({ 403: error(`FORBIDDEN — the caller does not hold ${name}`) });
@@ -452,6 +532,12 @@ const keyRefusals = 'IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS';
 const disburser = permission('merchant.loans.disburse', 'branch');
 const reverser = permission('merchant.loans.reverse', 'branch');
 const repayer = permission('merchant.loans.repay', 'branch');
+const defaulter = permission('merchant.loans.default', 'branch');
+const writer = permission('merchant.loans.write_off', 'branch');
+const writeOffParams = z.object({ writeOffRequestId: Id });
+const writeOffNotFound = {
+  404: error('NOT_FOUND — no such write-off request in this business (or in your branch)'),
+};
 
 export const listLoans = defineEndpoint({
   id: 'listLoans',
@@ -674,5 +760,155 @@ export const withdrawLoanReversal = defineEndpoint({
     ...forbidden('merchant.loans.reverse'),
     ...reversalNotFound,
     409: error('CONFIRMATION_DECIDED; CONFIRMATION_NOT_YOURS — only the asker or the owner withdraws'),
+  },
+});
+
+export const recordLoanDefault = defineEndpoint({
+  id: 'recordLoanDefault',
+  method: 'post',
+  path: '/v1/merchant/loans/{loanId}/default',
+  authorization: defaulter,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Mark an active loan as defaulted: nothing is posted, and it can still be repaid',
+  request: { params: loanParams, headers: IdempotencyKeyHeader, body: LoanDefaultRequest },
+  responses: {
+    200: { description: 'Marked (or, for a retry, the first answer)', schema: LoanAccepted },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.loans.default'),
+    ...loanNotFound,
+    409: error(`INVALID_LIFECYCLE_TRANSITION — only an active loan; ${keyRefusals}`),
+  },
+});
+
+export const correctLoanDefault = defineEndpoint({
+  id: 'correctLoanDefault',
+  method: 'post',
+  path: '/v1/merchant/loans/{loanId}/default-correction',
+  authorization: defaulter,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary:
+    'Correct a default marked by mistake: someone other than the one who marked it, where anyone else may',
+  request: { params: loanParams, headers: IdempotencyKeyHeader, body: LoanDefaultCorrectionRequest },
+  responses: {
+    200: { description: 'Active again (or, for a retry, the first answer)', schema: LoanAccepted },
+    400: error('VALIDATION_ERROR'),
+    403: error(
+      'FORBIDDEN — the caller does not hold merchant.loans.default; SECOND_PERSON_NEEDED — someone else must correct it',
+    ),
+    ...loanNotFound,
+    409: error(`INVALID_LIFECYCLE_TRANSITION — the loan is not defaulted; ${keyRefusals}`),
+  },
+});
+
+export const requestLoanWriteOff = defineEndpoint({
+  id: 'requestLoanWriteOff',
+  method: 'post',
+  path: '/v1/merchant/loans/{loanId}/write-off-requests',
+  authorization: writer,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Ask for a loan to be written off: nothing changes until someone else confirms',
+  request: { params: loanParams, headers: IdempotencyKeyHeader, body: LoanWriteOffRequest },
+  responses: {
+    201: { description: 'The request (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.loans.write_off'),
+    ...loanNotFound,
+    409: error(`CONFIRMATION_WAITING; INVALID_LIFECYCLE_TRANSITION — nothing to write off; ${keyRefusals}`),
+  },
+});
+
+export const listLoanWriteOffRequests = defineEndpoint({
+  id: 'listLoanWriteOffRequests',
+  method: 'get',
+  path: '/v1/merchant/loan-write-off-requests',
+  authorization: writer,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'The write-offs waiting for a second person',
+  request: {},
+  responses: {
+    200: { description: 'The requests', schema: LoanWriteOffList },
+    ...forbidden('merchant.loans.write_off'),
+  },
+});
+
+export const confirmLoanWriteOff = defineEndpoint({
+  id: 'confirmLoanWriteOff',
+  method: 'post',
+  path: '/v1/merchant/loan-write-off-requests/{writeOffRequestId}/confirmation',
+  authorization: writer,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary:
+    'Confirm a write-off someone else asked for: unearned interest is cancelled, unpaid principal is a bad debt',
+  request: { params: writeOffParams, headers: IdempotencyKeyHeader },
+  responses: {
+    200: { description: 'Written off (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    403: error(
+      'FORBIDDEN — the caller does not hold merchant.loans.write_off; SECOND_PERSON_NEEDED — someone else must confirm',
+    ),
+    ...writeOffNotFound,
+    409: error(
+      `CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED — no longer as asked, ask again; INVALID_LIFECYCLE_TRANSITION — the customer is deactivated; ${keyRefusals}`,
+    ),
+  },
+});
+
+export const withdrawLoanWriteOff = defineEndpoint({
+  id: 'withdrawLoanWriteOff',
+  method: 'post',
+  path: '/v1/merchant/loan-write-off-requests/{writeOffRequestId}/withdrawal',
+  authorization: writer,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Withdraw a waiting write-off request',
+  request: { params: writeOffParams },
+  responses: {
+    200: { description: 'Withdrawn', schema: ConfirmationAccepted },
+    ...forbidden('merchant.loans.write_off'),
+    ...writeOffNotFound,
+    409: error('CONFIRMATION_DECIDED; CONFIRMATION_NOT_YOURS — only the asker or the owner withdraws'),
+  },
+});
+
+export const requestLoanWriteOffReversal = defineEndpoint({
+  id: 'requestLoanWriteOffReversal',
+  method: 'post',
+  path: '/v1/merchant/loans/{loanId}/write-off-reversal-requests',
+  authorization: reverser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Ask for a write-off made by mistake to be reversed: nothing changes until someone else confirms',
+  request: { params: loanParams, headers: IdempotencyKeyHeader, body: LoanReversalRequest },
+  responses: {
+    201: { description: 'The request (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.loans.reverse'),
+    ...loanNotFound,
+    409: error(`CONFIRMATION_WAITING; INVALID_LIFECYCLE_TRANSITION — not written off; ${keyRefusals}`),
+  },
+});
+
+export const confirmLoanWriteOffReversal = defineEndpoint({
+  id: 'confirmLoanWriteOffReversal',
+  method: 'post',
+  path: '/v1/merchant/loan-write-off-reversal-requests/{reversalId}/confirmation',
+  authorization: reverser,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Confirm a write-off reversal someone else asked for: the mirror entries are posted',
+  request: { params: reversalParams, headers: IdempotencyKeyHeader },
+  responses: {
+    200: { description: 'Reversed (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    403: error(
+      'FORBIDDEN — the caller does not hold merchant.loans.reverse; SECOND_PERSON_NEEDED — someone else must confirm',
+    ),
+    ...reversalNotFound,
+    409: error(
+      `CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED — no longer as asked, ask again; INVALID_LIFECYCLE_TRANSITION — the customer is deactivated; ${keyRefusals}`,
+    ),
   },
 });

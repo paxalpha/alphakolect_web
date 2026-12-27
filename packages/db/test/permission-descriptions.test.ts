@@ -66,6 +66,9 @@ const APPROVED: Record<string, string> = {
     'Open an approved loan, record its money as handed over, or cancel it before that.',
   'merchant.loans.reverse': "Ask for, or confirm, the reversal of a loan's money records.",
   'merchant.loans.repay': "Record a loan repayment, in cash or from the customer's savings.",
+  'merchant.loans.default': 'Mark a loan as defaulted, and correct a default someone else marked by mistake.',
+  'merchant.loans.write_off':
+    'Ask for a loan to be written off, and confirm a write-off someone else asked for.',
   'merchant.investments.read': 'See investment products and investment applications.',
   'merchant.investments.manage': 'Add, change and archive investment products.',
   'merchant.investments.apply': 'Record or cancel an investment application for a customer.',

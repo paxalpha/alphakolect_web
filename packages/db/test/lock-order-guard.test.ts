@@ -259,6 +259,10 @@ describe('enforcing mode (R34): no finding at all', () => {
       'loans.repayments(id)',
       'loans.repayments(merchant_id, id)',
       'loans.repayments(merchant_id, loan_id, number)',
+      'loans.write_offs(id)',
+      'loans.write_offs(merchant_id, id)',
+      'loans.write_offs(merchant_id, loan_id) partial',
+      'loans.write_offs(merchant_id, loan_id, number)',
       // P12: a notice once per event, rule and person
       'notifications.notifications(event_id, rule_id, identity_id)',
       // P9: payments — one wallet per business, customer and platform, an alias and an account number per provider;

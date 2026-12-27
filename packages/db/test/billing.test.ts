@@ -2740,7 +2740,7 @@ describe('invoice numbers and the document a business prints', () => {
     expect(await decideCancel((await platformMember('super_admin')) as string, id!, 'confirmed')).toBe('ok');
     expect(
       await one(`SELECT status, number::int AS number FROM billing.invoices WHERE id = $1`, [b.invoiceId]),
-    ).toEqual({ status: 'cancelled', number: given });
+    ).toEqual({ status: 'void', number: given });
     const { admin, first } = await twoDue();
     await issue(admin);
     expect((await numberOf(first.merchantId))[0]).toBeGreaterThan(given!);

@@ -78,6 +78,8 @@ export async function keysAndTouch(b: Business) {
       `/v1/merchant/collections?status=recorded&agentMembershipId=${b.agentB.membershipId}`,
     );
     const cash = waiting.reduce((sum, w) => sum + BigInt(w.amount.amountMinor), 0n);
+    // The pictures of the step before leave the window wide.
+    await page.setViewportSize(PHONE.viewport);
     await page.goto('/remittances');
     await page.waitForLoadState('networkidle');
     await page.getByLabel('Agent').selectOption(b.agentB.membershipId);

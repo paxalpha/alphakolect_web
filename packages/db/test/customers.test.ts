@@ -932,7 +932,15 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
     ).toEqual({ full_name: 'Removed customer', phone: null, status: 'anonymised' });
     expect(await books()).toEqual(before);
     expect((await eventsOf(holding.id!)).at(-1)).toMatchObject({ action: 'customer.anonymisation_repeated' });
-    expect(await repeat(holding.id!)).toBe('already');
+    // Asked again it says the same, and changes nothing.
+    const whole = async () => ({
+      customer: await one(`SELECT * FROM customers.customers WHERE id = $1`, [holding.id]),
+      books: await books(),
+      events: await eventsOf(holding.id!),
+    });
+    const between = await whole();
+    expect(await repeat(holding.id!)).toBe('money_left');
+    expect(await whole()).toEqual(between);
   });
 
   it('clears words left on a customer removed before, when the removal is repeated', async () => {

@@ -140,6 +140,15 @@ releases rollback
 [ "$(readlink -f "$home/current")" = "$home/releases/$old" ] || fail "rollback did not return to $old"
 serves "rolled back"
 [ "$(records)" = "$before" ] || fail "the records changed in the rollback"
+# A new refusal by the upgraded database is one the previous API knows: it is asked, with its own files.
+sql "DELETE FROM util.rate_limit_counters" >/dev/null
+sudo cp "$here/../../apps/api/scripts/rehearse-removal.ts" "$home/releases/$old/apps/api/scripts/rehearse-removal.ts"
+(cd "$home/releases/$old/apps/api" && DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect" \
+  node --env-file="$work/api.env" --import tsx scripts/rehearse-removal.ts) ||
+  fail "rolled back: the previous API does not handle a removal that waits for a collection"
+sudo rm "$home/releases/$old/apps/api/scripts/rehearse-removal.ts"
+# The rehearsal's own business and customer are now part of the records that must survive.
+before=$(records)
 releases rollback
 [ "$(readlink -f "$home/current")" = "$home/releases/$new" ] || fail "going forward again did not return to $new"
 serves "forward again"

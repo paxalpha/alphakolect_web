@@ -198,10 +198,10 @@ test('customer management preserves assignment history and enforces permissions 
   await expect(heading(page, 'Removed customer')).toBeVisible();
   await expect(lifecycle.getByRole('status')).toContainText('Personal details removed.');
   await expect(profile).toContainText(
-    'Details removed. Not final yet: the record outside this server is still being written.',
+    'Details removed on this server. Not final yet: there is no record of it outside this server so far.',
   );
   // The operator's script marks it once the off-machine store has confirmed the write.
-  sql(`SELECT customers.mark_removals_recorded(ARRAY[${quote(customer.customerId)}]::uuid[], now());`);
+  sql(`SELECT customers.mark_removals_recorded(ARRAY[${quote(original.customerId)}]::uuid[], now());`);
   await page.reload();
   await expect(profile).toContainText('Removal recorded outside this server.');
   await expect(profile).not.toContainText('Not final yet');

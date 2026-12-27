@@ -49,7 +49,8 @@ GRANT EXECUTE ON FUNCTION customers.removal_recorded(uuid, uuid) TO alphakolect_
 
 -- customers.repeat_anonymisation, as of 20261226130000, with two changes. Money still held or owed no longer keeps the
 -- details: they and the typed words are removed, the balances, collections and journal stay as they are, and the answer
--- is still 'money_left', so a person is told. For a customer removed before, typed words left behind are cleared too.
+-- is 'money_left' on every run while anything is held, owed or waiting, so a person is told; 'already' only when nothing
+-- is. For a customer removed before, typed words left behind are cleared too.
 CREATE OR REPLACE FUNCTION customers.repeat_anonymisation(p_customer_id uuid)
  RETURNS text
  LANGUAGE plpgsql
@@ -128,12 +129,12 @@ BEGIN
      SET purpose = NULL, decision_reason = CASE WHEN x.decision_reason IS NOT NULL THEN 'Removed with the customer''s details' END
    WHERE x.merchant_id = v_customer.merchant_id AND x.customer_id = v_customer.id
      AND (x.decision_reason IS NOT NULL OR x.purpose IS NOT NULL);
-  IF v_was_removed THEN
-    RETURN 'already';
+  IF NOT v_was_removed THEN
+    INSERT INTO audit.audit_events (merchant_id, action, target_type, target_id, outcome, request_id, summary)
+    VALUES (v_customer.merchant_id, 'customer.anonymisation_repeated', 'customer', v_customer.id::text, 'success',
+            'recovery', '{}');
   END IF;
-  INSERT INTO audit.audit_events (merchant_id, action, target_type, target_id, outcome, request_id, summary)
-  VALUES (v_customer.merchant_id, 'customer.anonymisation_repeated', 'customer', v_customer.id::text, 'success',
-          'recovery', '{}');
-  RETURN CASE WHEN v_money_left THEN 'money_left' ELSE 'removed' END;
+  -- Money owed never passes quietly: said every time while it is left, however long ago the details went.
+  RETURN CASE WHEN v_money_left THEN 'money_left' WHEN v_was_removed THEN 'already' ELSE 'removed' END;
 END
 $function$;

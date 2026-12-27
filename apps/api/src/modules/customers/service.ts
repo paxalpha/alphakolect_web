@@ -128,13 +128,7 @@ function refusal(outcome: CustomerWrite['outcome']): AppError {
       return new AppError(
         422,
         'BALANCE_NOT_ZERO',
-        'The customer still has savings or a loan with the business; settle them first',
-      );
-    case 'collections_waiting':
-      return new AppError(
-        409,
-        'COLLECTIONS_WAITING',
-        'Approve or cancel the customer’s waiting collections first',
+        'The customer still has savings, a loan or a waiting collection with the business; settle the savings or loan, and approve or cancel waiting collections, first',
       );
     case 'ok':
     case 'forbidden':

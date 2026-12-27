@@ -332,6 +332,28 @@ describe('a dead invoice notice', () => {
   });
 });
 
+describe('the automatic issuing switch', () => {
+  const path = '/v1/platform/billing/automatic-issuing';
+
+  it('is off until the team that issues switches it, and no one else may', async () => {
+    const admin = await fx.platformAdmin();
+    const support = await fx.platformAdmin('support');
+    const b = await fx.business('Billing Switch');
+    const state = async () => (await fx.call(admin.token, 'get', path).expect(200)).body;
+    expect(await state()).toEqual({ enabled: false });
+    expectError(await fx.call(support.token, 'put', path, { enabled: true }), 403, 'FORBIDDEN');
+    expectError(await fx.call(b.owner.token, 'put', path, { enabled: true }), 403, 'WRONG_AUDIENCE');
+    expectError(await fx.call(admin.token, 'put', path, {}), 400, 'VALIDATION_ERROR');
+    // the database is shared: it is switched off again at once
+    await fx.call(admin.token, 'put', path, { enabled: true }).expect(204);
+    try {
+      expect(await state()).toEqual({ enabled: true });
+    } finally {
+      await fx.call(admin.token, 'put', path, { enabled: false }).expect(204);
+    }
+  });
+});
+
 describe('where businesses pay', () => {
   const MINE = '/v1/merchant/subscription/payment-account';
   const TEAM = '/v1/platform/billing/payment-account';

@@ -2177,3 +2177,279 @@ describe('where businesses pay AlphaKolect', () => {
     }
   });
 });
+
+/** Run one scheduled task as the scheduler does; returns what it processed. */
+async function runTask(task: string) {
+  const jobs = await connectAs('core_jobs');
+  try {
+    await owner.query(`UPDATE jobs.schedules SET next_run_at = now() + interval '1 day' WHERE task <> $1`, [
+      task,
+    ]);
+    await owner.query(
+      `UPDATE jobs.schedules SET next_run_at = now(), lease_until = NULL, lease_token = NULL WHERE task = $1`,
+      [task],
+    );
+    const {
+      rows: [claimed],
+    } = await jobs.query(`SELECT * FROM jobs.claim_schedule(60)`);
+    expect(claimed.task).toBe(task);
+    const {
+      rows: [run],
+    } = await jobs.query(`SELECT * FROM jobs.run_scheduled_task($1, $2, 5000)`, [task, claimed.lease_token]);
+    return run.processed as number;
+  } finally {
+    await jobs.end();
+  }
+}
+const billedOf = async (merchantId: string) =>
+  (
+    await owner.query(
+      `SELECT billing_on::text AS billing_on, amount_minor::text AS amount, agents_counted AS agents
+         FROM billing.invoices WHERE merchant_id = $1 ORDER BY billing_on`,
+      [merchantId],
+    )
+  ).rows;
+
+describe('a date that waited for a price is not lost', () => {
+  const waitingFor = async (admin: string, merchantId: string) =>
+    (
+      await app.query(
+        `SELECT merchant_id, billing_on::text AS billing_on FROM billing.platform_list_unbilled($1, 100)`,
+        [admin],
+      )
+    ).rows.filter((r) => r.merchant_id === merchantId);
+
+  it('is billed once a price is set, by the agents it had, and is listed no longer', async () => {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await activeAgents(b, 21, 7);
+    await overdue(admin, b.merchantId, 5);
+    await issue(admin);
+    expect(await billedOf(b.merchantId)).toEqual([]);
+    expect(await waitingFor(admin, b.merchantId)).toEqual([
+      { merchant_id: b.merchantId, billing_on: await plus(-5) },
+    ]);
+    expect(await setPrice(admin, b.merchantId, 9000000)).toBe('ok');
+    expect(await issue(admin)).toMatchObject({ outcome: 'ok' });
+    const billed = [{ billing_on: await plus(-5), amount: '9000000', agents: 21 }];
+    expect(await billedOf(b.merchantId)).toEqual(billed);
+    expect(await waitingFor(admin, b.merchantId)).toEqual([]);
+    expect((await subscriptionOf(b.merchantId))!.status).toBe('active');
+    await issue(admin);
+    expect(await billedOf(b.merchantId)).toEqual(billed);
+    // the history still says it waited
+    expect(await periodsOf(b.merchantId)).toMatchObject([{ outcome: 'unbilled', reason: 'awaiting_price' }]);
+  });
+});
+
+describe('issuing by itself', () => {
+  const ISSUE = 'billing.issue_due';
+  const automatic = async (session: string, enabled: boolean) =>
+    (await one(`SELECT outcome FROM billing.set_automatic_issuing($1, $2)`, [session, enabled]))
+      .outcome as string;
+  const off = () => owner.query(`UPDATE billing.automatic_issuing SET enabled = false, updated_at = NULL`);
+  beforeAll(off);
+  afterAll(off);
+  /** A business whose first billing date passed five days ago. */
+  async function due() {
+    const admin = await platformMember('super_admin');
+    const b = await business(100);
+    await overdue(admin, b.merchantId, 5);
+    return { ...b, admin };
+  }
+
+  it('does nothing while switched off, which is how it starts', async () => {
+    const b = await due();
+    await runTask(ISSUE);
+    expect(await billedOf(b.merchantId)).toEqual([]);
+    const { rows } = await owner.query(`SELECT enabled FROM billing.automatic_issuing_state($1)`, [b.admin]);
+    expect(rows).toEqual([{ enabled: false }]);
+  });
+
+  it('[coverage billing.automatic_issuing_set/success] switched on, issues what is due and names nobody', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    await runTask(ISSUE);
+    expect(await billedOf(b.merchantId)).toMatchObject([{ billing_on: await plus(-5) }]);
+    const { rows } = await owner.query(
+      `SELECT actor_identity_id, actor_audience FROM audit.audit_events
+        WHERE merchant_id = $1 AND action = 'billing.invoice_issued'`,
+      [b.merchantId],
+    );
+    expect(rows).toEqual([{ actor_identity_id: null, actor_audience: null }]);
+    await runTask(ISSUE);
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+    const changed = await one(
+      `SELECT summary FROM audit.audit_events WHERE action = 'billing.automatic_issuing_set'
+        ORDER BY occurred_at DESC, id DESC LIMIT 1`,
+    );
+    expect(changed.summary).toEqual({ enabled: true });
+  });
+
+  /** True once the backend is waiting for a lock. */
+  async function waits(pid: number) {
+    for (let i = 0; i < 100; i++) {
+      // pg_locks, as the other race tests: another role's wait is hidden in pg_stat_activity
+      if (await one(`SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted`, [pid])) return true;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return false;
+  }
+
+  it('gives one invoice when the button is pressed while the run is under way', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    const run = await connectAs('migrator');
+    const button = await connectAs('app');
+    try {
+      await run.query('BEGIN');
+      await run.query(`SELECT billing.issue_due(5000)`);
+      const { pid } = (await button.query(`SELECT pg_backend_pid() AS pid`)).rows[0];
+      const pressed = button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [b.admin]);
+      expect(await waits(pid as number)).toBe(true);
+      await run.query('COMMIT');
+      expect((await pressed).rows[0].outcome).toBe('ok');
+    } finally {
+      await run.end();
+      await button.end();
+    }
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+  });
+
+  it('gives one invoice when the run starts while the button is working', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    const button = await connectAs('app');
+    try {
+      await button.query('BEGIN');
+      await button.query(`SELECT outcome FROM billing.issue_invoices($1)`, [b.admin]);
+      await runTask(ISSUE);
+      await button.query('COMMIT');
+    } finally {
+      await button.end();
+    }
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+    await runTask(ISSUE);
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+  });
+
+  it('bills the others while one subscription is held', async () => {
+    const held = await due();
+    const free = await due();
+    expect(await automatic(held.admin, true)).toBe('ok');
+    const holder = await connectAs('migrator');
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`SELECT 1 FROM billing.subscriptions WHERE merchant_id = $1 FOR UPDATE`, [
+        held.merchantId,
+      ]);
+      await runTask(ISSUE);
+      expect(await billedOf(free.merchantId)).toHaveLength(1);
+      expect(await billedOf(held.merchantId)).toEqual([]);
+      await holder.query('ROLLBACK');
+    } finally {
+      await holder.end();
+    }
+  });
+
+  it('can be switched off while a run is under way: that run finishes, and the next does nothing', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    const run = await connectAs('migrator');
+    try {
+      await run.query('BEGIN');
+      await run.query(`SELECT billing.issue_due(5000)`);
+      // the switch does not wait for the run
+      expect(await automatic(b.admin, false)).toBe('ok');
+      await run.query('COMMIT');
+    } finally {
+      await run.end();
+    }
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+    const after = await due();
+    await runTask(ISSUE);
+    expect(await billedOf(after.merchantId)).toEqual([]);
+  });
+
+  it('passes over a subscription somebody holds, and takes it the next time', async () => {
+    const b = await due();
+    expect(await automatic(b.admin, true)).toBe('ok');
+    const holder = await connectAs('migrator');
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`SELECT 1 FROM billing.subscriptions WHERE merchant_id = $1 FOR UPDATE`, [
+        b.merchantId,
+      ]);
+      await runTask(ISSUE);
+      expect(await billedOf(b.merchantId)).toEqual([]);
+      await holder.query('ROLLBACK');
+    } finally {
+      await holder.end();
+    }
+    await runTask(ISSUE);
+    expect(await billedOf(b.merchantId)).toHaveLength(1);
+  });
+
+  it('lets no date that cannot be priced hold the others back, even one business a run', async () => {
+    const admin = await platformMember('super_admin');
+    expect(await automatic(admin, true)).toBe('ok');
+    await runTask(ISSUE); // whatever earlier tests left due
+    // made first, so first by id: a custom price, and a waiting date no price covers for its agents
+    const stuck = await business(100);
+    expect(await start(admin, stuck.merchantId)).toBe('ok');
+    await owner.query(
+      `UPDATE billing.subscriptions SET next_invoice_on = '2099-01-01' WHERE merchant_id = $1`,
+      [stuck.merchantId],
+    );
+    expect(await setPrice(admin, stuck.merchantId, 9000000)).toBe('ok');
+    await owner.query(
+      `INSERT INTO billing.periods (merchant_id, subscription_id, billing_on, outcome, reason, decided_as_of)
+       SELECT merchant_id, id, '2025-01-01', 'unbilled', 'awaiting_price', now()
+         FROM billing.subscriptions WHERE merchant_id = $1`,
+      [stuck.merchantId],
+    );
+    const next = await business(100);
+    await overdue(admin, next.merchantId, 5);
+    expect((await one(`SELECT billing.issue_due(1) AS n`)).n).toBe(1);
+    expect(await billedOf(next.merchantId)).toHaveLength(1);
+    expect(await billedOf(stuck.merchantId)).toEqual([]);
+  });
+
+  it('is switched only by those who may issue', async () => {
+    const b = await due();
+    const reader = await platformMember('support', ['platform.billing.read']);
+    expect(await automatic(reader, true)).toBe('forbidden');
+    expect(await automatic(b.session, true)).toBe('forbidden');
+    const state = async (session: string) =>
+      (await owner.query(`SELECT enabled FROM billing.automatic_issuing_state($1)`, [session])).rows;
+    expect(await state(reader)).toHaveLength(1);
+    expect(await state(b.session)).toEqual([]);
+  });
+
+  it("[coverage billing.automatic_issuing_set/success] with that pair's insert failing, nothing changes", async () => {
+    const b = await due();
+    expect(await automatic(b.admin, false)).toBe('ok');
+    await owner.query('BEGIN');
+    try {
+      // A test-only trigger, created and dropped inside this transaction.
+      await owner.query(
+        `CREATE FUNCTION audit.test_fail_switch() RETURNS trigger LANGUAGE plpgsql AS $fn$
+         BEGIN
+           IF NEW.action = 'billing.automatic_issuing_set' THEN
+             RAISE EXCEPTION 'injected audit storage failure' USING ERRCODE = 'XX000';
+           END IF;
+           RETURN NEW;
+         END $fn$`,
+      );
+      await owner.query(
+        `CREATE TRIGGER test_fail_switch BEFORE INSERT ON audit.audit_events
+           FOR EACH ROW EXECUTE FUNCTION audit.test_fail_switch()`,
+      );
+      await expectSqlState(automatic(b.admin, true), 'XX000');
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    const { rows } = await owner.query(`SELECT enabled FROM billing.automatic_issuing`);
+    expect(rows).toEqual([{ enabled: false }]);
+  });
+});

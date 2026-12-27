@@ -181,6 +181,7 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       'BillingService.recordPayment',
       'BillingService.requestCancellation',
       'BillingService.resendNotice',
+      'BillingService.setAutomaticIssuing',
       'BillingService.setCustomPrice',
       'BillingService.startSubscription',
       'BillingService.submitPayment',

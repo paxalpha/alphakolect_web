@@ -192,6 +192,8 @@ import {
   proposeBillingPaymentAccount,
   confirmBillingPaymentAccount,
   hideBillingPaymentAccount,
+  getAutomaticIssuing,
+  setAutomaticIssuing,
 } from './endpoints/billing.js';
 import {
   createPlatformStaff,
@@ -279,6 +281,8 @@ export const endpoints = {
   proposeBillingPaymentAccount,
   confirmBillingPaymentAccount,
   hideBillingPaymentAccount,
+  getAutomaticIssuing,
+  setAutomaticIssuing,
   listNotifications,
   getUnreadNotificationCount,
   markNotificationRead,

@@ -10,6 +10,7 @@ import { Empty, Failure, Loading } from '../ui/states';
 import { useChange } from '../ui/use-change';
 import { teamLastDay } from '../subscription/last-day';
 import { PaymentForm, paymentMethods, paymentStatuses } from '../subscription/payment-form';
+import { AutomaticIssuing } from './automatic-issuing';
 import { Cancellations, CancelInvoiceForm } from './cancellations';
 import { NoticeProblems } from './notice-problems';
 import { PaymentAccountSettings } from './payment-account';
@@ -69,6 +70,7 @@ function IssueInvoices() {
         Issue invoices due
       </button>
       {change.outcome}
+      <AutomaticIssuing />
     </section>
   );
 }
@@ -307,7 +309,7 @@ function Payments() {
 }
 
 const unbilledReasons = {
-  awaiting_price: 'No price set for 21 or more agents',
+  awaiting_price: 'Waiting for a price: set one for the business, and the next issue bills it',
   deactivated: 'Business was deactivated',
 };
 

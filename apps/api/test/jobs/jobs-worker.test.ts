@@ -83,11 +83,13 @@ describe('a pass', () => {
   it('runs every due task once, records each, and then has nothing to do', async () => {
     await makeDue();
     const { lines, logger } = recorder();
-    expect(await runDueTasks(db, logger)).toBe(7);
+    expect(await runDueTasks(db, logger)).toBe(8);
     expect(lines.filter((l) => l.level === 'error')).toEqual([]);
     // the relay starts held, so the two outbox purges and the announcements' telling say so and write nothing; the
-    // tickets' close does not wait on it, and their deletion ships switched off
+    // tickets' close does not wait on it, and their deletion ships switched off. The issuing run is due like any task:
+    // its switch is inside it, and off it issues nothing (below)
     expect(await recordedRuns()).toEqual([
+      { task: 'billing.issue_due', outcome: 'done' },
       { task: 'billing.queue_notices', outcome: 'done' },
       // shipped switched off (review 73.3): never claimed
       { task: 'billing.restrict_overdue', outcome: null },
@@ -109,7 +111,7 @@ describe('a pass', () => {
     try {
       await makeDue();
       const { logger } = recorder();
-      expect(await runDueTasks(db, logger)).toBe(8);
+      expect(await runDueTasks(db, logger)).toBe(9);
       expect(await recordedRuns()).toContainEqual({ task: 'support.purge_closed', outcome: 'done' });
     } finally {
       await purge(false);
@@ -130,7 +132,7 @@ describe('a pass', () => {
     try {
       await owner.query(`UPDATE jobs.schedules SET last_result = NULL`);
       const { lines, logger } = recorder();
-      expect(await runDueTasks(db, logger)).toBe(6);
+      expect(await runDueTasks(db, logger)).toBe(7);
       expect(lines.filter((l) => l.level === 'error').map((l) => l.obj.task)).toEqual([
         'jobs.purge_terminal',
       ]);
@@ -138,6 +140,48 @@ describe('a pass', () => {
     } finally {
       await owner.query(`ALTER FUNCTION jobs.purge_terminal_away(integer) RENAME TO purge_terminal`);
     }
+  });
+
+  it('runs the issuing task while issuing is off, and it decides nothing until switched on', async () => {
+    const {
+      rows: [made],
+    } = await owner.query<{ merchant_id: string }>(
+      `SELECT merchant_id FROM identity.signup_merchant_owner($1, $2, $3)`,
+      ['issuing-worker@example.test', '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$x', 'Due For Billing'],
+    );
+    const merchant = made!.merchant_id;
+    await owner.query(
+      `INSERT INTO billing.subscriptions (merchant_id, status, trial_ends_on, anchor_day, next_invoice_on)
+       VALUES ($1, 'active', '2026-01-01', 1, '2026-02-01')`,
+      [merchant],
+    );
+    const decided = async () =>
+      (
+        await owner.query(
+          `SELECT (SELECT count(*) FROM billing.invoices WHERE merchant_id = $1)::int AS invoices,
+                  (SELECT count(*) FROM billing.periods WHERE merchant_id = $1)::int AS dates,
+                  (SELECT next_invoice_on::text FROM billing.subscriptions WHERE merchant_id = $1) AS next_on`,
+          [merchant],
+        )
+      ).rows[0] as { invoices: number; dates: number; next_on: string };
+    const switched = (on: boolean) => owner.query(`UPDATE billing.automatic_issuing SET enabled = $1`, [on]);
+
+    await makeDue();
+    await runDueTasks(db, recorder().logger);
+    expect(await recordedRuns()).toContainEqual({ task: 'billing.issue_due', outcome: 'done' });
+    expect(await decided()).toEqual({ invoices: 0, dates: 0, next_on: '2026-02-01' });
+
+    // the same business is one the run would bill, or record as unbilled: switched off is why it did neither
+    await switched(true);
+    try {
+      await makeDue();
+      await runDueTasks(db, recorder().logger);
+    } finally {
+      await switched(false);
+    }
+    const after = await decided();
+    expect(after.invoices + after.dates).toBeGreaterThan(0);
+    expect(after.next_on > '2026-02-01').toBe(true);
   });
 });
 

@@ -7,6 +7,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { expectSqlState, inTenantTx, SQLSTATE } from './support/db.js';
 import { connectionConfig } from './support/env.js';
+import { issuingShippedOff, runEveryTask } from './support/scheduled-tasks.js';
 import { createTestDatabase, dropTestDatabase, migrateDeploy, runPrisma } from './support/setup-db.js';
 
 // The upgrade path. migrations.test.ts proves the migrations from zero; a database that already holds records takes
@@ -400,6 +401,12 @@ describe(`a filled database takes the migrations from ${FIRST_NEW_MIGRATION} on`
       ['merchant.packages.manage', 'merchant.savings.read'],
       ['platform.audit.read', 'platform.merchants.read'],
     ]);
+  });
+
+  it('runs every scheduled task it ships on, and none it ships off', async () => {
+    const { off } = await runEveryTask(owner);
+    expect(off).toEqual(['billing.restrict_overdue', 'support.purge_closed']);
+    await issuingShippedOff(owner);
   });
 
   it('matches schema.prisma exactly (no drift)', () => {

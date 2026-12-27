@@ -379,7 +379,16 @@ const INVENTORY: Record<
     writer: 'billing.start_subscription',
   },
   'billing.custom_price_set/success': { class: 'atomic', pattern: 'A', writer: 'billing.set_custom_price' },
-  'billing.invoice_issued/success': { class: 'atomic', pattern: 'A', writer: 'billing.issue_invoices' },
+  'billing.invoice_issued/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.issue_subscription_locked',
+  },
+  'billing.automatic_issuing_set/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.set_automatic_issuing',
+  },
   'billing.payment_submitted/success': {
     class: 'atomic',
     pattern: 'A',
@@ -561,6 +570,7 @@ const INVENTORY: Record<
         'billing.payment_account_proposed',
         'billing.payment_account_confirmed',
         'billing.payment_account_hidden',
+        'billing.automatic_issuing_set',
         'platform.billing_notices_read',
         'platform.dead_event_requeued',
       ].map((i) => `${i}/denied`),

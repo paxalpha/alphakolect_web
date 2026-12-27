@@ -36,6 +36,7 @@ const TABLES = [
   'audit.purge_run_events',
   'audit.purge_run_pages',
   'audit.purge_runs',
+  'billing.automatic_issuing',
   'billing.custom_prices',
   'billing.invoice_cancellations',
   'billing.invoices',

@@ -59,6 +59,15 @@ SQL
 }
 snapshot > "$work/before.txt"
 cat "$work/before.txt"
+# Leaving empty values out would also hide a dropped column that was empty in every row, so the columns themselves are
+# compared too: every column the release before had must still be there.
+columns() {
+  psql_super -c "SELECT table_schema || '.' || table_name || '.' || column_name FROM information_schema.columns
+    WHERE table_schema NOT IN ('pg_catalog', 'information_schema')" | LC_ALL=C sort
+}
+lost_columns() { LC_ALL=C comm -23 "$work/columns-before.txt" <(columns); }
+columns > "$work/columns-before.txt"
+test -s "$work/columns-before.txt"
 
 say "the upgrade without the role is refused"
 cd "$new"
@@ -89,6 +98,15 @@ compose=(docker compose --env-file "$DATABASE_ENV" -f infrastructure/server/comp
 say "the data is unchanged"
 snapshot > "$work/after.txt"
 diff "$work/before.txt" "$work/after.txt"
+
+say "no column is gone"
+gone=$(lost_columns)
+echo "$gone"
+test -z "$gone"
+# The check itself: an empty column taken away is reported, then put back.
+psql_super -c "ALTER TABLE tenancy.merchant_memberships RENAME COLUMN branch_id TO branch_id_gone" > /dev/null
+test "$(lost_columns)" = "tenancy.merchant_memberships.branch_id"
+psql_super -c "ALTER TABLE tenancy.merchant_memberships RENAME COLUMN branch_id_gone TO branch_id" > /dev/null
 
 say "the memberships comparison still catches damage (all rolled back)"
 psql_super <<'SQL'

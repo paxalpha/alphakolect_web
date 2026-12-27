@@ -86,14 +86,21 @@ node "$here/make-secrets.mjs" recovery --out "$ALPHAKOLECT_ETC/recovery.env"
 sed -i "s#^RECOVERY_S3_ENDPOINT=.*#RECOVERY_S3_ENDPOINT=recovery-store#
   s#^RECOVERY_S3_REGION=.*#RECOVERY_S3_REGION=us-east-1#
   s#^RECOVERY_S3_BUCKET=.*#RECOVERY_S3_BUCKET=pilot-recovery#
-  s#^RECOVERY_S3_KEY=.*#RECOVERY_S3_KEY=rehearsal#
+  s#^RECOVERY_S3_KEY=.*#RECOVERY_S3_KEY=backup-key#
+  s#^RECORD_S3_BUCKET=.*#RECORD_S3_BUCKET=pilot-removals#
+  s#^RECORD_S3_KEY=.*#RECORD_S3_KEY=record-key#
+  s#^RECORD_S3_KEY_SECRET=.*#RECORD_S3_KEY_SECRET=$(openssl rand -hex 24)#
   s#^RECOVERY_S3_KEY_SECRET=.*#RECOVERY_S3_KEY_SECRET=$(openssl rand -hex 24)#
   s#^RECOVERY_S3_PORT=.*#RECOVERY_S3_PORT=7070#" "$ALPHAKOLECT_ETC/recovery.env"
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=recovery-store -addext subjectAltName=DNS:recovery-store \
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=recovery-store -addext subjectAltName=DNS:recovery-store,DNS:localhost \
   -keyout "$REHEARSAL_CERTS/store.key" -out "$REHEARSAL_CERTS/store.crt" 2>/dev/null
 chmod 644 "$REHEARSAL_CERTS/store.crt"
 
+# The stand-in store's own owner: not the server, whose keys are made below.
+printf 'REHEARSAL_STORE_KEY=store-owner\nREHEARSAL_STORE_SECRET=%s\n' "$(openssl rand -hex 24)" >>"$ALPHAKOLECT_ETC/recovery.env"
 bash "$here/recovery.sh" up
+# shellcheck source=rehearse-record-store.sh
+. "$here/rehearse-record-store.sh"
 set -a
 # shellcheck source=/dev/null
 . "$ALPHAKOLECT_ETC/database.env"
@@ -103,6 +110,7 @@ set +a
   pnpm --filter @alphakolect/api exec tsx ../../packages/db/test/support/rehearsal-seed.ts)
 bash "$here/recovery.sh" init
 bash "$here/recovery.sh" backup full
+bash "$here/recovery.sh" record
 
 node "$here/rehearse-alert-sink.mjs" "$work/sink" &
 sink_pid=$!
@@ -281,17 +289,30 @@ forget
 
 echo "── the record of removals is no longer written ──"
 compose stop recovery-store >/dev/null
+rm /var/lib/alphakolect-recovery/recorded # so that the next run has to reach the store
+# A removal that cannot be recorded is not marked, and after ten minutes a person is told.
+waiting=$(sql "SELECT id FROM customers.customers ORDER BY id LIMIT 1")
+test -n "$waiting"
+sql "UPDATE customers.customers SET full_name = 'Removed customer', phone = NULL, email = NULL, address = NULL,
+       nickname = NULL, identity_id = NULL, status = 'anonymised', deactivated_at = NULL,
+       anonymised_at = now() - interval '11 minutes' WHERE id = '$waiting'" >/dev/null
 if bash "$here/recovery.sh" record >/dev/null 2>&1; then fail "the record was called written with no store"; fi
+[ "$(sql "SELECT removal_recorded_at IS NULL FROM customers.customers WHERE id = '$waiting'")" = t ] ||
+  fail "a removal was marked as recorded with no store"
 # As if that had gone on for two hours.
 touch -d '2 hours ago' /var/lib/alphakolect-recovery/recorded-at
 look
 told 'the record of removals was last written 2.0 h ago'
+told 'a removal has waited 11 minutes to be recorded off this machine'
 forget
 compose start recovery-store >/dev/null
 record_written() { bash "$here/recovery.sh" record >/dev/null 2>&1; }
 wait_for "the record to be written again" record_written
 look
 told 'RESOLVED: the record of removals was last written'
+told 'RESOLVED: a removal has waited'
+[ "$(sql "SELECT removal_recorded_at IS NOT NULL FROM customers.customers WHERE id = '$waiting'")" = t ] ||
+  fail "the recorder did not mark the removal once the store held it"
 forget
 
 echo "── nobody can be reached ──"
@@ -328,7 +349,7 @@ sleep 3
 grep -q '"msg":"request' "$work/all-logs.txt" || fail "the API's request lines are not in what was searched"
 searched=0
 for value in "$marker" 'Synthetic Customer' '+2340000000001' \
-  $(grep -hE '^(POSTGRES|DB_[A-Z_]+)_?PASSWORD=|^RECOVERY_(CIPHER_PASS|S3_KEY_SECRET)=' "$ALPHAKOLECT_ETC"/{database,recovery}.env | cut -d= -f2) \
+  $(grep -hE '^(POSTGRES|DB_[A-Z_]+)_?PASSWORD=|^(RECOVERY_CIPHER_PASS|RECOVERY_S3_KEY_SECRET|RECORD_S3_KEY_SECRET|REHEARSAL_STORE_SECRET)=' "$ALPHAKOLECT_ETC"/{database,recovery}.env | cut -d= -f2) \
   $(grep -hE '^(AUTH_SIGNING_JWK|MFA_ENCRYPTION_KEY)=' "$work/api.env" | cut -d= -f2- | cut -c2-40); do
   searched=$((searched + 1))
   if grep -qF -- "$value" "$work/all-logs.txt"; then

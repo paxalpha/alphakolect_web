@@ -1,9 +1,9 @@
 [Unit]
-Description=Record removals off this machine every five minutes
+Description=Record removals off this machine every minute
 
 [Timer]
-OnCalendar=*:0/5
-RandomizedDelaySec=30
+OnCalendar=*:*:00
+AccuracySec=5s
 Persistent=true
 
 [Install]

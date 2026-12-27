@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { CSRF_COOKIE } from '../api/auth-names';
 import { ApiError, unwrap } from '../api/errors';
+import { onRefusedWrite } from '../api/refused-writes';
 import { readCookie } from '../api/session-fetch';
 import { RestrictedNotice } from '../subscription/restricted-notice';
 import { NotificationsLink } from '../ui/notifications';
@@ -58,6 +59,31 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   const [stillIn, setStillIn] = useState(false);
   const signedOut = membership.error instanceof ApiError && membership.error.status === 401;
 
+  // A refused change may mean that access was withdrawn while the page was open. Ask again and compare.
+  const [refusal, setRefusal] = useState<{ held: string[]; unsure: boolean }>();
+  useEffect(
+    () =>
+      onRefusedWrite(({ unsure }) => {
+        const held = cache.getQueryData<Membership>(MEMBERSHIP_QUERY_KEY)?.permissions;
+        if (!held) return;
+        setRefusal({ held, unsure });
+        void cache.invalidateQueries({ queryKey: MEMBERSHIP_QUERY_KEY, exact: true });
+      }),
+    [cache],
+  );
+  const removed = membership.error instanceof ApiError && membership.error.status === 403;
+  const lost =
+    refusal !== undefined &&
+    (removed || refusal.held.some((permission) => !membership.data?.permissions.includes(permission)));
+  // Said for as long as this page is open: the form that asked may be gone, and its own message with it.
+  const accessChanged = lost ? (
+    <p className="state state-error" role="alert">
+      {refusal.unsure
+        ? 'Your access has changed. It is not known whether your earlier attempt was recorded: ask the business owner to check.'
+        : 'That was not recorded, because your access has changed. Ask the business owner.'}
+    </p>
+  ) : null;
+
   // A session that may only set up the second factor: that is where it belongs.
   const mustEnrol =
     membership.error instanceof ApiError && membership.error.code === 'MFA_ENROLLMENT_REQUIRED';
@@ -94,7 +120,13 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   }
 
   if (membership.isPending || signedOut || mustEnrol) return <Loading what="your business" />;
-  if (membership.isError) return <Failure error={membership.error} retry={() => void membership.refetch()} />;
+  if (membership.isError)
+    return (
+      <>
+        {accessChanged}
+        <Failure error={membership.error} retry={() => void membership.refetch()} />
+      </>
+    );
   // A restricted business is not offered what would only be refused.
   const current = membership.data.restricted
     ? { ...membership.data, permissions: membership.data.permissions.filter(keptWhenRestricted) }
@@ -159,6 +191,7 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
         </p>
       ) : null}
       <main>
+        {accessChanged}
         {current.restricted ? <RestrictedNotice /> : null}
         {children}
       </main>

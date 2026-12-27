@@ -114,6 +114,7 @@ export const AUDIT_CATALOG = [
     product: { type: 'string', max: 16 },
     enabled: flag,
     reason: { type: 'string', max: 500 },
+    by: { type: 'string', max: 100 },
   }),
   atomicA('platform.authorization_containment_set', {
     merchantGrantsSuspended: flag,

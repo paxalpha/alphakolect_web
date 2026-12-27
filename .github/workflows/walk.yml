@@ -15,7 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        walk: [walk, release]
+        include:
+          - { walk: walk, install: chromium, projects: --project=chromium }
+          - { walk: release, install: chromium, projects: --project=chromium }
+          - { walk: browsers, install: 'chromium firefox webkit', projects: --project=firefox --project=webkit }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -64,8 +67,8 @@ jobs:
           for url in http://127.0.0.1:4000/v1/health http://127.0.0.1:3000/login http://127.0.0.1:3000/v1/health; do
             curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-all-errors --output /dev/null "$url"
           done
-      - run: pnpm --filter @alphakolect/web exec playwright install --with-deps chromium
-      - run: pnpm --filter @alphakolect/web exec playwright test -c walk/playwright.config.ts ${{ matrix.walk }}.spec
+      - run: pnpm --filter @alphakolect/web exec playwright install --with-deps ${{ matrix.install }}
+      - run: pnpm --filter @alphakolect/web exec playwright test -c walk/playwright.config.ts ${{ matrix.walk }}.spec ${{ matrix.projects }}
       - name: Keep the pictures and the words
         if: always()
         uses: actions/upload-artifact@v4

@@ -539,6 +539,22 @@ test('another business reaches none of this one’s records, whatever ids it use
   await signIn(page, stranger.owner, stranger.business);
   const own = await setUp(page, stranger.agent.email);
 
+  // Every screen of the journey: this business's customer is nowhere, by address or in a list.
+  await page.goto(`/customers/${saver.customerId}`);
+  await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await expect(page.getByText(saver.name)).toHaveCount(0);
+  await expect(section(page, 'Savings')).toHaveCount(0);
+  await page.goto('/customers');
+  await expect(page.getByText('No customers yet.')).toBeVisible();
+  await page.getByLabel('Search').fill(saver.name);
+  await page.getByRole('button', { name: 'Find' }).click();
+  await expect(page.getByText('No customer matches this search.')).toBeVisible();
+  await page.goto('/collections');
+  await expect(page.getByText('No collections to show.')).toBeVisible();
+  await page.goto('/remittances');
+  await expect(page.getByText('No collections are awaiting approval.')).toBeVisible();
+  await expect(page.getByText('No remittances yet.')).toBeVisible();
+
   // A business never switched on is offered neither loans nor investments: not in the menu, not on a customer's page,
   // and not by address. Checked here because this owner is already signed in (the sign-in limit is per address).
   const newcomer = await enrolledCustomer(page, own);
@@ -559,22 +575,6 @@ test('another business reaches none of this one’s records, whatever ids it use
     await expect(page.getByRole('link', { name: product, exact: true })).toBeVisible();
     await expect(section(page, product)).toBeVisible();
   }
-
-  // Every screen of the journey: this business's customer is nowhere, by address or in a list.
-  await page.goto(`/customers/${saver.customerId}`);
-  await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
-  await expect(page.getByText(saver.name)).toHaveCount(0);
-  await expect(section(page, 'Savings')).toHaveCount(0);
-  await page.goto('/customers');
-  await expect(page.getByText('No customers yet.')).toBeVisible();
-  await page.getByLabel('Search').fill(saver.name);
-  await page.getByRole('button', { name: 'Find' }).click();
-  await expect(page.getByText('No customer matches this search.')).toBeVisible();
-  await page.goto('/collections');
-  await expect(page.getByText('No collections to show.')).toBeVisible();
-  await page.goto('/remittances');
-  await expect(page.getByText('No collections are awaiting approval.')).toBeVisible();
-  await expect(page.getByText('No remittances yet.')).toBeVisible();
 
   await page.goto(`/branches/${ids.branchId}`);
   await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();

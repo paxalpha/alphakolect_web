@@ -59,6 +59,11 @@ const desk = (extra: Record<string, (url?: URL) => Answer> = {}) => {
     'GET /v1/agent/membership': ok({ merchant: { name: 'Synthetic A' }, permissions: [] }),
     'GET /v1/agent/customers': page([ada]),
     'GET /v1/agent/collections': page([]),
+    'GET /v1/agent/collections/totals': ok({
+      date: '2026-12-27',
+      today: { amount: naira('0'), count: 0 },
+      waiting: { amount: naira('0'), count: 0 },
+    }),
     'POST /v1/auth/logout': () => ({ status: 204 }),
     ...extra,
   };

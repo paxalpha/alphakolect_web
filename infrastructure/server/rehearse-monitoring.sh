@@ -290,17 +290,29 @@ forget
 echo "── the record of removals is no longer written ──"
 compose stop recovery-store >/dev/null
 rm /var/lib/alphakolect-recovery/recorded # so that the next run has to reach the store
+# A removal that cannot be recorded is not marked, and after ten minutes a person is told.
+waiting=$(sql "SELECT id FROM customers.customers ORDER BY id LIMIT 1")
+test -n "$waiting"
+sql "UPDATE customers.customers SET full_name = 'Removed customer', phone = NULL, email = NULL, address = NULL,
+       nickname = NULL, identity_id = NULL, status = 'anonymised', deactivated_at = NULL,
+       anonymised_at = now() - interval '11 minutes' WHERE id = '$waiting'" >/dev/null
 if bash "$here/recovery.sh" record >/dev/null 2>&1; then fail "the record was called written with no store"; fi
+[ "$(sql "SELECT removal_recorded_at IS NULL FROM customers.customers WHERE id = '$waiting'")" = t ] ||
+  fail "a removal was marked as recorded with no store"
 # As if that had gone on for two hours.
 touch -d '2 hours ago' /var/lib/alphakolect-recovery/recorded-at
 look
 told 'the record of removals was last written 2.0 h ago'
+told 'a removal has waited 11 minutes to be recorded off this machine'
 forget
 compose start recovery-store >/dev/null
 record_written() { bash "$here/recovery.sh" record >/dev/null 2>&1; }
 wait_for "the record to be written again" record_written
 look
 told 'RESOLVED: the record of removals was last written'
+told 'RESOLVED: a removal has waited'
+[ "$(sql "SELECT removal_recorded_at IS NOT NULL FROM customers.customers WHERE id = '$waiting'")" = t ] ||
+  fail "the recorder did not mark the removal once the store held it"
 forget
 
 echo "── nobody can be reached ──"

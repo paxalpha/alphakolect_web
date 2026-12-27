@@ -39,9 +39,13 @@ export async function deactivatedAgent(b: Business) {
     await expect(page.getByRole('status').filter({ hasText: 'Approved:' })).toBeVisible();
     approved = true;
   });
-  const made = (await all(b.o, '/v1/merchant/remittances')).filter(
-    (r) => r.agentMembershipId === b.agentA.membershipId,
+  // Only the hand-ins of the cash collected here: this agent may have handed in before.
+  const covering = new Set(
+    (await all(b.o, '/v1/merchant/collections'))
+      .filter((c) => collected.includes(c.collectionId))
+      .map((c) => c.remittanceId),
   );
+  const made = (await all(b.o, '/v1/merchant/remittances')).filter((r) => covering.has(r.remittanceId));
   check(
     'the cash of a deactivated agent is received and approved by the branch cashier',
     approved && made.length === 1 && made[0]!.cash.amountMinor === '450000',

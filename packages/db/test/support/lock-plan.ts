@@ -461,17 +461,10 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     planned: ['16:W'],
     writes: ['customers.customers'],
   },
-  'savings.request_settlement': {
+  'savings.pay_settlement': {
     class: 'operation',
-    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '+12'],
-    writes: ['util.idempotency_records', 'tenancy.confirmation_requests', 'audit.audit_events'],
-  },
-  'savings.confirm_settlement': {
-    class: 'operation',
-    planned: ['2:S', 'A3:S+NKU', '7:S', '8:S', '12:NKU', '12:NKU', '14:NKU', '16:NKU', '+15', '+17'],
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '14:NKU', '16:NKU', '+15', '+17'],
     writes: [
-      'util.idempotency_records',
-      'tenancy.confirmation_requests',
       'ledger.journal_entries',
       'ledger.journal_lines',
       'ledger.balance_projection',
@@ -481,7 +474,6 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
     ],
   },
   'savings.settlement_of': { class: 'reader' },
-  'savings.is_settlement_request': { class: 'reader' },
   'savings.move_savings': {
     class: 'operation',
     planned: ['2:S', 'A3:NKU', '7:S', '8:S', '14:NKU', '+15', '+17'],
@@ -1663,7 +1655,6 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'tenancy.invitation_names',
   'savings.read_my_branch',
   'savings.settlement_of',
-  'savings.is_settlement_request',
   'tenancy.list_roles',
   'tenancy.read_own_membership',
   'tenancy.read_profile',
@@ -1731,10 +1722,6 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'the month to close next, of a ledger ledger.read_periods or ledger.close_period took from the session’s business',
   'tenancy.is_owner':
     'whether a membership a command already holds or a confirmation names is the owner’s: by membership id',
-  'tenancy.confirmation_branch':
-    'the branch of the customer a second-person command’s request is about, within the business it took from the session',
-  'tenancy.confirmation_excluded':
-    'the members of the business a second-person command took from the session who may not confirm a payout',
   'tenancy.member_permissions':
     'the permissions of a membership of the business a second-person command took from the session or its request',
   'tenancy.reaches_branch':

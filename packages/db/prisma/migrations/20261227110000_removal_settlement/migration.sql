@@ -1,10 +1,12 @@
 -- A customer whose money came back with a restore after their details were removed keeps their right to it
 -- (SECURITY_REVIEW: the independent reviewer's gate before real customers). Only customers.repeat_anonymisation opens
 -- the way, and it closes when nothing is held, owed or waiting. While it is open: a payout of savings or target
--- savings, asked by one person and confirmed by another where the business has one, and the approval of collections
--- recorded before the removal. Nothing else, and no details come back.
+-- savings, and the approval of collections recorded before the removal, both by the owner. Nothing else, and no
+-- details come back.
 --
--- [D] chosen under the owner's delegation; no accountant has confirmed it.
+-- [D] chosen under the owner's delegation; no accountant has confirmed it. One person, the owner, and no second one:
+-- only the owner holds merchant.customers.anonymise (it cannot be granted) and a business has one owner, so no second
+-- person holding it can exist. An ordinary withdrawal asks for none either.
 
 ALTER TABLE customers.customers ADD COLUMN settlement_open_at timestamptz(6);
 
@@ -443,12 +445,12 @@ BEGIN
     RETURN QUERY SELECT 'inactive_customer', NULL::uuid, NULL::uuid, NULL::bigint, NULL::integer, NULL::bigint, NULL::timestamptz;
     RETURN;
   END IF;
-  -- Money of a removed customer is handled only by someone who may both pay out and remove customers.
+  -- Money of a removed customer is the owner's to handle: who may both pay out and remove customers.
   IF EXISTS (SELECT 1 FROM customers.customers cu
               WHERE cu.merchant_id = v_merchant AND cu.id = ANY (v_customers) AND cu.settlement_open_at IS NOT NULL)
      AND (tenancy.assert_authority(p_session_id, 'merchant.withdrawals.create') <> 'ok'
           OR tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok') THEN
-    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::bigint, NULL::integer, NULL::bigint, NULL::timestamptz;
+    RETURN QUERY SELECT 'owner_only', NULL::uuid, NULL::uuid, NULL::bigint, NULL::integer, NULL::bigint, NULL::timestamptz;
     RETURN;
   END IF;
   SELECT m.name INTO v_merchant_name FROM tenancy.merchants m WHERE m.id = v_merchant;
@@ -646,69 +648,26 @@ BEGIN
 END
 $function$;
 
-CREATE OR REPLACE FUNCTION tenancy.confirmation_permissions(p_kind text)
- RETURNS TABLE(ask text, confirm text)
- LANGUAGE sql
- IMMUTABLE
- SET search_path TO 'pg_catalog', 'pg_temp'
-AS $function$
-  SELECT CASE p_kind WHEN 'ledger.period_reopen' THEN 'merchant.periods.close'
-                     WHEN 'savings.settlement_payout' THEN 'merchant.withdrawals.create' END,
-         CASE p_kind WHEN 'ledger.period_reopen' THEN 'merchant.periods.reopen.confirm'
-                     WHEN 'savings.settlement_payout' THEN 'merchant.withdrawals.create' END
-   WHERE p_kind IN ('ledger.period_reopen', 'savings.settlement_payout');
-$function$;
-
-CREATE OR REPLACE FUNCTION tenancy.confirmation_branch(p_merchant_id uuid, p_subject_type text, p_subject_id text)
- RETURNS uuid
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'pg_temp'
-AS $function$
-  -- A payout is about a customer, and so of their branch; a month belongs to none.
-  SELECT (SELECT c.branch_id FROM customers.customers c
-           WHERE p_subject_type = 'customer' AND c.merchant_id = p_merchant_id AND c.id::text = p_subject_id);
-$function$;
-
-CREATE OR REPLACE FUNCTION tenancy.confirmation_excluded(p_merchant_id uuid, p_kind text, p_subject_id text)
- RETURNS uuid[]
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'pg_temp'
-AS $function$
-  -- A payout to a removed customer is confirmed only by someone who may also remove customers.
-  SELECT coalesce(
-    (SELECT array_agg(mm.id) FROM tenancy.merchant_memberships mm
-      WHERE p_kind = 'savings.settlement_payout' AND mm.merchant_id = p_merchant_id
-        AND NOT coalesce('merchant.customers.anonymise' = ANY (tenancy.member_permissions(mm.id)), false)),
-    '{}'::uuid[]);
-$function$;
-
--- What a screen shows about a removed customer still owed money: whether the way is open, and the payout waiting.
--- No row at all for one who may not use it, or a customer outside their reach.
+-- Whether a removed customer is still owed money, for one who may record withdrawals and reaches them. No row for
+-- anyone else.
 CREATE FUNCTION savings.settlement_of(p_session_id uuid, p_customer_id uuid)
- RETURNS TABLE(open boolean, confirmation_id uuid, wallet text, amount_minor bigint, payment text, paid_on date,
-               mine boolean, may_confirm boolean, would_be_alone boolean)
+ RETURNS TABLE(open boolean)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
-  SELECT c.settlement_open_at IS NOT NULL, w.id, r.facts ->> 'wallet', (r.facts ->> 'amountMinor')::bigint,
-         r.facts ->> 'payment', (r.facts ->> 'paidOn')::date, w.mine, w.may_confirm, w.would_be_alone
+  SELECT c.settlement_open_at IS NOT NULL
     FROM identity.session_authority(p_session_id) s
     JOIN customers.customers c ON c.merchant_id = s.merchant_id AND c.id = p_customer_id
-    LEFT JOIN tenancy.list_confirmations(p_session_id) w
-      ON w.kind = 'savings.settlement_payout' AND w.subject_id = c.id::text AND c.settlement_open_at IS NOT NULL
-    LEFT JOIN tenancy.confirmation_requests r ON r.merchant_id = c.merchant_id AND r.id = w.id
-   WHERE s.audience = 'merchant'
-     AND 'merchant.withdrawals.create' = ANY (s.permissions) AND 'merchant.customers.anonymise' = ANY (s.permissions)
+   WHERE s.audience = 'merchant' AND 'merchant.withdrawals.create' = ANY (s.permissions)
      AND tenancy.reaches_branch(s.branch_id, c.branch_id);
 $function$;
 
--- Ask for a payout. Nothing is posted. Outcomes: 'ok', 'forbidden', 'not_claimed', 'invalid', 'not_found', 'not_open',
--- 'insufficient_balance', 'already_waiting'.
-CREATE FUNCTION savings.request_settlement(p_session_id uuid, p_customer_id uuid, p_idempotency_key text, p_fingerprint text, p_wallet text, p_amount_minor bigint, p_payment text, p_paid_on date, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
- RETURNS TABLE(outcome text, confirmation_id uuid)
+-- Record the payout: the owner's alone, in one step, as a cash withdrawal. The mark and the balance are read under the
+-- locks, so two cannot both pass, and no words are typed. Outcomes: 'ok', 'replayed', 'key_reused', 'forbidden',
+-- 'owner_only', 'invalid', 'not_found', 'not_open', 'insufficient_balance'.
+CREATE FUNCTION savings.pay_settlement(p_session_id uuid, p_customer_id uuid, p_idem_key text, p_wallet text, p_amount_minor bigint, p_payment text, p_paid_on date, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
+ RETURNS TABLE(outcome text, id uuid, customer_id uuid, kind text, amount_minor bigint, entry_id uuid, created_at timestamp with time zone)
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
@@ -719,124 +678,22 @@ DECLARE
   v_actor_identity uuid;
   v_actor_role uuid;
   v_actor_branch uuid;
-  v_claim uuid;
-  v_customer customers.customers%ROWTYPE;
-  v_outcome text;
-  v_id uuid;
-BEGIN
-  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
-    INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
-    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
-  IF v_merchant IS NULL THEN
-    RETURN QUERY SELECT 'forbidden', NULL::uuid;
-    RETURN;
-  END IF;
-  SELECT r.id INTO v_claim FROM util.idempotency_records r
-   WHERE r.merchant_id = v_merchant AND r.identity_id = v_actor_identity
-     AND r.operation = 'savings.settlement_request' AND r.idem_key = p_idempotency_key;
-  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
-  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
-  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
-  PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
-  IF tenancy.assert_authority(p_session_id, 'merchant.withdrawals.create') <> 'ok' THEN
-    RETURN QUERY SELECT 'forbidden', NULL::uuid;
-    RETURN;
-  END IF;
-  PERFORM 1 FROM util.idempotency_records r WHERE r.id = v_claim FOR NO KEY UPDATE;
-  IF NOT EXISTS (SELECT 1 FROM util.idempotency_records r
-                  WHERE r.id = v_claim AND r.fingerprint = p_fingerprint AND r.state = 'in_progress') THEN
-    RETURN QUERY SELECT 'not_claimed', NULL::uuid;
-    RETURN;
-  END IF;
-  -- No words are typed: what is asked is these choices alone.
-  IF p_wallet IS NULL OR p_wallet NOT IN ('savings', 'target')
-     OR p_payment IS NULL OR p_payment NOT IN ('paid_now', 'already_paid')
-     OR (p_payment = 'already_paid') <> (p_paid_on IS NOT NULL) OR p_paid_on > util.wat_date()
-     OR p_amount_minor IS NULL OR p_amount_minor < 1 OR p_amount_minor > 10000000000000 THEN
-    RETURN QUERY SELECT 'invalid', NULL::uuid;
-    RETURN;
-  END IF;
-  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = p_customer_id AND c.merchant_id = v_merchant;
-  IF v_customer.id IS NULL OR NOT tenancy.reaches_branch(v_actor_branch, v_customer.branch_id) THEN
-    RETURN QUERY SELECT 'not_found', NULL::uuid;
-    RETURN;
-  END IF;
-  IF v_customer.settlement_open_at IS NULL THEN
-    RETURN QUERY SELECT 'not_open', NULL::uuid;
-    RETURN;
-  END IF;
-  -- Money of a removed customer is handled only by someone who may also remove customers.
-  IF tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
-    RETURN QUERY SELECT 'forbidden', NULL::uuid;
-    RETURN;
-  END IF;
-  IF p_amount_minor > coalesce(
-       (SELECT p.balance_minor FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id
-         WHERE a.merchant_id = v_merchant AND a.subject_type = 'customer' AND a.subject_id = v_customer.id
-           AND a.code = CASE p_wallet WHEN 'savings' THEN '2100' ELSE '2110' END), 0) THEN
-    RETURN QUERY SELECT 'insufficient_balance', NULL::uuid;
-    RETURN;
-  END IF;
-  PERFORM tenancy.hold_waiting_confirmation(v_merchant, 'customer', v_customer.id::text);
-  SELECT o.outcome, o.id INTO v_outcome, v_id
-    FROM tenancy.open_confirmation(v_merchant, v_actor, v_actor_identity, 'savings.settlement_payout', 'customer',
-                                   v_customer.id::text, 'Money owed after a restore',
-                                   jsonb_build_object('wallet', p_wallet, 'amountMinor', p_amount_minor::text,
-                                                      'payment', p_payment, 'paidOn', p_paid_on::text),
-                                   p_ip, p_user_agent, p_request_id, v_customer.id) o;
-  IF v_outcome <> 'ok' THEN
-    RETURN QUERY SELECT v_outcome, v_id;
-    RETURN;
-  END IF;
-  UPDATE util.idempotency_records r
-     SET state = 'completed', completed_at = now(), response = jsonb_build_object('confirmationId', v_id::text)
-   WHERE r.id = v_claim;
-  RETURN QUERY SELECT 'ok', v_id;
-END
-$function$;
-
--- Confirm it: every condition is checked again under the locks, and the withdrawal is posted. Outcomes: 'ok',
--- 'forbidden', 'not_claimed', tenancy.take_confirmation's and judge_confirmation's; 'changed' too when the money or the
--- customer is no longer as asked.
-CREATE FUNCTION savings.confirm_settlement(p_session_id uuid, p_customer_id uuid, p_confirmation_id uuid, p_idempotency_key text, p_fingerprint text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
- RETURNS TABLE(outcome text)
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'pg_temp'
-AS $function$
-DECLARE
-  v_merchant uuid;
-  v_actor uuid;
-  v_actor_identity uuid;
-  v_actor_role uuid;
-  v_actor_branch uuid;
-  v_claim uuid;
-  v_asker uuid;
-  v_asker_role uuid;
-  v_taken record;
-  v_judged record;
-  v_customer customers.customers%ROWTYPE;
   v_ledger uuid;
   v_accounts uuid[];
-  v_post record;
+  v_customer customers.customers%ROWTYPE;
+  v_existing savings.movements%ROWTYPE;
+  v_kind text;
   v_id uuid;
-  v_wallet text;
-  v_amount bigint;
-  v_payment text;
-  v_paid_on date;
+  v_post record;
+  v_outcome text;
 BEGIN
   SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id, v.branch_id
     INTO v_merchant, v_actor, v_actor_identity, v_actor_role, v_actor_branch
     FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
   IF v_merchant IS NULL THEN
-    RETURN QUERY SELECT 'forbidden';
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::bigint, NULL::uuid, NULL::timestamptz;
     RETURN;
   END IF;
-  SELECT r.id INTO v_claim FROM util.idempotency_records r
-   WHERE r.merchant_id = v_merchant AND r.identity_id = v_actor_identity
-     AND r.operation = 'savings.settlement_confirm' AND r.idem_key = p_idempotency_key;
-  SELECT q.requested_by_membership_id INTO v_asker FROM tenancy.confirmation_requests q
-   WHERE q.id = p_confirmation_id AND q.merchant_id = v_merchant;
   SELECT * INTO v_customer FROM customers.customers c WHERE c.id = p_customer_id AND c.merchant_id = v_merchant;
   SELECT l.id INTO v_ledger FROM ledger.ledgers l WHERE l.merchant_id = v_merchant;
   SELECT array_agg(a.id ORDER BY a.id) INTO v_accounts
@@ -845,120 +702,98 @@ BEGIN
      AND ((a.subject_type = 'customer' AND a.subject_id = v_customer.id AND a.code IN ('2100', '2110'))
           OR (a.subject_type IS NULL AND a.code = '1200'));
   PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
-  PERFORM tenancy.lock_memberships(ARRAY[v_asker], ARRAY[v_actor]);
-  SELECT mm.role_id INTO v_asker_role FROM tenancy.merchant_memberships mm
-   WHERE mm.id = v_asker AND mm.merchant_id = v_merchant;
-  PERFORM tenancy.lock_roles(ARRAY[v_actor_role] || v_asker_role, NULL);
+  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
+  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
   PERFORM tenancy.lock_branches(ARRAY[v_actor_branch], NULL);
-  IF tenancy.assert_authority(p_session_id, 'merchant.withdrawals.create') <> 'ok' THEN
-    RETURN QUERY SELECT 'forbidden';
-    RETURN;
-  END IF;
-  PERFORM 1 FROM util.idempotency_records r WHERE r.id = v_claim FOR NO KEY UPDATE;
-  IF NOT EXISTS (SELECT 1 FROM util.idempotency_records r
-                  WHERE r.id = v_claim AND r.fingerprint = p_fingerprint AND r.state = 'in_progress') THEN
-    RETURN QUERY SELECT 'not_claimed';
-    RETURN;
-  END IF;
-  SELECT * INTO v_taken FROM tenancy.take_confirmation(v_merchant, p_confirmation_id, 'savings.settlement_payout');
-  IF v_taken.outcome <> 'ok' THEN
-    RETURN QUERY SELECT v_taken.outcome::text;
-    RETURN;
-  END IF;
-  IF v_customer.id IS NULL OR v_taken.subject_id <> v_customer.id::text
-     OR NOT tenancy.reaches_branch(v_actor_branch, v_customer.branch_id) THEN
-    RETURN QUERY SELECT 'not_found';
-    RETURN;
-  END IF;
-  IF tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
-    RETURN QUERY SELECT 'forbidden';
-    RETURN;
-  END IF;
-  SELECT * INTO v_judged FROM tenancy.judge_confirmation(v_merchant, v_actor, p_confirmation_id, v_customer.branch_id,
-    tenancy.confirmation_excluded(v_merchant, 'savings.settlement_payout', v_taken.subject_id));
-  IF v_judged.outcome <> 'ok' THEN
-    RETURN QUERY SELECT v_judged.outcome::text;
-    RETURN;
-  END IF;
-  -- The balances, then the customer, as removing details and repeating it take them: two payouts cannot both pass.
+  -- The balances, then the customer, as removing details and repeating it take them.
   PERFORM ledger.lock_projections(NULL, v_accounts);
   PERFORM 1 FROM customers.customers c WHERE c.id = v_customer.id FOR NO KEY UPDATE;
+  IF tenancy.assert_authority(p_session_id, 'merchant.withdrawals.create') <> 'ok' THEN
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::text, NULL::bigint, NULL::uuid, NULL::timestamptz;
+    RETURN;
+  END IF;
+  v_kind := CASE p_wallet WHEN 'savings' THEN 'savings_withdrawal' WHEN 'target' THEN 'target_withdrawal' END;
+  -- A retry is answered as the first was, also after the way has closed.
+  SELECT * INTO v_existing FROM savings.movements x
+   WHERE x.merchant_id = v_merchant AND x.made_by_membership_id = v_actor AND x.idem_key = p_idem_key;
+  IF v_existing.id IS NOT NULL THEN
+    IF v_existing.customer_id = p_customer_id AND v_existing.kind = v_kind
+       AND v_existing.amount_minor = p_amount_minor AND v_existing.settlement_payment IS NOT DISTINCT FROM p_payment
+       AND v_existing.settlement_paid_on IS NOT DISTINCT FROM p_paid_on THEN
+      RETURN QUERY SELECT 'replayed', v_existing.id, v_existing.customer_id, v_existing.kind, v_existing.amount_minor,
+                          v_existing.entry_id, v_existing.created_at;
+    ELSE
+      RETURN QUERY SELECT 'key_reused', NULL::uuid, NULL::uuid, NULL::text, NULL::bigint, NULL::uuid, NULL::timestamptz;
+    END IF;
+    RETURN;
+  END IF;
+  IF v_kind IS NULL OR p_payment IS NULL OR p_payment NOT IN ('paid_now', 'already_paid')
+     OR (p_payment = 'already_paid') <> (p_paid_on IS NOT NULL) OR p_paid_on > util.wat_date()
+     OR p_amount_minor IS NULL OR p_amount_minor NOT BETWEEN 1 AND 10000000000000
+     OR coalesce(p_idem_key, '') !~ '^[\x21-\x7e]{1,255}$' THEN
+    RETURN QUERY SELECT 'invalid', NULL::uuid, NULL::uuid, NULL::text, NULL::bigint, NULL::uuid, NULL::timestamptz;
+    RETURN;
+  END IF;
   SELECT * INTO v_customer FROM customers.customers c WHERE c.id = v_customer.id;
-  v_wallet := v_taken.facts ->> 'wallet';
-  v_amount := (v_taken.facts ->> 'amountMinor')::bigint;
-  v_payment := v_taken.facts ->> 'payment';
-  v_paid_on := (v_taken.facts ->> 'paidOn')::date;
-  IF v_customer.settlement_open_at IS NULL
-     OR NOT tenancy.member_may(v_asker, 'merchant.customers.anonymise', v_customer.branch_id) THEN
-    PERFORM tenancy.set_aside_confirmation(p_confirmation_id);
-    RETURN QUERY SELECT 'changed';
+  IF v_customer.id IS NULL OR NOT tenancy.reaches_branch(v_actor_branch, v_customer.branch_id) THEN
+    RETURN QUERY SELECT 'not_found', NULL::uuid, NULL::uuid, NULL::text, NULL::bigint, NULL::uuid, NULL::timestamptz;
+    RETURN;
+  END IF;
+  IF v_customer.settlement_open_at IS NULL THEN
+    RETURN QUERY SELECT 'not_open', NULL::uuid, NULL::uuid, NULL::text, NULL::bigint, NULL::uuid, NULL::timestamptz;
+    RETURN;
+  END IF;
+  -- Money of a removed customer is the owner's to handle: who may also remove customers.
+  IF tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
+    RETURN QUERY SELECT 'owner_only', NULL::uuid, NULL::uuid, NULL::text, NULL::bigint, NULL::uuid, NULL::timestamptz;
     RETURN;
   END IF;
   v_id := util.uuid_v7();
-  SELECT * INTO v_post
-    FROM ledger.post_template_locked(v_ledger,
-      CASE v_wallet WHEN 'savings' THEN 'withdrawal.savings_cash' ELSE 'withdrawal.target_cash' END,
-      v_amount, jsonb_build_object('customer', v_customer.id), 'savings.movement.' || v_id::text, util.wat_date(),
-      CASE v_payment WHEN 'already_paid'
-           THEN 'Paid out on ' || to_char(v_paid_on, 'DD Mon YYYY') || ', before a restore; recorded again'
-           ELSE 'Paid out after a restore' END,
-      'savings_movement', v_id::text, v_actor_identity, v_actor);
-  IF v_post.outcome = 'insufficient_balance' THEN
-    PERFORM tenancy.set_aside_confirmation(p_confirmation_id);
-    RETURN QUERY SELECT 'changed';
+  -- The posting and the movement together: a key taken meanwhile for another request undoes both.
+  BEGIN
+    SELECT * INTO v_post
+      FROM ledger.post_template_locked(v_ledger,
+        CASE p_wallet WHEN 'savings' THEN 'withdrawal.savings_cash' ELSE 'withdrawal.target_cash' END,
+        p_amount_minor, jsonb_build_object('customer', v_customer.id), 'savings.movement.' || v_id::text,
+        util.wat_date(),
+        CASE p_payment WHEN 'already_paid'
+             THEN 'Paid out on ' || to_char(p_paid_on, 'DD Mon YYYY') || ', before a restore; recorded again'
+             ELSE 'Paid out after a restore' END,
+        'savings_movement', v_id::text, v_actor_identity, v_actor);
+    IF v_post.outcome = 'insufficient_balance' THEN
+      v_outcome := 'insufficient_balance';
+    ELSIF v_post.outcome IS DISTINCT FROM 'ok' THEN
+      RAISE EXCEPTION 'savings: settlement % was not posted (%)', v_id, v_post.outcome;
+    ELSE
+      INSERT INTO savings.movements
+        (id, merchant_id, customer_id, kind, amount_minor, entry_id, made_by_membership_id, idem_key,
+         settlement_payment, settlement_paid_on)
+      VALUES (v_id, v_merchant, v_customer.id, v_kind, p_amount_minor, v_post.entry_id, v_actor, p_idem_key, p_payment,
+              p_paid_on);
+      v_outcome := 'ok';
+    END IF;
+  EXCEPTION WHEN unique_violation THEN
+    v_outcome := 'key_reused';
+  END;
+  IF v_outcome <> 'ok' THEN
+    RETURN QUERY SELECT v_outcome, NULL::uuid, NULL::uuid, NULL::text, NULL::bigint, NULL::uuid, NULL::timestamptz;
     RETURN;
   END IF;
-  IF v_post.outcome IS DISTINCT FROM 'ok' THEN
-    RAISE EXCEPTION 'savings: settlement % was not posted (%)', v_id, v_post.outcome;
-  END IF;
-  -- One movement for one request: its key is the request's own.
-  INSERT INTO savings.movements
-    (id, merchant_id, customer_id, kind, amount_minor, entry_id, made_by_membership_id, idem_key, settlement_payment,
-     settlement_paid_on)
-  VALUES (v_id, v_merchant, v_customer.id,
-          CASE v_wallet WHEN 'savings' THEN 'savings_withdrawal' ELSE 'target_withdrawal' END,
-          v_amount, v_post.entry_id, v_actor, 'settlement:' || p_confirmation_id::text, v_payment, v_paid_on);
-  PERFORM tenancy.complete_confirmation(p_confirmation_id, v_actor, v_actor_identity, p_ip, p_user_agent,
-                                        p_request_id);
   INSERT INTO audit.audit_events
     (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
      ip, user_agent, request_id, summary)
   VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'savings.settlement_paid', 'customer',
           v_customer.id::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
-          jsonb_strip_nulls(jsonb_build_object('wallet', v_wallet, 'amountMinor', v_amount::text,
-                                               'payment', v_payment, 'paidOn', v_paid_on::text)));
+          jsonb_strip_nulls(jsonb_build_object('wallet', p_wallet, 'amountMinor', p_amount_minor::text,
+                                               'payment', p_payment, 'paidOn', p_paid_on::text)));
   PERFORM savings.close_settlement(v_merchant, ARRAY[v_customer.id]);
-  UPDATE util.idempotency_records r
-     SET state = 'completed', completed_at = now(), response = jsonb_build_object('confirmationId', p_confirmation_id::text)
-   WHERE r.id = v_claim;
-  RETURN QUERY SELECT 'ok';
+  RETURN QUERY SELECT 'ok', x.id, x.customer_id, x.kind, x.amount_minor, x.entry_id, x.created_at
+                 FROM savings.movements x WHERE x.id = v_id;
 END
 $function$;
 
--- Is this a payout request about this customer, waiting or not? Read before a withdrawal, in its transaction, so that
--- nothing else is ever withdrawn through a customer's address. A request's kind and subject never change.
-CREATE FUNCTION savings.is_settlement_request(p_session_id uuid, p_customer_id uuid, p_confirmation_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'pg_temp'
-AS $function$
-  SELECT EXISTS (
-    SELECT 1
-      FROM identity.session_authority(p_session_id) s
-      JOIN customers.customers c ON c.merchant_id = s.merchant_id AND c.id = p_customer_id
-      JOIN tenancy.confirmation_requests r ON r.merchant_id = s.merchant_id AND r.id = p_confirmation_id
-       AND r.kind = 'savings.settlement_payout' AND r.subject_type = 'customer' AND r.subject_id = c.id::text
-     WHERE s.audience = 'merchant' AND 'merchant.withdrawals.create' = ANY (s.permissions)
-       AND tenancy.reaches_branch(s.branch_id, c.branch_id));
-$function$;
-
-REVOKE ALL ON FUNCTION savings.is_settlement_request(uuid, uuid, uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION savings.is_settlement_request(uuid, uuid, uuid) TO alphakolect_app;
 REVOKE ALL ON FUNCTION savings.close_settlement(uuid, uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION savings.settlement_of(uuid, uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION savings.request_settlement(uuid, uuid, text, text, text, bigint, text, date, text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION savings.confirm_settlement(uuid, uuid, uuid, text, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION savings.pay_settlement(uuid, uuid, text, text, bigint, text, date, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION savings.settlement_of(uuid, uuid) TO alphakolect_app;
-GRANT EXECUTE ON FUNCTION savings.request_settlement(uuid, uuid, text, text, text, bigint, text, date, text, text, text) TO alphakolect_app;
-GRANT EXECUTE ON FUNCTION savings.confirm_settlement(uuid, uuid, uuid, text, text, text, text, text) TO alphakolect_app;
+GRANT EXECUTE ON FUNCTION savings.pay_settlement(uuid, uuid, text, text, bigint, text, date, text, text, text) TO alphakolect_app;

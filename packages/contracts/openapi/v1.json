@@ -11109,7 +11109,7 @@
             }
           },
           "422": {
-            "description": "BALANCE_NOT_ZERO — the customer still has savings or a loan with the business",
+            "description": "BALANCE_NOT_ZERO — the customer still has savings, a loan or a waiting collection with the business; settle the savings or loan, and approve or cancel waiting collections, first",
             "content": {
               "application/json": {
                 "schema": {

@@ -461,7 +461,9 @@ grep -q 'every removal shown as final before then is in it' "$work/new-server"
 grep -q "^customer [0-9a-f-]* $removed_last " "$ALPHAKOLECT_REMOVALS_DIR"/redo-*.txt
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_last'")" != anonymised
 units_cannot_start
-recovery complete | tee "$work/new-server-completed"
+# The customer removed with money is in the record too: their money is still in the books, so it is asked about again.
+expect_refusal 'details removed, money kept, a person must settle it: 1 customer' complete
+recovery complete --leave-with-money 1 | tee "$work/new-server-completed"
 for id in "$removed_before" "$removed_after" "$removed_last"; do
   test "$(sql "SELECT status FROM customers.customers WHERE id = '$id'")" = anonymised
 done
@@ -537,7 +539,7 @@ grep -q 'the record of removals: stale: recording last worked' "$work/stale"
 units_cannot_start
 expect_refusal 'The record of removals is stale' complete
 expect_refusal 'unknown argument' complete --no-such-argument 1
-recovery complete --checked 'rehearsal: the recorder was running until the restore' >/dev/null
+recovery complete --checked 'rehearsal: the recorder was running until the restore' --leave-with-money 1 >/dev/null
 grep -q 'record: stale: .*; checked: rehearsal: the recorder was running' "$state/history"
 use_record_bucket pilot-no-such-bucket
 expect_refusal 'record of removals in the off-machine store cannot be read' restore
@@ -545,7 +547,7 @@ test ! -e "$state/open"
 recovery restore --without-record 'rehearsal: the bucket is gone' >/dev/null
 units_cannot_start
 expect_refusal 'The record of removals is unreadable' complete
-recovery complete --checked 'rehearsal: nothing was removed since' >/dev/null
+recovery complete --checked 'rehearsal: nothing was removed since' --leave-with-money 1 >/dev/null
 grep -q 'record: unreadable: restored without it: rehearsal: the bucket is gone' "$state/history"
 use_record_bucket pilot-removals
 recovery up

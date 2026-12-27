@@ -167,7 +167,8 @@ as it was, using ids only:
 **Money left.** A customer for whom the restored books still hold money has their details removed too; the money
 stays on the books, under the removed customer, and **a person must settle it**. `complete` says how many and stays
 closed until that number is accepted: `complete --leave-with-money N` (it counts the same customers on every run while
-the money is there). **Nothing opens while any listed customer still has their details.**
+the money is there). It names each by id, on the screen, in `money-<time>.txt` beside the other lists, and in the
+history; keep that file until every one is settled. **Nothing opens while any listed customer still has their details.**
 
 For a `ticket` line: no release deletes a ticket yet. Once deletion by age is switched on, the daily task deletes it
 again by itself, but a **hold** set after the restore point is lost: set holds again before starting the scheduler.
@@ -194,6 +195,10 @@ what the record is worth and when recording last worked: every removal shown as 
 | `stale` | the last sign of life is more than 15 minutes older than the recovery's start | `complete --checked "…"` |
 | `damaged` | something in the bucket is not a record, or was written over | `complete --checked "…"` |
 | `unreadable` | the store cannot be reached or read: `restore` refuses, unless given `--without-record "why"` | `complete --checked "…"` |
+
+`complete` always ends with a sentence to **pass on to the businesses**, also written to the history: the time after
+which removals were not final, and that they should check any customer removed after it and remove them again if they
+are back.
 
 What was checked is written to the recovery's history. If the server died and the restore began more than 15 minutes
 later, the record is `stale` by this measure: that is deliberate, since a removal could have been asked for after

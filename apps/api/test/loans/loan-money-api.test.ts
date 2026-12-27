@@ -84,6 +84,19 @@ async function putCash(b: Business, amountMinor: string) {
 
 /** Balances by account code, a customer's own accounts marked `:own`; accounts never posted to are left out. */
 async function balances(merchantId: string) {
+  // Every account's kept balance is the sum of its journal lines, and debits equal credits.
+  const drift = await owner.query(
+    `SELECT a.code FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id
+      WHERE a.merchant_id = $1 AND p.balance_minor <> coalesce((
+        SELECT sum(CASE WHEN l.side = CASE WHEN a.type IN ('asset', 'expense') THEN 'debit' ELSE 'credit' END
+                        THEN l.amount_minor ELSE -l.amount_minor END)
+          FROM ledger.journal_lines l WHERE l.account_id = a.id), 0)
+     UNION ALL
+     SELECT 'unbalanced entry' FROM ledger.journal_lines l WHERE l.merchant_id = $1
+      GROUP BY l.entry_id HAVING sum(CASE WHEN l.side = 'debit' THEN l.amount_minor ELSE -l.amount_minor END) <> 0`,
+    [merchantId],
+  );
+  expect(drift.rows).toEqual([]);
   const { rows } = await owner.query<{ code: string; own: boolean; balance: string }>(
     `SELECT a.code, a.subject_id IS NOT NULL AS own, p.balance_minor::text AS balance
        FROM ledger.accounts a JOIN ledger.balance_projection p ON p.account_id = a.id

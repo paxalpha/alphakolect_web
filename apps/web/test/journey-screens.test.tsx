@@ -13,7 +13,7 @@ import { SignedIn } from '../src/session/signed-in';
 
 type Answer = { status: number; body?: unknown } | 'unreachable';
 const server = vi.hoisted(() => ({
-  routes: {} as Record<string, () => Answer>,
+  routes: {} as Record<string, (url?: URL) => Answer>,
   sent: [] as Array<{ call: string; body: unknown }>,
 }));
 
@@ -25,7 +25,10 @@ vi.mock('../src/api/client', () => ({
         const call = `${request.method} ${new URL(request.url).pathname}`;
         const text = await request.text();
         server.sent.push({ call, body: text ? JSON.parse(text) : undefined });
-        const answer = server.routes[call]?.() ?? { status: 403, body: { error: { code: 'FORBIDDEN' } } };
+        const answer = server.routes[call]?.(new URL(request.url)) ?? {
+          status: 403,
+          body: { error: { code: 'FORBIDDEN' } },
+        };
         if (answer === 'unreachable') throw new TypeError('network');
         return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
           status: answer.status,
@@ -50,7 +53,7 @@ const customer = {
   status: 'active',
 };
 
-function show(under: React.ReactNode, routes: Record<string, () => Answer>) {
+function show(under: React.ReactNode, routes: Record<string, (url?: URL) => Answer>) {
   server.routes = {
     'GET /v1/merchant/membership': ok({
       kind: 'owner',
@@ -231,6 +234,38 @@ describe('remittance', () => {
     'GET /v1/merchant/remittances': page([]),
     'GET /v1/merchant/customers/c-1': ok(customer),
     'POST /v1/merchant/remittances': create,
+  });
+
+  it('offers every waiting collection of an agent, past the first page, and never their total', async () => {
+    const waiting = (collectionId: string, agentMembershipId: string) => ({
+      collectionId,
+      customerId: 'c-1',
+      agentMembershipId,
+      amount: naira('10000'),
+      collectedOn: '2026-12-05',
+      status: 'recorded',
+    });
+    const all = [
+      waiting('k-1', 'agent-000001'),
+      waiting('k-2', 'agent-000001'),
+      waiting('k-3', 'agent-000002'),
+    ];
+    show(<Remittances />, {
+      ...routes(refuse(500, 'INTERNAL_ERROR')),
+      // One collection to a page.
+      'GET /v1/merchant/collections': (url) => {
+        const agent = url?.searchParams.get('agentMembershipId');
+        const items = all.filter((item) => !agent || item.agentMembershipId === agent);
+        const at = Number(url?.searchParams.get('cursor') ?? 0);
+        const nextCursor = at + 1 < items.length ? String(at + 1) : null;
+        return { status: 200, body: { items: items.slice(at, at + 1), nextCursor } };
+      },
+    });
+    expect(await screen.findByText(/0 of 2 ticked/)).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Agent' }).querySelectorAll('option')).toHaveLength(2);
+    press('Select all');
+    expect(screen.getByText(/2 of 2 ticked/)).toBeTruthy();
+    expect(screen.queryByText(/200\.00/)).toBeNull();
   });
 
   async function review(cash: string) {

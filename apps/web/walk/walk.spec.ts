@@ -8,6 +8,7 @@ import { capture, note, save, step, watch } from './capture';
 import { closedMonth } from './closed-month';
 import { invoices } from './invoices';
 import { BRANCHES, BUSINESS, customerName, phone } from './people';
+import { secondFactor } from './second-factor';
 
 // One business on an ordinary day, then every screen as each kind of person. Everything here is invented.
 
@@ -345,7 +346,12 @@ test('walk the web app as each kind of person', async ({ browser, request, playw
   const sup = await person(browser, 'approver');
   const s = sup.page;
   const approverSignIn: SignInAs = { ...approver, owner: true };
-  await signIn(s, approverSignIn, BUSINESS.slice(0, 120));
+  await step(s, '2a-first-sign-in-second-factor', async () => {
+    await enterSignIn(s, approverSignIn);
+    await expect(s).toHaveURL(/\/login\/enrol$/);
+  });
+  approverSignIn.factor = await setUpFactor(s);
+  await secondFactor(browser, owner, BUSINESS.slice(0, 120));
   await step(s, '30-approver-dashboard', () => s.goto('/dashboard'));
   await step(s, '31-approver-hand-in', () => s.goto('/remittances'));
   const boxes = s.getByRole('checkbox');

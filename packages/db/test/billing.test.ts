@@ -2260,6 +2260,41 @@ describe('a date that waited for a price is not lost', () => {
     // the history still says it waited
     expect(await periodsOf(b.merchantId)).toMatchObject([{ outcome: 'unbilled', reason: 'awaiting_price' }]);
   });
+
+  describe('when it is billed long after its date', () => {
+    beforeAll(() => resetOutbox(owner));
+    afterAll(() => clearOutbox(owner));
+
+    it('is not overdue at birth: seven days run from when the owner is shown it', async () => {
+      const admin = await platformMember('super_admin');
+      const b = await business(100);
+      await activeAgents(b, 21, 40);
+      await overdue(admin, b.merchantId, 20);
+      await issue(admin);
+      expect(await setPrice(admin, b.merchantId, 9000000)).toBe('ok');
+      await issue(admin);
+      const [invoice] = (
+        await owner.query(
+          `SELECT id, billing_on::text AS billing_on FROM billing.invoices WHERE merchant_id = $1`,
+          [b.merchantId],
+        )
+      ).rows as { id: string; billing_on: string }[];
+      expect(invoice!.billing_on).toBe(await plus(-20));
+      const daysLeft = async () =>
+        (await one(`SELECT billing.last_day_to_pay($1) - util.wat_date() AS days`, [invoice!.id])).days as
+          number | null;
+      // not told of yet: no last day, and nothing is restricted
+      expect(await daysLeft()).toBeNull();
+      await restrictOverdue();
+      expect(await statusOf(b.merchantId)).toBe('active');
+      await queueNotices();
+      await relayQueued();
+      await queueNotices();
+      expect(await daysLeft()).toBe(7);
+      await restrictOverdue();
+      expect(await statusOf(b.merchantId)).toBe('active');
+    });
+  });
 });
 
 describe('issuing by itself', () => {

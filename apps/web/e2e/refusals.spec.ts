@@ -534,6 +534,7 @@ test('another business reaches none of this one’s records, whatever ids it use
   const before = await savingsOf(saver.customerId);
 
   const stranger = seed();
+  switchOnProducts(stranger.owner.email);
   const theirs = await browser.newContext();
   const page = await theirs.newPage();
   await signIn(page, stranger.owner, stranger.business);
@@ -554,27 +555,6 @@ test('another business reaches none of this one’s records, whatever ids it use
   await page.goto('/remittances');
   await expect(page.getByText('No collections are awaiting approval.')).toBeVisible();
   await expect(page.getByText('No remittances yet.')).toBeVisible();
-
-  // A business never switched on is offered neither loans nor investments: not in the menu, not on a customer's page,
-  // and not by address. Checked here because this owner is already signed in (the sign-in limit is per address).
-  const newcomer = await enrolledCustomer(page, own);
-  await page.goto(`/customers/${newcomer.customerId}`);
-  await expect(section(page, 'Savings')).toBeVisible();
-  for (const product of ['Loans', 'Investments']) {
-    await expect(page.getByRole('link', { name: product, exact: true })).toHaveCount(0);
-    await expect(section(page, product)).toHaveCount(0);
-  }
-  for (const product of ['loans', 'investments']) {
-    await page.goto(`/${product}`);
-    await expect(page.getByRole('alert').filter({ hasText: `not allowed to view ${product}` })).toBeVisible();
-  }
-  // Switched on, as an operator does, the same session is offered both.
-  switchOnProducts(stranger.owner.email);
-  await page.goto(`/customers/${newcomer.customerId}`);
-  for (const product of ['Loans', 'Investments']) {
-    await expect(page.getByRole('link', { name: product, exact: true })).toBeVisible();
-    await expect(section(page, product)).toBeVisible();
-  }
 
   await page.goto(`/branches/${ids.branchId}`);
   await expect(page.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();

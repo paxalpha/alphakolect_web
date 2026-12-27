@@ -23,10 +23,10 @@ export type LoanResources = {
 
 /** Switch a product on for a business, as an operator does: both are off until then. */
 export async function switchOn(owner: pg.Client, merchantId: string, product: 'loans' | 'investments') {
-  const { rows } = await owner.query(`SELECT outcome FROM tenancy.set_product_access($1, $2, true, 'test')`, [
-    merchantId,
-    product,
-  ]);
+  const { rows } = await owner.query(
+    `SELECT outcome FROM tenancy.set_product_access($1, $2, true, 'test', 'test')`,
+    [merchantId, product],
+  );
   if (rows[0]?.outcome !== 'ok') throw new Error(`product switch: ${String(rows[0]?.outcome)}`);
 }
 

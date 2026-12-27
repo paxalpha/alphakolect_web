@@ -140,7 +140,7 @@ async function business() {
   await app.query(`SELECT identity.verify_email($1)`, [token]);
   // Loans and investments are switched on, so that the owner's set is every merchant permission.
   for (const product of ['loans', 'investments'])
-    await owner.query(`SELECT * FROM tenancy.set_product_access($1, $2, true, 'test')`, [
+    await owner.query(`SELECT * FROM tenancy.set_product_access($1, $2, true, 'test', 'test')`, [
       s.merchant_id,
       product,
     ]);

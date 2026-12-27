@@ -233,3 +233,27 @@ curl -fsS -m 5 http://127.0.0.1:14000/v1/health
 If the health check hangs or fails while `systemctl status alphakolect-pilot-api` says active, look at the disk and the journal first, free space, then restart the API. The server's older application shares this disk: do not delete its files or logs to make room.
 
 **Revisit before scaling:** more users, more processes or busier logging make this wait matter more.
+
+## 8. Support tickets: closing and deleting
+
+Two daily tasks. `support.close_resolved` closes a ticket resolved more than 14 days ago. `support.purge_closed` **deletes** a ticket, with its messages, more than 24 months after it closed; the activity record stays. It is **switched off**. A ticket with an event not yet delivered, or with a message someone holds, waits for a later run, and a ticket on hold waits until the hold is lifted.
+
+**Look first.** The platform team reads how many tickets and messages would be deleted now, and apart from them how many are on hold or waiting on a delivery: `GET /v1/platform/support/retention`. Counts only.
+
+**Hold a ticket** under dispute or investigation before either task reaches it: `POST /v1/platform/support/tickets/{ticketId}/hold` with `{"held": true, "reason": "..."}`, and `false` to lift it. It needs `platform.support.manage`, is recorded with its reason in the platform's activity record, and is not shown to the business. The reason must not quote what a person wrote.
+
+**The deletion ships switched off.** The scheduler never offers a disabled task. The automatic close deletes nothing and is on. Once every gate below is done, the database owner switches the deletion on; `false` stops it again.
+
+```sql
+UPDATE jobs.task_catalog SET enabled = true WHERE task = 'support.purge_closed';
+```
+
+**Gates before switching it on.**
+
+| Gate | State |
+|---|---|
+| **A written retention policy**: how long a closed ticket is kept, who holds one under dispute or investigation, and when the hold is lifted | The hold is built; **the policy is not written** |
+| A wrongly deleted ticket restored from a backup in rehearsal | Not done |
+| Monitoring of the deletion: how many each run deleted, and an alert for a run that failed | Not built |
+| Index build times at volume, `outbox_events_undelivered_subject_idx` first (writes wait for it) | Not measured |
+| Stopping the task tried once | Not done |

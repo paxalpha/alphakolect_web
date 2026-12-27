@@ -250,8 +250,8 @@ export class BillingService {
       issuedAt: r.issued_at.toISOString(),
       lastPayOn: r.last_pay_on,
       receipt:
-        r.paid_on && r.paid_method && r.paid_reference !== null
-          ? { paidAt: r.paid_on.toISOString(), method: r.paid_method, reference: r.paid_reference }
+        r.confirmed_on && r.paid_method && r.paid_reference !== null
+          ? { confirmedAt: r.confirmed_on.toISOString(), method: r.paid_method, reference: r.paid_reference }
           : null,
     };
   }

@@ -53,8 +53,8 @@ export function InvoiceDocument({ invoiceId }: { invoiceId: string }) {
         <section aria-label="Receipt">
           <h2>Receipt</h2>
           <dl>
-            <dt>Paid on</dt>
-            <dd>{auditTimestamp.format(new Date(invoice.receipt.paidAt))}</dd>
+            <dt>Payment confirmed on</dt>
+            <dd>{auditTimestamp.format(new Date(invoice.receipt.confirmedAt))}</dd>
             <dt>Paid by</dt>
             <dd>{paymentMethods[invoice.receipt.method]}</dd>
             <dt>Reference</dt>

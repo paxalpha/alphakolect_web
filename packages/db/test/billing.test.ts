@@ -2819,7 +2819,7 @@ describe('invoice numbers and the document a business prints', () => {
     const other = await invoiced();
     const none = await member(b, 'staff');
     expect(await document(b.session, b.invoiceId)).toMatchObject([
-      { number: expect.anything(), status: 'issued', paid_on: null, paid_reference: null },
+      { number: expect.anything(), status: 'issued', confirmed_on: null, paid_reference: null },
     ]);
     const { id } = await submit(b.session, b.invoiceId, { ref: 'RECEIPT-1' });
     expect((await document(b.session, b.invoiceId))[0]).toMatchObject({ paid_reference: null });
@@ -2828,7 +2828,7 @@ describe('invoice numbers and the document a business prints', () => {
       status: 'paid',
       paid_method: 'bank_transfer',
       paid_reference: 'RECEIPT-1',
-      paid_on: expect.any(Date),
+      confirmed_on: expect.any(Date),
     });
     expect(await document(other.session, b.invoiceId)).toEqual([]);
     expect(await document(none.session, b.invoiceId)).toEqual([]);

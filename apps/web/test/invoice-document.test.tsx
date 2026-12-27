@@ -57,11 +57,14 @@ describe('an invoice to print', () => {
       ...base,
       status: 'paid',
       lastPayOn: null,
-      receipt: { paidAt: '2026-12-05T10:00:00.000Z', method: 'bank_transfer', reference: 'REF-9' },
+      receipt: { confirmedAt: '2026-12-05T10:00:00.000Z', method: 'bank_transfer', reference: 'REF-9' },
     };
     show();
     expect(await screen.findByRole('heading', { name: 'Receipt' })).toBeTruthy();
     expect(screen.getByText('REF-9')).toBeTruthy();
+    // the day our team confirmed it, which is all that is known: not the day it was paid
+    expect(screen.getByText('Payment confirmed on')).toBeTruthy();
+    expect(screen.queryByText('Paid on')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Where to pay' })).toBeNull();
   });
 });

@@ -19696,7 +19696,7 @@
               {
                 "type": "object",
                 "properties": {
-                  "paidAt": {
+                  "confirmedAt": {
                     "$ref": "#/components/schemas/Timestamp"
                   },
                   "method": {
@@ -19711,7 +19711,7 @@
                   }
                 },
                 "required": [
-                  "paidAt",
+                  "confirmedAt",
                   "method",
                   "reference"
                 ],

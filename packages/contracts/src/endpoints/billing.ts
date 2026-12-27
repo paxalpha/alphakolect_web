@@ -189,9 +189,9 @@ export const InvoiceDocument = z
     status: InvoiceStatus,
     issuedAt: Timestamp,
     lastPayOn: LedgerDate.nullable(),
-    /** The confirmed payment; null until there is one. */
+    /** The confirmed payment, and when it was confirmed (the day it was paid is not recorded); null until there is one. */
     receipt: z
-      .object({ paidAt: Timestamp, method: z.enum(['bank_transfer', 'cash']), reference: z.string() })
+      .object({ confirmedAt: Timestamp, method: z.enum(['bank_transfer', 'cash']), reference: z.string() })
       .nullable(),
   })
   .meta({ id: 'InvoiceDocument', description: 'An invoice as a business prints it' });

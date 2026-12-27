@@ -30,7 +30,7 @@ export type InvoiceDocumentRow = {
   status: 'issued' | 'paid' | 'void';
   issued_at: Date;
   last_pay_on: string | null;
-  paid_on: Date | null;
+  confirmed_on: Date | null;
   paid_method: 'bank_transfer' | 'cash' | null;
   paid_reference: string | null;
 };
@@ -105,7 +105,7 @@ export const billingRepository = {
     const { sessionId } = scopeOf(tx);
     const [row] = await tx.query<InvoiceDocumentRow>(
       `SELECT number, business_name, billing_on::text AS billing_on, period_end::text AS period_end, agents_counted,
-              amount_minor, status, issued_at, last_pay_on::text AS last_pay_on, paid_on, paid_method, paid_reference
+              amount_minor, status, issued_at, last_pay_on::text AS last_pay_on, confirmed_on, paid_method, paid_reference
          FROM billing.merchant_invoice($1, $2)`,
       [sessionId, invoiceId],
     );

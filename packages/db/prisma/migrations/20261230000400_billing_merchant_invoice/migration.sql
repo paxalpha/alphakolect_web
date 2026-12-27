@@ -2,7 +2,7 @@
 
 CREATE FUNCTION billing.merchant_invoice(p_session_id uuid, p_invoice_id uuid)
 RETURNS TABLE (number bigint, business_name text, billing_on date, period_end date, agents_counted integer,
-  amount_minor bigint, status text, issued_at timestamptz, last_pay_on date, paid_on timestamptz, paid_method text,
+  amount_minor bigint, status text, issued_at timestamptz, last_pay_on date, confirmed_on timestamptz, paid_method text,
   paid_reference text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $fn$

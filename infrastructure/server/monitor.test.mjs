@@ -94,7 +94,12 @@ test('a record of removals that was never written is told', () => {
 test('what is not installed is not reported', () => {
   const small = settingsFrom({ MONITOR_EXPECT_ARCHIVING: 'no', MONITOR_BACKUP_DIR: '' });
   const facts = healthy();
-  Object.assign(facts, { certDaysLeft: null, dailyBackupAge: null, baseBackupAge: null, removalRecordAge: null });
+  Object.assign(facts, {
+    certDaysLeft: null,
+    dailyBackupAge: null,
+    baseBackupAge: null,
+    removalRecordAge: null,
+  });
   Object.assign(facts.database, { archive_mode: 'off', overdue: 100_000, relay: 'held' });
   assert.deepEqual(ids(facts, small), []);
 });

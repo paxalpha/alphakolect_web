@@ -225,6 +225,41 @@ releases rollback
 [ "$(in_vm readlink "$current")" = /opt/alphakolect-pilot/releases/rehearsal ] || fail "the rollback did not return"
 serves "after the rollback"
 
+echo "── a name that does not pass is found by the test service, and no real certificate is asked for ──"
+# A certbot of the rehearsal's own, ahead of the real one, writes down what it was asked and refuses.
+in_vm bash -euc '
+  cat >/usr/local/bin/certbot <<\CERTBOT
+#!/bin/sh
+echo "$*" >>/root/certbot-asked
+case "$*" in *--dry-run*) [ -e /root/name-is-wrong ] && exit 1; exit 0 ;; esac
+exit 1
+CERTBOT
+  chmod 755 /usr/local/bin/certbot
+  mkdir /root/aside
+  mv /etc/alphakolect-pilot/tls/*.pem /etc/nginx/sites-enabled/zz-alphakolect-pilot /root/aside/
+  touch /root/name-is-wrong'
+asked() { # <what it must say>
+  if printf '%s\n' yes ops@example.test | setup >"$work/certificate" 2>&1; then
+    cat "$work/certificate"
+    fail "it went on without a certificate"
+  fi
+  grep -q "$1" "$work/certificate" || { cat "$work/certificate"; fail "it failed for another reason"; }
+}
+asked 'nothing is used up'
+asked 'nothing is used up'
+[ "$(in_vm grep -c -- --dry-run /root/certbot-asked)" = 2 ] && [ "$(in_vm wc -l </root/certbot-asked)" = 2 ] ||
+  fail "a real certificate was asked for although the test failed"
+in_vm rm /root/name-is-wrong /root/certbot-asked
+asked 'no certificate: check'
+[ "$(in_vm head -n 1 /root/certbot-asked | grep -c -- --dry-run)" = 1 ] && [ "$(in_vm wc -l </root/certbot-asked)" = 2 ] &&
+  [ "$(in_vm tail -n 1 /root/certbot-asked | grep -c -- --dry-run)" = 0 ] || fail "the real certificate is not asked for after the test"
+in_vm bash -euc '
+  rm /usr/local/bin/certbot /etc/nginx/sites-enabled/zz-alphakolect-pilot
+  mv /root/aside/*.pem /etc/alphakolect-pilot/tls/
+  mv /root/aside/zz-alphakolect-pilot /etc/nginx/sites-enabled/
+  systemctl reload nginx'
+serves "after the certificate rehearsal"
+
 echo "── a web app that does not answer fails the installation ──"
 in_vm bash -euc '
   install -d /etc/systemd/system/alphakolect-pilot-web.service.d

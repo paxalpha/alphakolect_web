@@ -342,8 +342,7 @@ function fromContainer(settings, now) {
     }
   };
   const database = attempt(databaseFacts);
-  const baseBackup =
-    settings.archiving && database?.archive_mode === 'on' ? attempt(baseBackupAge) : null;
+  const baseBackup = settings.archiving && database?.archive_mode === 'on' ? attempt(baseBackupAge) : null;
   return { at: now, database, baseBackupAge: baseBackup };
 }
 

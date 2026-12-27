@@ -62,6 +62,31 @@ export async function isolation(b: Business, request: APIRequestContext) {
     kept &&= refusal(res.status);
   }
   check('another business is refused every read and change of this one’s records', kept, answers.join(' '));
+
+  // A hand-in naming records of another business must be answered like one naming records that do not exist: a
+  // difference would tell the asker that the record is there. The request id is the only part that may differ.
+  const nobody = () => `01900000-0000-7000-8000-${randomBytes(6).toString('hex')}`;
+  const answered = async (agentMembershipId: string, collectionId: string) => {
+    const res = await call(
+      page,
+      'POST',
+      '/v1/merchant/remittances',
+      { agentMembershipId, collectionIds: [collectionId], cashMinor: '150000' },
+      { idempotencyKey: randomUUID() },
+    );
+    return `${res.status} ${res.body?.error?.code} ${res.body?.error?.message}`;
+  };
+  const unknown = await answered(nobody(), nobody());
+  const same = [
+    await answered(b.agentA.membershipId, waiting),
+    await answered(b.agentA.membershipId, nobody()),
+    await answered(nobody(), waiting),
+  ];
+  check(
+    'a hand-in naming another business’s records is answered exactly as one naming records that do not exist',
+    same.every((a) => a === unknown),
+    `theirs: ${same.join(' / ')} — nobody’s: ${unknown}`,
+  );
   const theirs = JSON.stringify([
     await all(page, '/v1/merchant/customers'),
     await all(page, '/v1/merchant/collections'),

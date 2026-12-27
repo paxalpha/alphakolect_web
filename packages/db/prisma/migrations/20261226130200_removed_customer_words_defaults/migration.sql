@@ -55,6 +55,13 @@ BEGIN
     RETURN QUERY SELECT * FROM customers.customer_result('balance_not_zero', NULL);
     RETURN;
   END IF;
+  -- [D] Nor cash an agent holds for them, which is on no balance until approved and could then never be. Asked with
+  -- the customer held: a collection being recorded is either seen here or refused for the removed customer.
+  IF EXISTS (SELECT 1 FROM savings.collections x
+              WHERE x.merchant_id = v_merchant AND x.customer_id = v_customer.id AND x.status = 'recorded') THEN
+    RETURN QUERY SELECT * FROM customers.customer_result('collections_waiting', NULL);
+    RETURN;
+  END IF;
   -- Irreversible: the details and the sign-in go; the record, its ids and every money row stay (BR-11.1). Its
   -- sessions fail validation from now on (P7-8).
   UPDATE customers.customers c
@@ -162,7 +169,8 @@ BEGIN
     RETURN 'already';
   END IF;
   IF EXISTS (SELECT 1 FROM ledger.balance_projection p WHERE p.account_id = ANY (v_accounts) AND p.balance_minor <> 0)
-  THEN
+     OR EXISTS (SELECT 1 FROM savings.collections x
+              WHERE x.merchant_id = v_customer.merchant_id AND x.customer_id = v_customer.id AND x.status = 'recorded') THEN
     RETURN 'money_left';
   END IF;
   UPDATE customers.customers c

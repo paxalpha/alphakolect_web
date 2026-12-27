@@ -144,6 +144,22 @@ recovery init
 recovery backup full
 backup_done=$(sql "SELECT extract(epoch FROM clock_timestamp())")
 
+echo "── the scheduled base backup, by its own unit and inside its own restrictions ──"
+backups_held() { recovery info | grep -cE '(full|diff) backup:'; }
+held=$(backups_held)
+# Only where this rehearsal keeps its settings and its copy of the scripts differ from a server.
+printf '%s\n' '[Service]' 'Type=oneshot' "WorkingDirectory=$root" \
+  "Environment=ALPHAKOLECT_ETC=$ALPHAKOLECT_ETC RECOVERY_COMPOSE_EXTRA=$RECOVERY_COMPOSE_EXTRA" \
+  "Environment=REHEARSAL_CERTS=$REHEARSAL_CERTS" 'ExecStart=' "ExecStart=/usr/bin/bash $here/recovery.sh backup diff" |
+  sudo install -D -m 644 /dev/stdin /etc/systemd/system/alphakolect-pilot-recovery-backup.service.d/zz-real.conf
+sudo systemctl daemon-reload
+sudo systemctl start alphakolect-pilot-recovery-backup.service ||
+  { sudo journalctl -u alphakolect-pilot-recovery-backup -n 40 --no-pager; echo "::error::the unit could not back up"; exit 1; }
+[ "$(backups_held)" = $((held + 1)) ] || { echo "::error::the unit added no backup to the store"; exit 1; }
+sudo rm /etc/systemd/system/alphakolect-pilot-recovery-backup.service.d/zz-real.conf
+sudo systemctl daemon-reload
+echo "the unit, as root and with the system read-only to it, added a base backup to the store"
+
 echo "── write one row a second for ${WRITE_SECONDS} s, then lose the database while still writing ──"
 : >"$work/acked"
 (

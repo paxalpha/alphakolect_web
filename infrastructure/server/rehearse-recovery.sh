@@ -349,15 +349,15 @@ if over "$took" "$RTO_TARGET"; then echo "::error::recovery took longer than the
 stop_api
 
 echo "── the whole server is lost: the record in the store says whose details were removed ──"
-recovery backup full
-sleep 2
-before_removal=$(sql "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")
-sleep 2
-# A customer of their own, still with their details.
+# A customer of their own, there at the time restored to, and still with their details then.
 removed_last=$(sql "INSERT INTO customers.customers (merchant_id, branch_id, full_name, phone)
   SELECT merchant_id, branch_id, 'Synthetic Customer Last', '+2340000000009' FROM customers.customers ORDER BY id LIMIT 1
   RETURNING id")
 test -n "$removed_last"
+recovery backup full
+sleep 2
+before_removal=$(sql "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")
+sleep 2
 remove_details "$removed_last"
 recovery init >/dev/null
 recovery record

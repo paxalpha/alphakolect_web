@@ -20,7 +20,7 @@ name=staging.pilot.test
 file=/root/$(basename "$archive")
 # Never printed by the script: searched for in everything it prints.
 # The query carries the mark; the stand-in that receives alerts looks at the path only.
-webhook=http://127.0.0.1:18099/hook?zzsecretzz
+webhook='http://127.0.0.1:18099/hook?zzsecretzz'
 
 fail() { echo "::error::$*"; exit 1; }
 in_vm() { sudo lxc exec "$vm" -- "$@"; }

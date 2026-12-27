@@ -35,13 +35,14 @@ echo "run $run: waiting (the queue can be long)"
 until [ "$(gh run view "$run" --json status --jq .status)" = completed ]; do sleep 30; done
 
 mkdir -p "$out"
-gh run download "$run" -n walk -D "$out"
+# One folder for each walk.
+gh run download "$run" -D "$out"
 result=$(gh run view "$run" --json conclusion --jq .conclusion)
 echo "run $run: $result; pictures in $out"
-for file in problems.txt seed-refused.txt day.txt reconciliation.txt release.txt; do
-  if [ -f "$out/$file" ]; then
-    echo "--- $file"
-    cat "$out/$file"
+for file in "$out"/*/{problems,seed-refused,day,reconciliation,release}.txt; do
+  if [ -f "$file" ]; then
+    echo "--- ${file#"$out"/}"
+    cat "$file"
   fi
 done
-[ "$result" = success ] && [ ! -f "$out/problems.txt" ] && ! grep -qs '^FAULT' "$out/release.txt"
+[ "$result" = success ] && ! compgen -G "$out/*/problems.txt" >/dev/null && ! grep -qs '^FAULT' "$out"/*/release.txt

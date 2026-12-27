@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, enterSignIn, heading, section, signIn } from './support/browser';
+import { call, enterRecoveryCode, enterSignIn, heading, section, signIn } from './support/browser';
 import { listed } from './support/business';
 import { API, mailedToken, newBusiness, person } from './support/synthetic';
 
@@ -251,4 +251,16 @@ test('an owner manages invitations, staff assignments and access while staff can
   } finally {
     await theirContext.close();
   }
+
+  // An owner's new password does not replace the second factor: it is still asked for.
+  const renewed = `${owner.password} changed`;
+  await page.getByRole('link', { name: 'Password', exact: true }).click();
+  await page.getByLabel('Current password').fill(owner.password);
+  await page.getByLabel('New password').fill(renewed);
+  await page.getByLabel('Repeat the password').fill(renewed);
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await expect(page.getByRole('status')).toContainText('Your password is changed.');
+  await enterSignIn(page, { ...owner, password: renewed });
+  await enterRecoveryCode(page, owner.factor!);
+  await expect(heading(page, owner.business)).toBeVisible();
 });

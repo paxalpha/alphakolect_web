@@ -35,6 +35,12 @@ export async function removal(b: Business) {
   await api(o, 'POST', `/v1/merchant/collections/${waiting}/cancellation`, {
     reason: 'returned to the customer',
   });
+  const cleared = await remove(owing.id, 'r10b-remove-after-cancelling');
+  check(
+    'removal is allowed once the waiting collection is cancelled',
+    cleared.status === 'anonymised',
+    cleared.said || cleared.status,
+  );
 
   const c = await b.customer(b.agentB);
   const typed = `typed by mistake for ${c.name} of ${c.address}`;

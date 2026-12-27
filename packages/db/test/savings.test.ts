@@ -1577,9 +1577,12 @@ describe('my branch (savings.read_my_branch): a branch-limited person’s own br
       [revoked.cashier.membershipId],
     );
     const restricted = await world();
-    await owner.query(`UPDATE billing.subscriptions SET status = 'suspended' WHERE merchant_id = $1`, [
-      restricted.b.merchantId,
-    ]);
+    // A new business has no subscription yet; a restricted one has a suspended one.
+    await owner.query(
+      `INSERT INTO billing.subscriptions (merchant_id, status, trial_ends_on, anchor_day, next_invoice_on)
+       VALUES ($1, 'suspended', util.wat_date(), 1, util.wat_date())`,
+      [restricted.b.merchantId],
+    );
     for (const { cashier, b } of [revoked, restricted]) {
       expect(await read(cashier.session)).toMatchObject([
         { branch_id: b.branchA, may_list_agents: false, agent_membership_id: null },

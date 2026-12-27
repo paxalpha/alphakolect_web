@@ -1710,6 +1710,7 @@ export const AUTHORITY_DATA_RULES: readonly string[] = [
   "customers.create_customer: mm.kind = 'agent'",
   // P8: a remittance is an agent's (a subject check, not authority)
   "savings.approve_remittance: mm.kind = 'agent'",
+  "savings.read_my_branch: mm.kind = 'agent'",
   // P10: the agents a business is billed for, and the owner whose confirmed email starts its trial (subject checks)
   "billing.active_agents: mm.kind = 'agent'",
   "billing.start_subscription: mm.kind = 'owner'",

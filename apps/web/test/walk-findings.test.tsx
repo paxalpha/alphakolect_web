@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PeriodReopen } from '../src/ledger/period-reopen';
 import { BusinessMembers } from '../src/platform/merchants';
+import { Members } from '../src/staff/members';
 import { SignedIn } from '../src/session/signed-in';
 
 // Small faults the browser walk of the first release candidate found.
@@ -81,5 +82,22 @@ describe('the platform’s list of a business’s members', () => {
     expect(await screen.findByRole('cell', { name: 'Agent' })).toBeTruthy();
     expect(screen.getByRole('cell', { name: 'Active' })).toBeTruthy();
     expect(screen.getByText('Synthetic Bem')).toBeTruthy();
+  });
+});
+
+describe('the staff page without permission to read roles', () => {
+  it('says nothing about another’s role', async () => {
+    const member = {
+      membershipId: 'm-2',
+      email: 'clerk@example.test',
+      displayName: null,
+      kind: 'staff',
+      status: 'active',
+      roleId: 'role-1',
+      branchId: null,
+    };
+    show(<Members />, ['merchant.members.read'], { 'GET /v1/merchant/members': page([member]) });
+    expect(await screen.findByText('clerk@example.test')).toBeTruthy();
+    expect(screen.queryByText('Role unavailable')).toBeNull();
   });
 });

@@ -143,7 +143,7 @@ async function clerk(s: Saved, permissions: string[]) {
 }
 
 describe('money owed to a removed customer after a restore', () => {
-  it('[coverage savings.settlement_paid/success] is paid and approved until nothing is left, then closed', async () => {
+  it('is paid and approved until nothing is left, then closed', async () => {
     const s = await saved();
     const others = async () => (await books(s)).filter((row) => row.subject_id === s.other);
     const before = await others();

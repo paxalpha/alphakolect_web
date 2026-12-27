@@ -98,6 +98,8 @@ const KEYED = new Set([
   'requestPeriodReopen',
   'confirmPeriodReopen',
   'createWithdrawal',
+  'requestSettlementPayout',
+  'confirmSettlementPayout',
   'createTargetTransfer',
   'createOpeningBalance',
   'submitLoanApplication',

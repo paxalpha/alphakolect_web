@@ -2518,7 +2518,7 @@ const CASES: Case[] = [
   },
   {
     pair: 'savings.settlement_paid/success',
-    status: 200,
+    status: 201,
     run: async (rid) => {
       const b = await fx.business();
       const s = await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
@@ -2529,16 +2529,11 @@ const CASES: Case[] = [
       ]);
       // As after a restore: the removal is repeated with the savings still there.
       await owner.query(`SELECT customers.repeat_anonymisation($1)`, [s.customerId]);
-      const path = `/v1/merchant/customers/${s.customerId}/settlement/requests`;
-      const asked = await asOwner(b, 'post', path, `${rid}-asked`, {
+      const res = await asOwner(b, 'post', `/v1/merchant/customers/${s.customerId}/settlement/payouts`, rid, {
         wallet: 'savings',
         amountMinor: '100000',
         payment: 'paid_now',
-      }).set('Idempotency-Key', `asked-${rid}`);
-      const res = await asOwner(b, 'post', `${path}/${asked.body.confirmationId}/confirmation`, rid).set(
-        'Idempotency-Key',
-        `confirmed-${rid}`,
-      );
+      }).set('Idempotency-Key', `settled-${rid}`);
       return {
         res,
         expected: { ...ownerActor(b), target_type: 'customer', target_id: s.customerId },

@@ -270,7 +270,7 @@ const INVENTORY: Record<
   'savings.settlement_paid/success': {
     class: 'atomic',
     pattern: 'A',
-    writer: 'savings.confirm_settlement',
+    writer: 'savings.pay_settlement',
   },
   'support.ticket_opened/success': { class: 'atomic', pattern: 'A', writer: 'support.open_ticket' },
   'support.message_added/success': { class: 'atomic', pattern: 'A', writer: 'support.add_message' },

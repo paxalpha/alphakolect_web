@@ -41,11 +41,11 @@ export async function lostAndDouble(b: Business) {
     await step(page, `r15-${arrives ? 'answer' : 'request'}-lost-checked`, async () => {
       await page.getByRole('button', { name: 'Check submitted hand-in' }).click();
       if (!arrives) await page.getByRole('button', { name: 'Resubmit the same hand-in' }).click();
+      // A hand-in that did arrive is opened for reconciliation; one sent again says it was approved.
       await expect(
-        page
-          .getByRole('status')
-          .filter({ hasText: /Approved|recorded/ })
-          .first(),
+        arrives
+          ? page.getByRole('heading', { name: 'Hand-in reconciliation' })
+          : page.getByRole('status').filter({ hasText: 'Approved:' }),
       ).toBeVisible();
     });
     await expect.poll(() => covering(id)).toBe(1);

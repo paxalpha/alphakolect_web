@@ -970,8 +970,7 @@ test('an agent records a collection on their page, once, and a reload ends the s
     await retry.click();
     await expect(check).toBeEnabled();
     await expect(retry).toHaveCount(0);
-    const submitted = (approvalBodies[0] as { collectionIds: string[] }).collectionIds;
-    await expect(approval).toContainText(submitted[0]!);
+    await expect(approval).toContainText(`NGN 650.00 — ${saver.name}`);
     await check.click();
     const evidence = section(owner, 'Hand-in reconciliation');
     await expect(

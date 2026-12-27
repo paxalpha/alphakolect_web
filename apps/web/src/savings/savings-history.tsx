@@ -23,7 +23,8 @@ export function SavingsHistory({ customerId, since }: { customerId: string; sinc
   });
   if (accounts.isPending) return <Loading what="the savings history" />;
   if (accounts.isError) return <Failure error={accounts.error} retry={() => void accounts.refetch()} />;
-  const own = accounts.data.items;
+  // The savings wallets only: a customer's loan and investment accounts belong to their own, permitted, sections.
+  const own = accounts.data.items.filter((account) => ['2100', '2110'].includes(account.code));
   if (own.length === 0) return <p>No money has been entered for this customer yet.</p>;
   const period = `from=${lagosDay.format(new Date(since))}&to=${lagosDay.format(new Date())}`;
 

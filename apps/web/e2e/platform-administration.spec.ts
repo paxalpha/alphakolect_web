@@ -227,18 +227,19 @@ test('platform admins manage businesses and audit history while read grants and 
   await expect(staffRow).toContainText('No permissions');
   await page.getByRole('link', { name: 'Platform audit' }).click();
   const audit = page.getByRole('table', { name: 'Platform audit history' });
-  for (const event of [
-    'platform.staff_created',
-    'platform.grants_set',
-    'platform.grants_edited',
-    'platform.staff_deactivated',
-    'platform.staff_reactivated',
-  ]) {
+  // The filter takes the event's identifier; the table says it in words.
+  for (const [event, words] of [
+    ['platform.staff_created', 'Staff created (platform)'],
+    ['platform.grants_set', 'Grants set (platform)'],
+    ['platform.grants_edited', 'Grants edited (platform)'],
+    ['platform.staff_deactivated', 'Staff deactivated (platform)'],
+    ['platform.staff_reactivated', 'Staff reactivated (platform)'],
+  ] as const) {
     await page.getByLabel('Event identifier').fill(event);
     await page.getByRole('button', { name: 'Show activity' }).click();
     const eventRow = audit
       .getByRole('row')
-      .filter({ hasText: event })
+      .filter({ hasText: words })
       .filter({ has: page.getByRole('cell', { name: 'success', exact: true }) })
       .first();
     await eventRow.getByText('Event details', { exact: true }).click();

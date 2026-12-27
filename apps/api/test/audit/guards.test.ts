@@ -267,6 +267,11 @@ const INVENTORY: Record<
     writer: 'savings.approve_remittance',
   },
   'savings.money_moved/success': { class: 'atomic', pattern: 'A', writer: 'savings.move_savings' },
+  'savings.settlement_paid/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'savings.confirm_settlement',
+  },
   'support.ticket_opened/success': { class: 'atomic', pattern: 'A', writer: 'support.open_ticket' },
   'support.message_added/success': { class: 'atomic', pattern: 'A', writer: 'support.add_message' },
   'support.ticket_closed/success': { class: 'atomic', pattern: 'A', writer: 'support.close_resolved' },

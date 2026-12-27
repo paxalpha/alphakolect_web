@@ -255,6 +255,12 @@ export const AUDIT_CATALOG = [
     kind: { type: 'string', max: 32 },
     amountMinor: { type: 'string', max: 20 },
   }),
+  atomicA('savings.settlement_paid', {
+    wallet: { type: 'string', max: 16 },
+    amountMinor: { type: 'string', max: 20 },
+    payment: { type: 'string', max: 16 },
+    paidOn: { type: 'string', max: 10 },
+  }),
   atomicA('savings.opening_balance_recorded', {
     customerId: uuid,
     wallet: { type: 'string', max: 16 },

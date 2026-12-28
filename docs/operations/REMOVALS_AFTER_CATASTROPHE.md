@@ -6,8 +6,9 @@ For the operator, **between `recovery.sh restore` and `recovery.sh complete`**. 
 **The rule: when in doubt, the application stays closed.** Start no service, and never delete
 `/var/lib/alphakolect-recovery/open`. A removal asked for after recording last worked may be in no record at all.
 
-**`complete` will not stop you.** When the record reads `ok`, it finishes without asking what was checked, although
-removals made in the last minutes before the loss may still be missing. Do steps 1 to 4 first every time.
+**`complete` asks every time.** It refuses without `--checked` and a sentence, also when the record reads `ok`, because
+removals made in the last minutes before the loss may still be missing. It cannot judge the sentence: do steps 1 to 4
+first.
 
 ## 1. Find the period in doubt
 

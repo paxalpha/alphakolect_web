@@ -653,7 +653,9 @@ export class SavingsService {
     const claim: Claim = {
       operation: 'savings.reversal_confirm',
       key,
-      fingerprint: fingerprintOf('savings.reversal_confirm', confirmationId, {}),
+      // The type is part of the request: a stored answer is given before the database looks, so without it a
+      // confirmation could be replayed through the other type's route.
+      fingerprint: fingerprintOf('savings.reversal_confirm', `${type}:${confirmationId}`, {}),
     };
     return keyedConfirmation(
       this.deps.idempotency,

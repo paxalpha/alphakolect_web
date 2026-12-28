@@ -9,7 +9,7 @@ import { formatMoney, parseAmount } from '../money';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
-import { useSavings } from './use-savings';
+import { useHold, useSavings } from './use-savings';
 
 const WALLETS = { savings: 'Savings', target_savings: 'Target savings' } as const;
 type Opening = {
@@ -41,8 +41,10 @@ export function OpeningBalances({ customerId, active }: { customerId: string; ac
   });
 
   const savings = useSavings(customerId);
-  // Nothing new is recorded or reversed from figures that could not be reloaded.
-  const old = openings.isError || savings.isError;
+  // Nothing new is recorded or reversed until both are here and reloaded.
+  const openingsHeld = useHold(openings, ['opening-balances', customerId]);
+  const balancesHeld = useHold(savings, ['savings', customerId]);
+  const old = openingsHeld || balancesHeld;
 
   function changed() {
     void cache.invalidateQueries({ queryKey: ['opening-balances', customerId] });

@@ -5,6 +5,14 @@ import { ApiError } from '../api/errors';
 import { refusalMessage } from '../api/messages';
 import { useHydrated } from './use-hydrated';
 
+/** Whether a send's failure leaves it unknown if the change was made. */
+export const unanswered = (error: unknown) =>
+  !(error instanceof ApiError) ||
+  error.status === 0 ||
+  error.status >= 500 ||
+  error.code === 'IDEMPOTENCY_IN_PROGRESS' ||
+  error.code === 'IDEMPOTENCY_KEY_REUSED';
+
 export function IdempotentConfirmation({
   action,
   children,
@@ -43,13 +51,7 @@ export function IdempotentConfirmation({
     try {
       await send(request.current.key);
     } catch (error) {
-      const unknown =
-        !(error instanceof ApiError) ||
-        error.status === 0 ||
-        error.status >= 500 ||
-        error.code === 'IDEMPOTENCY_IN_PROGRESS' ||
-        error.code === 'IDEMPOTENCY_KEY_REUSED';
-      if (unknown) setUncertain(true);
+      if (unanswered(error)) setUncertain(true);
       const reference = error instanceof ApiError && error.requestId ? ` Reference: ${error.requestId}` : '';
       setFailure(((await explain?.(error)) ?? refusalMessage(error)) + reference);
     } finally {

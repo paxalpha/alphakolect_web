@@ -165,6 +165,13 @@ test('from a new customer to an approved collection on their balance', async ({
   ]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('p13-dashboard-phone.png'), fullPage: true });
+  // Every link of the menu is in sight on the narrowest phone, with nothing to swipe to.
+  await page.setViewportSize({ width: 320, height: 720 });
+  const menu = page.getByRole('navigation', { name: 'Sections' });
+  for (const link of await menu.getByRole('link').all()) await expect(link).toBeInViewport({ ratio: 1 });
+  expect(await menu.evaluate((nav) => nav.scrollWidth <= nav.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.screenshot({ path: testInfo.outputPath('p13-dashboard-desktop.png'), fullPage: true });
 

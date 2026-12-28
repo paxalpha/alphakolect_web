@@ -132,3 +132,31 @@ describe('a page the account may not view', () => {
     expect(screen.getByRole('alert').textContent).toContain('not allowed to view');
   });
 });
+
+describe('the menu', () => {
+  it('puts daily work first, then running the business, then the account', async () => {
+    const everything = [
+      'savings.read',
+      'loans.read',
+      'investments.read',
+      'ledger.read',
+      'support.create',
+      'branches.read',
+      'members.read',
+      'roles.read',
+      'roles.manage',
+      'subscription.read',
+      'profile.read',
+    ].map((name) => `merchant.${name}`);
+    show(<p>page</p>, everything, {});
+    const menu = await screen.findByRole('navigation', { name: 'Sections' });
+    const groups = [...menu.children].map((group) =>
+      [...group.children].map((item) => item.textContent).join(', '),
+    );
+    expect(groups).toEqual([
+      'Dashboard, Customers, Collections, Remittances, Loans, Investments, Ledger, Notifications, Support',
+      'Branches, Staff, Agents, Roles, Set up, Subscription, Settings',
+      'Password, Second factor, Sign out',
+    ]);
+  });
+});

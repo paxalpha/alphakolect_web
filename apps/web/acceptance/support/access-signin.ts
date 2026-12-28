@@ -166,7 +166,7 @@ export async function signInScenarios(run: Area, cast: Cast, request: Parameters
       id: 'A-05',
       title: 'Session gone in the middle of a task',
       start: 'the owner confirming a customer deactivation, cookies then removed as at expiry',
-      expected: 'sent to sign in and told the session ended; the customer is unchanged',
+      expected: 'told nothing was saved or sent to sign in; then nothing is shown; the customer is unchanged',
     },
     async (s) => {
       const page = await b.open();
@@ -176,12 +176,26 @@ export async function signInScenarios(run: Area, cast: Cast, request: Parameters
       await page.getByRole('button', { name: 'Deactivate customer' }).click();
       await page.context().clearCookies();
       await page.getByRole('button', { name: 'Confirm deactivation' }).click();
-      await expect(page).toHaveURL(/\/login\?ended$/);
+      await page.waitForTimeout(5000);
       await s.shot(page, 'ended');
+      // Sent away at once, or told on the spot that nothing was saved (as e2e refusals.spec has it for a hand-in).
+      const told = (await page.locator('body').innerText()).includes(
+        'Nothing was saved: your session had run out',
+      );
+      s.check(
+        /\/login\?ended$/.test(page.url()) || told,
+        `on confirming: ${told ? await said(page) : page.url()}`,
+      );
+      await page.goto(`/customers/${customer.id}`);
+      await expect(page).toHaveURL(/\/login/);
+      s.check(
+        !(await page.locator('body').innerText()).includes(customer.name),
+        'asked again, nothing is shown',
+      );
       const listed = await all(b.page, '/v1/merchant/customers');
       s.check(
         listed.find((c) => c.customerId === customer.id)?.status === 'active',
-        'session ended is said; the customer is still active',
+        'the customer is still active',
       );
     },
   );

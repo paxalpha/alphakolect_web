@@ -6,6 +6,48 @@
 
 All commands are for a root shell on the server (`sudo -i`) unless they say otherwise. Replace `PILOT_HOST` with the pilot's new sub-domain.
 
+## The short way, for staging: one script
+
+`infrastructure/server/setup-shared.sh` does the steps below for a **staging** copy, with invented data only, beside
+whatever the server already serves. CI rehearses it on Ubuntu 24.04 beside another nginx site, another container and
+another service, and compares them after each step; **no real server has run it**.
+
+Copy four files into one folder on the server: the release archive and its `.sha256` (the download of the **Releases**
+workflow; it is not changed), and `setup-shared.sh` with `shared-proxy-nginx.sh` from `infrastructure/server/`. Point
+the staging name at the server first. Then look, which changes nothing:
+
+```sh
+sudo bash setup-shared.sh --look alphakolect-VERSION.tar.gz
+```
+
+If it says `Every check passed`, install. It asks its questions, shows the plan and waits for `yes`:
+
+```sh
+sudo bash setup-shared.sh alphakolect-VERSION.tar.gz
+```
+
+- It **stops, changing nothing**, if Docker with Compose v2 is missing, a port or name is taken, less than 1.5 GB of
+  memory or 5 GB of disk is free, or ports 80 and 443 are held by anything but the system's own nginx. It installs no
+  system package and no Docker, adds no firewall rule (Docker makes its own rules for its own network) and restarts
+  nothing that is not its own. It downloads Node into its own folder and, if absent, two Docker images.
+- The proxy step adds one site that sorts last, tests nginx and reloads it. If nginx refuses it, or another site then
+  answers differently by name or by address, the site is taken away again. It needs the system's `certbot`, or a
+  certificate you give with `--cert FILE --key FILE`.
+- **Where a hosting panel owns the web server**, it stops. `--no-proxy` installs on `127.0.0.1` only and leaves the web
+  server to you: forward the name to `127.0.0.1:13000`.
+- Payments, automatic invoicing, restriction and deletion are off; mail goes to a test inbox on `127.0.0.1:8025`
+  (from your computer: `ssh -L 8025:127.0.0.1:8025 <you>@<server>`, then open `http://127.0.0.1:8025`).
+
+To take it away, keeping the data (running the installer again brings it back), or with the data:
+
+```sh
+sudo bash setup-shared.sh --remove
+```
+
+```sh
+sudo bash setup-shared.sh --remove --delete-data
+```
+
 ## 0. What must land first (the pack depends on other branches)
 
 | Needed | Why | Where |

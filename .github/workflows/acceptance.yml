@@ -44,8 +44,18 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: acceptance-${{ matrix.area }}
+          name: acceptance-words-${{ matrix.area }}
           path: |
             apps/web/acceptance-out/
             !apps/web/acceptance-out/playwright/
+            !apps/web/acceptance-out/**/*.png
           if-no-files-found: warn
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-pictures-${{ matrix.area }}
+          path: |
+            apps/web/acceptance-out/**/*.png
+            !apps/web/acceptance-out/playwright/
+          if-no-files-found: ignore

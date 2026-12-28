@@ -68,6 +68,7 @@ function show(under: React.ReactNode, routes: Record<string, (url?: URL) => Answ
         'merchant.savings.read',
       ],
     }),
+    'GET /v1/merchant/savings/reversal-requests': ok({ items: [] }),
     ...routes,
   };
   return render(

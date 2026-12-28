@@ -6,7 +6,8 @@
 #
 #   rehearse-shared-neighbours.sh start <name> <address>   make them
 #   rehearse-shared-neighbours.sh state                    print what they answer and how they are set
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "neighbours: line $LINENO failed: $BASH_COMMAND" >&2' ERR
 [ "${ALPHAKOLECT_THROWAWAY:-}" = yes ] || { echo "this changes the machine: only in the CI virtual machine" >&2; exit 1; }
 
 units="panel-nginx httpd php-fpm mariadb postgresql postfix neighbour-3000 neighbour-3001 neighbour-memory firewalld"
@@ -36,7 +37,9 @@ start() {
 <?php echo (new mysqli('localhost', 'shop', 'invented', 'shop'))->query('SELECT name FROM items')->fetch_row()[0], "\n";
 PHP
   sed -i 's/^Listen 80$/Listen 8080/' /etc/httpd/conf/httpd.conf
-  setsebool -P httpd_can_network_connect=1 httpd_can_network_connect_db=1
+  if selinuxenabled 2>/dev/null; then
+    setsebool -P httpd_can_network_connect=1 httpd_can_network_connect_db=1
+  fi
   systemctl enable --now php-fpm httpd >/dev/null 2>&1
 
   # The panel's own web server: the system's program with a configuration folder of its own.

@@ -8,7 +8,8 @@
 # something is killed for memory or restarts by itself, or a private port answers from outside. Synthetic data only.
 #
 #   rehearse-shared.sh <release archive> <a second release archive>
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "::error::line $LINENO failed: $BASH_COMMAND"' ERR
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "this changes the machine it runs on: only in GitHub Actions" >&2; exit 1; }
 
 archive=$(realpath "${1:?the release archive}")
@@ -135,9 +136,13 @@ in_vm systemd-run -q --unit=squatter python3 -m http.server 13000 --bind 127.0.0
 sleep 2
 refused 'port 13000 is in use'
 in_vm systemctl stop squatter
-in_vm setsebool httpd_can_network_connect 0
-refused 'SELinux keeps the web server'
-in_vm setsebool httpd_can_network_connect 1
+if in_vm selinuxenabled; then
+  in_vm setsebool httpd_can_network_connect 0
+  refused 'SELinux keeps the web server'
+  in_vm setsebool httpd_can_network_connect 1
+else
+  result "SELinux is off in this image: the refusal that reads it is not proved here"
+fi
 in_vm sysctl -qw net.ipv4.ip_forward=1
 refused 'forwards traffic already'
 in_vm sysctl -qw net.ipv4.ip_forward=0

@@ -182,6 +182,12 @@ async function sweep(run: Area, page: Page, id: string, path: string, start: str
         keys.faults.length === 0,
         `keyboard: ${keys.faults.join('; ') || `${keys.stops} stops, all marked`}`,
       );
+      // A date field marks the part being typed rather than its outline: a picture of one that has the focus.
+      const date = page.locator('input[type=date]').first();
+      if (await date.count()) {
+        await date.focus();
+        await s.shot(page, 'date-focused');
+      }
     },
   );
 }
@@ -199,7 +205,14 @@ async function emptyForm(run: Area, page: Page, id: string, path: string, button
       s.watch(page);
       await page.goto(path);
       await page.waitForLoadState('networkidle');
-      await page.getByRole('button', { name: button }).first().click({ timeout: 10_000 });
+      const press = page.getByRole('button', { name: button }).first();
+      // A button that cannot be pressed yet is judged from the picture: it is not a press with no answer.
+      if (await press.isDisabled()) {
+        await s.shot(page, 'disabled');
+        s.check(true, 'the button is disabled until the form can be sent');
+        return 'the button is disabled until the form can be sent';
+      }
+      await press.click({ timeout: 10_000 });
       await page.waitForTimeout(500);
       const said = await page.evaluate(() => {
         const alerts = [...document.querySelectorAll('[role=alert]:not(#__next-route-announcer__)')];
@@ -360,7 +373,8 @@ test('experience', async ({ browser, request, playwright }) => {
   // Long names and many rows.
   const branchId = await b.branch(long);
   await api(page, 'POST', '/v1/merchant/packages', {
-    name: long,
+    // The longest a package's name may be.
+    name: long.slice(0, 80),
     kind: 'flexible',
     amountMinor: '50000',
     feeRule: 'percentage',

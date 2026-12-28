@@ -88,6 +88,12 @@ export async function crossBusiness(run: Area, cast: Cast, other: Cast['b'], ids
       for (const path of pages(ids)) {
         await other.page.goto(path);
         await other.page.waitForLoadState('networkidle');
+        // A statement is asked for before it is read.
+        const view = other.page.getByRole('button', { name: 'View statement' });
+        if (await view.count()) {
+          await view.click();
+          await other.page.waitForTimeout(2000);
+        }
         const text = await other.page.getByRole('main').innerText();
         const leaked = words.filter((word) => text.includes(word));
         s.check(

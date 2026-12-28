@@ -91,8 +91,9 @@ Port 80 stays open to all (the certificate needs it).
 ## 6. Put the release on it and run the script
 
 **Get the release from GitHub.** Nothing is built on your computer. If you are given the link of a run that has already
-built it, open the link while signed in to GitHub and go to step 4. You are told two things by whoever asks you to
-install: a **branch** name (`main`, or one that starts with `release/`) and a commit's **full number** (40 characters).
+built it, open the link while signed in to GitHub and go to step 4. You are told three things by whoever asks you
+to install: a **branch** name (`main`, or one that starts with `release/`), a commit's **full number** (40 characters),
+and, once it is built, the **checksum** of the `.zip` file (64 characters).
 
 1. Open `github.com/paxalpha/alphakolect_web` and sign in.
 2. **Actions** tab → **Releases** in the list on the left → **Run workflow** (a button on the right). Under **Use
@@ -110,11 +111,22 @@ password, key or data.
 **Send it to the server.** In the Google Cloud console, check that the project at the top is `alphakolect-staging`, then
 press the `>_` button at the top (**Activate Cloud Shell**). A black panel opens at the bottom: that is where you type.
 If it asks to **Authorize**, press it. In the panel, press **⋮** → **Upload**, choose the `.zip` file and wait for it to
-finish. Then type each block and press Enter:
+finish. Then type each block and press Enter.
+
+**Check the file before anything in it is opened or run.** This prints 64 letters and digits, then the file's name:
 
 ```sh
-unzip -o alphakolect-release-*.zip && ls alphakolect-*.tar.gz
+sha256sum alphakolect-release-*.zip
 ```
+
+They must equal the checksum you were given with the commit's number, all 64. If one differs, or you were given none, stop
+and ask: do not go on with that file.
+
+```sh
+unzip -o alphakolect-release-*.zip && sha256sum -c alphakolect-*.tar.gz.sha256 && ls alphakolect-*.tar.gz
+```
+
+It must say `OK` after the name. If it says `FAILED`, stop: the archive is damaged or changed.
 
 It must list **one** file ending in `.tar.gz` (if it lists more, delete the old ones with `rm`). Its name carries the
 date and the first 12 characters of the commit. In the commands below, put that name in place of `ARCHIVE.tar.gz`.

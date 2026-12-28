@@ -44,7 +44,12 @@ service() {
 }
 api() { service alphakolect-pilot-api "$(command -v node)" --env-file="$work/api.env" dist/server.js; }
 
-look() { sudo systemctl start "$monitor"; }
+# systemd refuses a sixth start of one unit within ten seconds, which these looks can reach on a fast machine. The count
+# is cleared before each; a unit that is not loaded has none to clear.
+look() {
+  sudo systemctl reset-failed "$monitor" 2>/dev/null || true
+  sudo systemctl start "$monitor"
+}
 # What the last look sent, by webhook and by mail.
 forget() { : >"$work/sink/webhook.txt"; : >"$work/sink/mail.txt"; }
 told() {
@@ -319,7 +324,12 @@ echo "── nobody can be reached ──"
 setting ALERT_WEBHOOK_URL http://127.0.0.1:1/hook
 setting ALERT_SMTP_URL smtp://127.0.0.1:1
 sql "UPDATE jobs.schedules SET last_result = '{\"outcome\":\"purge_due\"}' WHERE task = 'jobs.purge_reminder_state'" >/dev/null
+unreached=$(date +%s)
 if look 2>/dev/null; then fail "the monitor succeeded with nobody reached"; fi
+# It failed for that reason, and not because systemd refused to start it.
+sudo journalctl --sync
+sudo journalctl -u "$monitor" --since "@$unreached" --no-pager | grep 'there is something to tell and nobody was reached' >/dev/null ||
+  fail "the monitor failed for another reason than that nobody was reached"
 sudo systemctl reset-failed "$monitor"
 setting ALERT_WEBHOOK_URL http://127.0.0.1:18099/hook
 setting ALERT_SMTP_URL smtp://127.0.0.1:18025

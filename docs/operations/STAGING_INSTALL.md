@@ -37,7 +37,8 @@ The numbered steps below remain: to do the same by hand, and for what the script
 
 ## Before you start
 
-- [ ] These pull requests are merged into `main`: #93, #94, #96, #98, #99 and the one that adds this file.
+- [ ] From the technical lead: a branch (`main`, or one that starts with `release/`) and a commit's full number, whose
+      checks all passed.
 - [ ] A name you can point at the server, such as `staging.example.org` (below: `H`).
 - [ ] Access to the GitHub repository, and the GitHub CLI (`gh`) signed in on your own computer.
 - [ ] A password manager, and a chat channel that can receive test alerts (a "webhook" address).
@@ -409,10 +410,16 @@ All `active`; the database and the inbox are up. Proves: a restart of the machin
 
 ## Part 5. Rehearsals that need more
 
-### 19. Continuous recovery, timed (needs a bucket at a second company)
+### 19. Continuous recovery, timed (needs two buckets at a second company)
 
-This is what meets "5 minutes lost" while the database is on the server. Create a **private** bucket used by staging
-only, with a key that reaches only it. Then:
+This is what meets "5 minutes lost" while the database is on the server. It needs, both **private** and used by staging
+only ([CONTINUOUS_RECOVERY.md](CONTINUOUS_RECOVERY.md) section 4 says which stores can do it, and each permission):
+
+- a bucket for the backups, with a key that reaches only it;
+- a second bucket for the **record of removals**, created with Object Lock, with a **second key** that can write and
+  read there and **cannot delete**. What is written there is locked for 90 days, and nobody can remove it sooner.
+
+Then:
 
 ```sh
 $N $S/make-secrets.mjs recovery --out $E/recovery.env
@@ -421,13 +428,16 @@ bash $S/accounts.sh
 bash $S/recovery.sh up
 bash $S/recovery.sh init
 bash $S/recovery.sh backup full
+bash $S/recovery.sh record
 cp $S/systemd/later/alphakolect-pilot-recovery-backup.* $S/systemd/later/alphakolect-pilot-removals.* /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
 sed -i 's#^MONITOR_EXPECT_ARCHIVING=.*#MONITOR_EXPECT_ARCHIVING=yes#' $E/monitor.env
 ```
 
-In the editor type the bucket's values, and copy `RECOVERY_CIPHER_PASS` to the password manager. From now on start the
+In the editor type the backups' values (`RECOVERY_S3_*`) and the record's (`RECORD_S3_BUCKET`, `RECORD_S3_KEY`,
+`RECORD_S3_KEY_SECRET`), and copy `RECOVERY_CIPHER_PASS` and both keys to the password manager. `record` must say the
+record is written to the store: if it fails, stop there, because a restore would refuse. From now on start the
 database **only** with `recovery.sh up`.
 
 Add a customer in the browser, wait two minutes, then restore and time it:

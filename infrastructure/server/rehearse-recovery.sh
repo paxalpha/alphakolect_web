@@ -59,6 +59,7 @@ stand_in_units() {
   done
   sudo systemctl daemon-reload
 }
+said='rehearsal: the operator asked every business'
 # expect_refusal <words in the message> <arguments to recovery.sh>
 expect_refusal() {
   local words=$1
@@ -229,6 +230,7 @@ units_cannot_start
 expect_refusal 'no backup is taken' backup full
 expect_refusal 'a recovery is open' restore
 expect_refusal 'nothing shows whose details came back' complete
+grep -q 'REMOVALS_AFTER_CATASTROPHE.md' "$work/refused"
 recovery complete --none-found 'rehearsal: no removal was made before the disk was lost'
 grep -q 'record: missing: the store holds no record' "$state/history"
 use_record_bucket pilot-removals
@@ -355,26 +357,40 @@ test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'"
 # A list that is gone, or that names nobody, must not read as "nothing to remove": the application stays closed.
 written=$(ls "$ALPHAKOLECT_REMOVALS_DIR"/before-*.txt | tail -n 1)
 mv "$written" "$written.away"
-expect_refusal 'missing or cannot be read' complete
+expect_refusal 'missing or cannot be read' complete --checked "$said"
 mv "$written.away" "$written"
 chmod 000 "$written"
-expect_refusal 'missing or cannot be read' complete
+expect_refusal 'missing or cannot be read' complete --checked "$said"
 chmod 600 "$written"
 printf '# nobody\nticket 0 0 -\n\n' >"$work/no-ids.txt"
-expect_refusal 'holds no customer id' complete --list "$work/no-ids.txt"
+expect_refusal 'holds no customer id' complete --checked "$said" --list "$work/no-ids.txt"
 test -e "$state/open"
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" != anonymised
 units_cannot_start
+# A record that is whole and recent is not enough either: the last minutes before a loss are in no record.
+grep -qx 'record-state ok' "$state/open"
+cp "$state/open" "$work/open-before"
+expect_refusal 'The record of removals is ok, but' complete
+grep -q 'Removals may be missing from 20..-..-..T..:..:..Z until the old system stopped' "$work/refused"
+grep -q 'REMOVALS_AFTER_CATASTROPHE.md' "$work/refused"
+expect_refusal 'Nothing was changed' complete --checked ok
+expect_refusal 'Nothing was changed' complete --leave-with-money 1
+diff "$work/open-before" "$state/open"
+test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_after'")" != anonymised
+units_cannot_start
+echo "RESULT statement: with the record whole and recent, complete is refused until a person says what was checked"
 # Completing removes the details again, before anything of the application can start, and records it.
-expect_refusal 'details removed, money kept, a person must settle it: 1 customer' complete
+expect_refusal 'details removed, money kept, a person must settle it: 1 customer' complete --checked "$said"
 # Refused the same way the second time: the count does not fall away once the details are gone.
-expect_refusal 'details removed, money kept, a person must settle it: 1 customer' complete --leave-with-money 2
+expect_refusal 'details removed, money kept, a person must settle it: 1 customer' complete --checked "$said" \
+  --leave-with-money 2
 test -e "$state/open"
 units_cannot_start
 # Refused, the customer is already named, on the screen and in a file.
 grep -q "customer $removed_after" "$work/refused"
 grep -qx "$removed_after" "$ALPHAKOLECT_REMOVALS_DIR"/money-*.txt
-recovery complete --leave-with-money 1 | tee "$work/completed"
+recovery complete --checked "$said" --leave-with-money 1 | tee "$work/completed"
+grep -q "record: ok; checked: $said" "$state/history"
 grep -q 'money kept on 1' "$work/completed"
 grep -q "customer $removed_after" "$work/completed"
 grep -q "money to settle: $removed_after" "$state/history"
@@ -462,8 +478,8 @@ grep -q "^customer [0-9a-f-]* $removed_last " "$ALPHAKOLECT_REMOVALS_DIR"/redo-*
 test "$(sql "SELECT status FROM customers.customers WHERE id = '$removed_last'")" != anonymised
 units_cannot_start
 # The customer removed with money is in the record too: their money is still in the books, so it is asked about again.
-expect_refusal 'details removed, money kept, a person must settle it: 1 customer' complete
-recovery complete --leave-with-money 1 | tee "$work/new-server-completed"
+expect_refusal 'details removed, money kept, a person must settle it: 1 customer' complete --checked "$said"
+recovery complete --checked "$said" --leave-with-money 1 | tee "$work/new-server-completed"
 for id in "$removed_before" "$removed_after" "$removed_last"; do
   test "$(sql "SELECT status FROM customers.customers WHERE id = '$id'")" = anonymised
 done

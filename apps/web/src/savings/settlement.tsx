@@ -33,6 +33,8 @@ export function Settlement({ customerId, owner }: { customerId: string; owner: b
   });
   const [draft, setDraft] = useState<Draft>();
   const [invalid, setInvalid] = useState<string>();
+  // After a payout the form starts empty again: one left filled in invites recording the same money twice.
+  const [recorded, setRecorded] = useState<{ count: number; said?: string }>({ count: 0 });
   const reload = () => void cache.invalidateQueries();
 
   if (state.isPending) return <Loading what="money owed" />;
@@ -59,6 +61,7 @@ export function Settlement({ customerId, owner }: { customerId: string; owner: b
     if (payment === 'already_paid' && !paidOn) return setInvalid('Give the day it was paid.');
     if (wallet !== 'savings' && wallet !== 'target') return;
     setInvalid(undefined);
+    setRecorded(({ count }) => ({ count }));
     setDraft({ wallet, amountMinor, payment, ...(payment === 'already_paid' ? { paidOn } : {}) });
   }
 
@@ -75,7 +78,8 @@ export function Settlement({ customerId, owner }: { customerId: string; owner: b
         so, approve the collection to put the books right, and do not collect the cash again.
       </p>
       <p>Their personal details do not come back. Find who they are in your own records.</p>
-      <form method="post" onSubmit={review} hidden={draft !== undefined}>
+      {recorded.said ? <p role="status">{recorded.said}</p> : null}
+      <form key={recorded.count} method="post" onSubmit={review} hidden={draft !== undefined}>
         <fieldset disabled={draft !== undefined}>
           <legend>Record a payout</legend>
           <label>
@@ -121,6 +125,10 @@ export function Settlement({ customerId, owner }: { customerId: string; owner: b
               }),
             );
             setDraft(undefined);
+            setRecorded(({ count }) => ({
+              count: count + 1,
+              said: `Recorded ${money(draft.amountMinor)}. It is in the customer’s movement history.`,
+            }));
             reload();
           }}
         >

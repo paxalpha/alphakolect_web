@@ -6,6 +6,7 @@ import { keysAndTouch } from './release-keys-touch';
 import { isolation } from './release-isolation';
 import { lostAndDouble } from './release-lost';
 import { manyCollections } from './release-many';
+import { reconcile } from './reconcile';
 import { removal } from './release-removal';
 import { restored } from './release-restored';
 import { sessions } from './release-sessions';
@@ -28,6 +29,7 @@ test('release checks', async ({ browser, request, playwright }) => {
     ['lost connection and double press', lostAndDouble],
     ['keyboard and touch', keysAndTouch],
     ['restored customer', restored],
+    ['reconciliation', (business) => reconcile(business.o)],
   ];
   // One part failing to run must not hide the others; it is a fault until looked at.
   for (const [name, part] of parts) {

@@ -173,11 +173,24 @@ test('failures', async ({ browser, request, playwright }) => {
   const actor = await b.open();
   await enter(actor, b.owner, b.name);
 
-  const posts: string[] = [];
+  const posts: { path: string; key: string | undefined; body: string | null }[] = [];
   actor.on('request', (r) => {
-    if (r.method() === 'POST' && r.url().includes('/v1/merchant/')) posts.push(new URL(r.url()).pathname);
+    if (r.method() === 'POST' && r.url().includes('/v1/merchant/'))
+      posts.push({
+        path: new URL(r.url()).pathname,
+        key: r.headers()['idempotency-key'],
+        body: r.postData(),
+      });
   });
-  const sent = (suffix: string) => posts.filter((p) => p.endsWith(suffix)).length;
+  const to = (suffix: string) => posts.filter((p) => p.path.endsWith(suffix));
+  const sent = (suffix: string) => to(suffix).length;
+  /** What a retry carried, without writing the key itself down. */
+  const retried = (suffix: string) => {
+    const [first, ...again] = to(suffix);
+    if (!first || again.length === 0) return `${to(suffix).length} request sent: nothing was sent again`;
+    const same = again.every((p) => p.key === first.key && p.body === first.body);
+    return `${again.length + 1} requests, ${first.key ? 'the same' : 'no'} idempotency key, ${same ? 'identical' : 'DIFFERENT'} bodies`;
+  };
 
   const scenario = (
     id: string,
@@ -328,7 +341,7 @@ test('failures', async ({ browser, request, playwright }) => {
         }
         await posted(s, before, net(amount), remittances);
         await s.shot(actor, 'after');
-        return `${down} while dead; then posted once`;
+        return `${down} while dead; then posted once; ${retried('/remittances')}`;
       },
     );
   }
@@ -357,10 +370,40 @@ test('failures', async ({ browser, request, playwright }) => {
         const retry = await retryUntilRecorded();
         await posted(s, before, -10_000, movements);
         await s.shot(actor, 'after');
-        return `${down} while dead; recorded on retry after ${retry.seconds}s with ${retry.refusals} refusals`;
+        const carried = retried('/withdrawals');
+        s.check(carried === '2 requests, the same idempotency key, identical bodies', carried);
+        return `${down} while dead; recorded on retry after ${retry.seconds}s; ${carried}`;
       },
     );
   }
+
+  await scenario(
+    'F-20',
+    'API down when the browser reconnects, with a withdrawal unanswered',
+    'the API killed before a withdrawal is confirmed; the browser then goes offline and online, which reloads the page’s data',
+    'the unanswered withdrawal stays on screen, and retrying it posts once',
+    async (s) => {
+      const before = await snapshot(movements);
+      const button = await readyWithdrawal(10_000);
+      await stop('api');
+      await button.click();
+      s.check(await visible(unknown()), 'says the outcome is unknown');
+      await actor.context().setOffline(true);
+      await sleep(1000);
+      await actor.context().setOffline(false);
+      await sleep(8000);
+      const kept = (await actor.getByRole('button', { name: 'Retry the same request' }).count()) === 1;
+      const now = (await actor.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 200);
+      s.check(kept, `the retry is still offered after the reload failed: ${kept}; the page reads: ${now}`);
+      await s.shot(actor, 'after-reconnect');
+      start('api');
+      await up(`${API}/v1/health`);
+      if (!kept) return 'the unanswered withdrawal was lost from the screen';
+      await retryUntilRecorded();
+      await posted(s, before, -10_000, movements);
+      return retried('/withdrawals');
+    },
+  );
 
   await scenario(
     'F-05',

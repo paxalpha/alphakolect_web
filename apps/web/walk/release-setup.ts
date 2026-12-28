@@ -139,6 +139,8 @@ export async function business(
     CASHIER,
     customer,
     collect,
+    role,
+    join,
   };
 }
 export type Business = Awaited<ReturnType<typeof business>>;

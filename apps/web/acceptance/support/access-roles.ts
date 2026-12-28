@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { call, section } from '../../e2e/support/browser';
 import { api, enter, type Json } from './business';
 import type { Cast } from './access-signin';
@@ -66,10 +67,13 @@ export async function restrictedRoles(run: Area, cast: Cast, ids: Ids) {
         for (const route of routes) {
           if (!route.permission || permissions.includes(route.permission)) continue;
           const answer = await call(page, route.method, address(route.path, ids), body(route.body, ids), {
-            idempotencyKey: `acceptance-${index}-${refused}-${Date.now()}`,
+            idempotencyKey: randomUUID(),
           });
           if (answer.status === 403) refused += 1;
-          else bad.push(`${route.method} ${route.path} -> ${answer.status}`);
+          else
+            bad.push(
+              `${route.method} ${route.path} -> ${answer.status} ${JSON.stringify(answer.body).slice(0, 200)}`,
+            );
         }
         s.check(bad.length === 0, bad.join(', ') || `${refused} routes refused with 403`);
 

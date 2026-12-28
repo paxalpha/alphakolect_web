@@ -42,6 +42,7 @@ export type Ids = Record<string, string>;
 export const address = (path: string, ids: Ids) =>
   path.replace(/\{(\w+)\}/g, (_, name: string) => ids[name] ?? randomUUID()) +
   (path.endsWith('/statement') ? '?from=2020-01-01&to=2099-12-31' : '') +
+  (path.endsWith('/audit-events') ? '?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z' : '') +
   (/trial-balance|balance-sheet$/.test(path) ? '?asOf=2030-01-01' : '') +
   (path.endsWith('profit-and-loss') ? '?from=2020-01-01&to=2030-01-01' : '');
 
@@ -60,11 +61,16 @@ export function body(schema: Schema | undefined, ids: Ids, name = ''): unknown {
   if (schema.const !== undefined) return schema.const;
   if (schema.enum) return schema.enum[0];
   const type = Array.isArray(schema.type) ? schema.type[0] : schema.type;
-  if (type === 'object' || schema.properties)
-    return Object.fromEntries(
-      (schema.required ?? []).map((key: string) => [key, body(schema.properties[key], ids, key)]),
+  if (type === 'object' || schema.properties) {
+    // A change that requires no one field still asks for at least one.
+    const first = ['name', 'fullName', 'narrative'].find((key) => schema.properties?.[key]);
+    const keys: string[] = schema.required ?? (first ? [first] : []);
+    return Object.fromEntries(keys.map((key) => [key, body(schema.properties[key], ids, key)]));
+  }
+  if (type === 'array')
+    return Array.from({ length: schema.minItems ?? 1 }, () =>
+      body(schema.items, ids, name.replace(/s$/, '')),
     );
-  if (type === 'array') return [body(schema.items, ids, name.replace(/s$/, ''))];
   if (type === 'boolean') return true;
   if (type === 'integer' || type === 'number') return schema.minimum ?? 1;
   if (ids[name]) return ids[name];

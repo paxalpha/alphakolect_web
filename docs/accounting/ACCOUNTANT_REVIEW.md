@@ -3,8 +3,8 @@
 **No accountant has confirmed anything in this document, or anything the software does.** Please answer each question
 with yes, no, or what you would change.
 
-It describes first release candidate 3 (28 December 2026), which the development line (`dev`) now holds, the payout to a
-removed customer (section 4) included. Payments by bank or wallet, loans and investments are not covered.
+It describes first release candidate 4 (28 December 2026): what the development line (`dev`) holds, and undoing an
+approved collection, a withdrawal or a move (sections 1 and 3), which `dev` does not hold yet. Payments by bank or wallet, loans and investments are not covered.
 
 **Who chose each thing** is marked:
 

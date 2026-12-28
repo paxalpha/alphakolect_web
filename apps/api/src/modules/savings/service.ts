@@ -402,7 +402,20 @@ export class SavingsService {
     const rows = await withTenant(this.deps.db, tenant, (tx) =>
       repo.remittances(tx, query.agentMembershipId ?? null, { limit: query.limit, after }),
     );
-    return pageOf(rows, query.limit, scope, toRemittance);
+    const { items, nextCursor } = pageOf(rows, query.limit, scope, toRemittance);
+    const undone = await withTenant(this.deps.db, tenant, (tx) =>
+      repo.remittanceReversals(
+        tx,
+        items.map((item) => item.remittanceId),
+      ),
+    );
+    return {
+      items: items.map((item) => {
+        const found = undone.get(item.remittanceId);
+        return { ...item, undone: found ? { count: found.count, amount: money(found.amountMinor) } : null };
+      }),
+      nextCursor,
+    };
   }
 
   /** The branch the caller is limited to; the database decides it, and whether its agents are theirs to see. */

@@ -355,6 +355,23 @@ export const savingsRepository = {
     return new Map(rows.map((r) => [r.subject_id, r.reversed_at]));
   },
 
+  /** savings.remittance_reversals: how much of each of these hand-ins was undone since. */
+  async remittanceReversals(
+    tx: TenantTx,
+    ids: string[],
+  ): Promise<Map<string, { count: number; amountMinor: string }>> {
+    if (ids.length === 0) return new Map();
+    const { sessionId } = scopeOf(tx);
+    const rows = await tx.query<{ remittance_id: string; undone_count: number; undone_minor: string }>(
+      `SELECT remittance_id, undone_count, undone_minor::text AS undone_minor
+         FROM savings.remittance_reversals($1, $2)`,
+      [sessionId, ids],
+    );
+    return new Map(
+      rows.map((r) => [r.remittance_id, { count: r.undone_count, amountMinor: r.undone_minor }]),
+    );
+  },
+
   /** savings.reversal_requests: the waiting undoings within the caller's reach. */
   async reversalRequests(tx: TenantTx): Promise<ReversalRequestRow[]> {
     const { sessionId } = scopeOf(tx);

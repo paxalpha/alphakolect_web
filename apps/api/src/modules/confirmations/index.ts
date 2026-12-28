@@ -26,6 +26,8 @@ export type ConfirmationOutcome =
   | 'already_reversed'
   | 'later_collections_first'
   | 'inactive_customer'
+  | 'deactivated_customer'
+  | 'ask_another'
   | 'insufficient_balance';
 
 export type ConfirmationResult = { outcome: ConfirmationOutcome; confirmation_id: string | null };
@@ -63,7 +65,19 @@ export function confirmationRefusal(outcome: Refused): AppError {
         'This collection started its cycle: undo the other collections of the cycle first',
       );
     case 'inactive_customer':
-      return new AppError(409, 'INACTIVE_CUSTOMER', 'The customer is removed or deactivated');
+      return new AppError(
+        409,
+        'INACTIVE_CUSTOMER',
+        'The customer’s details were removed: nothing can be undone',
+      );
+    case 'deactivated_customer':
+      return new AppError(409, 'INACTIVE_CUSTOMER', 'The customer is deactivated: reactivate them first');
+    case 'ask_another':
+      return new AppError(
+        403,
+        'SECOND_PERSON_NEEDED',
+        'Nobody could confirm this if you ask: the person who approved or made it asks, and you confirm',
+      );
     case 'insufficient_balance':
       return new AppError(422, 'INSUFFICIENT_BALANCE', 'The money has moved on: nothing was changed');
   }

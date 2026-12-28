@@ -127,7 +127,9 @@ export function area(name: string) {
       };
       results.push(result);
       write();
-      process.stdout.write(`${result.result} ${result.id} ${result.title}: ${result.actual.slice(0, result.result === 'FAULT' ? 6000 : 400)}\n`);
+      process.stdout.write(
+        `${result.result} ${result.id} ${result.title}: ${result.actual.slice(0, result.result === 'FAULT' ? 6000 : 400)}\n`,
+      );
     },
     /** A file of the area's own beside its table, such as where each item asked for is proven. */
     file(file: string, text: string) {

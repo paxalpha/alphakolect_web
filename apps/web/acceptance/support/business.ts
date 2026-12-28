@@ -173,11 +173,7 @@ export async function newBusiness({ browser, request, playwright }: Tools, label
   };
 
   const sessions = new Map<string, Awaited<ReturnType<typeof agentSession>>>();
-  const collect = async (
-    agent: Member,
-    customerId: string,
-    amountMinor: string,
-  ): Promise<string> => {
+  const collect = async (agent: Member, customerId: string, amountMinor: string): Promise<string> => {
     let session = sessions.get(agent.membershipId);
     if (!session) {
       const context = await playwright.request.newContext();

@@ -2,10 +2,10 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { unwrap, passing } from '../api/errors';
 import { formatMoney } from '../money';
 import { More, useCursorPages } from '../ui/pages';
-import { Empty, Failure, Loading } from '../ui/states';
+import { Empty, Failure, Loading, Stale } from '../ui/states';
 import { usePackages } from './enrolment';
 import { Undo, UndoRequests } from './reversal';
 import { TargetGoal } from './target-goal';
@@ -32,13 +32,15 @@ export function SavingsSummary({
   const packages = usePackages();
 
   if (savings.isPending) return <Loading what="savings" />;
-  if (savings.isError) return <Failure error={savings.error} retry={() => void savings.refetch()} />;
+  if (!savings.data || (savings.isError && !passing(savings.error)))
+    return <Failure error={savings.error} retry={() => void savings.refetch()} />;
   const { data } = savings;
   const nameOf = (packageId: string) =>
     packages.data?.items.find((item) => item.packageId === packageId)?.name ?? 'A savings package';
 
   return (
     <>
+      {savings.isError ? <Stale retry={() => void savings.refetch()} /> : null}
       <dl>
         <dt>Package</dt>
         <dd>{data.packageId ? nameOf(data.packageId) : 'Not enrolled'}</dd>
@@ -84,7 +86,8 @@ export function Movements({ customerId }: { customerId: string }) {
 
   return (
     <>
-      <UndoRequests customerId={customerId} recordType="movement" />
+      {query.isRefetchError ? <Stale retry={() => void query.refetch()} /> : null}
+      <UndoRequests customerId={customerId} recordType="movement" stale={query.isRefetchError} />
       <div className="table">
         <table>
           <thead>
@@ -106,6 +109,7 @@ export function Movements({ customerId }: { customerId: string }) {
                     recordType="movement"
                     recordId={movement.movementId}
                     reversedAt={movement.reversedAt}
+                    stale={query.isRefetchError}
                   />
                 </td>
               </tr>

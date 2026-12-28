@@ -34,7 +34,8 @@ jobs:
       - name: The shell scripts are well formed
         run: >-
           shellcheck -S warning infrastructure/server/setup-staging.sh infrastructure/server/rehearse-staging.sh
-          infrastructure/server/accounts.sh
+          infrastructure/server/accounts.sh infrastructure/server/setup-shared.sh
+          infrastructure/server/shared-proxy-nginx.sh infrastructure/server/rehearse-shared.sh
       - run: pnpm install --frozen-lockfile
       - run: API_ORIGIN=http://127.0.0.1:14000 pnpm build
       - run: RELEASE_VERSION=rehearsal bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
@@ -46,6 +47,45 @@ jobs:
           path: ${{ runner.temp }}/release
           if-no-files-found: error
           retention-days: 3
+
+  # The release approved for the first install, built from its own commit: setup-shared.sh installs it unchanged.
+  approved:
+    name: Build the approved release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 87b99151837823ee3a3d3fba1ea0e3a7b9759d57
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: API_ORIGIN=http://127.0.0.1:14000 pnpm build
+      - run: RELEASE_VERSION=approved bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: approved-release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 3
+
+  shared:
+    name: Install beside another site, container and service, and take it away
+    needs: approved
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: approved-release
+          path: ${{ runner.temp }}/release
+      - name: Look, refuse, fail part way, install, run again, remove
+        run: >-
+          bash infrastructure/server/rehearse-shared.sh "$RUNNER_TEMP/release/alphakolect-approved.tar.gz" 24.04
 
   install:
     name: Install on a clean Ubuntu ${{ matrix.ubuntu }} machine

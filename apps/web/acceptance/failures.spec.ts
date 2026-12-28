@@ -189,7 +189,13 @@ test('failures', async ({ browser, request, playwright }) => {
     const [first, ...again] = to(suffix);
     if (!first || again.length === 0) return `${to(suffix).length} request sent: nothing was sent again`;
     const same = again.every((p) => p.key === first.key && p.body === first.body);
-    return `${again.length + 1} requests, ${first.key ? 'the same' : 'no'} idempotency key, ${same ? 'identical' : 'DIFFERENT'} bodies`;
+    return `${again.length + 1} requests, ${first.key ? 'the same' : 'no'} idempotency key, ${
+      same
+        ? 'identical'
+        : `DIFFERENT bodies: ${to(suffix)
+            .map((p) => String(p.body))
+            .join(' then ')}`
+    }${same ? ' bodies' : ''}`;
   };
 
   const scenario = (

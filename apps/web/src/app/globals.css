@@ -78,6 +78,17 @@ button {
   border-radius: 0.375rem;
   cursor: pointer;
 }
+/* Neighbours do not touch. The room is on the first one's side, so a line that wraps is not indented. */
+button:has(+ button),
+button:has(+ a),
+a:has(+ button) {
+  margin: 0 0.5rem 0.25rem 0;
+}
+/* In a table a button has its own line, so it does not run into the words before it. */
+td > button {
+  display: block;
+  margin-top: 0.25rem;
+}
 /* A button that only opens, closes or goes back is quieter than the one that does the thing: an outline, at
    6.7:1 on white. A main action outside a form says so with "primary". */
 button[type='button']:not(.primary, .danger) {

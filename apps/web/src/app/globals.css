@@ -100,6 +100,25 @@ button:disabled {
   flex-wrap: wrap;
   gap: 0.75rem;
 }
+/* The merchant's menu has three groups, each wrapping: every link is in sight at any width. */
+.bar nav.grouped {
+  flex-direction: column;
+  width: 100%;
+  gap: 0.5rem;
+}
+.nav-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.nav-group + .nav-group:not(:empty) {
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+}
+.nav-group:empty {
+  display: none;
+}
 /* A shadow on whichever side has more to scroll to: a cut column must not look like the last one. */
 .table {
   overflow-x: auto;
@@ -171,13 +190,13 @@ dl {
 fieldset {
   min-width: 0;
 }
-/* On a phone the sections are one line to swipe along, not half the screen. */
+/* On a phone the platform's sections are one line to swipe along, not half the screen. */
 @media (max-width: 40rem) {
   .bar {
     gap: 0.5rem;
     padding: 0.5rem 1rem;
   }
-  .bar nav {
+  .bar nav:not(.grouped) {
     order: 1;
     width: 100%;
     flex-wrap: nowrap;
@@ -186,7 +205,7 @@ fieldset {
     padding: 0.5rem 0;
     mask-image: linear-gradient(to right, #000 85%, transparent);
   }
-  .bar nav::after {
+  .bar nav:not(.grouped)::after {
     content: '';
     padding-right: 3rem;
   }

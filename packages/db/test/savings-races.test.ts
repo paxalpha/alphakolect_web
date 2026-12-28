@@ -202,11 +202,10 @@ describe('the savings races, staged (P8 §5; TA-13)', () => {
       // The manager approves and asks, so the owner is the one who may confirm.
       await approve(b.managerSession, agent.membershipId, c.id, 10_000)(a1);
       const asked = (
-        await a1.query(`SELECT * FROM savings.request_reversal($1, 'savings_collection', $2, $3, $4, 'Race')`, [
-          b.managerSession,
-          c.id,
-          ...(await claim(b.managerSession, 'savings.reversal_request')),
-        ])
+        await a1.query(
+          `SELECT * FROM savings.request_reversal($1, 'savings_collection', $2, $3, $4, 'Race')`,
+          [b.managerSession, c.id, ...(await claim(b.managerSession, 'savings.reversal_request'))],
+        )
       ).rows[0].confirmation_id as string;
       const claims = [
         await claim(b.ownerSession, 'savings.reversal_confirm'),
@@ -214,7 +213,11 @@ describe('the savings races, staged (P8 §5; TA-13)', () => {
       ] as const;
       const confirm = (n: 0 | 1) => (x: pg.Client) =>
         x
-          .query(`SELECT * FROM savings.confirm_reversal($1, $2, $3, $4)`, [b.ownerSession, asked, ...claims[n]])
+          .query(`SELECT * FROM savings.confirm_reversal($1, $2, $3, $4)`, [
+            b.ownerSession,
+            asked,
+            ...claims[n],
+          ])
           .then((r) => r.rows[0] as { outcome: string });
       const second = await race(a1, a2, pid.a2, confirm(0), confirm(1));
       expect(second.outcome).toBe('decided');

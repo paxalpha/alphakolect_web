@@ -194,11 +194,13 @@ On the server:
 
 ```sh
 cd /tmp
-tar -xzOf alphakolect-$V.tar.gz release/infrastructure/server/releases.sh > releases.sh
-bash releases.sh install /tmp/alphakolect-$V.tar.gz
+sha256sum -c alphakolect-$V.tar.gz.sha256 &&
+  tar -xzOf alphakolect-$V.tar.gz release/infrastructure/server/releases.sh > releases.sh &&
+  bash releases.sh install /tmp/alphakolect-$V.tar.gz
 ```
 
-Must print `installed V (not yet current)`. Proves: the file arrived exactly as built.
+Must print `OK` after the name of the archive, then `installed V (not yet current)`. If it says `FAILED`, nothing from
+the archive was run: send the file again. Proves: the file arrived exactly as built.
 
 ## Part 3. Settings, database, application
 
@@ -446,7 +448,7 @@ Add a customer in the browser, wait two minutes, then restore and time it:
 systemctl stop alphakolect-pilot-backup.timer alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
 systemctl stop alphakolect-pilot-web alphakolect-pilot-api alphakolect-pilot-jobs alphakolect-pilot-relay
 date; bash $S/recovery.sh restore; date
-bash $S/recovery.sh complete
+bash $S/recovery.sh complete --checked "staging rehearsal with invented data, run by YOUR NAME"
 bash $S/recovery.sh backup full
 docker exec -i alphakolect-pilot-postgres psql -U alphakolect -d alphakolect -XqAt -c "SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state WHERE id = 1))"
 systemctl start alphakolect-pilot-api alphakolect-pilot-web alphakolect-pilot-jobs alphakolect-pilot-relay

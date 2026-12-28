@@ -13,9 +13,9 @@
 #                                   --emergency: go on although the database cannot be inspected
 #                                   --again: redo a restore of a recovery that is still open
 #                                   --without-record: only when the record of removals is lost for good
-#   recovery.sh complete [--list <file>] [--checked "what was checked, and by whom"] [--leave-with-money N]
-#                                   remove again the personal details that came back, and mark the recovery done. Unless
-#                                   the record of removals was whole and recent, --checked is required
+#   recovery.sh complete --checked "what was checked, and by whom" [--list <file>] [--leave-with-money N]
+#                                   remove again the personal details that came back, and mark the recovery done.
+#                                   --checked is always required: no record can hold the last minutes before a loss
 #                                   N: how many removed customers still have money, which a person must then settle
 #   recovery.sh removals <list>     from the list written before a restore, what has come back since
 #
@@ -414,7 +414,7 @@ restore() {
   recover_then_make_safe
   echo made-safe >>"$open"
   compose up -d --wait postgres
-  echo "restored. THE APPLICATION STAYS CLOSED until: recovery.sh complete (CONTINUOUS_RECOVERY.md section 5)"
+  echo "restored. THE APPLICATION STAYS CLOSED until: recovery.sh complete --checked \"...\" (CONTINUOUS_RECOVERY.md section 5)"
 }
 
 # Removes again what came back, while the application cannot start, and only then lets it.
@@ -447,11 +447,32 @@ complete_recovery() {
   local worth
   worth=$(sed -n 's/^record-state //p' "$open" | tail -n 1)
   [ -n "$worth" ] || worth="unknown: the restore did not judge the record"
-  if [ -z "$checked" ] && { [ "$worth" != ok ] || { [ "$listed" = no ] && [ -z "$given" ]; }; }; then
-    fail "nothing shows whose details came back, beyond what is listed. The record of removals is $worth.
-  Every removal that was shown as final is in a record that was written before; one asked for after recording stopped
-  may not be. Find out whether there was any (CONTINUOUS_RECOVERY.md section 5), then say what was checked:
-  complete --checked \"what, and by whom\" [--list <file of ids>]. The application stays closed."
+  # From when a removal may be in no record. Two minutes early: the list is read just before the sign of life is written.
+  local until_when
+  until_when=$(sed -n 's/^recorded-until //p' "$open")
+  if [ -n "$until_when" ]; then
+    until_when=$(date -u -d "@$((until_when - 120))" +%FT%TZ)
+  else
+    until_when="an unknown time (check every removal asked for recently)"
+  fi
+  # Always asked for, whatever the record is worth: a person looks at that period before the application opens. A word
+  # alone says nothing, and the history holds one line for each completion.
+  checked=${checked//[$'\r\n']/ }
+  local words=()
+  read -ra words <<<"$checked"
+  if [ "${#words[@]}" -lt 3 ]; then
+    local why="The record of removals is ok, but one asked for in the last minutes before the loss may be in no record."
+    if [ "$worth" != ok ] || { [ "$listed" = no ] && [ -z "$given" ]; }; then
+      why="nothing shows whose details came back, beyond what is listed. The record of removals is $worth."
+    fi
+    local began
+    began=$(sed -n 's/^begun //p' "$open")
+    [ -z "$began" ] || began=" (this recovery began at $(date -u -d "@$began" +%FT%TZ))"
+    fail "$why
+  Removals may be missing from $until_when until the old system stopped serving$began.
+  Every removal shown as final before that is in a record. Follow REMOVALS_AFTER_CATASTROPHE.md (docs/operations), then
+  say what was checked, and by whom, in a sentence: complete --checked \"...\" [--list <file of ids>].
+  Nothing was changed. The application stays closed."
   fi
   # Nothing here may fail inside $( ... ) or a pipeline and be passed over: bash goes on there, an unreadable list reads
   # as an empty one, and the application would reopen with the removed details back. So every list is checked first, and
@@ -512,21 +533,14 @@ complete_recovery() {
   that is accepted: complete --leave-with-money $money"
   fi
   # Whatever the record is worth: what was asked for after recording last worked was never shown as final.
-  local until_when notice
-  until_when=$(sed -n 's/^recorded-until //p' "$open")
-  if [ -n "$until_when" ]; then
-    # Two minutes early: the list is read just before the sign of life is written.
-    until_when=$(date -u -d "@$((until_when - 120))" +%FT%TZ)
-  else
-    until_when="an unknown time (check every removal asked for recently)"
-  fi
+  local notice
   notice="removals were not final after $until_when: check any customer you removed after that time, and remove them again if they are back."
   echo "PASS ON TO EVERY BUSINESS: $notice"
   local how="listed from the data as it was"
   if ! grep -qx 'first-list yes' "$open"; then how="listed from the record in the store"; fi
   if [ "$listed" = no ]; then how=${given:+"from a list given by the operator"}; fi
   echo "$(date -u +%Y%m%d-%H%M%S) completed; $(head -n 1 "$open"); removed again $removed; money kept on $money;" \
-    "${how:-nothing listed}; record: $worth${checked:+; checked: $checked}${with_money:+; money to settle:$with_money};" \
+    "${how:-nothing listed}; record: $worth; checked: $checked${with_money:+; money to settle:$with_money};" \
     "to pass on: $notice" >>"$state/history"
   rm -f "$state/recorded"
   rm "$open"

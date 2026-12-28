@@ -1,4 +1,4 @@
-import { onlineManager, QueryObserver } from '@tanstack/react-query';
+import { MutationObserver, onlineManager, QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppQueryClient } from '../src/api/query-client';
 
@@ -23,6 +23,26 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 afterEach(() => {
   for (const client of clients.splice(0)) client.clear();
   onlineManager.setOnline(true);
+});
+
+describe('a change made while offline', () => {
+  it('is attempted at once and fails, and is not sent later', async () => {
+    const client = new AppQueryClient({ defaultOptions: { mutations: { retry: false } } });
+    clients.push(client);
+    let sent = 0;
+    const change = new MutationObserver(client, {
+      mutationFn: async () => {
+        sent += 1;
+        throw new Error('no connection');
+      },
+    });
+    onlineManager.setOnline(false);
+    await expect(change.mutate()).rejects.toThrow('no connection');
+    expect(sent).toBe(1);
+    onlineManager.setOnline(true);
+    await settled();
+    expect(sent).toBe(1);
+  });
 });
 
 describe('a reload after a change', () => {

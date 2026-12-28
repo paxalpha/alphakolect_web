@@ -146,7 +146,7 @@ systemctl stop alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removal
 systemctl stop alphakolect-pilot-web alphakolect-pilot-api          # and jobs, relay and worker, where installed
 bash infrastructure/server/recovery.sh restore                       # the latest point the store has
 bash infrastructure/server/recovery.sh restore --target "2026-12-24 09:30:00+00"   # or: just before a mistake
-bash infrastructure/server/recovery.sh complete                      # removes again what came back: see below
+bash infrastructure/server/recovery.sh complete --checked "what was checked, and by whom"   # see below
 bash infrastructure/server/recovery.sh backup full
 systemctl start alphakolect-pilot-api alphakolect-pilot-web alphakolect-pilot-backup.timer
 systemctl start alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
@@ -224,11 +224,16 @@ what the record is worth and when recording last worked: every removal shown as 
 
 | The record is | When | What opens the application |
 | ------------- | ---- | -------------------------- |
-| `ok` | records read, newest present, sign of life at most 15 minutes older than the recovery's start | `complete` |
+| `ok` | records read, newest present, sign of life at most 15 minutes older than the recovery's start | `complete --checked "…"` |
 | `missing` | no record, or no sign of life, or the newest one is not there | `complete --checked "…"` |
 | `stale` | the last sign of life is more than 15 minutes older than the recovery's start | `complete --checked "…"` |
 | `damaged` | something in the bucket is not a record, or was written over | `complete --checked "…"` |
 | `unreadable` | the store cannot be reached or read: `restore` refuses, unless given `--without-record "why"` | `complete --checked "…"` |
+
+**`complete` always requires `--checked`**, also when the record is `ok`: a removal asked for in the last minutes before a
+loss may be in no record. Without a sentence of at least three words it changes nothing, prints the period in doubt and
+names the procedure to follow (`REMOVALS_AFTER_CATASTROPHE.md`). The script cannot judge what the sentence says: it is
+written to the history under the operator's responsibility.
 
 `complete` always ends with a sentence to **pass on to the businesses**, also written to the history: the time after
 which removals were not final, and that they should check any customer removed after it and remove them again if they
@@ -240,7 +245,7 @@ recording stopped. Such a removal was never shown as final; ask the businesses, 
 tickets are not in the record: no release deletes one.
 
 **When the database as it was cannot be read and the store holds no record** (a server set up before this, or a first
-restore attempt that did not list), the restore says `NOT LISTED`, and `complete` refuses until it is told what was checked:
+restore attempt that did not list), the restore says `NOT LISTED`, and there is no list to work from:
 
 1. Gather customer ids, one to a line, from whatever survives:
    - the proxy log, if the server survived (only answers of 200 mean done):
@@ -248,7 +253,8 @@ restore attempt that did not list), the restore says `NOT LISTED`, and `complete
      grep -o 'customers/[0-9a-f-]*' | cut -d/ -f2 > ids.txt`
    - an earlier `before-<time>.txt`, which `--list` also accepts;
    - the business owners: tell each the period that was lost and ask whom they removed in it.
-2. `bash infrastructure/server/recovery.sh complete --list ids.txt` (a file with no id in it is refused)
+2. `bash infrastructure/server/recovery.sh complete --checked "what was checked, and by whom" --list ids.txt` (a file
+   with no id in it is refused)
 3. If nothing names anyone: `complete --checked "what was checked, and by whom"`. Put no customer's name in it.
    **The removed details then stay back, and nothing says whose they are**, until a business asks again.
 

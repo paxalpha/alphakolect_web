@@ -395,6 +395,10 @@ test('failures', async ({ browser, request, playwright }) => {
       const kept = (await actor.getByRole('button', { name: 'Retry the same request' }).count()) === 1;
       const now = (await actor.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 200);
       s.check(kept, `the retry is still offered after the reload failed: ${kept}; the page reads: ${now}`);
+      s.check(
+        (await actor.getByText('may be out of date').count()) > 0,
+        'and the page says the figures may be out of date',
+      );
       await s.shot(actor, 'after-reconnect');
       start('api');
       await up(`${API}/v1/health`);

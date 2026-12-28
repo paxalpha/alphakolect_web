@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 // Every business route the contract names, with the permission it asks for, so that a route added later is tried too.
 // Loans, investments and payments are out of this release's testing.
 
+// The contract document is read as plain JSON.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Schema = Record<string, any>;
 const contract = JSON.parse(
   readFileSync(

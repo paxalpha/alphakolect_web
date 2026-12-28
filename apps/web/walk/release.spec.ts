@@ -7,6 +7,7 @@ import { isolation } from './release-isolation';
 import { lostAndDouble } from './release-lost';
 import { manyCollections } from './release-many';
 import { removal } from './release-removal';
+import { restored } from './release-restored';
 import { sessions } from './release-sessions';
 import { business, type Business } from './release-setup';
 import { withdrawn } from './release-withdrawn';
@@ -26,6 +27,7 @@ test('release checks', async ({ browser, request, playwright }) => {
     ['deactivated customer', deactivatedCustomer],
     ['lost connection and double press', lostAndDouble],
     ['keyboard and touch', keysAndTouch],
+    ['restored customer', restored],
   ];
   // One part failing to run must not hide the others; it is a fault until looked at.
   for (const [name, part] of parts) {

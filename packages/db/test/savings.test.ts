@@ -1764,18 +1764,24 @@ describe('undoing a withdrawal or an approved collection (Q6; rule 11.1; 2026122
       );
       expect(days.n).toBe(1);
       // The hand-ins keep what was handed in, and say what was undone of them.
-      const undone = await app.query(
-        `SELECT m.collection_count, m.cash_minor::int AS cash, u.undone_count, u.undone_minor::int AS undone
-           FROM savings.remittances m
-           LEFT JOIN savings.remittance_reversals($1, ARRAY(SELECT id FROM savings.remittances WHERE merchant_id = $2)) u
-             ON u.remittance_id = m.id
-          WHERE m.merchant_id = $2 ORDER BY m.created_at, m.id`,
-        [b.session, b.merchantId],
+      const handIns = await owner.query(
+        `SELECT id, collection_count, cash_minor::int AS cash FROM savings.remittances
+          WHERE merchant_id = $1 ORDER BY created_at, id`,
+        [b.merchantId],
       );
-      expect(undone.rows).toEqual([
-        { collection_count: 1, cash: 100_000, undone_count: 1, undone: 100_000 },
-        { collection_count: 1, cash: 200_000, undone_count: 1, undone: 200_000 },
-        { collection_count: 1, cash: 100_000, undone_count: null, undone: null },
+      const { rows: said } = await app.query(
+        `SELECT remittance_id, undone_count, undone_minor::int AS undone FROM savings.remittance_reversals($1, $2)`,
+        [b.session, handIns.rows.map((h) => h.id)],
+      );
+      expect(
+        handIns.rows.map((h) => {
+          const u = said.find((s) => s.remittance_id === h.id);
+          return [h.collection_count, h.cash, u?.undone_count ?? 0, u?.undone ?? 0];
+        }),
+      ).toEqual([
+        [1, 100_000, 1, 100_000],
+        [1, 200_000, 1, 200_000],
+        [1, 100_000, 0, 0],
       ]);
     },
   );

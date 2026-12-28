@@ -44,6 +44,7 @@ const NO_APP_ACCESS_TENANT_TABLES = [
   'savings.collections',
   'savings.movements',
   'savings.opening_balances',
+  'savings.reversals',
   'savings.target_goals',
   // a command waiting for a second person, through the functions alone
   'tenancy.confirmation_requests',

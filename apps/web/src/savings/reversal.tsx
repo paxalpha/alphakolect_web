@@ -6,7 +6,7 @@ import { api, type Schemas } from '../api/client';
 import { ApiError, unwrap } from '../api/errors';
 import { CustomerName } from '../collections/collection-list';
 import { formatMoney } from '../money';
-import { useCan } from '../session/signed-in';
+import { useCan, useMembership } from '../session/signed-in';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
 import { Failure } from '../ui/states';
 import { useChange } from '../ui/use-change';
@@ -124,6 +124,8 @@ export function Undo({
 /** The requests waiting about this kind of record (of one customer, on their page), to confirm or withdraw. */
 export function UndoRequests({ recordType, customerId }: { recordType: RecordType; customerId?: string }) {
   const mayAct = useCan(PERMISSION[recordType]);
+  // Only who asked, or the owner, may withdraw a request.
+  const isOwner = useMembership().kind === 'owner';
   const waiting = useWaiting();
   const cache = useQueryClient();
   const change = useChange([KEY]);
@@ -185,7 +187,7 @@ export function UndoRequests({ recordType, customerId }: { recordType: RecordTyp
                 Review undo
               </button>
             ) : null}
-            {mayAct ? (
+            {mayAct && (request.mine || isOwner) ? (
               <button
                 type="button"
                 disabled={change.disabled}

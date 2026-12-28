@@ -9,6 +9,7 @@ import { Remittances } from '../src/collections/remittance';
 import { CustomerCreate } from '../src/customers/customer-create';
 import { Today } from '../src/dashboard/today';
 import { CustomerList } from '../src/customers/customer-list';
+import { UndoRequests } from '../src/savings/reversal';
 import { Enrolment } from '../src/savings/enrolment';
 import { SavingsSummary } from '../src/savings/savings-view';
 import { keptWhenRestricted, SignedIn } from '../src/session/signed-in';
@@ -467,5 +468,65 @@ describe('a business restricted for an overdue invoice', () => {
     show(<p>Any screen</p>, {});
     await screen.findByText('Any screen');
     expect(screen.queryByRole('region', { name: 'Payment overdue' })).toBeNull();
+  });
+});
+
+describe('a waiting request to undo', () => {
+  const staff = ok({
+    kind: 'staff',
+    branchId: null,
+    merchant: { name: 'Synthetic A' },
+    permissions: ['merchant.savings.read', 'merchant.remittances.approve'],
+  });
+  const waiting = (mine: boolean) =>
+    ok({
+      items: [
+        {
+          confirmationId: 'q-1',
+          recordType: 'collection',
+          recordId: 'k-1',
+          customerId: 'c-1',
+          amount: naira('100000'),
+          reason: 'Entered by mistake',
+          requestedByMembershipId: 'm-1',
+          requestedAt: '2026-12-05T10:00:00.000Z',
+          expiresAt: '2026-12-12T10:00:00.000Z',
+          mine,
+          mayConfirm: !mine,
+          wouldBeAlone: false,
+        },
+      ],
+    });
+  const open = async (routes: Record<string, () => Answer>) => {
+    show(<UndoRequests recordType="collection" />, routes);
+    await screen.findByText(/Asked to undo/);
+    return {
+      withdraw: screen.queryByRole('button', { name: 'Withdraw request' }),
+      review: screen.queryByRole('button', { name: 'Review undo' }),
+    };
+  };
+
+  it('offers the one who asked to withdraw it, and not to confirm it', async () => {
+    const seen = await open({
+      'GET /v1/merchant/membership': staff,
+      'GET /v1/merchant/savings/reversal-requests': waiting(true),
+    });
+    expect(seen.withdraw).not.toBeNull();
+    expect(seen.review).toBeNull();
+  });
+
+  it('offers a second person to confirm it, and not to withdraw it', async () => {
+    const seen = await open({
+      'GET /v1/merchant/membership': staff,
+      'GET /v1/merchant/savings/reversal-requests': waiting(false),
+    });
+    expect(seen.review).not.toBeNull();
+    expect(seen.withdraw).toBeNull();
+  });
+
+  it('offers the owner both on another person’s request', async () => {
+    const seen = await open({ 'GET /v1/merchant/savings/reversal-requests': waiting(false) });
+    expect(seen.review).not.toBeNull();
+    expect(seen.withdraw).not.toBeNull();
   });
 });

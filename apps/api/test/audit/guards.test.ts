@@ -267,6 +267,12 @@ const INVENTORY: Record<
     writer: 'savings.approve_remittance',
   },
   'savings.money_moved/success': { class: 'atomic', pattern: 'A', writer: 'savings.move_savings' },
+  'savings.collection_reversed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'savings.confirm_reversal',
+  },
+  'savings.movement_reversed/success': { class: 'atomic', pattern: 'A', writer: 'savings.confirm_reversal' },
   'savings.settlement_paid/success': {
     class: 'atomic',
     pattern: 'A',

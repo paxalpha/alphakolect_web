@@ -87,7 +87,6 @@ export type RemittanceRow = RemittanceFields & Positioned & { approved_by_member
 export type RemittanceWrite = {
   outcome:
     | 'ok'
-    | 'owner_only'
     | 'forbidden'
     | 'invalid'
     | 'invalid_agent'
@@ -361,6 +360,16 @@ export const savingsRepository = {
       [sessionId, input.agentMembershipId, input.collectionIds, input.cashMinor, ...audit(ctx)],
     );
     return row!;
+  },
+
+  /** savings.owner_approval_needed: why a hand-in was refused. */
+  async ownerApprovalNeeded(tx: TenantTx, collectionIds: string[]): Promise<boolean> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ yes: boolean }>(
+      `SELECT savings.owner_approval_needed($1, $2::uuid[]) AS yes`,
+      [sessionId, collectionIds],
+    );
+    return row!.yes;
   },
 
   /** savings.move_savings (BR-7, Q9): a withdrawal to cash, or a move into target savings; the key makes it once. */

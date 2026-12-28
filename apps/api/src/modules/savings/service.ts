@@ -404,15 +404,22 @@ export class SavingsService {
     input: CreateRemittanceRequest,
     ctx: RequestContext,
   ): Promise<Remittance> {
-    const r = await withTenant(this.deps.db, tenant, (tx) => repo.approveRemittance(tx, input, ctx));
+    // The database answers 'forbidden', as the release before knows it; why is read here, to say who may approve.
+    const { r, ownerNeeded } = await withTenant(this.deps.db, tenant, async (tx) => {
+      const r = await repo.approveRemittance(tx, input, ctx);
+      const ownerNeeded =
+        r.outcome === 'forbidden' && (await repo.ownerApprovalNeeded(tx, input.collectionIds));
+      return { r, ownerNeeded };
+    });
     switch (r.outcome) {
       case 'ok':
         return toRemittance({ ...(r as RemittanceFields), approved_by_membership_id: tenant.membershipId! });
       case 'forbidden':
+        if (ownerNeeded) {
+          await this.refused(tenant, 'savings.remittance_approved', null, ctx);
+          throw ownerOnly();
+        }
         throw await this.refused(tenant, 'savings.remittance_approved', null, ctx);
-      case 'owner_only':
-        await this.refused(tenant, 'savings.remittance_approved', null, ctx);
-        throw ownerOnly();
       case 'not_found':
         throw new AppError(404, 'NOT_FOUND', 'A collection is not this agent’s, or not one you can reach');
       case 'invalid_status':

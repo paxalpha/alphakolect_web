@@ -4,7 +4,7 @@
 #   bash apps/web/walk/run-on.sh <branch, tag or commit> [folder for the pictures]
 #
 # It puts this branch's walk on top of that commit, pushes it to a throwaway walk/run-* branch (which runs only the
-# walk), waits, and downloads the artifact. Nothing else is changed; delete the walk/run-* branch when done with it.
+# walk), waits, and downloads the words; the pictures stay with the run. Nothing else is changed; delete the walk/run-* branch when done with it.
 set -euo pipefail
 
 ref=${1:?usage: run-on.sh <branch, tag or commit> [folder for the pictures]}
@@ -35,10 +35,10 @@ echo "run $run: waiting (the queue can be long)"
 until [ "$(gh run view "$run" --json status --jq .status)" = completed ]; do sleep 30; done
 
 mkdir -p "$out"
-# One folder for each walk.
-gh run download "$run" -D "$out"
+# One folder for each walk, without the pictures.
+gh run download "$run" -p 'words-*' -D "$out"
 result=$(gh run view "$run" --json conclusion --jq .conclusion)
-echo "run $run: $result; pictures in $out"
+echo "run $run: $result; words in $out"
 for file in "$out"/*/{problems,seed-refused,day,reconciliation,release}.txt; do
   if [ -f "$file" ]; then
     echo "--- ${file#"$out"/}"

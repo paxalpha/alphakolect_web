@@ -3,9 +3,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
-import { ApiError, unwrap } from '../api/errors';
+import { ApiError, passing, unwrap } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
+import { Failure } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { useSavings } from './use-savings';
 
@@ -19,14 +20,20 @@ const actions: Record<Action, string> = {
 };
 
 export function SavingsMove({ customerId }: { customerId: string }) {
+  const savings = useSavings(customerId);
+  // Refused: no form, and with it goes anything unanswered. A passing failure keeps both, but starts nothing new.
+  if (savings.isError && !passing(savings.error))
+    return <Failure error={savings.error} retry={() => void savings.refetch()} />;
+  return <Movement customerId={customerId} old={savings.isError} />;
+}
+
+function Movement({ customerId, old }: { customerId: string; old: boolean }) {
   const cache = useQueryClient();
   const ready = useHydrated();
   const movementForm = useRef<HTMLFormElement>(null);
   const [intent, setIntent] = useState<Intent>();
   const [invalid, setInvalid] = useState(false);
   const [notice, setNotice] = useState<string>();
-  // Nothing new is started from balances that could not be reloaded; what was already sent can still be retried.
-  const old = useSavings(customerId).isError;
 
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

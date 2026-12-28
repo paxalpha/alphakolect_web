@@ -454,6 +454,46 @@ describe('a reload that gets no answer', () => {
     }
   });
 
+  it('drops an unanswered withdrawal once the balances are refused', async () => {
+    const post = 'POST /v1/merchant/customers/c-1/withdrawals';
+    show(<SavingsMove customerId="c-1" />, { [balances]: savings, [post]: failing });
+    fireEvent.change(await screen.findByLabelText('Movement amount (NGN)'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'savings' } });
+    press('Review movement');
+    press('Confirm withdrawal record');
+    await screen.findByRole('button', { name: 'Retry the same request' });
+    server.routes[balances] = refuse(403, 'FORBIDDEN');
+    await reload();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Retry the same request' })).toBeNull(),
+    );
+    expect(screen.queryByRole('button', { name: 'Review movement' })).toBeNull();
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(calls(post)).toHaveLength(1);
+  });
+
+  it('drops an unanswered opening balance once the balances are refused', async () => {
+    const post = 'POST /v1/merchant/customers/c-1/opening-balances';
+    show(<OpeningBalances customerId="c-1" active />, {
+      [balances]: savings,
+      'GET /v1/merchant/customers/c-1/opening-balances': page([]),
+      [post]: failing,
+    });
+    fireEvent.change(await screen.findByLabelText('Opening amount (NGN)'), { target: { value: '100' } });
+    type('Reason (kept in the audit history)', 'Brought over');
+    press('Review opening balance');
+    press('Record opening balance');
+    await screen.findByRole('button', { name: 'Retry the same request' });
+    server.routes[balances] = refuse(403, 'FORBIDDEN');
+    await reload();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Retry the same request' })).toBeNull(),
+    );
+    expect(screen.queryByRole('button', { name: 'Review opening balance' })).toBeNull();
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(calls(post)).toHaveLength(1);
+  });
+
   it('starts no new payout from old figures, and still retries the one already sent', async () => {
     const state = 'GET /v1/merchant/customers/c-1/settlement';
     const post = 'POST /v1/merchant/customers/c-1/settlement/payouts';

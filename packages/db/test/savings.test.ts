@@ -1806,6 +1806,50 @@ describe('undoing a withdrawal or an approved collection (Q6; rule 11.1; 2026122
     expect(await systemBalance(b, '4100')).toBe(100_000);
   });
 
+  it('two hand-ins that overlap: the one that opened the cycle is known, though the other began first', async () => {
+    const { b, agent, customerId } = await saver({
+      kind: 'fixed',
+      amount: 100_000,
+      rule: 'first_contribution',
+    });
+    const early = await record(agent.session, customerId, 100_000);
+    const opener = await record(agent.session, customerId, 100_000);
+    const slow = await connectAs('app');
+    try {
+      // This transaction begins first, so its collection's approval time is the earlier one, and commits last.
+      await slow.query('BEGIN');
+      expect((await approve(b.session, agent.membershipId, [opener.id], 100_000)).outcome).toBe('ok');
+      const late = await slow.query(`SELECT * FROM savings.approve_remittance($1, $2, $3, $4)`, [
+        b.session,
+        agent.membershipId,
+        [early.id],
+        100_000,
+      ]);
+      expect(late.rows[0].outcome).toBe('ok');
+      await slow.query('COMMIT');
+    } finally {
+      await slow.end();
+    }
+    const times = await one(
+      `SELECT (SELECT approved_at FROM savings.collections WHERE id = $1)
+              < (SELECT approved_at FROM savings.collections WHERE id = $2) AS overlapped`,
+      [early.id, opener.id],
+    );
+    expect(times.overlapped).toBe(true);
+
+    expect((await ask(b.session, 'savings_collection', opener.id)).outcome).toBe('later_collections_first');
+    for (const id of [early.id, opener.id]) {
+      const asked = await ask(b.session, 'savings_collection', id);
+      expect(asked.outcome).toBe('ok');
+      expect(await confirm(b.session, asked.confirmation_id)).toBe('ok');
+    }
+    expect(await systemBalance(b, '4100')).toBe(0);
+    const anew = await record(agent.session, customerId, 100_000);
+    expect((await approve(b.session, agent.membershipId, [anew.id], 100_000)).outcome).toBe('ok');
+    expect(await systemBalance(b, '4100')).toBe(100_000);
+    expect(await unbalanced(b)).toBe(0);
+  });
+
   it('nobody meets a dead end: whoever approved does not leave the only other person to ask', async () => {
     const s = await saver({ kind: 'flexible', amount: 1, rule: 'percentage', bp: 100 });
     const manager = await cashStaff(s.b, 'merchant.remittances.approve');

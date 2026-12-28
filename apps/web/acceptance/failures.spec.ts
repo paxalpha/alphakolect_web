@@ -51,7 +51,7 @@ function remember() {
       pairs.map((p) => [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1)]),
     );
     expect(env.PATH, `the environment of the ${name} process`).toBeTruthy();
-    environments.set(name, env);
+    environments.set(name, env as NodeJS.ProcessEnv);
   }
 }
 

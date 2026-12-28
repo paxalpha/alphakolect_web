@@ -31,5 +31,52 @@ test('pictures', async ({ browser, request, playwright }) => {
         s.check(true, 'taken');
       },
     );
+  // The lines a person must not miss, beside the quieter buttons.
+  const savings = '**/v1/merchant/customers/*/savings';
+  const again = () => b.page.getByRole('button', { name: 'Try again' }).first();
+  const states: [string, string, () => Promise<void>][] = [
+    [
+      'P-07',
+      'refused-withdrawal',
+      async () => {
+        await b.page.getByLabel('Action').selectOption('savings');
+        await b.page.getByLabel('Movement amount (NGN)').fill('999999');
+        await b.page.getByRole('button', { name: 'Review movement' }).click();
+        await b.page.getByRole('button', { name: 'Confirm withdrawal record' }).click();
+        await b.page.getByRole('alert').filter({ hasText: /\w/ }).first().waitFor();
+      },
+    ],
+    [
+      'P-08',
+      'out-of-date',
+      async () => {
+        await b.page.route(savings, (route) => route.abort());
+        await b.page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+        await again().waitFor({ timeout: 45_000 });
+      },
+    ],
+    [
+      'P-09',
+      'could-not-load',
+      async () => {
+        await b.page.route(savings, (route) => route.abort());
+        await b.page.reload();
+        await again().waitFor({ timeout: 45_000 });
+      },
+    ],
+  ];
+  for (const [id, title, act] of states)
+    await run.scenario(
+      { id, title, start: 'the customer page at 390px', expected: 'a picture of the message' },
+      async (s: Scenario) => {
+        await b.page.unroute(savings);
+        await b.page.setViewportSize({ width: 390, height: 844 });
+        await b.page.goto(`/customers/${customer.id}`);
+        await b.page.waitForLoadState('networkidle');
+        await act();
+        await s.shot(b.page, title);
+        s.check(true, 'taken');
+      },
+    );
   await b.close();
 });

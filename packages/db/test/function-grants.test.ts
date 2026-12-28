@@ -223,6 +223,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   // money owed to a removed customer (20261227110000): the two commands and the read are the app's
   'savings.close_settlement(uuid, uuid[])': OWNER_ONLY,
   'savings.settlement_of(uuid, uuid)': APP,
+  'savings.owner_approval_needed(uuid, uuid[])': APP,
   'savings.pay_settlement(uuid, uuid, text, text, bigint, text, date, text, text, text)': APP,
   'savings.list_opening_balances(uuid, uuid)': APP,
   'savings.opening_balance_result(text, uuid)': OWNER_ONLY,

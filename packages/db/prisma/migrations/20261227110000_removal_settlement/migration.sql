@@ -450,7 +450,8 @@ BEGIN
               WHERE cu.merchant_id = v_merchant AND cu.id = ANY (v_customers) AND cu.settlement_open_at IS NOT NULL)
      AND (tenancy.assert_authority(p_session_id, 'merchant.withdrawals.create') <> 'ok'
           OR tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok') THEN
-    RETURN QUERY SELECT 'owner_only', NULL::uuid, NULL::uuid, NULL::bigint, NULL::integer, NULL::bigint, NULL::timestamptz;
+    -- 'forbidden', which the release before knows too: after a rollback its API must still refuse out loud.
+    RETURN QUERY SELECT 'forbidden', NULL::uuid, NULL::uuid, NULL::bigint, NULL::integer, NULL::bigint, NULL::timestamptz;
     RETURN;
   END IF;
   SELECT m.name INTO v_merchant_name FROM tenancy.merchants m WHERE m.id = v_merchant;
@@ -663,6 +664,25 @@ AS $function$
      AND tenancy.reaches_branch(s.branch_id, c.branch_id);
 $function$;
 
+-- Why a hand-in was refused: does it hold a collection of a removed customer still owed money, asked by one who may
+-- approve but is not the owner? Read after 'forbidden', so that the refusal can say who may approve it.
+CREATE FUNCTION savings.owner_approval_needed(p_session_id uuid, p_collection_ids uuid[])
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+      FROM identity.session_authority(p_session_id) s
+      JOIN savings.collections x ON x.merchant_id = s.merchant_id AND x.id = ANY (p_collection_ids)
+      JOIN customers.customers c ON c.merchant_id = x.merchant_id AND c.id = x.customer_id
+     WHERE s.audience = 'merchant' AND 'merchant.remittances.approve' = ANY (s.permissions)
+       AND c.settlement_open_at IS NOT NULL AND tenancy.reaches_branch(s.branch_id, c.branch_id)
+       AND NOT ('merchant.withdrawals.create' = ANY (s.permissions)
+                AND 'merchant.customers.anonymise' = ANY (s.permissions)));
+$function$;
+
 -- Record the payout: the owner's alone, in one step, as a cash withdrawal. The mark and the balance are read under the
 -- locks, so two cannot both pass, and no words are typed. Outcomes: 'ok', 'replayed', 'key_reused', 'forbidden',
 -- 'owner_only', 'invalid', 'not_found', 'not_open', 'insufficient_balance'.
@@ -794,6 +814,8 @@ $function$;
 
 REVOKE ALL ON FUNCTION savings.close_settlement(uuid, uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION savings.settlement_of(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION savings.owner_approval_needed(uuid, uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION savings.owner_approval_needed(uuid, uuid[]) TO alphakolect_app;
 REVOKE ALL ON FUNCTION savings.pay_settlement(uuid, uuid, text, text, bigint, text, date, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION savings.settlement_of(uuid, uuid) TO alphakolect_app;
 GRANT EXECUTE ON FUNCTION savings.pay_settlement(uuid, uuid, text, text, bigint, text, date, text, text, text) TO alphakolect_app;

@@ -7,6 +7,7 @@ import { ApiError, unwrap } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
 import { useHydrated } from '../ui/use-hydrated';
+import { useSavings } from './use-savings';
 
 type Action = 'transfer' | 'savings' | 'target';
 type Intent = { action: Action; amountMinor: string };
@@ -24,10 +25,12 @@ export function SavingsMove({ customerId }: { customerId: string }) {
   const [intent, setIntent] = useState<Intent>();
   const [invalid, setInvalid] = useState(false);
   const [notice, setNotice] = useState<string>();
+  // Nothing new is started from balances that could not be reloaded; what was already sent can still be retried.
+  const old = useSavings(customerId).isError;
 
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!ready || intent) return;
+    if (!ready || intent || old) return;
     const form = new FormData(event.currentTarget);
     const action = form.get('action');
     const amountMinor = parseAmount(String(form.get('amount') ?? ''));
@@ -79,7 +82,7 @@ export function SavingsMove({ customerId }: { customerId: string }) {
   return (
     <div>
       <form ref={movementForm} method="post" onSubmit={review} hidden={intent !== undefined}>
-        <fieldset disabled={!ready || intent !== undefined}>
+        <fieldset disabled={!ready || intent !== undefined || old}>
           <legend>Savings movement</legend>
           <label>
             Action
@@ -107,6 +110,7 @@ export function SavingsMove({ customerId }: { customerId: string }) {
         <IdempotentConfirmation
           action={intent.action === 'transfer' ? 'Confirm transfer' : 'Confirm withdrawal record'}
           reviewRecord="the customer's movement history"
+          blocked={old}
           explain={(error) => explain(intent.action, error)}
           onEdit={() => setIntent(undefined)}
           send={(key) => save(intent, key)}

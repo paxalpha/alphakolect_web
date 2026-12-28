@@ -11,6 +11,8 @@ import { CustomerDetail } from '../src/customers/customer-detail';
 import { Today } from '../src/dashboard/today';
 import { CustomerList } from '../src/customers/customer-list';
 import { Enrolment } from '../src/savings/enrolment';
+import { OpeningBalances } from '../src/savings/opening-balances';
+import { SavingsMove } from '../src/savings/savings-move';
 import { SavingsSummary } from '../src/savings/savings-view';
 import { Settlement } from '../src/savings/settlement';
 import { keptWhenRestricted, SignedIn } from '../src/session/signed-in';
@@ -340,6 +342,63 @@ describe('a reload that gets no answer', () => {
     const [first, again] = calls(post);
     expect(first!.key).toBeTruthy();
     expect(again).toEqual(first);
+  });
+
+  const balances = 'GET /v1/merchant/customers/c-1/savings';
+  const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  const fieldsetOf = (name: string) => button(name).closest('fieldset')!;
+
+  it('starts no new withdrawal or move from old balances', async () => {
+    show(<SavingsMove customerId="c-1" />, { [balances]: savings });
+    for (const action of ['savings', 'transfer']) {
+      fireEvent.change(await screen.findByLabelText('Movement amount (NGN)'), { target: { value: '100' } });
+      fireEvent.change(screen.getByLabelText('Action'), { target: { value: action } });
+      await vi.waitFor(() => expect(fieldsetOf('Review movement').disabled).toBe(false));
+      press('Review movement');
+      const confirm = () => button(/^Confirm (withdrawal record|transfer)$/);
+      server.routes[balances] = failing;
+      await reload();
+      await vi.waitFor(() => expect(confirm().disabled).toBe(true));
+      press('Back');
+      expect(fieldsetOf('Review movement').disabled).toBe(true);
+      server.routes[balances] = savings;
+      await reload();
+    }
+    expect(server.sent.filter((sent) => sent.call.startsWith('POST '))).toHaveLength(0);
+  });
+
+  it('records and reverses no opening balance from old figures', async () => {
+    show(<OpeningBalances customerId="c-1" active />, {
+      [balances]: savings,
+      'GET /v1/merchant/customers/c-1/opening-balances': ok({
+        items: [
+          {
+            openingBalanceId: 'o-1',
+            wallet: 'target_savings',
+            amount: naira('5000'),
+            reason: 'Brought over',
+            recordedAt: '2026-12-01T09:00:00.000Z',
+            reversedAt: null,
+            reversalReason: null,
+            replacesOpeningBalanceId: null,
+          },
+        ],
+      }),
+    });
+    fireEvent.change(await screen.findByLabelText('Opening amount (NGN)'), { target: { value: '100' } });
+    type('Reason (kept in the audit history)', 'Brought over');
+    await vi.waitFor(() => expect(fieldsetOf('Review opening balance').disabled).toBe(false));
+    press('Review opening balance');
+    press('Reverse');
+    type('Reason for reversing (kept in the audit history)', 'Wrong');
+    server.routes[balances] = failing;
+    await reload();
+    await vi.waitFor(() => expect(button('Record opening balance').disabled).toBe(true));
+    expect(button('Confirm reversal').disabled).toBe(true);
+    press('Back');
+    expect(fieldsetOf('Review opening balance').disabled).toBe(true);
+    press('Keep it');
+    expect(button('Reverse').disabled).toBe(true);
   });
 
   it('starts no new payout from old figures, and still retries the one already sent', async () => {

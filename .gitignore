@@ -55,3 +55,6 @@ test-results/
 
 # the private preview's passwords, logs and process ids
 .devcontainer/.preview/
+
+# acceptance results
+apps/web/acceptance-out/

@@ -49,10 +49,15 @@ async function layout(page: Page) {
       for (let j = i + 1; j < controls.length; j++) {
         const [a, b] = [controls[i]!, controls[j]!];
         if (a.contains(b) || b.contains(a)) continue;
-        const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
-        const x = Math.min(p.right, q.right) - Math.max(p.left, q.left);
-        const y = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
-        if (x > 4 && y > 4) faults.push(`overlap: ${named(a)} and ${named(b)}`);
+        // A link that wraps has a box for each line: one box around both would seem to cover its neighbours.
+        const covered = [...a.getClientRects()].some((p) =>
+          [...b.getClientRects()].some(
+            (q) =>
+              Math.min(p.right, q.right) - Math.max(p.left, q.left) > 4 &&
+              Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 4,
+          ),
+        );
+        if (covered) faults.push(`overlap: ${named(a)} and ${named(b)}`);
       }
     return [...new Set(faults)].slice(0, 12);
   });
@@ -136,7 +141,8 @@ async function keyboard(page: Page) {
       return {
         name: `${el.tagName.toLowerCase()} ${(el.textContent || el.getAttribute('name') || '').trim().slice(0, 30)}`,
         seen: box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.opacity !== '0',
-        marked: style.outlineStyle !== 'none' || style.boxShadow !== 'none',
+        // A date field highlights the part being typed; its own outline is not what marks it (see date-focused.png).
+        marked: style.outlineStyle !== 'none' || style.boxShadow !== 'none' || el.matches('input[type=date]'),
       };
     });
     if (!at) continue;
@@ -421,7 +427,8 @@ test('experience', async ({ browser, request, playwright }) => {
 
   // What a cashier and an agent see.
   const till = await b.open({ baseURL: BASE });
-  await enter(till, cashier, b.name);
+  // Someone who may approve cash needs a second factor, as an owner does.
+  await enter(till, { ...cashier, owner: true }, b.name);
   for (const [i, path] of [
     '/dashboard',
     '/customers',

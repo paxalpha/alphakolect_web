@@ -15,6 +15,9 @@ const contract = JSON.parse(
   ),
 ) as Schema;
 
+// The contract's identifiers are time-ordered (version 7): any other is refused before anything is asked.
+const unknownId = () => `01900000-0000-7000-8${randomUUID().slice(20, 23)}-${randomUUID().slice(24)}`;
+
 export type Route = {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH';
   path: string;
@@ -40,7 +43,7 @@ export type Ids = Record<string, string>;
 
 /** The address with these records' ids in it; a random one where there is no such record. */
 export const address = (path: string, ids: Ids) =>
-  path.replace(/\{(\w+)\}/g, (_, name: string) => ids[name] ?? randomUUID()) +
+  path.replace(/\{(\w+)\}/g, (_, name: string) => ids[name] ?? unknownId()) +
   (path.endsWith('/statement') ? '?from=2020-01-01&to=2099-12-31' : '') +
   (path.endsWith('/audit-events') ? '?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z' : '') +
   (/trial-balance|balance-sheet$/.test(path) ? '?asOf=2030-01-01' : '') +
@@ -74,7 +77,7 @@ export function body(schema: Schema | undefined, ids: Ids, name = ''): unknown {
   if (type === 'boolean') return true;
   if (type === 'integer' || type === 'number') return schema.minimum ?? 1;
   if (ids[name]) return ids[name];
-  if (/Id$/.test(name)) return randomUUID();
+  if (/Id$/.test(name)) return unknownId();
   if (/Minor$/.test(name)) return '100';
   if (/(On|Date)$/.test(name) || schema.format === 'date') return '2026-01-01';
   if (/email/i.test(name)) return `planted-${randomUUID().slice(0, 8)}@example.test`;

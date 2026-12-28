@@ -101,6 +101,9 @@ const WORK = [
 ];
 
 async function signedIn(b: Business, member: Member) {
+  // Staff who approve or record money must hold a second factor, as an owner does: set up at the first sign-in and
+  // kept on the member for the next.
+  member.owner = true;
   const page = await b.open();
   await enter(page, member, b.name);
   return page;
@@ -118,7 +121,8 @@ test('undo', async ({ browser, request: web, playwright }) => {
   const looker = await b.join('looker', 'Lara Looker', { kind: 'staff', roleId: lookRole, branchId: null });
   const a = await signedIn(b, asker);
   const s2 = await signedIn(b, second);
-  const look = await signedIn(b, looker);
+  const look = await b.open();
+  await enter(look, looker, b.name);
 
   const c = await b.customer(agent);
   const first = await b.collect(agent, c.id, '100000');

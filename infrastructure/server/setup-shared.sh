@@ -75,6 +75,9 @@ problems=()
 refuse() { problems+=("$1"); }
 meminfo() { awk -v k="$1:" '$1 == k {print int($2 / 1024)}' /proc/meminfo; }
 installed_here() { [ -f "$marker" ]; }
+# What the next boot will do about SELinux, whatever is running now.
+selinux_setting() { sed -n 's/^SELINUX=//p' /etc/selinux/config 2>/dev/null | tail -n 1; }
+selinux_on() { command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled; }
 
 look_at_the_settings() {
   [[ $host =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || refuse "HOST_NAME is not a host name"
@@ -163,6 +166,12 @@ look_for_others() {
   fi
 }
 
+look_at_selinux() {
+  if ! installed_here && ! selinux_on && [ "$(selinux_setting)" = enforcing ]; then
+    refuse "SELinux is off now and set to enforce at the next boot: the owner of the server settles that first"
+  fi
+}
+
 look_at_the_name() {
   getent ahostsv4 "$host" | awk '{print $1}' | grep -qxF "$address" || refuse "$host does not point at $address"
   if [ ! -f "$tls_cert" ] || [ ! -f "$tls_key" ]; then
@@ -186,7 +195,7 @@ look_at_the_archive() {
 
 look() { # [<archive>]
   look_at_the_settings
-  [ "${#problems[@]}" -gt 0 ] || { look_at_the_machine "${1:-}"; look_for_others; look_at_the_name; }
+  [ "${#problems[@]}" -gt 0 ] || { look_at_the_machine "${1:-}"; look_for_others; look_at_selinux; look_at_the_name; }
   [ -z "${1:-}" ] || look_at_the_archive "$1"
   if [ "${#problems[@]}" -gt 0 ]; then
     printf 'NOT READY, and nothing was changed:\n' >&2
@@ -218,6 +227,12 @@ container_engine() {
     [ -e "$docker_repo" ] || dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo >/dev/null
     dnf install -y -q docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
     rpm -qa --qf '%{NAME}\n' | sort | comm -13 "$etc/packages-before" - >"$etc/packages-added"
+    # Docker's packages can bring a SELinux policy to a machine that had none. Its setting would then enforce, at the
+    # next boot, over a disk that was never labelled. What was off stays off.
+    if ! selinux_on && [ "$(selinux_setting)" = enforcing ]; then
+      sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config
+      echo "SELinux was off and stays off: a new package had set it to enforce at the next boot"
+    fi
   fi
   # Docker's own units say "kill me last of all", ahead of the neighbours: not on this machine.
   if [ -s "$etc/packages-added" ]; then

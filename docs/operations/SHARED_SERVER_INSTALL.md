@@ -15,6 +15,8 @@ It never stops, edits, restarts or removes another program, site, database or pa
   the forwarding policy to DROP: on a machine that already forwards traffic the installer refuses.
 - Where Docker is added under firewalld, two firewall files of Docker's own: a `docker` zone and a `docker-forwarding`
   policy. The zones and rules already there are unchanged. `uninstall` removes the two files with Docker.
+- Nothing to SELinux's mode. If SELinux is off and a new package sets it to enforce at the next boot, the installer
+  sets it back to off and says so.
 - Its own folders, accounts (`ak-*`) and `alphakolect-pilot-*` services.
 - One file in the web server's configuration folder, only on `publish`.
 

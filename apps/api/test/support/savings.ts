@@ -107,7 +107,7 @@ export type ReversalResources = {
 
 /**
  * What the undoing endpoints address, on a second customer of the same agent so that the savings above stay as they
- * are: an approved collection after the cycle's first, two withdrawals, and one request waiting for each kind.
+ * are: approved collections after the cycle's first, two withdrawals, and one request waiting for each kind.
  */
 export async function reversalResources(
   owner: pg.Client,
@@ -130,9 +130,10 @@ export async function reversalResources(
     customerId,
     savings.packageId,
   ]);
-  // The first is the cycle's fee; the one after it is the customer's savings.
+  // The first is the cycle's fee; the two after it are the customer's savings, so that one can still be undone after
+  // the withdrawals below.
   const ids: string[] = [];
-  for (let i = 0; i < 2; i++)
+  for (let i = 0; i < 3; i++)
     ids.push(
       (
         await one(`SELECT id FROM savings.record_collection($1, $2, 100000, $3)`, [
@@ -142,7 +143,7 @@ export async function reversalResources(
         ])
       ).id as string,
     );
-  await owner.query(`SELECT * FROM savings.approve_remittance($1, $2, $3, 200000)`, [
+  await owner.query(`SELECT * FROM savings.approve_remittance($1, $2, $3, 300000)`, [
     ownerSessionId,
     savings.agentMembershipId,
     ids,

@@ -291,8 +291,13 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
 };
 
 function send(id: keyof typeof endpoints, e: EndpointContract, caller: Caller, w: World, allowed: boolean) {
+  // Only who asked, or the owner, may withdraw an undoing, so a granted member is given an id of nothing: past both
+  // layers and answered 404 further on.
+  const withdrawsUndoing = id.startsWith('withdraw') && id.endsWith('Reversal');
   const path =
-    e.path.replace(/\{([A-Za-z]+)\}/g, (_, p: string) => PARAMS[p]!(w, allowed)) + requiredQuery(id);
+    e.path.replace(/\{([A-Za-z]+)\}/g, (_, p: string) =>
+      withdrawsUndoing ? '01900000-0000-7000-8000-00000000beef' : PARAMS[p]!(w, allowed),
+    ) + requiredQuery(id);
   let req = request(app)[e.method](path).set(requiredHeaders(id));
   if (caller.kind === 'bearer') req = req.set('Authorization', `Bearer ${caller.token}`);
   if (caller.kind === 'cookie')

@@ -171,15 +171,30 @@ test('failures', async ({ browser, request, playwright }) => {
 
   // The person whose work is interrupted: the owner again, in a browser that can be cut off.
   const actor = await b.open();
+  // What the page itself sends, read as it sends it: the browser does not always tell a listener a request's body.
+  const written: { path: string; key: string | null; body: string }[] = [];
+  await actor.exposeFunction('acceptanceSent', (one: (typeof written)[number]) => void written.push(one));
+  await actor.addInitScript(() => {
+    const send = window.fetch;
+    window.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (request.method === 'POST' && request.url.includes('/v1/merchant/'))
+        await (window as unknown as { acceptanceSent: (one: unknown) => Promise<void> }).acceptanceSent({
+          path: new URL(request.url).pathname,
+          key: request.headers.get('idempotency-key'),
+          body: await request.clone().text(),
+        });
+      return send.call(window, request);
+    };
+  });
   await enter(actor, b.owner, b.name);
 
-  const posts: { path: string; key: string | undefined; body: string | null }[] = [];
+  const posts: { path: string; key: string | undefined }[] = [];
   actor.on('request', (r) => {
     if (r.method() === 'POST' && r.url().includes('/v1/merchant/'))
       posts.push({
         path: new URL(r.url()).pathname,
         key: r.headers()['idempotency-key'],
-        body: r.postData(),
       });
   });
   const to = (suffix: string) => posts.filter((p) => p.path.endsWith(suffix));
@@ -188,14 +203,14 @@ test('failures', async ({ browser, request, playwright }) => {
   const retried = (suffix: string) => {
     const [first, ...again] = to(suffix);
     if (!first || again.length === 0) return `${to(suffix).length} request sent: nothing was sent again`;
-    const same = again.every((p) => p.key === first.key && p.body === first.body);
-    return `${again.length + 1} requests, ${first.key ? 'the same' : 'no'} idempotency key, ${
-      same
-        ? 'identical'
-        : `DIFFERENT bodies: ${to(suffix)
-            .map((p) => String(p.body))
-            .join(' then ')}`
-    }${same ? ' bodies' : ''}`;
+    const bodies = written.filter((w) => w.path.endsWith(suffix)).map((w) => w.body);
+    if (bodies.length !== again.length + 1 || bodies.some((body) => body === ''))
+      return `${again.length + 1} requests, but ${bodies.filter(Boolean).length} bodies seen: not proven`;
+    const keys = again.every((p) => p.key === first.key) ? (first.key ? 'the same' : 'no') : 'DIFFERENT';
+    const same = bodies.every((body) => body === bodies[0]);
+    return `${again.length + 1} requests, ${keys} idempotency key, ${
+      same ? 'identical bodies' : `DIFFERENT bodies: ${bodies.join(' then ')}`
+    }`;
   };
 
   const scenario = (

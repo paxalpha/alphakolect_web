@@ -15,6 +15,7 @@ export type SavingsResources = {
   /** Another, for the remittance. */
   remittedId: string;
   agentMembershipId: string;
+  agentSessionId: string;
   /** A standing opening balance, for the reversal. */
   openingBalanceId: string;
 };
@@ -92,6 +93,81 @@ export async function savingsResources(
     collectionId: await recorded(),
     remittedId: await recorded(),
     agentMembershipId,
+    agentSessionId: agentSession,
+  };
+}
+
+export type ReversalResources = {
+  /** A withdrawal that stands, for asking to undo it. */
+  movementId: string;
+  /** An undoing of a collection and one of a withdrawal, each asked and waiting. */
+  collectionReversalId: string;
+  movementReversalId: string;
+};
+
+/**
+ * What the undoing endpoints address, on a second customer of the same agent so that the savings above stay as they
+ * are: an approved collection after the cycle's first, two withdrawals, and one request waiting for each kind.
+ */
+export async function reversalResources(
+  owner: pg.Client,
+  ownerSessionId: string,
+  branchId: string,
+  savings: SavingsResources,
+): Promise<ReversalResources> {
+  const one = async (sql: string, params: unknown[]) => (await owner.query(sql, params)).rows[0];
+  const key = () => `matrix-${randomBytes(8).toString('hex')}`;
+  const customerId = (
+    await one(`SELECT id FROM customers.create_customer($1, $2, 'Undoer', $3, NULL, NULL, NULL, $4)`, [
+      ownerSessionId,
+      branchId,
+      uniquePhone(),
+      savings.agentMembershipId,
+    ])
+  ).id as string;
+  await owner.query(`SELECT * FROM savings.enrol_customer($1, $2, $3)`, [
+    ownerSessionId,
+    customerId,
+    savings.packageId,
+  ]);
+  // The first is the cycle's fee; the one after it is the customer's savings.
+  const ids: string[] = [];
+  for (let i = 0; i < 2; i++)
+    ids.push(
+      (
+        await one(`SELECT id FROM savings.record_collection($1, $2, 100000, $3)`, [
+          savings.agentSessionId,
+          customerId,
+          key(),
+        ])
+      ).id as string,
+    );
+  await owner.query(`SELECT * FROM savings.approve_remittance($1, $2, $3, 200000)`, [
+    ownerSessionId,
+    savings.agentMembershipId,
+    ids,
+  ]);
+  const movement = async () =>
+    (
+      await one(`SELECT id FROM savings.move_savings($1, $2, 'savings_withdrawal', 100, $3)`, [
+        ownerSessionId,
+        customerId,
+        key(),
+      ])
+    ).id as string;
+  const waiting = async (type: string, recordId: string) => {
+    const row = await one(
+      `SELECT outcome, confirmation_id FROM savings.request_reversal($1, $2, $3, $4, $5, 'Matrix')`,
+      [ownerSessionId, type, recordId, key(), 'a'.repeat(64)],
+    );
+    if (row.outcome !== 'ok') throw new Error(`reversal request: ${String(row.outcome)}`);
+    return row.confirmation_id as string;
+  };
+  const movementId = await movement();
+  return {
+    movementId,
+    collectionReversalId: await waiting('savings_collection', ids[1]!),
+    movementReversalId: await waiting('savings_movement', await movement()),
   };
 }
 
@@ -121,6 +197,8 @@ export const savingsBodies = {
     reason: 'Matrix',
   }),
   reverseOpeningBalance: () => ({ reason: 'Matrix' }),
+  requestCollectionReversal: () => ({ reason: 'Matrix' }),
+  requestMovementReversal: () => ({ reason: 'Matrix' }),
   setTargetGoal: () => ({ goalAmountMinor: '100000', goalDate: null }),
   recordCollection: (w: { savings: SavingsResources }) => ({
     customerId: w.savings.customerId,

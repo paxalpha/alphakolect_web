@@ -291,7 +291,11 @@ test('failures', async ({ browser, request, playwright }) => {
         const button = await readyApproval(amount);
         await killDuring('savings.remittances', button, after);
         const said = await visible(approvalUnknown());
-        s.check(said, `with the API dead the page says the approval outcome is unknown: ${said}`);
+        const now = (await actor.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 200);
+        s.check(
+          said,
+          `with the API dead the page says the approval outcome is unknown: ${said}; it reads: ${now}`,
+        );
         await s.shot(actor, 'unknown');
         const text = await actor.locator('body').innerText();
         s.check(!INTERNALS.test(text), 'no internal detail on the page');

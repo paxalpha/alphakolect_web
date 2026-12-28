@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api, type Schemas } from '../api/client';
-import { unwrap } from '../api/errors';
+import { unwrap, passing } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
 import { Failure, Loading } from '../ui/states';
@@ -38,7 +38,8 @@ export function Settlement({ customerId, owner }: { customerId: string; owner: b
   const reload = () => void cache.invalidateQueries();
 
   if (state.isPending) return <Loading what="money owed" />;
-  if (state.isError) return <Failure error={state.error} retry={() => void state.refetch()} />;
+  if (!state.data || (state.isError && !passing(state.error)))
+    return <Failure error={state.error} retry={() => void state.refetch()} />;
   if (!state.data.open) return null;
   if (!owner)
     return (

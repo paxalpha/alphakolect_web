@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { ApiError, unwrap } from '../api/errors';
+import { ApiError, unwrap, passing } from '../api/errors';
 import { CollectionList } from '../collections/collection-list';
 
 import { InvestmentApplications } from '../investments/applications';
@@ -55,7 +55,8 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         </p>
       </>
     );
-  if (customer.isError) return <Failure error={customer.error} retry={() => void customer.refetch()} />;
+  if (!customer.data || (customer.isError && !passing(customer.error)))
+    return <Failure error={customer.error} retry={() => void customer.refetch()} />;
   const { data } = customer;
 
   return (

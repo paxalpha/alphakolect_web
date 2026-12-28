@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { unwrap, passing } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney } from '../money';
 import { Empty, Failure, Loading } from '../ui/states';
@@ -26,7 +26,8 @@ export function Enrolment({ customerId }: { customerId: string }) {
   const [message, setMessage] = useState<string>();
 
   if (packages.isPending) return <Loading what="savings packages" />;
-  if (packages.isError) return <Failure error={packages.error} retry={() => void packages.refetch()} />;
+  if (!packages.data || (packages.isError && !passing(packages.error)))
+    return <Failure error={packages.error} retry={() => void packages.refetch()} />;
   const open = packages.data.items.filter((item) => item.status === 'active');
   if (open.length === 0) return <Empty>No savings package exists yet.</Empty>;
 

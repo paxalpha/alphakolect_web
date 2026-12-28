@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { unwrap, passing } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
@@ -54,7 +54,7 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
 
   if (!mayRead) return <p role="alert">Your account is not allowed to view loan applications.</p>;
   if (application.isPending) return <Loading what="the loan application" />;
-  if (application.isError)
+  if (!application.data || (application.isError && !passing(application.error)))
     return <Failure error={application.error} retry={() => void application.refetch()} />;
   const a = application.data;
   const waiting = a.status === 'submitted';

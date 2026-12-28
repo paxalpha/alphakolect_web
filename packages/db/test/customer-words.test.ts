@@ -16,7 +16,6 @@ const DEALT_WITH = [
   'savings.collections.cancel_reason',
   'savings.opening_balances.reason',
   'savings.opening_balances.reversal_reason',
-  'savings.reversals.reason',
   'tenancy.confirmation_requests.reason',
 ];
 const REMOVALS = ['customers.anonymise_customer', 'customers.repeat_anonymisation'];

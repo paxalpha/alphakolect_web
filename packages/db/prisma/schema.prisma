@@ -2176,8 +2176,6 @@ model SavingsReversal {
   customerId              String   @map("customer_id") @db.Uuid
   subjectType             String   @map("subject_type")
   subjectId               String   @map("subject_id") @db.Uuid
-  /// Goes when the customer's details are removed.
-  reason                  String?
   requestedByMembershipId String   @map("requested_by_membership_id") @db.Uuid
   reversedByMembershipId  String   @map("reversed_by_membership_id") @db.Uuid
   confirmationId          String   @map("confirmation_id") @db.Uuid

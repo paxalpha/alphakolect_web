@@ -14,7 +14,6 @@ CREATE TABLE savings.reversals (
   subject_type               text NOT NULL,
   subject_id                 uuid NOT NULL,
   -- The asker's words. They go when the customer's details are removed.
-  reason                     text,
   requested_by_membership_id uuid NOT NULL,
   reversed_by_membership_id  uuid NOT NULL,
   confirmation_id            uuid NOT NULL,
@@ -65,12 +64,13 @@ CREATE OR REPLACE FUNCTION tenancy.confirmation_permissions(p_kind text)
  IMMUTABLE
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
-  SELECT k.ask, k.confirm
-    FROM (VALUES ('ledger.period_reopen', 'merchant.periods.close', 'merchant.periods.reopen.confirm'),
-                 ('savings.collection_reversal', 'merchant.remittances.approve', 'merchant.remittances.approve'),
-                 ('savings.movement_reversal', 'merchant.withdrawals.create', 'merchant.withdrawals.create'))
-         AS k(kind, ask, confirm)
-   WHERE k.kind = p_kind;
+  SELECT CASE p_kind WHEN 'ledger.period_reopen' THEN 'merchant.periods.close'
+                     WHEN 'savings.collection_reversal' THEN 'merchant.remittances.approve'
+                     WHEN 'savings.movement_reversal' THEN 'merchant.withdrawals.create' END,
+         CASE p_kind WHEN 'ledger.period_reopen' THEN 'merchant.periods.reopen.confirm'
+                     WHEN 'savings.collection_reversal' THEN 'merchant.remittances.approve'
+                     WHEN 'savings.movement_reversal' THEN 'merchant.withdrawals.create' END
+   WHERE p_kind IN ('ledger.period_reopen', 'savings.collection_reversal', 'savings.movement_reversal');
 $function$;
 
 CREATE OR REPLACE FUNCTION tenancy.confirmation_branch(p_merchant_id uuid, p_subject_type text, p_subject_id text)
@@ -435,9 +435,9 @@ BEGIN
    WHERE r.id = v_claim;
   -- Last: the insert under the contested key. Nothing is waited for after it.
   INSERT INTO savings.reversals
-    (merchant_id, customer_id, subject_type, subject_id, reason, requested_by_membership_id, reversed_by_membership_id,
+    (merchant_id, customer_id, subject_type, subject_id, requested_by_membership_id, reversed_by_membership_id,
      confirmation_id)
-  VALUES (v_merchant, v_customer, v_request.subject_type, v_subject, v_request.reason,
+  VALUES (v_merchant, v_customer, v_request.subject_type, v_subject,
           v_request.requested_by_membership_id, v_actor, p_confirmation_id);
   RETURN QUERY SELECT 'ok';
 END
@@ -1010,207 +1010,4 @@ AS $function$
                                                     WHERE r.merchant_id = s.merchant_id AND r.subject_type = 'savings_collection' AND r.subject_id = x.id)
    WHERE s.audience = 'agent'
    GROUP BY s.membership_id;
-$function$;
-
--- The words given for an undoing go with the customer's details, as the other typed words do. Each removal as it stood
--- before, with that alone added.
-CREATE OR REPLACE FUNCTION customers.anonymise_customer(p_session_id uuid, p_customer_id uuid, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
- RETURNS TABLE(outcome text, id uuid, branch_id uuid, full_name text, phone text, email text, address text, nickname text, status text, agent_membership_id uuid, app_access boolean, created_at timestamp with time zone, updated_at timestamp with time zone, deactivated_at timestamp with time zone, anonymised_at timestamp with time zone)
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'pg_temp'
-AS $function$
-DECLARE
-  v_merchant uuid;
-  v_actor uuid;
-  v_actor_identity uuid;
-  v_actor_role uuid;
-  v_customer customers.customers%ROWTYPE;
-  v_accounts uuid[];
-  v_request record;
-BEGIN
-  SELECT v.merchant_id, v.membership_id, v.identity_id, v.role_id
-    INTO v_merchant, v_actor, v_actor_identity, v_actor_role
-    FROM identity.validate_session(p_session_id) v WHERE v.audience = 'merchant';
-  IF v_merchant IS NULL THEN
-    RETURN QUERY SELECT * FROM customers.customer_result('forbidden', NULL);
-    RETURN;
-  END IF;
-  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = p_customer_id AND c.merchant_id = v_merchant;
-  SELECT array_agg(a.id ORDER BY a.id) INTO v_accounts
-    FROM ledger.accounts a
-   WHERE a.merchant_id = v_merchant AND a.subject_type = 'customer' AND a.subject_id = v_customer.id;
-  PERFORM 1 FROM tenancy.merchants m WHERE m.id = v_merchant FOR SHARE;
-  PERFORM tenancy.lock_memberships(NULL, ARRAY[v_actor]);
-  PERFORM tenancy.lock_roles(ARRAY[v_actor_role], NULL);
-  FOR v_request IN SELECT r.id FROM tenancy.confirmation_requests r
-                    WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id ORDER BY r.id LOOP
-    PERFORM 1 FROM tenancy.confirmation_requests r WHERE r.id = v_request.id FOR NO KEY UPDATE;
-  END LOOP;
-  PERFORM ledger.lock_projections(v_accounts, NULL);
-  PERFORM 1 FROM customers.customers c WHERE c.id = v_customer.id FOR NO KEY UPDATE;
-  IF tenancy.assert_authority(p_session_id, 'merchant.customers.anonymise') <> 'ok' THEN
-    RETURN QUERY SELECT * FROM customers.customer_result('forbidden', NULL);
-    RETURN;
-  END IF;
-  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = v_customer.id;
-  IF v_customer.id IS NULL THEN
-    RETURN QUERY SELECT * FROM customers.customer_result('not_found', NULL);
-    RETURN;
-  END IF;
-  IF v_customer.status = 'anonymised' THEN
-    RETURN QUERY SELECT * FROM customers.customer_result('invalid_status', NULL);
-    RETURN;
-  END IF;
-  IF EXISTS (SELECT 1 FROM ledger.balance_projection p WHERE p.account_id = ANY (v_accounts) AND p.balance_minor <> 0)
-  THEN
-    RETURN QUERY SELECT * FROM customers.customer_result('balance_not_zero', NULL);
-    RETURN;
-  END IF;
-  IF EXISTS (SELECT 1 FROM savings.collections x
-              WHERE x.merchant_id = v_merchant AND x.customer_id = v_customer.id AND x.status = 'recorded') THEN
-    RETURN QUERY SELECT * FROM customers.customer_result('balance_not_zero', NULL);
-    RETURN;
-  END IF;
-  UPDATE customers.customers c
-     SET full_name = 'Removed customer', phone = NULL, email = NULL, address = NULL, nickname = NULL,
-         identity_id = NULL, status = 'anonymised', deactivated_at = NULL, anonymised_at = now(), updated_at = now()
-   WHERE c.id = v_customer.id;
-  UPDATE customers.assignments a SET ended_at = now(), ended_by_membership_id = v_actor
-   WHERE a.customer_id = v_customer.id AND a.ended_at IS NULL;
-  UPDATE customers.app_invitations a SET revoked_at = now()
-   WHERE a.customer_id = v_customer.id AND a.accepted_at IS NULL AND a.revoked_at IS NULL;
-  UPDATE savings.opening_balances o SET reason = NULL, reversal_reason = NULL
-   WHERE o.customer_id = v_customer.id;
-  UPDATE savings.reversals o SET reason = NULL
-   WHERE o.merchant_id = v_merchant AND o.customer_id = v_customer.id;
-  UPDATE tenancy.confirmation_requests r
-     SET reason = 'Removed with the customer''s details',
-         status = CASE WHEN r.status = 'waiting' THEN 'stale' ELSE r.status END,
-         decided_at = coalesce(r.decided_at, now())
-   WHERE r.merchant_id = v_merchant AND r.about_customer_id = v_customer.id;
-  FOR v_request IN SELECT x.id FROM savings.collections x
-                    WHERE x.merchant_id = v_merchant AND x.customer_id = v_customer.id
-                      AND (x.cancel_reason IS NOT NULL)
-                    ORDER BY x.id LOOP
-    PERFORM 1 FROM savings.collections x WHERE x.id = v_request.id FOR NO KEY UPDATE;
-  END LOOP;
-  FOR v_request IN SELECT x.id FROM loans.applications x
-                    WHERE x.merchant_id = v_merchant AND x.customer_id = v_customer.id
-                      AND (x.decision_reason IS NOT NULL OR x.purpose IS NOT NULL)
-                    ORDER BY x.id LOOP
-    PERFORM 1 FROM loans.applications x WHERE x.id = v_request.id FOR NO KEY UPDATE;
-  END LOOP;
-  FOR v_request IN SELECT x.id FROM investments.applications x
-                    WHERE x.merchant_id = v_merchant AND x.customer_id = v_customer.id
-                      AND (x.decision_reason IS NOT NULL OR x.purpose IS NOT NULL)
-                    ORDER BY x.id LOOP
-    PERFORM 1 FROM investments.applications x WHERE x.id = v_request.id FOR NO KEY UPDATE;
-  END LOOP;
-  UPDATE savings.collections x SET cancel_reason = 'Removed with the customer''s details'
-   WHERE x.merchant_id = v_merchant AND x.customer_id = v_customer.id AND x.cancel_reason IS NOT NULL;
-  UPDATE loans.applications x
-     SET purpose = NULL, decision_reason = CASE WHEN x.decision_reason IS NOT NULL THEN 'Removed with the customer''s details' END
-   WHERE x.merchant_id = v_merchant AND x.customer_id = v_customer.id
-     AND (x.decision_reason IS NOT NULL OR x.purpose IS NOT NULL);
-  UPDATE investments.applications x
-     SET purpose = NULL, decision_reason = CASE WHEN x.decision_reason IS NOT NULL THEN 'Removed with the customer''s details' END
-   WHERE x.merchant_id = v_merchant AND x.customer_id = v_customer.id
-     AND (x.decision_reason IS NOT NULL OR x.purpose IS NOT NULL);
-  INSERT INTO audit.audit_events
-    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
-     ip, user_agent, request_id, summary)
-  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'customer.anonymised', 'customer', v_customer.id::text,
-          'success', p_ip, left(p_user_agent, 512), p_request_id, '{}');
-  RETURN QUERY SELECT * FROM customers.customer_result('ok', v_customer.id);
-END
-$function$;
-
-CREATE OR REPLACE FUNCTION customers.repeat_anonymisation(p_customer_id uuid)
- RETURNS text
- LANGUAGE plpgsql
- SET search_path TO 'pg_catalog', 'pg_temp'
-AS $function$
-DECLARE
-  v_customer customers.customers%ROWTYPE;
-  v_accounts uuid[];
-  v_request record;
-  v_was_removed boolean;
-  v_money_left boolean;
-BEGIN
-  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = p_customer_id;
-  SELECT array_agg(a.id ORDER BY a.id) INTO v_accounts FROM ledger.accounts a
-   WHERE a.merchant_id = v_customer.merchant_id AND a.subject_type = 'customer' AND a.subject_id = v_customer.id;
-  FOR v_request IN SELECT r.id FROM tenancy.confirmation_requests r
-                    WHERE r.merchant_id = v_customer.merchant_id AND r.about_customer_id = v_customer.id
-                    ORDER BY r.id LOOP
-    PERFORM 1 FROM tenancy.confirmation_requests r WHERE r.id = v_request.id FOR NO KEY UPDATE;
-  END LOOP;
-  PERFORM ledger.lock_projections(v_accounts, NULL);
-  PERFORM 1 FROM customers.customers c WHERE c.id = v_customer.id FOR NO KEY UPDATE;
-  SELECT * INTO v_customer FROM customers.customers c WHERE c.id = v_customer.id;
-  IF v_customer.id IS NULL THEN
-    RETURN 'not_found';
-  END IF;
-  v_was_removed := v_customer.status = 'anonymised';
-  v_money_left := EXISTS (SELECT 1 FROM ledger.balance_projection p
-                           WHERE p.account_id = ANY (v_accounts) AND p.balance_minor <> 0)
-     OR EXISTS (SELECT 1 FROM savings.collections x
-                 WHERE x.merchant_id = v_customer.merchant_id AND x.customer_id = v_customer.id
-                   AND x.status = 'recorded');
-  IF NOT v_was_removed THEN
-    UPDATE customers.customers c
-       SET full_name = 'Removed customer', phone = NULL, email = NULL, address = NULL, nickname = NULL,
-           identity_id = NULL, status = 'anonymised', deactivated_at = NULL, anonymised_at = now(), updated_at = now()
-     WHERE c.id = v_customer.id;
-  END IF;
-  UPDATE customers.assignments a SET ended_at = now() WHERE a.customer_id = v_customer.id AND a.ended_at IS NULL;
-  UPDATE customers.app_invitations a SET revoked_at = now()
-   WHERE a.customer_id = v_customer.id AND a.accepted_at IS NULL AND a.revoked_at IS NULL;
-  UPDATE savings.opening_balances o SET reason = NULL, reversal_reason = NULL WHERE o.customer_id = v_customer.id;
-  UPDATE savings.reversals o SET reason = NULL
-   WHERE o.merchant_id = v_customer.merchant_id AND o.customer_id = v_customer.id;
-  UPDATE tenancy.confirmation_requests r
-     SET reason = 'Removed with the customer''s details',
-         status = CASE WHEN r.status = 'waiting' THEN 'stale' ELSE r.status END,
-         decided_at = coalesce(r.decided_at, now())
-   WHERE r.merchant_id = v_customer.merchant_id AND r.about_customer_id = v_customer.id;
-  FOR v_request IN SELECT x.id FROM savings.collections x
-                    WHERE x.merchant_id = v_customer.merchant_id AND x.customer_id = v_customer.id
-                      AND (x.cancel_reason IS NOT NULL)
-                    ORDER BY x.id LOOP
-    PERFORM 1 FROM savings.collections x WHERE x.id = v_request.id FOR NO KEY UPDATE;
-  END LOOP;
-  FOR v_request IN SELECT x.id FROM loans.applications x
-                    WHERE x.merchant_id = v_customer.merchant_id AND x.customer_id = v_customer.id
-                      AND (x.decision_reason IS NOT NULL OR x.purpose IS NOT NULL)
-                    ORDER BY x.id LOOP
-    PERFORM 1 FROM loans.applications x WHERE x.id = v_request.id FOR NO KEY UPDATE;
-  END LOOP;
-  FOR v_request IN SELECT x.id FROM investments.applications x
-                    WHERE x.merchant_id = v_customer.merchant_id AND x.customer_id = v_customer.id
-                      AND (x.decision_reason IS NOT NULL OR x.purpose IS NOT NULL)
-                    ORDER BY x.id LOOP
-    PERFORM 1 FROM investments.applications x WHERE x.id = v_request.id FOR NO KEY UPDATE;
-  END LOOP;
-  UPDATE savings.collections x SET cancel_reason = 'Removed with the customer''s details'
-   WHERE x.merchant_id = v_customer.merchant_id AND x.customer_id = v_customer.id AND x.cancel_reason IS NOT NULL;
-  UPDATE loans.applications x
-     SET purpose = NULL, decision_reason = CASE WHEN x.decision_reason IS NOT NULL THEN 'Removed with the customer''s details' END
-   WHERE x.merchant_id = v_customer.merchant_id AND x.customer_id = v_customer.id
-     AND (x.decision_reason IS NOT NULL OR x.purpose IS NOT NULL);
-  UPDATE investments.applications x
-     SET purpose = NULL, decision_reason = CASE WHEN x.decision_reason IS NOT NULL THEN 'Removed with the customer''s details' END
-   WHERE x.merchant_id = v_customer.merchant_id AND x.customer_id = v_customer.id
-     AND (x.decision_reason IS NOT NULL OR x.purpose IS NOT NULL);
-  IF NOT v_was_removed THEN
-    INSERT INTO audit.audit_events (merchant_id, action, target_type, target_id, outcome, request_id, summary)
-    VALUES (v_customer.merchant_id, 'customer.anonymisation_repeated', 'customer', v_customer.id::text, 'success',
-            'recovery', '{}');
-  END IF;
-  UPDATE customers.customers c
-     SET settlement_open_at = CASE WHEN v_money_left THEN coalesce(c.settlement_open_at, now()) END
-   WHERE c.id = v_customer.id;
-  RETURN CASE WHEN v_money_left THEN 'money_left' WHEN v_was_removed THEN 'already' ELSE 'removed' END;
-END
 $function$;

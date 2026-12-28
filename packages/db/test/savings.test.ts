@@ -1908,7 +1908,12 @@ describe('undoing a withdrawal or an approved collection (Q6; rule 11.1; 2026122
     expect(
       (await call(`SELECT * FROM customers.anonymise_customer($1, $2)`, [b.session, customerId])).outcome,
     ).toBe('ok');
-    const left = await one(`SELECT reason FROM savings.reversals WHERE subject_id = $1`, [collectionId]);
-    expect(left.reason).toBeNull();
+    // The words stand in one place, the request the undoing came from.
+    const left = await one(
+      `SELECT q.reason FROM savings.reversals r JOIN tenancy.confirmation_requests q ON q.id = r.confirmation_id
+        WHERE r.subject_id = $1`,
+      [collectionId],
+    );
+    expect(left.reason).toBe("Removed with the customer's details");
   });
 });

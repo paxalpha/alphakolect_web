@@ -35,10 +35,14 @@ import type {
   TargetTransferRequest,
   UpdatePackageRequest,
   WithdrawalRequest,
+  ConfirmationAccepted,
+  ReversalRequest,
+  ReversalRequestList,
 } from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
 import type { RequestContext } from '../../platform/request-context.js';
 import { tenantContextOf } from '../../platform/tenant.js';
+import type { ReversalSubject } from './repository.js';
 import type { SavingsService } from './service.js';
 
 // /v1/merchant/packages, …/customers/{customerId}/(enrolment|savings|withdrawals|target-transfers|target-goal),
@@ -245,6 +249,50 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const listReversalRequests: RequestHandler = async (req, res) => {
+    const body: ReversalRequestList = await service.reversalRequests(tenant(req));
+    res.json(body);
+  };
+
+  const askReversal =
+    (type: ReversalSubject, param: string): RequestHandler =>
+    async (req, res) => {
+      const body: ConfirmationAccepted = await service.requestReversal(
+        tenant(req),
+        type,
+        String(req.params[param]),
+        idempotencyKey(req),
+        req.body as ReversalRequest,
+        contextOf(req),
+      );
+      res.status(201).json(body);
+    };
+
+  const confirmReversal =
+    (type: ReversalSubject): RequestHandler =>
+    async (req, res) => {
+      const body: ConfirmationAccepted = await service.confirmReversal(
+        tenant(req),
+        type,
+        String(req.params.confirmationId),
+        idempotencyKey(req),
+        contextOf(req),
+      );
+      res.json(body);
+    };
+
+  const withdrawReversal =
+    (type: ReversalSubject): RequestHandler =>
+    async (req, res) => {
+      const body: ConfirmationAccepted = await service.withdrawReversal(
+        tenant(req),
+        type,
+        String(req.params.confirmationId),
+        contextOf(req),
+      );
+      res.json(body);
+    };
+
   const getCustomerSettlement: RequestHandler = async (req, res) => {
     const body: CustomerSettlement = await service.settlement(tenant(req), customerId(req));
     res.json(body);
@@ -262,6 +310,13 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
   };
 
   return {
+    listReversalRequests,
+    requestCollectionReversal: askReversal('savings_collection', 'collectionId'),
+    requestMovementReversal: askReversal('savings_movement', 'movementId'),
+    confirmCollectionReversal: confirmReversal('savings_collection'),
+    confirmMovementReversal: confirmReversal('savings_movement'),
+    withdrawCollectionReversal: withdrawReversal('savings_collection'),
+    withdrawMovementReversal: withdrawReversal('savings_movement'),
     getCustomerSettlement,
     createSettlementPayout,
     listOpeningBalances,

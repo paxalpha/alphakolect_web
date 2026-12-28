@@ -328,6 +328,7 @@ A collection the agent recorded
 | `createdAt` | [Timestamp](#timestamp) | yes |  |
 | `approvedAt` | [Timestamp](#timestamp) or null | yes |  |
 | `cancelledAt` | [Timestamp](#timestamp) or null | yes |  |
+| `reversedAt` | [Timestamp](#timestamp) or null | no |  |
 
 ### AgentCollectionList
 
@@ -500,6 +501,7 @@ One of the customer’s collections; "recorded" is awaiting the business’s con
 | `createdAt` | [Timestamp](#timestamp) | yes |  |
 | `approvedAt` | [Timestamp](#timestamp) or null | yes |  |
 | `cancelledAt` | [Timestamp](#timestamp) or null | yes |  |
+| `reversedAt` | [Timestamp](#timestamp) or null | no |  |
 
 ### CustomerCollectionList
 

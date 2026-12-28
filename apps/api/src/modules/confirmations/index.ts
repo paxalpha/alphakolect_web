@@ -20,7 +20,13 @@ export type ConfirmationOutcome =
   | 'changed'
   | 'second_person_needed'
   /** Period reopen: only the latest closed month. */
-  | 'not_latest';
+  | 'not_latest'
+  /** Undoing a collection or a withdrawal. */
+  | 'invalid_status'
+  | 'already_reversed'
+  | 'later_collections_first'
+  | 'inactive_customer'
+  | 'insufficient_balance';
 
 export type ConfirmationResult = { outcome: ConfirmationOutcome; confirmation_id: string | null };
 
@@ -46,6 +52,20 @@ export function confirmationRefusal(outcome: Refused): AppError {
       return new AppError(403, 'SECOND_PERSON_NEEDED', 'Someone else must confirm this request');
     case 'not_latest':
       return new AppError(409, 'PERIOD_NOT_LATEST', 'Only the latest closed month can be reopened');
+    case 'invalid_status':
+      return new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'Only an approved collection can be undone');
+    case 'already_reversed':
+      return new AppError(409, 'ALREADY_REVERSED', 'This was already undone');
+    case 'later_collections_first':
+      return new AppError(
+        409,
+        'LATER_COLLECTIONS_FIRST',
+        'This collection started its cycle: undo the other collections of the cycle first',
+      );
+    case 'inactive_customer':
+      return new AppError(409, 'INACTIVE_CUSTOMER', 'The customer is removed or deactivated');
+    case 'insufficient_balance':
+      return new AppError(422, 'INSUFFICIENT_BALANCE', 'The money has moved on: nothing was changed');
   }
 }
 

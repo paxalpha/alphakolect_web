@@ -2065,6 +2065,16 @@
                 "type": "null"
               }
             ]
+          },
+          "reversedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2350,6 +2360,16 @@
             ]
           },
           "cancelledAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversedAt": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Timestamp"

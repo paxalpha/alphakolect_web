@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { passing, unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney, parseAmount } from '../money';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
@@ -48,6 +48,10 @@ export function OpeningBalances({ customerId, active }: { customerId: string; ac
     void cache.invalidateQueries({ queryKey: ['opening-balances', customerId] });
     void cache.invalidateQueries({ queryKey: ['savings', customerId] });
   }
+
+  // Refused: nothing of the balances or their forms stays, unanswered or not.
+  if (savings.isError && !passing(savings.error))
+    return <Failure error={savings.error} retry={() => void savings.refetch()} />;
 
   return (
     <>

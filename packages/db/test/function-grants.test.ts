@@ -239,7 +239,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   // undoing a record (20261228100000): the two commands and the read are the app's
   'savings.reversal_refusal(uuid, text, uuid)': OWNER_ONLY,
   'savings.request_reversal(uuid, text, uuid, text, text, text, text, text, text)': APP,
-  'savings.confirm_reversal(uuid, uuid, text, text, text, text, text)': APP,
+  'savings.confirm_reversal(uuid, uuid, text, text, text, text, text, text)': APP,
   'savings.reversals_of(uuid, uuid[])': APP,
   'savings.remittance_reversals(uuid, uuid[])': APP,
   'savings.reversal_requests(uuid)': APP,
@@ -443,7 +443,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'tenancy.judge_confirmation(uuid, uuid, uuid, uuid, uuid[])': OWNER_ONLY,
   'tenancy.set_aside_confirmation(uuid)': OWNER_ONLY,
   'tenancy.complete_confirmation(uuid, uuid, uuid, text, text, text)': OWNER_ONLY,
-  'tenancy.withdraw_confirmation(uuid, uuid, text, text, text)': APP,
+  'tenancy.withdraw_confirmation(uuid, uuid, text, text, text, text)': APP,
   'tenancy.list_confirmations(uuid)': APP,
   // util — id default and RLS helper run as the querying role; the rate limiter is a request path
   'util.current_merchant_id()': APP,

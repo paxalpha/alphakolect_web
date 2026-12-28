@@ -3,8 +3,9 @@
 **No accountant has confirmed anything in this document, or anything the software does.** Please answer each question
 with yes, no, or what you would change.
 
-It describes first release candidate 3 (28 December 2026), which the development line (`dev`) now holds, the payout to a
-removed customer (section 4) included. Payments by bank or wallet, loans and investments are not covered.
+It describes first release candidate 4 (28 December 2026): what the development line (`dev`) holds, and undoing an
+approved collection, a withdrawal or a move (sections 1 and 3), which `dev` does not hold yet. Payments by
+bank or wallet, loans and investments are not covered.
 
 **Who chose each thing** is marked:
 
@@ -47,12 +48,24 @@ A collection recorded by mistake can be cancelled with a reason **before** appro
 | Approved | Collections awaiting approval ₦1,000 | Customer savings (A) ₦1,000 |
 | Cancelled instead | Collections awaiting approval ₦1,000 | Cash with agents ₦1,000 |
 
-**A gap you should know.** The owner's rule was that a mistake found **after** approval is corrected by a reversing
-entry. **The software has no way to do this yet.** An approved collection cannot be reversed, and nobody can post by
-hand to a customer's savings or an agent's cash.
+**After** approval a mistake is corrected by undoing the collection, never by editing it **[Owner]**. One person asks and
+gives a reason; a second person confirms, and it may not be whoever approved the hand-in **[Delegated]**. The owner may
+act alone only when nobody else could, and the record says so **[Delegated]**. Each entry is made again the other way
+round, for the whole amount, dated the day it is confirmed; earlier days are not restated **[Delegated]**.
 
-> **Question 1.** Is this the right way to record collections and hand-ins, and may real money be used before
-> approved collections can be corrected?
+| Undoing the ₦1,000 above | Debit | Credit |
+|---|---|---|
+| The fee, if one was taken | Fees | Customer savings (A) |
+| The approval | Customer savings (A) ₦1,000 | Collections awaiting approval ₦1,000 |
+| The approval | Cash with agents ₦1,000 | Cash at office ₦1,000 |
+| The recording | Collections awaiting approval ₦1,000 | Cash with agents ₦1,000 |
+
+**This corrects the books only; no cash moves.** It is right when the cash was never received, or has been given back to
+the customer. It is refused if savings or office cash would go below zero, and for the collection that opened a savings
+cycle while others of that cycle stand. Part of an amount cannot be undone. Cash an agent collected and lost has no entry
+of its own.
+
+> **Question 1.** Is this the right way to record collections and hand-ins, and to undo an approved collection?
 > Yes ☐  No ☐  Change to: ______________________  Name: ______________  Date: ________
 
 ## 2. The savings fee, and when it becomes income
@@ -97,9 +110,16 @@ from savings to target savings, and withdrawn from there.
 | Move ₦300 to target savings | Customer savings ₦300 | Customer target savings ₦300 |
 | Withdraw ₦300 from target savings | Customer target savings ₦300 | Cash at office ₦300 |
 
-As with collections, **a withdrawal recorded by mistake cannot be reversed in the software.**
+A withdrawal or a move recorded by mistake is undone in the same way as a collection (section 1): one person asks, a
+second confirms, and it may not be whoever recorded it **[Delegated]**. The entry is made again the other way round,
+dated the day it is confirmed. **No cash moves:** undoing a withdrawal is right only when the money was not paid out, or
+has been given back.
 
-> **Question 3.** Is one person enough for a withdrawal, and are these entries right?
+| Undo the ₦500 withdrawal | Debit | Credit |
+|---|---|---|
+| Dated the day it is confirmed | Cash at office ₦500 | Customer savings ₦500 |
+
+> **Question 3.** Is one person enough for a withdrawal, are these entries right, and is this the right way to undo one?
 > Yes ☐  No ☐  Change to: ______________________  Name: ______________  Date: ________
 
 ## 4. A removed customer who is owed money after a restore

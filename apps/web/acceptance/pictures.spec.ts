@@ -78,8 +78,8 @@ test('pictures', async ({ browser, request, playwright }) => {
   };
   const button = (label: string) => b.page.getByRole('button', { name: label, exact: true });
   const widths = [390, 1280];
-  const picture = (id: string, title: string, act: (width: number) => Promise<void>) =>
-    Promise.resolve(widths).then(async (all) => {
+  const picture = (id: string, title: string, act: (width: number) => Promise<void>, sizes = widths) =>
+    Promise.resolve(sizes).then(async (all) => {
       for (const width of all)
         await run.scenario(
           { id: `${id}-${width}`, title, start: `the customer page at ${width}px`, expected: 'a picture' },
@@ -97,7 +97,7 @@ test('pictures', async ({ browser, request, playwright }) => {
     await button('Review').click();
     await b.page.getByText('It moves no cash').waitFor();
   };
-  await picture('P-10', 'undo-ask', ask);
+  await picture('P-10', 'undo-ask', ask, [320, 390, 640, 1280]);
   await at(390);
   await ask();
   await button('Ask to undo').click();
@@ -118,5 +118,22 @@ test('pictures', async ({ browser, request, playwright }) => {
     await button('Confirm withdrawal record').click();
     await b.page.getByText('may be out of date').first().waitFor({ timeout: 45_000 });
   });
+  // A withdrawal now exists: the same step in the other table.
+  await picture(
+    'P-13',
+    'undo-ask-withdrawal',
+    async () => {
+      await b.page
+        .getByRole('row')
+        .filter({ hasText: 'Withdrawal from savings' })
+        .first()
+        .getByRole('button', { name: 'Undo', exact: true })
+        .click();
+      await b.page.getByLabel('Why it must be undone').fill('Recorded twice by mistake');
+      await button('Review').click();
+      await b.page.getByText('It moves no cash').waitFor();
+    },
+    [320, 390],
+  );
   await b.close();
 });

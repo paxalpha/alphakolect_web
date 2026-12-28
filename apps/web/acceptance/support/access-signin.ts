@@ -166,7 +166,7 @@ export async function signInScenarios(run: Area, cast: Cast, request: Parameters
       id: 'A-05',
       title: 'Session gone in the middle of a task',
       start: 'the owner confirming a customer deactivation, cookies then removed as at expiry',
-      expected: 'told nothing was saved or sent to sign in; then nothing is shown; the customer is unchanged',
+      expected: 'told the session ended or sent to sign in; then nothing is shown; the customer is unchanged',
     },
     async (s) => {
       const page = await b.open();
@@ -178,15 +178,15 @@ export async function signInScenarios(run: Area, cast: Cast, request: Parameters
       await page.getByRole('button', { name: 'Confirm deactivation' }).click();
       await page.waitForTimeout(5000);
       await s.shot(page, 'ended');
-      // Sent away at once, or told on the spot that nothing was saved (as e2e refusals.spec has it for a hand-in).
-      const told = (await page.locator('body').innerText()).includes(
-        'Nothing was saved: your session had run out',
-      );
+      // Sent to sign in, or told on the spot that the session has ended, with the customer no longer shown.
       const reads = (await page.getByRole('main').innerText()).replace(/\s+/g, ' ').slice(0, 600);
-      s.check(
-        /\/login\?ended$/.test(page.url()) || told,
-        `on confirming, at ${page.url()} reading: ${reads}`,
-      );
+      const told = reads.includes('Your session has ended. Sign in again.') && !reads.includes(customer.name);
+      s.check(/\/login\?ended$/.test(page.url()) || told, `on confirming: ${reads}`);
+      if (told) {
+        await page.getByRole('link', { name: 'Sign in' }).click();
+        await expect(page).toHaveURL(/\/login/);
+        s.check(true, 'its Sign in link opens the sign-in page');
+      }
       await page.goto(`/customers/${customer.id}`);
       await expect(page).toHaveURL(/\/login/);
       s.check(

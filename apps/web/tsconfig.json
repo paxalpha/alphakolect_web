@@ -20,8 +20,10 @@
     "server",
     "test",
     "e2e",
+    "acceptance",
     "vitest.config.ts",
     "playwright.config.ts",
+    "playwright.acceptance.config.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],

@@ -90,6 +90,7 @@ export function PaymentAccountSettings() {
               ) : maySet ? (
                 <button
                   type="button"
+                  className="primary"
                   disabled={change.disabled}
                   onClick={() => void confirm(proposal.changeId)}
                 >

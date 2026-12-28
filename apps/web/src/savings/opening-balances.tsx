@@ -160,6 +160,7 @@ function Reversal({ openingBalanceId, changed }: { openingBalanceId: string; cha
       </label>
       <button
         type="button"
+        className="primary"
         disabled={!ready || reverse.isPending || !reason.trim()}
         onClick={() => reverse.mutate()}
       >

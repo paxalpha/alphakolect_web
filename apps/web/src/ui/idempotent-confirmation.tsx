@@ -74,6 +74,7 @@ export function IdempotentConfirmation({
       ) : null}
       <button
         type="button"
+        className="primary"
         disabled={!ready || busy || (blocked && !uncertain)}
         onClick={() => void confirm()}
       >

@@ -190,6 +190,7 @@ export function UndoRequests({ recordType, customerId }: { recordType: RecordTyp
             {mayAct && (request.mine || isOwner) ? (
               <button
                 type="button"
+                className="primary"
                 disabled={change.disabled}
                 onClick={() =>
                   void change.run(async () => {

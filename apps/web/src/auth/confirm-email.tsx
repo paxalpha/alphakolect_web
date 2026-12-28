@@ -27,6 +27,7 @@ function Confirm({ token }: { token: string }) {
       <Refused message={message} />
       <button
         type="button"
+        className="primary"
         disabled={!ready || busy}
         onClick={() =>
           void run(async () => {

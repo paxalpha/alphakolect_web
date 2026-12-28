@@ -110,6 +110,7 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
             <>
               <button
                 type="button"
+                className="primary"
                 disabled={!ready || act.isPending || !reason.trim()}
                 onClick={() => act.mutate('approved')}
               >

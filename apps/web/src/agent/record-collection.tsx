@@ -180,7 +180,7 @@ export function RecordCollection({ token, onEnded }: { token: string; onEnded: (
             Record {formatMoney({ amountMinor: entry.amountMinor, currency: 'NGN' })} collected from{' '}
             {entry.customer.fullName}?
           </p>
-          <button type="button" disabled={busy} onClick={() => void record(entry)}>
+          <button type="button" className="primary" disabled={busy} onClick={() => void record(entry)}>
             {busy ? 'Recording…' : uncertain ? 'Retry this entry' : 'Confirm and record'}
           </button>{' '}
           {uncertain ? null : (

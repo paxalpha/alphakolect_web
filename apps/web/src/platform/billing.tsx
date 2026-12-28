@@ -58,6 +58,7 @@ function IssueInvoices() {
       <p>Issues every invoice due today or earlier. Pressing it again issues nothing more.</p>
       <button
         type="button"
+        className="primary"
         disabled={change.disabled}
         onClick={() =>
           void change.run(async () => {
@@ -274,6 +275,7 @@ function Payments() {
                       <>
                         <button
                           type="button"
+                          className="primary"
                           disabled={change.disabled}
                           onClick={() => void confirm(item.paymentId)}
                         >
@@ -497,6 +499,7 @@ export function BusinessBilling({ merchantId }: { merchantId: string }) {
       ) : mayStart && !(mayRead && subscriptions.isPending) ? (
         <button
           type="button"
+          className="primary"
           disabled={change.disabled}
           onClick={() =>
             void change.run(async () => {

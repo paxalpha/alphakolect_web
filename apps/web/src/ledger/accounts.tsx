@@ -42,6 +42,7 @@ export function LedgerAccounts() {
         ) : (
           <button
             type="button"
+            className="primary"
             onClick={() => {
               setSaved(undefined);
               setEditing('new');

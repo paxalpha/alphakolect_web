@@ -202,7 +202,12 @@ sudo lxc file push -q "$here/rehearse-alert-sink.mjs" "$vm/root/rehearse-alert-s
 in_vm install -d /root/sink
 in_vm systemd-run --quiet --unit=alert-sink "$node" /root/rehearse-alert-sink.mjs /root/sink no-web
 sleep 2
-look() { in_vm systemctl start alphakolect-pilot-monitor.service || fail "the monitor cannot look"; }
+# systemd refuses a sixth start of one unit within ten seconds, which looks by hand and the timer's own can reach on a
+# fast machine. The count is cleared before each; a unit that is not loaded has none to clear.
+look() {
+  in_vm systemctl reset-failed alphakolect-pilot-monitor.service 2>/dev/null || true
+  in_vm systemctl start alphakolect-pilot-monitor.service || fail "the monitor cannot look"
+}
 look
 in_vm grep -q '"database":{' /run/alphakolect-pilot-facts/database.json || fail "the monitor was not told what the database says"
 in_vm systemctl stop alphakolect-pilot-web

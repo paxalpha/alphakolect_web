@@ -19,6 +19,8 @@ import type {
   Remittance,
   RemittanceList,
   RemittanceListQuery,
+  CustomerSettlement,
+  SettlementPayoutRequest,
   SavingsMovement,
   SavingsMovementList,
   CreateOpeningBalanceRequest,
@@ -243,7 +245,25 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const getCustomerSettlement: RequestHandler = async (req, res) => {
+    const body: CustomerSettlement = await service.settlement(tenant(req), customerId(req));
+    res.json(body);
+  };
+
+  const createSettlementPayout: RequestHandler = async (req, res) => {
+    const body: SavingsMovement = await service.paySettlement(
+      tenant(req),
+      customerId(req),
+      idempotencyKey(req),
+      req.body as SettlementPayoutRequest,
+      contextOf(req),
+    );
+    res.status(201).json(body);
+  };
+
   return {
+    getCustomerSettlement,
+    createSettlementPayout,
     listOpeningBalances,
     createOpeningBalance,
     reverseOpeningBalance,

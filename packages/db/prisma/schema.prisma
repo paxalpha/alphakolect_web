@@ -849,6 +849,8 @@ model Customer {
   anonymisedAt          DateTime? @map("anonymised_at") @db.Timestamptz(6)
   /// When the removal was recorded outside this server; the operator's script sets it.
   removalRecordedAt     DateTime? @map("removal_recorded_at") @db.Timestamptz(6)
+  /// Set while a removed customer is still owed money; only the repeat of a removal after a restore sets it.
+  settlementOpenAt      DateTime? @map("settlement_open_at") @db.Timestamptz(6)
 
   merchant               Merchant                @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "customers_merchant_fkey")
   branch                 Branch                  @relation(fields: [merchantId, branchId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "customers_branch_fkey")
@@ -1114,6 +1116,9 @@ model SavingsMovement {
   madeByMembershipId String   @map("made_by_membership_id") @db.Uuid
   idemKey            String   @map("idem_key")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Only on a payout to a removed customer: paid now, or already paid before a restore, and then when.
+  settlementPayment  String?   @map("settlement_payment")
+  settlementPaidOn   DateTime? @map("settlement_paid_on") @db.Date
 
   merchant Merchant           @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "movements_merchant_fkey")
   customer Customer           @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "movements_customer_fkey")

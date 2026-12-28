@@ -13,6 +13,7 @@ import { Enrolment } from '../savings/enrolment';
 import { OpeningBalances } from '../savings/opening-balances';
 import { SavingsHistory } from '../savings/savings-history';
 import { SavingsMove } from '../savings/savings-move';
+import { Settlement } from '../savings/settlement';
 import { Movements, SavingsSummary } from '../savings/savings-view';
 import { useCan } from '../session/signed-in';
 import { Failure, Loading } from '../ui/states';
@@ -37,6 +38,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
   const mayMoveSavings = useCan('merchant.withdrawals.create');
   const mayReadLedger = useCan('merchant.ledger.read');
   const mayOpenSavings = useCan('merchant.savings.opening');
+  const mayRemove = useCan('merchant.customers.anonymise');
 
   if (!mayReadCustomer) return <p role="alert">Your account is not allowed to view this customer.</p>;
   if (customer.isPending) return <Loading what="the customer" />;
@@ -70,6 +72,9 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         </section>
       ) : null}
       <CustomerProfile key={customerId} customer={data} />
+      {data.status === 'anonymised' && mayMoveSavings ? (
+        <Settlement key={`settlement-${customerId}`} customerId={customerId} owner={mayRemove} />
+      ) : null}
       <CustomerAssignments key={customerId} customer={data} />
       <CustomerLifecycle key={`lifecycle-${customerId}`} customer={data} />
       {mayReadSavings ? (

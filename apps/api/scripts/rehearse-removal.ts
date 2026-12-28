@@ -163,6 +163,76 @@ try {
   process.stdout.write(
     'the previous API refuses a removal with a waiting collection, and removes after it\n',
   );
+
+  // A customer marked as still owed money (this release's database, as after a restore) has a collection waiting. Only
+  // the owner may approve it; the previous API must refuse anyone else out loud, and still let the owner.
+  const owed = await ask(web, 'POST', '/v1/merchant/customers', {
+    branchId: branch.id,
+    fullName: 'Synthetic Restored',
+    phone: '+2348030000002',
+    agentMembershipId: agent.id,
+  });
+  expectStatus('the second customer', owed, 201);
+  const owedId = owed.body.customerId as string;
+  expectStatus(
+    'the second enrolment',
+    await ask(web, 'PUT', `/v1/merchant/customers/${owedId}/enrolment`, { packageId: pkg.body.packageId }),
+    200,
+  );
+  const waiting = await ask(phone, 'POST', '/v1/agent/collections', {
+    customerId: owedId,
+    amountMinor: '100000',
+  });
+  expectStatus('the second collection', waiting, 201);
+  const repeated = await row(`SELECT customers.repeat_anonymisation($1) AS outcome`, [owedId]);
+  if (repeated.outcome !== 'money_left') throw new Error(`the repeat answered ${repeated.outcome}`);
+
+  const clerk = await row(
+    `INSERT INTO identity.identities (email, email_verified_at, password_hash) VALUES ($1, now(), $2) RETURNING id`,
+    [`clerk-${tag}@example.test`, password],
+  );
+  const role = await row(
+    `INSERT INTO tenancy.roles (merchant_id, name) VALUES ($1, 'Cash desk') RETURNING id`,
+    [merchantId],
+  );
+  await sql.query(
+    `INSERT INTO tenancy.role_permissions (merchant_id, role_id, permission)
+     VALUES ($1, $2, 'merchant.remittances.approve')`,
+    [merchantId, role.id],
+  );
+  const staff = await row(
+    `INSERT INTO tenancy.merchant_memberships (merchant_id, identity_id, kind, role_id)
+     VALUES ($1, $2, 'staff', $3) RETURNING id`,
+    [merchantId, clerk.id, role.id],
+  );
+  await sql.query(
+    `INSERT INTO identity.totp_credentials (identity_id, secret_ciphertext, secret_key_id, confirmed_at)
+     VALUES ($1, '\\x00', 'k1', now())`,
+    [clerk.id],
+  );
+  const desk = { web: await token(clerk.id as string, 'merchant', staff.id as string) };
+
+  const handIn = (who: typeof web) =>
+    ask(who, 'POST', '/v1/merchant/remittances', {
+      agentMembershipId: agent.id,
+      collectionIds: [waiting.body.collectionId as string],
+      cashMinor: '100000',
+    });
+  const books = () =>
+    row(
+      `SELECT (SELECT status FROM savings.collections WHERE id = $2) AS collection,
+              (SELECT count(*)::int FROM ledger.journal_entries e JOIN ledger.ledgers l ON l.id = e.ledger_id
+                WHERE l.merchant_id = $1) AS entries`,
+      [merchantId, waiting.body.collectionId],
+    );
+  const unchanged = JSON.stringify(await books());
+  expectStatus('a staff approval of a marked customer’s collection', await handIn(desk), 403);
+  if (JSON.stringify(await books()) !== unchanged) throw new Error('the refused approval changed the books');
+  expectStatus('the owner’s approval of it', await handIn(web), 201);
+  if ((await books()).collection !== 'approved') throw new Error('the owner’s approval did not approve it');
+  process.stdout.write(
+    'the previous API refuses a staff approval of a removed customer’s collection with 403, and the owner approves it\n',
+  );
 } finally {
   await sql.end();
   await db.close();

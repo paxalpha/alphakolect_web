@@ -14293,6 +14293,206 @@
         }
       }
     },
+    "/v1/merchant/customers/{customerId}/settlement": {
+      "get": {
+        "operationId": "getCustomerSettlement",
+        "summary": "Whether a removed customer is still owed money",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.withdrawals.create",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customerId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSettlement"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.withdrawals.create",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such customer in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/customers/{customerId}/settlement/payouts": {
+      "post": {
+        "operationId": "createSettlementPayout",
+        "summary": "Record what a removed customer is paid of what they are still owed: the owner only",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.withdrawals.create",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customerId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettlementPayoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsMovement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.withdrawals.create; OWNER_ONLY — only the business owner may pay a removed customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such customer in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SETTLEMENT_NOT_OPEN — nothing is owed to this customer; IDEMPOTENCY_KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INSUFFICIENT_BALANCE — more than the wallet holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/merchant/customers/{customerId}/opening-balances": {
       "get": {
         "operationId": "listOpeningBalances",
@@ -14959,7 +15159,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN — the caller does not hold merchant.remittances.approve",
+            "description": "FORBIDDEN — the caller does not hold merchant.remittances.approve; OWNER_ONLY — a collection is of a removed customer still owed money: only the business owner approves it",
             "content": {
               "application/json": {
                 "schema": {
@@ -18082,6 +18282,41 @@
         "required": [
           "packageId"
         ]
+      },
+      "SettlementPayoutRequest": {
+        "type": "object",
+        "properties": {
+          "wallet": {
+            "type": "string",
+            "enum": [
+              "savings",
+              "target"
+            ]
+          },
+          "amountMinor": {
+            "$ref": "#/components/schemas/AmountMinor"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/SettlementPayment"
+          },
+          "paidOn": {
+            "$ref": "#/components/schemas/LedgerDate"
+          }
+        },
+        "required": [
+          "wallet",
+          "amountMinor",
+          "payment"
+        ],
+        "description": "No words are typed: only these choices are kept"
+      },
+      "SettlementPayment": {
+        "type": "string",
+        "enum": [
+          "paid_now",
+          "already_paid"
+        ],
+        "description": "already_paid: the business’s own records show it was handed over before the restore, so no cash is paid now; paid_now: it was not, and cash is paid"
       },
       "CreateOpeningBalanceRequest": {
         "type": "object",
@@ -23401,6 +23636,19 @@
           "createdAt"
         ],
         "additionalProperties": false
+      },
+      "CustomerSettlement": {
+        "type": "object",
+        "properties": {
+          "open": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "open"
+        ],
+        "additionalProperties": false,
+        "description": "Whether a removed customer is still owed money"
       },
       "OpeningBalanceList": {
         "type": "object",

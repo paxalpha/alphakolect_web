@@ -2517,6 +2517,36 @@ const CASES: Case[] = [
     },
   },
   {
+    pair: 'savings.settlement_paid/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const s = await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+      await owner.query(`SELECT * FROM savings.approve_remittance($1, $2, $3, 200000)`, [
+        b.owner.sessionId,
+        s.agentMembershipId,
+        [s.collectionId, s.remittedId],
+      ]);
+      // As after a restore: the removal is repeated with the savings still there.
+      await owner.query(`SELECT customers.repeat_anonymisation($1)`, [s.customerId]);
+      const res = await asOwner(b, 'post', `/v1/merchant/customers/${s.customerId}/settlement/payouts`, rid, {
+        wallet: 'savings',
+        amountMinor: '100000',
+        payment: 'paid_now',
+      }).set('Idempotency-Key', `settled-${rid}`);
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'customer', target_id: s.customerId },
+        changed: async () =>
+          (
+            await one(`SELECT count(*)::int AS n FROM savings.movements WHERE customer_id = $1`, [
+              s.customerId,
+            ])
+          ).n === 1,
+      };
+    },
+  },
+  {
     pair: 'savings.money_moved/success',
     status: 201,
     run: async (rid) => {

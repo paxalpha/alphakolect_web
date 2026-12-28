@@ -139,6 +139,7 @@ import {
   setTargetGoal,
   updateSavingsPackage,
 } from './endpoints/savings.js';
+import { getCustomerSettlement, createSettlementPayout } from './endpoints/settlement.js';
 import {
   cancelLoanApplication,
   createLoanProduct,
@@ -226,6 +227,7 @@ export * from './endpoints/audit.js';
 export * from './endpoints/ledger.js';
 export * from './endpoints/customers.js';
 export * from './endpoints/savings.js';
+export * from './endpoints/settlement.js';
 export * from './endpoints/loans.js';
 export * from './endpoints/investments.js';
 export * from './endpoints/payments.js';
@@ -406,6 +408,8 @@ export const endpoints = {
   enrolCustomer,
   getCustomerSavings,
   listSavingsMovements,
+  getCustomerSettlement,
+  createSettlementPayout,
   listOpeningBalances,
   createOpeningBalance,
   reverseOpeningBalance,

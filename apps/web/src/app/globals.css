@@ -84,10 +84,43 @@ button:has(+ a),
 a:has(+ button) {
   margin: 0 0.5rem 0.25rem 0;
 }
+/* In the menu the group's own gap does that: a margin there lifts one link above its neighbour. */
+.nav-group a:has(+ button) {
+  margin: 0;
+}
 /* In a table a button has its own line, so it does not run into the words before it. */
 td > button {
   display: block;
   margin-top: 0.25rem;
+}
+/* Asking to undo happens in a table cell. On a narrow screen or at 200% zoom, while a step is open, each record is
+   listed down the page under its own labels, so the words, the reason, the buttons and any refusal are read without
+   swiping. The record being undone is marked. */
+@media (max-width: 48rem) {
+  .table:has(.undo-step) :is(table, tbody, tr, td) {
+    display: block;
+  }
+  .table:has(.undo-step) thead {
+    display: none;
+  }
+  .table:has(.undo-step) td {
+    padding: 0.125rem 0.5rem;
+    border: 0;
+  }
+  .table:has(.undo-step) td:empty {
+    display: none;
+  }
+  .table:has(.undo-step) td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--muted);
+  }
+  .table:has(.undo-step) tr {
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .table tr:has(.undo-step) {
+    box-shadow: inset 4px 0 0 var(--action);
+  }
 }
 /* A button that only opens, closes or goes back is quieter than the one that does the thing: an outline, at
    6.7:1 on white. A main action outside a form says so with "primary". */

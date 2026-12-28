@@ -1,0 +1,50 @@
+# A host that already serves others, in small: AlmaLinux 9, 2 processors, 2 GB. Synthetic data only; nothing is
+# deployed anywhere.
+name: Shared server
+
+on:
+  pull_request:
+    paths:
+      - 'infrastructure/**'
+      - '.github/workflows/shared-server.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: What Docker and the application take on a small AlmaLinux 9 machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: shellcheck -S warning infrastructure/server/probe-shared.sh
+      - run: pnpm install --frozen-lockfile
+      - run: API_ORIGIN=http://127.0.0.1:14000 pnpm build
+      - run: RELEASE_VERSION=rehearsal bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
+      - name: Start the machine
+        run: |
+          sudo snap list lxd >/dev/null 2>&1 || sudo snap install lxd
+          sudo lxd waitready
+          sudo lxd init --auto
+          # Docker on the runner drops forwarded traffic, the new machine's included.
+          sudo iptables -P FORWARD ACCEPT
+          sudo lxc launch images:almalinux/9/cloud probe --vm -c limits.cpu=2 -c limits.memory=2GiB \
+            -c security.secureboot=false -d root,size=25GiB
+          for _ in $(seq 1 180); do sudo lxc exec probe -- true 2>/dev/null && break; sleep 2; done
+          sudo lxc exec probe -- cloud-init status --wait >/dev/null 2>&1 || true
+      - name: Measure
+        run: |
+          sudo lxc file push -q "$RUNNER_TEMP"/release/alphakolect-rehearsal.tar.gz* probe/root/
+          sudo lxc file push -q infrastructure/server/probe-shared.sh probe/root/probe.sh
+          sudo lxc exec probe --env ALPHAKOLECT_THROWAWAY=yes -- bash /root/probe.sh /root/alphakolect-rehearsal.tar.gz

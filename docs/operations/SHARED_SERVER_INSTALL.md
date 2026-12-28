@@ -1,0 +1,123 @@
+# Installing on a shared server
+
+For a small server that already serves other sites: AlmaLinux 9 (x86-64), 2 processors, 2 GB of memory with about half
+in use, 2 GB of swap, about 10 GB of free disk. A machine of its own is installed with `STAGING_INSTALL.md` instead.
+
+**Status:** rehearsed in CI (**Shared server** workflow) on a virtual machine of that size, beside stand-in neighbours,
+with invented data. **Not proved here:** any real server, a certificate from a certificate authority, a real mail
+service, a control panel's own way of managing its web server, and backups kept off the machine.
+
+## What it does to the neighbours
+
+It never stops, edits, restarts or removes another program, site, database or package. It adds:
+
+- Docker CE (only where there is no Docker), for the one database, on `127.0.0.1`. Docker turns forwarding on and sets
+  the forwarding policy to DROP: on a machine that already forwards traffic the installer refuses.
+- Its own folders, accounts (`ak-*`) and `alphakolect-pilot-*` services.
+- One file in the web server's configuration folder, only on `publish`.
+
+When the machine runs out of memory, AlphaKolect's processes are killed first and its database next, never a neighbour's.
+
+| Part            | Memory limit |
+| --------------- | ------------ |
+| Database        | 192 MB       |
+| API             | 200 MB       |
+| Web             | 200 MB       |
+| Scheduled jobs  | 96 MB        |
+| Notifications   | 96 MB        |
+
+The limits are ceilings, not what is used: the rehearsal fails when the whole installation, Docker included, adds more
+than 850 MB to what the neighbours use. The measured figure is in each run's `RESULT` lines.
+
+## Before
+
+1. A host name pointing at the server, and its certificate and key as files on the server.
+2. A mail service and a file, readable by root only, with `SMTP_URL=` and `MAIL_FROM=`. **Mail is tried once.** A
+   password or invitation link sent while the mail service is down is lost: the person asks for another.
+3. The release archive and its `.sha256` from the release workflow (`RELEASES_AND_STAGING.md`), copied to the server.
+
+## The settings file
+
+No value in it is secret. It is read line by line, never run.
+
+```ini
+HOST_NAME=books.example.org
+SERVER_ADDRESS=192.0.2.10
+ADMIN_EMAIL=admin@example.org
+TLS_CERT=/path/to/fullchain.pem
+TLS_KEY=/path/to/privkey.pem
+MAIL_SETTINGS=/root/alphakolect-mail.env
+# The web server already there: its program, the folder it reads sites from, and how to reload it if not "-s reload".
+NGINX_BIN=/usr/sbin/nginx
+NGINX_CONF_DIR=/etc/nginx/conf.d
+NGINX_LOG_DIR=/var/log/nginx
+NGINX_RELOAD=
+# Only if the sites already there listen on one address rather than on all of them.
+LISTEN_ADDRESS=
+```
+
+`HOME_DIR`, `SETTINGS_DIR`, `BACKUP_DIR`, `WEB_PORT` and `DB_PORT` may be set; their defaults are in `setup-shared.sh`.
+The API always uses port 14000.
+
+## Install (operator, as root)
+
+Check the archive **before** taking anything out of it, then take out the installer:
+
+```sh
+sha256sum -c alphakolect-v1.0.0.tar.gz.sha256
+tar -xzOf alphakolect-v1.0.0.tar.gz release/infrastructure/server/setup-shared.sh > setup-shared.sh
+```
+
+```sh
+bash setup-shared.sh check   shared.conf alphakolect-v1.0.0.tar.gz   # changes nothing; lists what stands in the way
+bash setup-shared.sh install shared.conf alphakolect-v1.0.0.tar.gz   # answers only on this machine
+bash setup-shared.sh publish shared.conf                             # answers for the host name
+```
+
+The checksum shows a damaged or altered archive. It does not show that both files are the ones the workflow made:
+compare the checksum with the one in the workflow run.
+
+`publish` asks the web server to test its configuration, reloads it, and asks for the name. If either fails it takes its
+file away again. **The way back:** `bash setup-shared.sh unpublish shared.conf`.
+
+A control panel may rewrite its web server's folder. _Not proved here:_ after any change in the panel, check the site.
+
+Alerts are not sent until a destination is put in `/etc/alphakolect-pilot/monitor.env` and `install` is run again
+(`MONITORING.md`).
+
+## Backups
+
+A nightly encrypted copy is written to the backup folder, 35 are kept, and `install` takes the first one. **These are on
+the same disk as the records.** Set up off-machine copies before the first real record (`CONTINUOUS_RECOVERY.md`; its
+memory use beside neighbours is _not proved here_). Keep `/etc/alphakolect-pilot/backup.key` in the lead's password
+manager: without it no copy can be read. Restore is in `OPERATIONS_RUNBOOK.md` section 1.
+
+## Upgrade and go back
+
+```sh
+bash setup-shared.sh upgrade shared.conf alphakolect-v1.1.0.tar.gz
+```
+
+It takes a backup, applies the new migrations, changes the release, checks it, and keeps only that release and the one
+before. To go back:
+
+```sh
+bash /opt/alphakolect-pilot/current/infrastructure/server/releases.sh rollback
+```
+
+A release is not put back over a migration that is not stated safe for it (`RELEASES_AND_STAGING.md`).
+
+## Uninstall
+
+```sh
+bash setup-shared.sh uninstall shared.conf                 # keeps the database, the keys and the backups
+bash setup-shared.sh uninstall shared.conf --delete-data   # removes them too; this cannot be undone
+```
+
+Docker is removed only if this installer brought it and nothing else is in it by then.
+
+## What is off
+
+No mail catcher is installed. Payments are disabled in the API's settings. Loans and investments are off for every
+business until an operator switches one on, and the overdue restriction task is disabled; both are the release's own
+defaults in the database, which the installer does not touch.

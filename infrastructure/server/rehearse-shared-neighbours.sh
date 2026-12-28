@@ -36,7 +36,7 @@ start() {
 <?php echo (new mysqli('localhost', 'shop', 'invented', 'shop'))->query('SELECT name FROM items')->fetch_row()[0], "\n";
 PHP
   sed -i 's/^Listen 80$/Listen 8080/' /etc/httpd/conf/httpd.conf
-  setsebool -P httpd_can_network_connect 1 httpd_can_network_connect_db 1
+  setsebool -P httpd_can_network_connect=1 httpd_can_network_connect_db=1
   systemctl enable --now php-fpm httpd >/dev/null 2>&1
 
   # The panel's own web server: the system's program with a configuration folder of its own.

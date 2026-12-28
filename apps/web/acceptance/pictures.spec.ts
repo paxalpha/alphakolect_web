@@ -47,15 +47,6 @@ test('pictures', async ({ browser, request, playwright }) => {
       },
     ],
     [
-      'P-08',
-      'out-of-date',
-      async () => {
-        await b.page.route(savings, (route) => route.abort());
-        await b.page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
-        await again().waitFor({ timeout: 45_000 });
-      },
-    ],
-    [
       'P-09',
       'could-not-load',
       async () => {
@@ -78,5 +69,54 @@ test('pictures', async ({ browser, request, playwright }) => {
         s.check(true, 'taken');
       },
     );
+  // Undoing: what is said before asking and before confirming, at both widths.
+  const at = async (width: number) => {
+    await b.page.unroute(savings);
+    await b.page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    await b.page.goto(`/customers/${customer.id}`);
+    await b.page.waitForLoadState('networkidle');
+  };
+  const button = (label: string) => b.page.getByRole('button', { name: label, exact: true });
+  const widths = [390, 1280];
+  const picture = (id: string, title: string, act: (width: number) => Promise<void>) =>
+    Promise.resolve(widths).then(async (all) => {
+      for (const width of all)
+        await run.scenario(
+          { id: `${id}-${width}`, title, start: `the customer page at ${width}px`, expected: 'a picture' },
+          async (s: Scenario) => {
+            await at(width);
+            await act(width);
+            await s.shot(b.page, `${title}-${width}`);
+            s.check(true, 'taken');
+          },
+        );
+    });
+  const ask = async () => {
+    await button('Undo').first().click();
+    await b.page.getByLabel('Why it must be undone').fill('Recorded twice by mistake');
+    await button('Review').click();
+    await b.page.getByText('It moves no cash').waitFor();
+  };
+  await picture('P-10', 'undo-ask', ask);
+  await at(390);
+  await ask();
+  await button('Ask to undo').click();
+  await b.page.getByText('Waiting to be confirmed').waitFor();
+  await picture('P-11', 'undo-waiting-and-table', async () => {
+    await button('Review undo').waitFor();
+  });
+  await picture('P-12', 'undo-confirm', async () => {
+    await button('Review undo').click();
+    await b.page.getByText('It moves no cash').waitFor();
+  });
+  // A change whose reload then fails: the figures stay, and say they may be out of date.
+  await picture('P-08', 'out-of-date', async () => {
+    await b.page.route(savings, (route) => route.abort());
+    await b.page.getByLabel('Action').selectOption('savings');
+    await b.page.getByLabel('Movement amount (NGN)').fill('1');
+    await button('Review movement').click();
+    await button('Confirm withdrawal record').click();
+    await b.page.getByText('may be out of date').first().waitFor({ timeout: 45_000 });
+  });
   await b.close();
 });

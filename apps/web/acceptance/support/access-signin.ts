@@ -182,9 +182,10 @@ export async function signInScenarios(run: Area, cast: Cast, request: Parameters
       const told = (await page.locator('body').innerText()).includes(
         'Nothing was saved: your session had run out',
       );
+      const reads = (await page.getByRole('main').innerText()).replace(/\s+/g, ' ').slice(0, 600);
       s.check(
         /\/login\?ended$/.test(page.url()) || told,
-        `on confirming: ${told ? await said(page) : page.url()}`,
+        `on confirming, at ${page.url()} reading: ${reads}`,
       );
       await page.goto(`/customers/${customer.id}`);
       await expect(page).toHaveURL(/\/login/);

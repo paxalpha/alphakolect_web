@@ -1,15 +1,18 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { call, heading, section, signIn } from './support/browser';
-import { setUp } from './support/business';
+import { listed, setUp } from './support/business';
+import { quote, sql } from './support/database';
+import { lagosDay } from './support/date';
 import { agentSession, seed } from './support/demo';
-import { person } from './support/synthetic';
+import { API, mailedToken, person } from './support/synthetic';
 
 test('anonymisation requires a zero balance, removes personal data and preserves financial history', async ({
   page,
   request,
+  browser,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const auditFrom = new Date(Date.now() - 60_000).toISOString();
   const seeded = seed();
   await signIn(page, seeded.owner, seeded.business);
@@ -190,4 +193,183 @@ test('anonymisation requires a zero balance, removes personal data and preserves
   });
   const auditJson = JSON.stringify(audit.body);
   for (const value of Object.values(personalDetails)) expect(auditJson).not.toContain(value);
+
+  // In the same test, so that the owner already signed in is used: the shards are near the sign-in limit.
+  await test.step('money a restore brought back is paid to a removed customer', () =>
+    restoredMoney(
+      { page, request, browser, agent, business: seeded.business },
+      { branchId, packageId, agentMembershipId },
+    ));
 });
+
+/** No sideways scrolling on a phone 390 pixels wide. */
+async function fits390(page: Page) {
+  expect(page.viewportSize()!.width).toBe(390);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: page.url() })
+    .toBeLessThanOrEqual(390);
+}
+
+async function restoredMoney(
+  on: {
+    page: Page;
+    request: APIRequestContext;
+    browser: Browser;
+    agent: Awaited<ReturnType<typeof agentSession>>;
+    business: string;
+  },
+  ids: Awaited<ReturnType<typeof setUp>>,
+) {
+  const { page, request, browser, agent } = on;
+  const id = person('restored-customer');
+  const details = {
+    fullName: id.business,
+    email: id.email,
+    phone: `+23481${randomInt(10_000_000, 99_999_999)}`,
+    address: `Address for ${id.business}`,
+    nickname: `Nickname for ${id.business}`,
+  };
+  const created = await call(page, 'POST', '/v1/merchant/customers', {
+    branchId: ids.branchId,
+    agentMembershipId: ids.agentMembershipId,
+    ...details,
+  });
+  expect(created.status).toBe(201);
+  const { customerId } = created.body as { customerId: string };
+  const endpoint = `/v1/merchant/customers/${customerId}`;
+  expect((await call(page, 'PUT', `${endpoint}/enrolment`, { packageId: ids.packageId })).status).toBe(200);
+  const collect = async () => {
+    const made = await agent.collect(customerId, '100000', randomUUID());
+    expect(made.status).toBe(201);
+    return made.collectionId!;
+  };
+  const handIn = async (collectionId: string) =>
+    (
+      await call(page, 'POST', '/v1/merchant/remittances', {
+        agentMembershipId: ids.agentMembershipId,
+        collectionIds: [collectionId],
+        cashMinor: '100000',
+      })
+    ).status;
+  expect(await handIn(await collect())).toBe(201);
+  const waiting = await collect();
+  // What the recovery runs for a customer the off-server record says was removed, over a database restored to before.
+  sql(`SELECT customers.repeat_anonymisation(${quote(customerId)});`);
+
+  const posts: string[] = [];
+  page.on('request', (sent) => {
+    if (sent.method() === 'POST' && sent.url().endsWith(`${endpoint}/settlement/payouts`))
+      posts.push(sent.url());
+  });
+  const movements = () => listed<{ amount: { amountMinor: string } }>(page, `${endpoint}/savings/movements`);
+  const owed = section(page, 'Money still owed');
+  const shown = async (view: Page) => {
+    await expect(heading(view, 'Removed customer')).toBeVisible();
+    for (const value of Object.values(details)) await expect(view.getByRole('main')).not.toContainText(value);
+  };
+  const warned = async () => {
+    await expect(owed).toContainText('this money may already have been paid');
+    await expect(owed).toContainText('check whether the agent already handed this cash in');
+    await shown(page);
+  };
+
+  await page.goto(`/customers/${customerId}`);
+  await warned();
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await warned();
+  await fits390(page);
+
+  const amount = owed.getByLabel('Payout amount (NGN)');
+  const alreadyPaid = owed.getByRole('radio', { name: 'Already paid before the restore' });
+  const day = owed.getByLabel('Day it was paid (only if already paid)');
+  const review = owed.getByRole('button', { name: 'Review payout' });
+  const reviewed = owed.getByRole('group', { name: 'Record this payout' });
+  const confirm = reviewed.getByRole('button', { name: 'Record this payout' });
+
+  await amount.fill('990');
+  await alreadyPaid.check();
+  await review.click();
+  await expect(owed.getByRole('alert')).toHaveText('Give the day it was paid.');
+  await expect(reviewed).toHaveCount(0);
+
+  const paidOn = lagosDay(-3);
+  await day.fill(paidOn);
+  await review.click();
+  await expect(reviewed).toContainText(
+    `NGN 990.00 from savings. It was already paid on ${paidOn}: record it, and hand over no cash.`,
+  );
+  await fits390(page);
+  expect(posts).toHaveLength(0);
+  expect(await movements()).toHaveLength(0);
+
+  await confirm.dblclick();
+  await expect(owed.getByRole('status')).toContainText('Recorded NGN 990.00.');
+  await expect(amount).toHaveValue('');
+  await expect(alreadyPaid).not.toBeChecked();
+  await expect(day).toHaveValue('');
+  expect(posts).toHaveLength(1);
+  expect(await movements()).toHaveLength(1);
+
+  // Staff who may record withdrawals see who can pay, and have nothing to pay with.
+  const clerk = { ...person('cash-desk'), owner: true };
+  const role = await call(page, 'POST', '/v1/merchant/roles', { name: 'Synthetic cash desk' });
+  expect(role.status).toBe(201);
+  const { roleId } = role.body as { roleId: string };
+  const permissions = ['merchant.customers.read', 'merchant.savings.read', 'merchant.withdrawals.create'];
+  expect((await call(page, 'PUT', `/v1/merchant/roles/${roleId}/permissions`, { permissions })).status).toBe(
+    200,
+  );
+  const invited = await call(page, 'POST', '/v1/merchant/invitations', {
+    email: clerk.email,
+    kind: 'staff',
+    roleId,
+  });
+  expect(invited.status).toBe(201);
+  const setup = await request.post(`${API}/v1/auth/password/setup`, {
+    data: { token: await mailedToken(request, clerk.email, 'set-password'), password: clerk.password },
+  });
+  expect(setup.status()).toBe(204);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const view = await context.newPage();
+    // Recording withdrawals needs a second factor, which this first sign-in sets up.
+    await signIn(view, clerk, on.business);
+    await view.goto(`/customers/${customerId}`);
+    const theirs = section(view, 'Money still owed');
+    await expect(theirs).toContainText('Only the business owner can pay or approve it.');
+    await expect(theirs.getByRole('button')).toHaveCount(0);
+    await expect(theirs.getByRole('textbox')).toHaveCount(0);
+    await shown(view);
+    await fits390(view);
+  } finally {
+    await context.close();
+  }
+
+  // The waiting collection is approved, and what that leaves is paid now: nothing is left, and the section goes.
+  expect(await handIn(waiting)).toBe(201);
+  await page.reload();
+  await warned();
+  await amount.fill('990');
+  await owed.getByRole('radio', { name: 'Not paid: pay it now' }).check();
+  await review.click();
+  await expect(reviewed).toContainText(
+    'NGN 990.00 from savings. It was not paid before: hand over the cash.',
+  );
+  await confirm.click();
+  await expect(owed).toHaveCount(0);
+  expect(posts).toHaveLength(2);
+  expect(await movements()).toHaveLength(2);
+  expect((await call(page, 'GET', `${endpoint}/savings`)).body).toMatchObject({
+    savings: { amountMinor: '0' },
+    targetSavings: { amountMinor: '0' },
+  });
+  await expect(
+    section(page, 'Savings')
+      .getByText('Savings balance', { exact: true })
+      .locator('xpath=following-sibling::dd[1]'),
+  ).toHaveText('NGN 0.00');
+  await shown(page);
+  await fits390(page);
+  await page.setViewportSize(desktop);
+}

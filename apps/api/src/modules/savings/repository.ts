@@ -1,3 +1,4 @@
+import type { SettlementPayoutRequest } from '@alphakolect/contracts';
 import { POSITION_AT, type Position, type Positioned } from '../../platform/pagination.js';
 import type { RequestContext } from '../../platform/request-context.js';
 import { scopeOf, type TenantTx } from '../../platform/tenant.js';
@@ -145,6 +146,19 @@ export type MovementWrite = {
     | 'invalid'
     | 'not_found'
     | 'invalid_status'
+    | 'insufficient_balance';
+} & { [K in keyof MovementFields]: MovementFields[K] | null };
+
+export type SettlementWrite = {
+  outcome:
+    | 'ok'
+    | 'replayed'
+    | 'key_reused'
+    | 'forbidden'
+    | 'owner_only'
+    | 'invalid'
+    | 'not_found'
+    | 'not_open'
     | 'insufficient_balance';
 } & { [K in keyof MovementFields]: MovementFields[K] | null };
 
@@ -348,6 +362,16 @@ export const savingsRepository = {
     return row!;
   },
 
+  /** savings.owner_approval_needed: why a hand-in was refused. */
+  async ownerApprovalNeeded(tx: TenantTx, collectionIds: string[]): Promise<boolean> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ yes: boolean }>(
+      `SELECT savings.owner_approval_needed($1, $2::uuid[]) AS yes`,
+      [sessionId, collectionIds],
+    );
+    return row!.yes;
+  },
+
   /** savings.move_savings (BR-7, Q9): a withdrawal to cash, or a move into target savings; the key makes it once. */
   async move(
     tx: TenantTx,
@@ -367,6 +391,44 @@ export const savingsRepository = {
   },
 
   /** savings.list_movements: a page of a customer's withdrawals and moves. */
+  /** savings.settlement_of; no row for a customer the caller may not reach. */
+  async settlement(tx: TenantTx, customerId: string): Promise<{ open: boolean } | undefined> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ open: boolean }>(`SELECT open FROM savings.settlement_of($1, $2)`, [
+      sessionId,
+      customerId,
+    ]);
+    return row;
+  },
+
+  /** savings.pay_settlement */
+  async paySettlement(
+    tx: TenantTx,
+    customerId: string,
+    key: string,
+    body: SettlementPayoutRequest,
+    ctx: RequestContext,
+  ): Promise<SettlementWrite> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<SettlementWrite>(
+      `SELECT outcome, id, customer_id, kind, amount_minor::text, entry_id, created_at
+         FROM savings.pay_settlement($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10)`,
+      [
+        sessionId,
+        customerId,
+        key,
+        body.wallet,
+        body.amountMinor,
+        body.payment,
+        body.paidOn ?? null,
+        ctx.ip,
+        ctx.userAgent,
+        ctx.requestId,
+      ],
+    );
+    return row!;
+  },
+
   async movements(tx: TenantTx, customerId: string, page: Page): Promise<MovementRow[]> {
     const { sessionId } = scopeOf(tx);
     return tx.query<MovementRow>(

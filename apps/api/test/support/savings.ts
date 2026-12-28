@@ -113,6 +113,7 @@ export const savingsBodies = {
     cashMinor: '100000',
   }),
   createWithdrawal: () => ({ wallet: 'savings', amountMinor: '1' }),
+  createSettlementPayout: () => ({ wallet: 'savings', amountMinor: '1', payment: 'paid_now' }),
   createTargetTransfer: () => ({ amountMinor: '1' }),
   createOpeningBalance: () => ({
     wallet: 'savings',

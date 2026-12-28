@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 import type { Page } from '@playwright/test';
 
 // Every acceptance scenario is written down the same way: what it started from, what was expected, what happened, and
@@ -107,7 +108,7 @@ export function area(name: string) {
           })) ?? '';
       } catch (error) {
         failed += 1;
-        const said = String(error).replace(/\u001b\[[0-9;]*m/g, '');
+        const said = stripVTControlCharacters(String(error));
         checks.push(`FAULT stopped: ${redact(said).split('\n').slice(0, 8).join(' | ')}`);
         for (const [index, page] of [...watched].entries()) await shot(page, `stopped-${index}`);
       }
@@ -126,7 +127,7 @@ export function area(name: string) {
       };
       results.push(result);
       write();
-      console.log(`${result.result} ${result.id} ${result.title}: ${result.actual.slice(0, 400)}`);
+      process.stdout.write(`${result.result} ${result.id} ${result.title}: ${result.actual.slice(0, 400)}\n`);
     },
     /** A file of the area's own beside its table, such as where each item asked for is proven. */
     file(file: string, text: string) {

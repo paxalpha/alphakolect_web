@@ -10,8 +10,9 @@ carrying on would be a paid account. ([Google's page](https://docs.cloud.google.
 
 **What the trial gives:** $300 of credit for 90 days. **Where money could be taken:**
 
-- You give a payment card to prove who you are. A hold of up to $1 may show for a while; it is not a charge. In some
-  countries a bank account is checked instead.
+- You give a payment card to prove who you are. Google places a temporary hold on it, which is not a charge.
+  Its help page says up to $1, but on 28 December 2026 the sign-up page asked for **$50**, "typically removed within a
+  week". Read the amount on the page, and have it available. In some countries a bank account is checked instead.
 - You are **not billed** during the trial. Charges start only if **you** press **Activate** or **Upgrade**. Never press
   either.
 - When the 90 days or the credit run out, everything **stops**. Google says upgrading within 30 days _might_ bring the

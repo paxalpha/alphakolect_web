@@ -127,6 +127,7 @@ export function Cancellations() {
                         ) : (
                           <button
                             type="button"
+                            className="primary"
                             disabled={change.disabled}
                             onClick={() => void decide(item.cancellationId, 'confirm')}
                           >

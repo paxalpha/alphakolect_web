@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { createApiClient } from '@alphakolect/contracts/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Desk } from '../src/agent/desk';
+import { AppQueryClient } from '../src/api/query-client';
+import { PlatformSession } from '../src/platform/platform-session';
 import { BusinessChoice } from '../src/auth/business-choice';
 import { SignInForm } from '../src/auth/sign-in-form';
 import { SignedIn } from '../src/session/signed-in';
@@ -11,6 +14,11 @@ type Answer = { status: number; body?: unknown };
 const server = vi.hoisted(() => ({
   answer: (_path: string): Answer => ({ status: 500 }),
   seen: [] as string[],
+}));
+
+// The agent's requests go the same way as everyone else's here.
+vi.mock('../src/agent/agent-client', async () => ({
+  agentApi: (await import('../src/api/client')).api,
 }));
 
 vi.mock('../src/api/client', () => ({
@@ -205,6 +213,69 @@ describe('behind sign-in', () => {
       expect((screen.getByRole('button', { name: 'Sign out' }) as HTMLButtonElement).disabled).toBe(false);
     },
   );
+
+  it.each([
+    [refusal(500, 'INTERNAL_ERROR'), true],
+    [refusal(429, 'RATE_LIMITED'), true],
+    [refusal(401, 'UNAUTHENTICATED'), false],
+    [refusal(403, 'FORBIDDEN'), false],
+    [refusal(404, 'NOT_FOUND'), false],
+  ])('keeps the page when a reload fails only for the moment', async (answer, kept) => {
+    server.answer = () => signedIn;
+    const cache = new AppQueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={cache}>
+        <SignedIn go={vi.fn()}>
+          <p>unfinished</p>
+        </SignedIn>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('unfinished')).toBeTruthy();
+    server.answer = () => answer;
+    await act(() => cache.invalidateQueries());
+    await vi.waitFor(() => expect(cache.getQueryState(['membership'])?.status).toBe('error'));
+    await vi.waitFor(() => expect(screen.queryByText('unfinished') !== null).toBe(kept));
+  });
+
+  it.each([
+    [
+      'platform team',
+      <PlatformSession key="p">
+        <p>unfinished</p>
+      </PlatformSession>,
+      { audience: 'platform', scope: 'full', permissions: [] },
+      'unfinished',
+    ],
+    [
+      'agent',
+      <Desk key="a" token="t" onEnded={vi.fn()} />,
+      { merchant: { name: 'Synthetic A' } },
+      'Synthetic A',
+    ],
+  ])('does the same for the %s', async (_who, under, body, words) => {
+    for (const [status, code] of [
+      [401, 'UNAUTHENTICATED'],
+      [403, 'FORBIDDEN'],
+      [404, 'NOT_FOUND'],
+    ] as const) {
+      // Only the session itself answers; what the pages inside ask for is beside the point.
+      server.answer = (path) =>
+        /\/(auth\/session|agent\/membership)$/.test(path) ? { status: 200, body } : refusal(403, 'FORBIDDEN');
+      const cache = new AppQueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={cache}>{under}</QueryClientProvider>);
+      expect(await screen.findByText(words)).toBeTruthy();
+      server.answer = () => refusal(500, 'INTERNAL_ERROR');
+      await act(() => cache.invalidateQueries());
+      expect(screen.queryByText(words)).toBeTruthy();
+      server.answer = () => refusal(status, code);
+      await act(() => cache.invalidateQueries());
+      await vi.waitFor(() => expect(screen.queryByText(words)).toBeNull());
+      server.answer = () => refusal(500, 'INTERNAL_ERROR');
+      await act(() => cache.invalidateQueries());
+      expect(screen.queryByText(words)).toBeNull();
+      cleanup();
+    }
+  });
 
   it('shows a failure with its reference and offers to try again', async () => {
     server.answer = () => refusal(500, 'INTERNAL_ERROR');

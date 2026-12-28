@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Schemas } from '../src/api/client';
 import { formatMoney } from '../src/money';
-import { heading, section, signIn, fitsPhone } from './support/browser';
+import { heading, inSight, section, signIn, fitsPhone } from './support/browser';
 import { script, seed } from './support/demo';
 import { newBusiness, type Person } from './support/synthetic';
 import { lagosDay } from './support/date';
@@ -165,6 +165,13 @@ test('from a new customer to an approved collection on their balance', async ({
   ]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('p13-dashboard-phone.png'), fullPage: true });
+  // Every link of the menu is in sight on the narrowest phone, with nothing to swipe to.
+  await page.setViewportSize({ width: 320, height: 720 });
+  const menu = page.getByRole('navigation', { name: 'Sections' });
+  for (const link of await menu.getByRole('link').all()) await expect(link).toBeInViewport({ ratio: 1 });
+  expect(await menu.evaluate((nav) => nav.scrollWidth <= nav.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.screenshot({ path: testInfo.outputPath('p13-dashboard-desktop.png'), fullPage: true });
 
@@ -215,6 +222,22 @@ test('from a new customer to an approved collection on their balance', async ({
   await expect(movements.getByRole('cell', { name: 'Withdrawal from savings' })).toBeVisible();
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 500.00');
   await expect(section(page, 'Savings')).toContainText('Target savings balanceNGN 300.00');
+
+  // Asking to undo a withdrawal on the narrowest phone: nothing of the step is off the screen. Nothing is sent.
+  await page.setViewportSize({ width: 320, height: 720 });
+  const taken = movements.getByRole('row').filter({ hasText: 'Withdrawal from savings' });
+  await taken.getByRole('button', { name: 'Undo', exact: true }).click();
+  await taken.getByLabel('Why it must be undone').fill('Recorded twice by mistake');
+  await taken.getByRole('button', { name: 'Review', exact: true }).click();
+  await inSight(
+    page,
+    taken.getByText('This corrects the books. It moves no cash.'),
+    taken.getByRole('button', { name: 'Ask to undo' }),
+    taken.getByRole('button', { name: 'Back' }),
+  );
+  await taken.getByRole('button', { name: 'Back' }).click();
+  await taken.getByRole('button', { name: 'Back' }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   await goal.getByRole('button', { name: 'Edit goal' }).click();
   await goal.getByLabel('Goal amount (NGN)').clear();

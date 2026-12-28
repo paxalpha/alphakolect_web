@@ -93,7 +93,7 @@ function Approve({
           <a href="#past-remittances">Check past remittances</a>
         </p>
         {message ? <p role="status">{message}</p> : null}
-        <button type="button" disabled={busy} onClick={() => void verify(unconfirmed)}>
+        <button type="button" className="primary" disabled={busy} onClick={() => void verify(unconfirmed)}>
           Check submitted hand-in
         </button>
         {mayRetry ? (
@@ -316,7 +316,12 @@ function Approve({
             cash of {formatMoney({ amountMinor: intent.cashMinor, currency: 'NGN' })}? The customers are
             credited and fees are taken. This cannot be undone here.
           </p>
-          <button type="button" disabled={busy || stale} onClick={() => void approve(intent)}>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || stale}
+            onClick={() => void approve(intent)}
+          >
             {busy ? 'Approving…' : 'Confirm and approve'}
           </button>
         </div>

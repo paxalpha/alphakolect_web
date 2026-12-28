@@ -102,7 +102,7 @@ export function CustomerLifecycle({ customer }: { customer: Schemas['Customer'] 
   if (customer.status === 'anonymised' && !notice && !message) return null;
 
   return (
-    <section aria-labelledby="customer-lifecycle-heading">
+    <section className="lifecycle" aria-labelledby="customer-lifecycle-heading">
       <h2 id="customer-lifecycle-heading" ref={heading} tabIndex={-1}>
         Customer lifecycle
       </h2>

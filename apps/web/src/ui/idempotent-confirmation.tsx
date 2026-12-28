@@ -5,6 +5,14 @@ import { ApiError } from '../api/errors';
 import { refusalMessage } from '../api/messages';
 import { useHydrated } from './use-hydrated';
 
+/** Whether a send's failure leaves it unknown if the change was made. */
+export const unanswered = (error: unknown) =>
+  !(error instanceof ApiError) ||
+  error.status === 0 ||
+  error.status >= 500 ||
+  error.code === 'IDEMPOTENCY_IN_PROGRESS' ||
+  error.code === 'IDEMPOTENCY_KEY_REUSED';
+
 export function IdempotentConfirmation({
   action,
   children,
@@ -12,6 +20,7 @@ export function IdempotentConfirmation({
   send,
   reviewRecord = 'the ledger',
   explain,
+  blocked = false,
 }: {
   action: string;
   children?: React.ReactNode;
@@ -20,6 +29,8 @@ export function IdempotentConfirmation({
   reviewRecord?: string;
   /** Better words for a refusal this screen knows more about. */
   explain?: (error: unknown) => Promise<string | undefined>;
+  /** Not to be sent for the first time. One already sent and unanswered can still be retried. */
+  blocked?: boolean;
 }) {
   const ready = useHydrated();
   const review = useRef<HTMLDivElement>(null);
@@ -40,13 +51,7 @@ export function IdempotentConfirmation({
     try {
       await send(request.current.key);
     } catch (error) {
-      const unknown =
-        !(error instanceof ApiError) ||
-        error.status === 0 ||
-        error.status >= 500 ||
-        error.code === 'IDEMPOTENCY_IN_PROGRESS' ||
-        error.code === 'IDEMPOTENCY_KEY_REUSED';
-      if (unknown) setUncertain(true);
+      if (unanswered(error)) setUncertain(true);
       const reference = error instanceof ApiError && error.requestId ? ` Reference: ${error.requestId}` : '';
       setFailure(((await explain?.(error)) ?? refusalMessage(error)) + reference);
     } finally {
@@ -69,7 +74,12 @@ export function IdempotentConfirmation({
           before starting again.
         </p>
       ) : null}
-      <button type="button" disabled={!ready || busy} onClick={() => void confirm()}>
+      <button
+        type="button"
+        className="primary"
+        disabled={!ready || busy || (blocked && !uncertain)}
+        onClick={() => void confirm()}
+      >
         {busy ? 'Saving…' : uncertain ? 'Retry the same request' : action}
       </button>
       {!uncertain ? (

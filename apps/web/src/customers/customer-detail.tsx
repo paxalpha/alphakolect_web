@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { ApiError, unwrap } from '../api/errors';
+import { ApiError, unwrap, passing } from '../api/errors';
 import { CollectionList } from '../collections/collection-list';
 
 import { InvestmentApplications } from '../investments/applications';
@@ -16,7 +16,7 @@ import { SavingsMove } from '../savings/savings-move';
 import { Settlement } from '../savings/settlement';
 import { Movements, SavingsSummary } from '../savings/savings-view';
 import { useCan } from '../session/signed-in';
-import { Failure, Loading } from '../ui/states';
+import { Failure, Loading, Stale } from '../ui/states';
 import { CustomerProfile } from './customer-profile';
 import { CustomerAssignments } from './customer-assignments';
 import { CustomerLifecycle } from './customer-lifecycle';
@@ -55,7 +55,8 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         </p>
       </>
     );
-  if (customer.isError) return <Failure error={customer.error} retry={() => void customer.refetch()} />;
+  if (!customer.data || (customer.isError && !passing(customer.error)))
+    return <Failure error={customer.error} retry={() => void customer.refetch()} />;
   const { data } = customer;
 
   return (
@@ -64,64 +65,63 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         <a href="/customers">All customers</a>
       </p>
       <h1>{data.fullName}</h1>
+      {customer.isError ? <Stale retry={() => void customer.refetch()} /> : null}
+      {/* The balance, the money that moved, then the rest. Removing anything comes last. Every section has its own
+          key: two that share one leave an old copy on the screen. */}
       {mayReadSavings ? (
-        <section aria-label="Savings">
+        <section key={`savings-${customerId}`} aria-label="Savings">
           <h2>Savings</h2>
           <SavingsSummary customerId={customerId} mayManage={mayMoveSavings && data.status === 'active'} />
           {mayReadLedger ? <SavingsHistory customerId={customerId} since={data.createdAt} /> : null}
         </section>
       ) : null}
-      <CustomerProfile key={customerId} customer={data} />
+      {mayReadSavings ? (
+        <section key={`collections-${customerId}`} aria-label="Collections">
+          <h2>Collections</h2>
+          <CollectionList customerId={customerId} />
+        </section>
+      ) : null}
+      {mayReadSavings ? (
+        <section key={`movements-${customerId}`} aria-label="Withdrawals and moves">
+          <h2>Withdrawals and moves</h2>
+          {mayMoveSavings && data.status === 'active' ? <SavingsMove customerId={customerId} /> : null}
+          <Movements customerId={customerId} />
+        </section>
+      ) : null}
       {data.status === 'anonymised' && mayMoveSavings ? (
         <Settlement key={`settlement-${customerId}`} customerId={customerId} owner={mayRemove} />
       ) : null}
-      <CustomerAssignments key={customerId} customer={data} />
-      <CustomerLifecycle key={`lifecycle-${customerId}`} customer={data} />
-      {mayReadSavings ? (
-        <>
-          {mayEnrol && data.status === 'active' ? (
-            <section aria-label="Enrolment">
-              <h2>Enrolment</h2>
-              <Enrolment customerId={customerId} />
-            </section>
-          ) : null}
-          {mayOpenSavings ? (
-            <section aria-label="Opening balances">
-              <h2>Opening balances</h2>
-              <OpeningBalances key={customerId} customerId={customerId} active={data.status === 'active'} />
-            </section>
-          ) : null}
-          <section aria-label="Collections">
-            <h2>Collections</h2>
-            <CollectionList customerId={customerId} />
-          </section>
-          <section aria-label="Withdrawals and moves">
-            <h2>Withdrawals and moves</h2>
-            {mayMoveSavings && data.status === 'active' ? (
-              <SavingsMove key={customerId} customerId={customerId} />
-            ) : null}
-            <Movements customerId={customerId} />
-          </section>
-        </>
+      <CustomerProfile key={`profile-${customerId}`} customer={data} />
+      <CustomerAssignments key={`assignments-${customerId}`} customer={data} />
+      {mayReadSavings && mayEnrol && data.status === 'active' ? (
+        <section key={`enrolment-${customerId}`} aria-label="Enrolment">
+          <h2>Enrolment</h2>
+          <Enrolment customerId={customerId} />
+        </section>
+      ) : null}
+      {mayReadSavings && mayOpenSavings ? (
+        <section key={`openings-${customerId}`} aria-label="Opening balances">
+          <h2>Opening balances</h2>
+          <OpeningBalances customerId={customerId} active={data.status === 'active'} />
+        </section>
       ) : null}
       {mayReadLoans ? (
-        <section aria-label="Loans">
+        <section key={`loans-${customerId}`} aria-label="Loans">
           <h2>Loans</h2>
-          {mayApply && data.status === 'active' ? (
-            <NewLoanApplication key={customerId} customerId={customerId} />
-          ) : null}
+          {mayApply && data.status === 'active' ? <NewLoanApplication customerId={customerId} /> : null}
           <LoanApplications customerId={customerId} />
         </section>
       ) : null}
       {mayReadInvestments ? (
-        <section aria-label="Investments">
+        <section key={`investments-${customerId}`} aria-label="Investments">
           <h2>Investments</h2>
           {mayInvest && data.status === 'active' ? (
-            <NewInvestmentApplication key={customerId} customerId={customerId} />
+            <NewInvestmentApplication customerId={customerId} />
           ) : null}
           <InvestmentApplications customerId={customerId} />
         </section>
       ) : null}
+      <CustomerLifecycle key={`lifecycle-${customerId}`} customer={data} />
     </>
   );
 }

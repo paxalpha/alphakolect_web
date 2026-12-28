@@ -15,6 +15,18 @@ export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="state">{children}</p>;
 }
 
+/** Said beside what is kept on screen after a reload failed: it may no longer be so. */
+export function Stale({ retry }: { retry: () => void }) {
+  return (
+    <div className="state state-error" role="alert">
+      <p>These figures could not be reloaded, so they may be out of date.</p>
+      <button type="button" onClick={retry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
 export function Failure({ error, retry }: { error: unknown; retry?: () => void }) {
   const requestId = error instanceof ApiError ? error.requestId : undefined;
   return (

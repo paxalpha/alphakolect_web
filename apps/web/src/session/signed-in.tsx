@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { CSRF_COOKIE } from '../api/auth-names';
-import { ApiError, unwrap } from '../api/errors';
+import { ApiError, passing, unwrap } from '../api/errors';
 import { onRefusedWrite } from '../api/refused-writes';
 import { readCookie } from '../api/session-fetch';
 import { RestrictedNotice } from '../subscription/restricted-notice';
@@ -120,7 +120,9 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   }
 
   if (membership.isPending || signedOut || mustEnrol) return <Loading what="your business" />;
-  if (membership.isError)
+  // A reload that got no answer keeps the page: replacing it would lose what the person was doing, such as a change
+  // whose outcome is unknown.
+  if (!membership.data || (membership.isError && !passing(membership.error)))
     return (
       <>
         {accessChanged}
@@ -151,38 +153,45 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
       <header className="bar">
         <strong>{current.merchant.name}</strong>
         <span>{current.kind}</span>
-        <nav aria-label="Sections">
-          <a href="/dashboard">Dashboard</a>
-          <NotificationsLink href="/notifications" />
-          {current.kind === 'owner' && current.permissions.includes('merchant.audit.read') ? (
-            <a href="/audit">Audit activity</a>
-          ) : null}
-          <a href="/customers">Customers</a>
-          {showSavings ? <a href="/collections">Collections</a> : null}
-          {showSavings ? <a href="/remittances">Remittances</a> : null}
-          {current.permissions.includes('merchant.loans.read') ? <a href="/loans">Loans</a> : null}
-          {current.permissions.includes('merchant.investments.read') ? (
-            <a href="/investments">Investments</a>
-          ) : null}
-          {showLedger ? <a href="/ledger">Ledger</a> : null}
-          {showBranches ? <a href="/branches">Branches</a> : null}
-          {staff ? <a href="/staff">Staff</a> : null}
-          {agents ? <a href="/agents">Agents</a> : null}
-          {current.permissions.includes('merchant.roles.read') ? <a href="/roles">Roles</a> : null}
-          {setUp ? <a href="/setup">Set up</a> : null}
-          {current.permissions.some((permission) => permission.startsWith('merchant.support.')) ? (
-            <a href="/support">Support</a>
-          ) : null}
-          {current.permissions.includes('merchant.subscription.read') ? (
-            <a href="/subscription">Subscription</a>
-          ) : null}
-          {settings ? <a href="/settings">Settings</a> : null}
-          <a href="/password">Password</a>
-          <a href="/login/enrol">Second factor</a>
+        <nav aria-label="Sections" className="grouped">
+          {/* Daily work first, then running the business, then the person's own account. */}
+          <div className="nav-group">
+            <a href="/dashboard">Dashboard</a>
+            <a href="/customers">Customers</a>
+            {showSavings ? <a href="/collections">Collections</a> : null}
+            {showSavings ? <a href="/remittances">Remittances</a> : null}
+            {current.permissions.includes('merchant.loans.read') ? <a href="/loans">Loans</a> : null}
+            {current.permissions.includes('merchant.investments.read') ? (
+              <a href="/investments">Investments</a>
+            ) : null}
+            {showLedger ? <a href="/ledger">Ledger</a> : null}
+            <NotificationsLink href="/notifications" />
+            {current.permissions.some((permission) => permission.startsWith('merchant.support.')) ? (
+              <a href="/support">Support</a>
+            ) : null}
+          </div>
+          <div className="nav-group">
+            {showBranches ? <a href="/branches">Branches</a> : null}
+            {staff ? <a href="/staff">Staff</a> : null}
+            {agents ? <a href="/agents">Agents</a> : null}
+            {current.permissions.includes('merchant.roles.read') ? <a href="/roles">Roles</a> : null}
+            {setUp ? <a href="/setup">Set up</a> : null}
+            {current.permissions.includes('merchant.subscription.read') ? (
+              <a href="/subscription">Subscription</a>
+            ) : null}
+            {current.kind === 'owner' && current.permissions.includes('merchant.audit.read') ? (
+              <a href="/audit">Audit activity</a>
+            ) : null}
+            {settings ? <a href="/settings">Settings</a> : null}
+          </div>
+          <div className="nav-group">
+            <a href="/password">Password</a>
+            <a href="/login/enrol">Second factor</a>
+            <button type="button" onClick={signOut} disabled={leaving}>
+              Sign out
+            </button>
+          </div>
         </nav>
-        <button type="button" onClick={signOut} disabled={leaving}>
-          Sign out
-        </button>
       </header>
       {stillIn ? (
         <p className="state state-error" role="alert">

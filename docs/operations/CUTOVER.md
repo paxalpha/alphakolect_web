@@ -6,13 +6,13 @@
 been reconciled and the owner has accepted them in writing. Nothing here stops, edits, upgrades or deletes anything of
 the old application. Retiring it is a later, separate decision.
 
-## 0. What is being moved: nothing, unless the facts have changed
+## 0. What is being moved
 
-The signed-off position is that **nothing is live: everything in the old system is test data** (BR-1.1, BR-1.2;
-`TARGET_ARCHITECTURE.md` §25: no data migration). The new books therefore start empty, with the balances the business
-declares on the cutover date.
+**Treat the old system as holding real people's data** (28 December 2026). The earlier position, that everything in it is
+test data (BR-1.1, BR-1.2; `TARGET_ARCHITECTURE.md` §25), is no longer relied on. Nothing is moved automatically: the
+new books start empty, and real records are carried by hand as section 0a says.
 
-**Confirm it again before anything else**, because that answer may be old (operator, read-only, _not proved here_).
+**Count again before anything else** (operator, read-only, _not proved here_).
 Row counts only; no record is shown:
 
 ```sh
@@ -22,9 +22,25 @@ sudo -u postgres psql -d <old database> -c "SELECT schemaname, relname, n_live_t
 
 The owner states in writing which of these, if any, are real customers, loans, savings, investments or money.
 
-**Stop here if any is real.** There is **no import tool**. A manual journal entry can record a balance, but it cannot
-create a customer's loan with its schedule, a savings account or an investment, and it cannot post to a control account.
-Real records need their own plan (what is carried, how it is checked, by whom) before a cutover date is set.
+There is **no import tool**. A manual journal entry can record a balance, but it cannot create a customer's loan with its
+schedule, a savings account or an investment, and it cannot post to a control account. **Stop if a real loan or
+investment is found:** this plan does not cover one.
+
+## 0a. Real customers, and the files kept with them
+
+1. **The database and the uploaded files are one set.** They are backed up in the same hour, kept together, and neither is
+   deleted without the other. A file without its record cannot be traced to a person, and the reverse.
+2. **Carried by hand, not copied.** Each real business signs up in the new system and enters its own customers, from its
+   own papers. A savings balance is entered as an opening balance (section 3). Test records are not carried.
+3. **Passwords are never carried.** Everyone sets a new one.
+4. **Uploaded documents are not carried: the new system has nowhere to keep them.** They stay in the encrypted backup.
+   Whoever still needs one asks its owner for it again.
+5. **Checked by two people** against the business's papers: every customer once, with name, phone and balance, before
+   the business starts. The owner signs the list. The list is not kept in this repository.
+6. **How long the old set is kept, and when it is destroyed,** is the owner's decision with someone who knows the
+   data-protection law that applies. Until then it is kept, encrypted, and used for nothing else.
+7. **If the old server was ever broken into while it held this data,** the owner asks the same adviser whether the
+   regulator or the people concerned must be told, and by when. Do this at once, not at the cutover.
 
 ## 1. Before a date is set: every line true
 
@@ -48,14 +64,18 @@ umask 077
 sudo mkdir -m 700 /root/alphaweb-before-cutover
 sudo -u postgres pg_dump -Fc <old database> | sudo tee /root/alphaweb-before-cutover/database.dump >/dev/null
 sudo -u postgres pg_dumpall --globals-only | sudo tee /root/alphaweb-before-cutover/roles.sql >/dev/null
-sudo tar -czf /root/alphaweb-before-cutover/files.tar.gz -C /home/mayowae/public_html alphaweb
+sudo tar -czf /root/alphaweb-before-cutover/files.tar.gz -C <the folder above the application> <the application>
+sudo tar -czf /root/alphaweb-before-cutover/uploads.tar.gz -C <the folder above the uploads> <the uploads>
 sudo cp -a /etc/nginx /root/alphaweb-before-cutover/nginx
 sudo sh -c 'cd /root/alphaweb-before-cutover && find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS'
 ```
 
 The folder holds secrets and private data: **encrypt it, copy it off the server**, and keep the key apart from it. Then
-restore the dump into an empty PostgreSQL that nothing else uses, count the tables again and compare with step 0. A
-backup that has not been restored does not count.
+restore the dump into an empty PostgreSQL that nothing else uses, count the tables again and compare with step 0. Count
+the uploaded files in the archive and compare with the folder, without opening one. A backup that has not been restored
+does not count.
+
+The uploads may lie outside the application's own folder: look where the running application writes them, and take both.
 
 ## 3. Set up the new books (operator and owner, _not proved here_)
 

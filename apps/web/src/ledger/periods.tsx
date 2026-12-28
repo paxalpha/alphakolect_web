@@ -54,6 +54,7 @@ export function LedgerPeriods() {
               </p>
               <button
                 type="button"
+                className="primary"
                 disabled={change.disabled}
                 onClick={() => void close(periods.data.nextMonth)}
               >

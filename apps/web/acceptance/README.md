@@ -19,4 +19,5 @@ Copy `harness.spec.ts` to `<area>.spec.ts` and branch from `accept/base` to `acc
   `s.watch`. A scenario with no check is a FAULT. A FAULT is reported, never tuned away.
 - End with `reconcile(run, business, id)` for each business, then `expect(run.faults()).toEqual([])`.
 - Register anything that signs a person in with `secret(...)`. Sign in with `enter(...)`.
-- No direct database access, and nothing posted or audited is ever deleted: revoke or disable through the app.
+- No direct database access, except where a state cannot be made on screen (access I-05 repeats a removal with the
+  recovery function, on the run's own customer), and nothing posted or audited is ever deleted: revoke or disable through the app.

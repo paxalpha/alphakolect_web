@@ -70,7 +70,8 @@ async function journey(b: Business, size: Size) {
   const endpoint = `/v1/merchant/customers/${c.id}`;
   const posts: string[] = [];
   const count = (sent: { method(): string; url(): string }) => {
-    if (sent.method() === 'POST' && sent.url().endsWith(`${endpoint}/settlement/payouts`)) posts.push(sent.url());
+    if (sent.method() === 'POST' && sent.url().endsWith(`${endpoint}/settlement/payouts`))
+      posts.push(sent.url());
   };
   o.on('request', count);
   const movements = () => all(o, `${endpoint}/savings/movements`);
@@ -121,7 +122,9 @@ async function journey(b: Business, size: Size) {
   const summary = (await reviewed.innerText()).replace(/\s+/g, ' ');
   check(
     `${size}: already paid is confirmed with its day and no cash to hand over`,
-    summary.includes(`NGN 990.00 from savings. It was already paid on ${paidOn}: record it, and hand over no cash.`) &&
+    summary.includes(
+      `NGN 990.00 from savings. It was already paid on ${paidOn}: record it, and hand over no cash.`,
+    ) &&
       posts.length === 0 &&
       (await movements()).length === 0,
     summary.slice(0, 200),

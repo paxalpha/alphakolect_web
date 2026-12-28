@@ -142,7 +142,10 @@ async function keyboard(page: Page) {
         name: `${el.tagName.toLowerCase()} ${(el.textContent || el.getAttribute('name') || '').trim().slice(0, 30)}`,
         seen: box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.opacity !== '0',
         // A date field highlights the part being typed; its own outline is not what marks it (see date-focused.png).
-        marked: style.outlineStyle !== 'none' || style.boxShadow !== 'none' || el.matches('input[type=date]'),
+        marked:
+          style.outlineStyle !== 'none' ||
+          style.boxShadow !== 'none' ||
+          el.matches('input[type=date], input[type=datetime-local]'),
       };
     });
     if (!at) continue;
@@ -189,7 +192,7 @@ async function sweep(run: Area, page: Page, id: string, path: string, start: str
         `keyboard: ${keys.faults.join('; ') || `${keys.stops} stops, all marked`}`,
       );
       // A date field marks the part being typed rather than its outline: a picture of one that has the focus.
-      const date = page.locator('input[type=date]').first();
+      const date = page.locator('input[type=date], input[type=datetime-local]').first();
       if (await date.count()) {
         await date.focus();
         await s.shot(page, 'date-focused');

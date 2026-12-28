@@ -5,6 +5,7 @@ import {
   type InvalidateQueryFilters,
   type QueryKey,
 } from '@tanstack/react-query';
+import { passing } from './errors';
 
 /**
  * A client whose reload after a change always asks again. The library replaces a request under way only when the query
@@ -30,4 +31,11 @@ export class AppQueryClient extends QueryClient {
       return super.invalidateQueries(filters, options);
     });
   }
+
+  // A refusal also forgets what was read before it. Screens keep what they have through a reload that merely got no
+  // answer; after being told no, there is nothing left to keep, then or at a later failure.
+  private readonly forgetRefused = this.getQueryCache().subscribe((event) => {
+    if (event.type === 'updated' && event.action.type === 'error' && !passing(event.action.error))
+      event.query.setState({ data: undefined });
+  });
 }

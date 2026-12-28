@@ -4,6 +4,7 @@
 #
 #   sudo bash setup-shared.sh check     <settings> [<release archive>]   look only; changes nothing
 #   sudo bash setup-shared.sh install   <settings> <release archive>     install; takes over no public name
+#   sudo bash setup-shared.sh upgrade   <settings> <release archive>     back up, migrate, change release, keep two
 #   sudo bash setup-shared.sh publish   <settings>                       answer for the public name
 #   sudo bash setup-shared.sh unpublish <settings>                       stop answering for it
 #   sudo bash setup-shared.sh uninstall <settings> [--delete-data]       remove what was added
@@ -17,8 +18,8 @@ step() { echo; echo "── $* ──"; }
 
 command=${1:-}
 settings=${2:-}
-case "$command" in check | install | publish | unpublish | uninstall) ;; *)
-  fail "use: setup-shared.sh check|install|publish|unpublish|uninstall <settings> [...]" ;;
+case "$command" in check | install | upgrade | publish | unpublish | uninstall) ;; *)
+  fail "use: setup-shared.sh check|install|upgrade|publish|unpublish|uninstall <settings> [...]" ;;
 esac
 [ -f "$settings" ] || fail "there is no settings file: $settings"
 settings=$(realpath "$settings")
@@ -58,7 +59,16 @@ services="api web jobs relay"
 # What the machine has to have free beside its neighbours, from the measured rehearsal.
 need_available_mb=900
 need_swap_mb=1000
-need_disk_mb=5000
+
+# Room on disk for two releases (the current and the one before), Docker and the database image, Node, a week of
+# backups and something to spare. A release is measured from the archive's own list, which runs nothing from it.
+need_disk_mb() { # [<archive>]
+  local one=1000
+  if [ -n "${1:-}" ] && [ -f "$1" ]; then
+    one=$(tar -tzvf "$1" | awk '{s += $3} END {print int(s / 1048576) + 1}')
+  fi
+  echo $((2 * one + 1100 + 200 + 700 + 500))
+}
 
 # ── Looking ─────────────────────────────────────────────────────────────────────────────────────────────────────
 problems=()
@@ -93,8 +103,12 @@ look_at_the_machine() {
   version=$(. /etc/os-release && echo "$VERSION_ID")
   [[ $id =~ ^(almalinux|rocky|rhel)$ && $version == 9* ]] || refuse "this is $id $version; it is made for AlmaLinux 9"
   [ "$(nproc)" -ge 2 ] || refuse "there is $(nproc) processor; 2 are needed"
+  local tool
+  for tool in tar xz curl openssl sha256sum ss getent iptables systemctl; do
+    command -v "$tool" >/dev/null 2>&1 || refuse "the program $tool is not installed"
+  done
   installed_here && return 0
-  local available swap free parent=$home
+  local available swap free need parent=$home
   available=$(meminfo MemAvailable)
   [ "$available" -ge "$need_available_mb" ] ||
     refuse "only $available MB of memory is free; $need_available_mb MB is needed beside what runs already"
@@ -102,7 +116,8 @@ look_at_the_machine() {
   [ "$swap" -ge "$need_swap_mb" ] || refuse "there is $swap MB of swap; $need_swap_mb MB is needed"
   while [ ! -d "$parent" ]; do parent=$(dirname "$parent"); done
   free=$(df -BM --output=avail "$parent" | tail -n 1 | tr -dc 0-9)
-  [ "$free" -ge "$need_disk_mb" ] || refuse "only $free MB of disk is free; $need_disk_mb MB is needed"
+  need=$(need_disk_mb "${1:-}")
+  [ "$free" -ge "$need" ] || refuse "only $free MB of disk is free; $need MB is needed"
 }
 
 look_for_others() {
@@ -171,7 +186,7 @@ look_at_the_archive() {
 
 look() { # [<archive>]
   look_at_the_settings
-  [ "${#problems[@]}" -gt 0 ] || { look_at_the_machine; look_for_others; look_at_the_name; }
+  [ "${#problems[@]}" -gt 0 ] || { look_at_the_machine "${1:-}"; look_for_others; look_at_the_name; }
   [ -z "${1:-}" ] || look_at_the_archive "$1"
   if [ "${#problems[@]}" -gt 0 ]; then
     printf 'NOT READY, and nothing was changed:\n' >&2
@@ -203,6 +218,15 @@ container_engine() {
     [ -e "$docker_repo" ] || dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo >/dev/null
     dnf install -y -q docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
     rpm -qa --qf '%{NAME}\n' | sort | comm -13 "$etc/packages-before" - >"$etc/packages-added"
+  fi
+  # Docker's own units say "kill me last of all", ahead of the neighbours: not on this machine.
+  if [ -s "$etc/packages-added" ]; then
+    local unit
+    for unit in docker containerd; do
+      mkdir -p "/etc/systemd/system/$unit.service.d"
+      printf '[Service]\nOOMScoreAdjust=200\n' >"/etc/systemd/system/$unit.service.d/alphakolect.conf"
+    done
+    systemctl daemon-reload
   fi
   systemctl enable --now docker >/dev/null 2>&1
 }
@@ -279,14 +303,16 @@ services:
     command: [postgres, -c, shared_buffers=48MB, -c, max_connections=40, -c, work_mem=2MB,
               -c, maintenance_work_mem=32MB, -c, max_parallel_workers_per_gather=0]
     mem_limit: 192m
+    # When the machine runs out of memory, ours is killed and not a neighbour's. The database last of ours.
+    oom_score_adj: 600
 YAML
 }
 
-limit() { # <unit> <MemoryMax> [<Node's old space, MB>]
+limit() { # <unit> <MemoryMax> <OOMScoreAdjust> [<Node's old space, MB>]
   mkdir -p "/etc/systemd/system/alphakolect-pilot-$1.service.d"
   {
-    printf '[Service]\nMemoryMax=%s\n' "$2"
-    [ -z "${3:-}" ] || printf 'Environment=NODE_OPTIONS=--max-old-space-size=%s\n' "$3"
+    printf '[Service]\nMemoryMax=%s\nOOMScoreAdjust=%s\n' "$2" "$3"
+    [ -z "${4:-}" ] || printf 'Environment=NODE_OPTIONS=--max-old-space-size=%s\n' "$4"
   } >"/etc/systemd/system/alphakolect-pilot-$1.service.d/shared.conf"
 }
 
@@ -298,12 +324,12 @@ units() {
     sed -e "s#/opt/alphakolect-pilot#$home#g" -e "s#/etc/alphakolect-pilot#$etc#g" \
       -e "s#/var/backups/alphakolect-pilot#$backups#g" "$unit" >"/etc/systemd/system/${unit##*/}"
   done
-  limit api 200M 128
-  limit web 200M 128
-  limit jobs 96M 64
-  limit relay 96M 64
-  limit backup 160M
-  limit monitor 96M
+  limit api 200M 800 128
+  limit web 200M 900 128
+  limit jobs 96M 900 64
+  limit relay 96M 900 64
+  limit backup 160M 900
+  limit monitor 96M 900
   systemctl daemon-reload
 }
 
@@ -364,6 +390,45 @@ background_work() {
   else
     echo "NOT SET UP: no alert reaches anybody. Put a destination in $etc/monitor.env and run install again."
   fi
+}
+
+# ── A newer release ─────────────────────────────────────────────────────────────────────────────────────────────
+releases() { ALPHAKOLECT_HOME=$home ALPHAKOLECT_ETC=$etc bash "$home/current/infrastructure/server/releases.sh" "$@"; }
+
+# Only the release that runs and the one before it are kept: the disk is shared.
+keep_two() {
+  local folder version now before
+  now=$(basename "$(readlink "$home/current")")
+  before=$(cat "$home/previous-release" 2>/dev/null || true)
+  for folder in "$home"/releases/*/; do
+    version=$(basename "$folder")
+    [ "$version" = "$now" ] || [ "$version" = "$before" ] || { rm -rf "${folder%/}" && echo "removed release $version"; }
+  done
+}
+
+upgrade() { # <archive>
+  installed_here && [ -L "$home/current" ] || fail "nothing is installed here"
+  look_at_the_archive "$1"
+  [ "${#problems[@]}" -eq 0 ] || fail "${problems[0]}"
+  local version free one
+  version=$(tar -xzOf "$1" release/RELEASE_VERSION)
+  [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "the archive's version is not a plain name"
+  one=$(tar -tzvf "$1" | awk '{s += $3} END {print int(s / 1048576) + 1}')
+  free=$(df -BM --output=avail "$home" | tail -n 1 | tr -dc 0-9)
+  [ "$free" -ge $((one + 500)) ] || fail "only $free MB of disk is free; $((one + 500)) MB is needed for one more release"
+  step "a backup first"
+  systemctl start alphakolect-pilot-backup.service
+  step "the release"
+  [ -d "$home/releases/$version" ] || releases install "$1"
+  release=$home/releases/$version
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  env RELEASE="$release" NODE="$node" ETC="$etc" bash -euc '
+    set -a; . "$ETC/database.env"; set +a
+    export DATABASE_MIGRATOR_URL="postgresql://alphakolect_migrator:${DB_MIGRATOR_PASSWORD}@127.0.0.1:${PILOT_DB_PORT}/alphakolect"
+    cd "$RELEASE/packages/db"
+    "$NODE" node_modules/prisma/build/index.js migrate deploy >/dev/null'
+  releases activate "$version"
+  keep_two
 }
 
 # ── The public name ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -452,7 +517,9 @@ uninstall() { # <--delete-data or nothing>
       local policy
       policy=$(sed -n 's/^forward_policy=//p' "$marker")
       [ -z "$policy" ] || iptables -P FORWARD "$policy"
-      rm -f "$etc/packages-added"
+      rm -f "$etc/packages-added" /etc/systemd/system/{docker,containerd}.service.d/alphakolect.conf
+      rmdir /etc/systemd/system/{docker,containerd}.service.d 2>/dev/null || true
+      systemctl daemon-reload
     else
       echo "Docker stays: something else is in it now"
     fi
@@ -495,6 +562,10 @@ case "$command" in
     background_work
     step "done"
     echo "Installed, and answering only on this machine. To answer for $host: setup-shared.sh publish <settings>"
+    ;;
+  upgrade)
+    [ -n "${3:-}" ] || fail "use: setup-shared.sh upgrade <settings> <release archive>"
+    upgrade "$(realpath "$3")"
     ;;
   publish)
     look

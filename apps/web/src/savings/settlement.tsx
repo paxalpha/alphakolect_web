@@ -7,6 +7,7 @@ import { unwrap, passing } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
 import { Failure, Loading, Stale } from '../ui/states';
+import { useHold } from './use-savings';
 
 type Draft = Schemas['SettlementPayoutRequest'];
 
@@ -31,6 +32,7 @@ export function Settlement({ customerId, owner }: { customerId: string; owner: b
         api().GET('/v1/merchant/customers/{customerId}/settlement', { params: { path: { customerId } } }),
       ),
   });
+  const held = useHold(state, key);
   const [draft, setDraft] = useState<Draft>();
   const [invalid, setInvalid] = useState<string>();
   // After a payout the form starts empty again: one left filled in invites recording the same money twice.
@@ -83,7 +85,7 @@ export function Settlement({ customerId, owner }: { customerId: string; owner: b
       {recorded.said ? <p role="status">{recorded.said}</p> : null}
       <form key={recorded.count} method="post" onSubmit={review} hidden={draft !== undefined}>
         {/* Nothing new is started from figures that may be old. */}
-        <fieldset disabled={state.isError || draft !== undefined}>
+        <fieldset disabled={held || draft !== undefined}>
           <legend>Record a payout</legend>
           <label>
             Wallet
@@ -118,7 +120,7 @@ export function Settlement({ customerId, owner }: { customerId: string; owner: b
       {draft ? (
         <IdempotentConfirmation
           action="Record this payout"
-          blocked={state.isError}
+          blocked={held}
           reviewRecord="the customer's movement history"
           onEdit={() => setDraft(undefined)}
           send={async (idempotencyKey) => {

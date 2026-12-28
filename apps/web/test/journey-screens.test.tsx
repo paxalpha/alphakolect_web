@@ -19,7 +19,7 @@ import { Movements, SavingsSummary } from '../src/savings/savings-view';
 import { Settlement } from '../src/savings/settlement';
 import { keptWhenRestricted, SignedIn } from '../src/session/signed-in';
 
-type Answer = { status: number; body?: unknown } | 'unreachable';
+type Answer = { status: number; body?: unknown } | 'unreachable' | 'silent';
 const server = vi.hoisted(() => ({
   routes: {} as Record<string, (url?: URL) => Answer>,
   sent: [] as Array<{ call: string; body: unknown; key: string | null }>,
@@ -39,6 +39,7 @@ vi.mock('../src/api/client', () => ({
           body: { error: { code: 'FORBIDDEN' } },
         };
         if (answer === 'unreachable') throw new TypeError('network');
+        if (answer === 'silent') return new Promise<Response>(() => undefined);
         return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
           status: answer.status,
           headers: { 'Content-Type': 'application/json' },
@@ -333,6 +334,11 @@ describe('a reload that gets no answer', () => {
     });
     fireEvent.change(await screen.findByLabelText('Movement amount (NGN)'), { target: { value: '100' } });
     fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'savings' } });
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Review movement' }).closest('fieldset')!.disabled).toBe(
+        false,
+      ),
+    );
     press('Review movement');
     press('Confirm withdrawal record');
     await screen.findByRole('button', { name: 'Retry the same request' });
@@ -368,6 +374,23 @@ describe('a reload that gets no answer', () => {
       await reload();
     }
     expect(server.sent.filter((sent) => sent.call.startsWith('POST '))).toHaveLength(0);
+  });
+
+  it('starts no withdrawal before the balances arrive, or while they are reloaded after a change', async () => {
+    show(<SavingsMove customerId="c-1" />, { [balances]: () => 'silent' });
+    await screen.findByRole('button', { name: 'Review movement' });
+    expect(fieldsetOf('Review movement').disabled).toBe(true);
+    server.routes[balances] = savings;
+    await act(async () => {
+      await cache.cancelQueries();
+      await cache.refetchQueries();
+    });
+    await vi.waitFor(() => expect(fieldsetOf('Review movement').disabled).toBe(false));
+    server.routes[balances] = () => 'silent';
+    await act(async () => void cache.refetchQueries({ queryKey: ['savings', 'c-1'] }));
+    expect(fieldsetOf('Review movement').disabled).toBe(false);
+    await act(async () => void cache.invalidateQueries({ queryKey: ['savings', 'c-1'] }));
+    await vi.waitFor(() => expect(fieldsetOf('Review movement').disabled).toBe(true));
   });
 
   it('records and reverses no opening balance from old figures', async () => {
@@ -463,6 +486,11 @@ describe('a reload that gets no answer', () => {
     show(<SavingsMove customerId="c-1" />, { [balances]: savings, [post]: failing });
     fireEvent.change(await screen.findByLabelText('Movement amount (NGN)'), { target: { value: '100' } });
     fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'savings' } });
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Review movement' }).closest('fieldset')!.disabled).toBe(
+        false,
+      ),
+    );
     press('Review movement');
     press('Confirm withdrawal record');
     await screen.findByRole('button', { name: 'Retry the same request' });
@@ -485,6 +513,11 @@ describe('a reload that gets no answer', () => {
     });
     fireEvent.change(await screen.findByLabelText('Opening amount (NGN)'), { target: { value: '100' } });
     type('Reason (kept in the audit history)', 'Brought over');
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Review opening balance' }).closest('fieldset')!.disabled,
+      ).toBe(false),
+    );
     press('Review opening balance');
     press('Record opening balance');
     await screen.findByRole('button', { name: 'Retry the same request' });
@@ -788,12 +821,22 @@ describe('a waiting request to undo', () => {
 
   const confirmation = 'POST /v1/merchant/savings/collection-reversal-requests/q-1/confirmation';
   const list = 'GET /v1/merchant/savings/reversal-requests';
+  const held = 'GET /v1/merchant/customers/c-1/savings';
+  const figures = ok({
+    packageId: null,
+    nextPackageId: null,
+    cycle: null,
+    savings: naira('150000'),
+    targetSavings: naira('0'),
+    awaitingConfirmation: naira('0'),
+  });
   const reload = () => act(() => cache.invalidateQueries());
-  const review = async () => {
-    await open({ [list]: waiting(false) });
-    press('Review undo');
-  };
   const confirmButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm undo' });
+  const review = async () => {
+    await open({ [list]: waiting(false), [held]: figures });
+    press('Review undo');
+    await vi.waitFor(() => expect(confirmButton().disabled).toBe(false));
+  };
 
   it('keeps the request through a reload that gets no answer, and starts no first confirm from it', async () => {
     await review();
@@ -833,9 +876,45 @@ describe('a waiting request to undo', () => {
     expect(sent[1]!.key).toBe(sent[0]!.key);
   });
 
+  it('drops the kept request once a retry is refused, and a later reload does not bring it back', async () => {
+    await review();
+    server.routes[confirmation] = () => 'unreachable';
+    press('Confirm undo');
+    await screen.findByText(/The outcome is unknown/);
+    server.routes[list] = ok({ items: [] });
+    await reload();
+    expect(screen.getByText(/Asked to undo/)).toBeDefined();
+    server.routes[confirmation] = refuse(409, 'CONFIRMATION_DECIDED');
+    press('Retry the same request');
+    await vi.waitFor(() => expect(screen.queryByText(/Asked to undo/)).toBeNull());
+    expect(screen.getByRole('alert')).toBeDefined();
+    await reload();
+    expect(screen.queryByText(/Asked to undo/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Confirm undo|Retry the same request/ })).toBeNull();
+  });
+
+  it('starts no confirm before the balance has arrived, nor while it is reloaded after a change', async () => {
+    await open({ [list]: waiting(false), [held]: () => 'silent' });
+    press('Review undo');
+    expect(confirmButton().disabled).toBe(true);
+    server.routes[held] = figures;
+    await act(async () => {
+      await cache.cancelQueries({ queryKey: ['savings', 'c-1'] });
+      await cache.refetchQueries({ queryKey: ['savings', 'c-1'] });
+    });
+    await vi.waitFor(() => expect(confirmButton().disabled).toBe(false));
+    // An ordinary refresh holds nothing.
+    server.routes[held] = () => 'silent';
+    await act(async () => void cache.refetchQueries({ queryKey: ['savings', 'c-1'] }));
+    expect(confirmButton().disabled).toBe(false);
+    await act(async () => void cache.invalidateQueries({ queryKey: ['savings', 'c-1'] }));
+    await vi.waitFor(() => expect(confirmButton().disabled).toBe(true));
+  });
+
   it('asks nothing new from records that could not be reloaded', async () => {
     const records = 'GET /v1/merchant/collections';
     show(<CollectionList />, {
+      [held]: figures,
       [records]: page([
         {
           collectionId: 'k-1',
@@ -852,10 +931,12 @@ describe('a waiting request to undo', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     type('Why it must be undone', 'Entered by mistake');
     press('Review');
+    const ask = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Ask to undo' });
+    await vi.waitFor(() => expect(ask().disabled).toBe(false));
     server.routes[records] = refuse(500, 'INTERNAL_ERROR');
     await reload();
     await screen.findByText(/may be out of date/);
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Ask to undo' }).disabled).toBe(true);
+    expect(ask().disabled).toBe(true);
   });
 
   it('offers the owner both on another person’s request', async () => {

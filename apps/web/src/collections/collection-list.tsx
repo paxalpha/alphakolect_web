@@ -129,6 +129,7 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
                       <Undo
                         recordType="collection"
                         recordId={collection.collectionId}
+                        customerId={collection.customerId}
                         reversedAt={collection.reversedAt}
                         stale={query.isRefetchError}
                       />

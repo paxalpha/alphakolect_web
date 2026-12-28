@@ -108,6 +108,7 @@ export function Movements({ customerId }: { customerId: string }) {
                   <Undo
                     recordType="movement"
                     recordId={movement.movementId}
+                    customerId={customerId}
                     reversedAt={movement.reversedAt}
                     stale={query.isRefetchError}
                   />

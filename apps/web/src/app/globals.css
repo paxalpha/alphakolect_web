@@ -84,6 +84,10 @@ button:has(+ a),
 a:has(+ button) {
   margin: 0 0.5rem 0.25rem 0;
 }
+/* In the menu the group's own gap does that: a margin there lifts one link above its neighbour. */
+.nav-group a:has(+ button) {
+  margin: 0;
+}
 /* In a table a button has its own line, so it does not run into the words before it. */
 td > button {
   display: block;

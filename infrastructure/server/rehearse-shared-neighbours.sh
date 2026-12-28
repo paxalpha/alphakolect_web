@@ -24,6 +24,18 @@ start() {
   dnf install -y -q firewalld nginx httpd php php-fpm php-mysqlnd mariadb-server postgresql-server postfix \
     python3 curl tar xz openssl policycoreutils-python-utils >/dev/null
 
+  # A server whose control panel runs with SELinux off says so in its settings. These packages may have brought a
+  # setting that says otherwise, which would enforce at the next boot over a disk that was never labelled.
+  if ! selinuxenabled 2>/dev/null; then
+    echo "RESULT SELinux is off; the stand-ins' packages left its setting at: $(sed -n 's/^SELINUX=//p' /etc/selinux/config 2>/dev/null || true)"
+    mkdir -p /etc/selinux
+    if grep -q '^SELINUX=' /etc/selinux/config 2>/dev/null; then
+      sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config
+    else
+      echo SELINUX=disabled >>/etc/selinux/config
+    fi
+  fi
+
   systemctl enable --now firewalld >/dev/null 2>&1
   firewall-cmd -q --permanent --add-service=http
   firewall-cmd -q --permanent --add-service=https
@@ -121,7 +133,7 @@ state() {
   done
   # Their settings, ours apart.
   find /etc/nginx /srv/panel /etc/httpd /etc/php.ini /etc/php.d /etc/php-fpm.conf /etc/php-fpm.d /etc/my.cnf /etc/my.cnf.d \
-    /etc/postfix /var/lib/pgsql/data/postgresql.conf /var/lib/pgsql/data/pg_hba.conf /etc/firewalld -type f \
+    /etc/postfix /var/lib/pgsql/data/postgresql.conf /var/lib/pgsql/data/pg_hba.conf /etc/firewalld /etc/selinux/config -type f \
     ! -path /srv/panel/conf.d/alphakolect.conf \
     ! -path /etc/firewalld/zones/docker.xml ! -path /etc/firewalld/policies/docker-forwarding.xml -print0 | sort -z | xargs -0 sha256sum
   echo "public zone: $(firewall-cmd --zone=public --list-services) | $(firewall-cmd --zone=public --list-ports)"

@@ -282,7 +282,7 @@ for unit in api web jobs relay; do
   limit=$(in_vm systemctl show "alphakolect-pilot-$unit" --property MemoryMax --value)
   result "alphakolect-pilot-$unit: highest resident $((peak_kb / 1024)) MB, limit $((limit / 1048576)) MB"
 done
-result "database container: $(in_vm docker stats --no-stream --format '{{.MemUsage}}')"
+result "database container, in use after the day: $(in_vm docker stats --no-stream --format '{{.MemUsage}}')"
 works "after the merchant's day" published
 no_harm "after the merchant's day"
 same_neighbours "after the merchant's day"

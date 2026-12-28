@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PeriodReopen } from '../src/ledger/period-reopen';
+import InvestmentsPage from '../src/app/(staff)/investments/page';
+import LoansPage from '../src/app/(staff)/loans/page';
 import { BusinessMembers } from '../src/platform/merchants';
 import { Members } from '../src/staff/members';
 import { SavingsHistory } from '../src/savings/savings-history';
@@ -117,5 +119,16 @@ describe('a customer’s history links', () => {
     });
     const links = await screen.findByRole('list', { name: 'Savings history' });
     expect(links.textContent).toBe('SavingsTarget savings');
+  });
+});
+
+describe('a page the account may not view', () => {
+  it.each([
+    ['Loans', <LoansPage key="loans" />],
+    ['Investments', <InvestmentsPage key="investments" />],
+  ])('still says which page it is: %s', async (name, under) => {
+    show(under, [], {});
+    expect(await screen.findByRole('heading', { level: 1, name })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('not allowed to view');
   });
 });

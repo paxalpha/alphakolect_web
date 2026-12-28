@@ -6,7 +6,12 @@ import { useCan } from '../../../session/signed-in';
 
 export default function InvestmentsPage() {
   if (!useCan('merchant.investments.read'))
-    return <p role="alert">Your account is not allowed to view investments.</p>;
+    return (
+      <>
+        <h1>Investments</h1>
+        <p role="alert">Your account is not allowed to view investments.</p>
+      </>
+    );
   return (
     <>
       <h1>Investments</h1>

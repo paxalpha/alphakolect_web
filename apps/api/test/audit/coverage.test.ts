@@ -14,7 +14,7 @@ import { ledgerBodies, ledgerResources } from '../support/ledger.js';
 import { customerOf, uniquePhone } from '../support/customers.js';
 import { loanResources, switchOn } from '../support/loans.js';
 import { investmentResources } from '../support/investments.js';
-import { savingsResources } from '../support/savings.js';
+import { reversalResources, savingsResources } from '../support/savings.js';
 import { paymentResources } from '../support/payments.js';
 import { withIssuing } from '../support/billing.js';
 import { completeSecondStep } from '../support/second-factor.js';
@@ -2572,6 +2572,38 @@ const CASES: Case[] = [
       };
     },
   },
+  // The owner asked and, alone in the business, confirms: one function writes either pair.
+  ...(['collection', 'movement'] as const).map((of) => ({
+    pair: `savings.${of}_reversed/success`,
+    status: 200,
+    run: async (rid: string) => {
+      const b = await fx.business();
+      const s = await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+      const r = await reversalResources(owner, b.owner.sessionId, b.branchId, s);
+      const confirmationId = of === 'collection' ? r.collectionReversalId : r.movementReversalId;
+      const res = await asOwner(
+        b,
+        'post',
+        `/v1/merchant/savings/${of}-reversal-requests/${confirmationId}/confirmation`,
+        rid,
+      ).set('Idempotency-Key', `cover-${randomBytes(8).toString('hex')}`);
+      const subject = await one(`SELECT subject_id FROM tenancy.confirmation_requests WHERE id = $1`, [
+        confirmationId,
+      ]);
+      return {
+        res,
+        expected: {
+          ...ownerActor(b),
+          target_type: `savings_${of}`,
+          target_id: subject.subject_id as string,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*) AS n FROM savings.reversals WHERE subject_id = $1`, [
+            subject.subject_id,
+          ])) === 1,
+      };
+    },
+  })),
   {
     pair: 'savings.opening_balance_recorded/success',
     status: 201,

@@ -7,6 +7,7 @@ import { formatMoney } from '../money';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { usePackages } from './enrolment';
+import { Undo, UndoRequests } from './reversal';
 import { TargetGoal } from './target-goal';
 
 const MOVEMENTS = {
@@ -83,6 +84,7 @@ export function Movements({ customerId }: { customerId: string }) {
 
   return (
     <>
+      <UndoRequests customerId={customerId} recordType="movement" />
       <div className="table">
         <table>
           <thead>
@@ -90,6 +92,7 @@ export function Movements({ customerId }: { customerId: string }) {
               <th>When</th>
               <th>What</th>
               <th>Amount</th>
+              <th>Undo</th>
             </tr>
           </thead>
           <tbody>
@@ -98,6 +101,13 @@ export function Movements({ customerId }: { customerId: string }) {
                 <td>{movement.createdAt.slice(0, 10)}</td>
                 <td>{MOVEMENTS[movement.kind]}</td>
                 <td>{formatMoney(movement.amount)}</td>
+                <td>
+                  <Undo
+                    recordType="movement"
+                    recordId={movement.movementId}
+                    reversedAt={movement.reversedAt}
+                  />
+                </td>
               </tr>
             ))}
           </tbody>

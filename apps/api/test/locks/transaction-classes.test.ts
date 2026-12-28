@@ -250,15 +250,18 @@ describe('enforcing mode (R34, R17): every repository transaction matches exactl
       // P8: the savings commands — each one call of its planned operation
       'SavingsService.approveRemittance',
       'SavingsService.cancelCollection',
+      'SavingsService.confirmReversal',
       'SavingsService.createPackage',
       'SavingsService.enrol',
       'SavingsService.move',
       'SavingsService.paySettlement',
       'SavingsService.record',
       'SavingsService.recordOpening',
+      'SavingsService.requestReversal',
       'SavingsService.reverseOpening',
       'SavingsService.setGoal',
       'SavingsService.updatePackage',
+      'SavingsService.withdrawReversal',
     ]);
   });
 

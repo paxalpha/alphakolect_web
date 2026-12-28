@@ -456,6 +456,45 @@ export const CLASSES: Readonly<Record<string, FnClass>> = {
       'audit.audit_events',
     ],
   },
+  // Undoing a collection or a withdrawal: asked (the request is the command's record, held with its claim), then
+  // confirmed, which posts the mirror of each entry under the projections, the customer and their savings rows.
+  'savings.request_reversal': {
+    class: 'operation',
+    planned: ['2:S', 'A3:NKU', '7:S', '8:S', '12:NKU', '12:NKU', '16:S', '+12'],
+    writes: ['util.idempotency_records', 'tenancy.confirmation_requests', 'audit.audit_events'],
+  },
+  'savings.confirm_reversal': {
+    class: 'operation',
+    planned: [
+      '2:S',
+      'A3:S+NKU',
+      '7:S',
+      '8:S',
+      '12:NKU',
+      '12:NKU',
+      '14:NKU',
+      '16:S',
+      '17:NKU',
+      '17:NKU',
+      '17:NKU',
+      '+15',
+      '+17',
+    ],
+    writes: [
+      'util.idempotency_records',
+      'tenancy.confirmation_requests',
+      'ledger.journal_entries',
+      'ledger.journal_lines',
+      'ledger.balance_projection',
+      'savings.cycles',
+      'savings.reversals',
+      'audit.audit_events',
+    ],
+  },
+  'savings.reversal_refusal': { class: 'reader' },
+  'savings.reversals_of': { class: 'reader' },
+  'savings.reversal_requests': { class: 'reader' },
+  'savings.remittance_reversals': { class: 'reader' },
   'savings.close_settlement': {
     class: 'operation',
     planned: ['16:W'],
@@ -1654,6 +1693,9 @@ export const MERCHANT_SCOPED_READS: readonly string[] = [
   'tenancy.list_members',
   'tenancy.member_names',
   'tenancy.invitation_names',
+  'savings.remittance_reversals',
+  'savings.reversal_requests',
+  'savings.reversals_of',
   'savings.read_my_branch',
   'savings.settlement_of',
   'savings.owner_approval_needed',
@@ -1756,6 +1798,12 @@ export const MERCHANT_SCOPE_INTERNAL: Readonly<Record<string, string>> = {
     'a package command’s answer: the package the command holds and wrote, returned by that definer command',
   'savings.collection_result':
     'a collection command’s answer: the collection the command holds and wrote, returned by that definer command',
+  'savings.reversal_refusal':
+    'why one record cannot be undone, for a business and record an undoing command took from the session or its request',
+  'tenancy.confirmation_branch':
+    'the branch a waiting request concerns, for the business and subject a second-person command or list already holds',
+  'tenancy.confirmation_excluded':
+    'who may not confirm a request, for the business and subject a second-person command or list already holds',
   'savings.summary_of':
     'a customer’s savings summary, called by the savings reads once they have resolved the customer from the session',
   'billing.is_restricted':

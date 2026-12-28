@@ -8,7 +8,12 @@ import { tenancyFixtures, uniqueEmail } from './support/tenancy.js';
 import { requiredQuery } from './support/required-query.js';
 import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } from './support/ledger.js';
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from './support/customers.js';
-import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from './support/savings.js';
+import {
+  reversalResources,
+  savingsBodies,
+  savingsResources,
+  SAVINGS_SNAPSHOT_SQL,
+} from './support/savings.js';
 import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from './support/loans.js';
 import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from './support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from './support/payments.js';
@@ -176,6 +181,7 @@ async function setUp() {
     })
     .set('Idempotency-Key', `matrix-${randomBytes(8).toString('hex')}`);
   expect(ticket.status).toBe(201);
+  const savings = await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
   return {
     ...b,
     actors,
@@ -184,7 +190,8 @@ async function setUp() {
     invitationId: invited.body.invitationId as string,
     ledger: await ledgerResources(owner, b.merchantId),
     customerId: await customerOf(owner, b.merchantId, b.branchId),
-    savings: await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
+    savings,
+    reversals: await reversalResources(owner, b.owner.sessionId, b.branchId, savings),
     loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
@@ -208,6 +215,7 @@ const PARAMS: Record<string, (w: World, allowed: boolean) => string> = {
   customerId: (w) => w.customerId,
   packageId: (w) => w.savings.packageId,
   openingBalanceId: (w) => w.savings.openingBalanceId,
+  movementId: (w) => w.reversals.movementId,
   productId: (w) => w.loans.productId,
   applicationId: (w) => w.loans.applicationId,
   investmentProductId: (w) => w.investments.productId,
@@ -283,8 +291,13 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
 };
 
 function send(id: keyof typeof endpoints, e: EndpointContract, caller: Caller, w: World, allowed: boolean) {
+  // Only who asked, or the owner, may withdraw an undoing, so a granted member is given an id of nothing: past both
+  // layers and answered 404 further on.
+  const withdrawsUndoing = id.startsWith('withdraw') && id.endsWith('Reversal');
   const path =
-    e.path.replace(/\{([A-Za-z]+)\}/g, (_, p: string) => PARAMS[p]!(w, allowed)) + requiredQuery(id);
+    e.path.replace(/\{([A-Za-z]+)\}/g, (_, p: string) =>
+      withdrawsUndoing ? '01900000-0000-7000-8000-00000000beef' : PARAMS[p]!(w, allowed),
+    ) + requiredQuery(id);
   let req = request(app)[e.method](path).set(requiredHeaders(id));
   if (caller.kind === 'bearer') req = req.set('Authorization', `Bearer ${caller.token}`);
   if (caller.kind === 'cookie')

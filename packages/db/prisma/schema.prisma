@@ -54,6 +54,7 @@ model Merchant {
   savingsPackages        SavingsPackage[]
   savingsEnrolments      SavingsEnrolment[]
   savingsCycles          SavingsCycle[]
+  savingsReversals       SavingsReversal[]
   remittances            Remittance[]
   collections            Collection[]
   savingsMovements       SavingsMovement[]
@@ -815,6 +816,8 @@ model MerchantMembership {
   openingsReversed                SavingsOpeningBalance[] @relation("OpeningReversedBy")
   confirmationsAsked              ConfirmationRequest[]   @relation("ConfirmationAskedBy")
   confirmationsDecided            ConfirmationRequest[]   @relation("ConfirmationDecidedBy")
+  savingsReversalsAsked           SavingsReversal[]       @relation("ReversalAskedBy")
+  savingsReversalsMade            SavingsReversal[]       @relation("ReversalMadeBy")
 
   @@unique([merchantId, id])
   @@unique([merchantId, identityId])
@@ -869,6 +872,7 @@ model Customer {
   investmentApplications InvestmentApplication[]
   openingBalances        SavingsOpeningBalance[]
   confirmationRequests   ConfirmationRequest[]
+  savingsReversals     SavingsReversal[]
 
   @@unique([merchantId, id], map: "customers_merchant_id_id_key")
   @@index([merchantId, branchId, createdAt, id], map: "customers_merchant_branch_idx")
@@ -983,6 +987,8 @@ model SavingsCycle {
   startsOn   DateTime @map("starts_on") @db.Date
   endsOn     DateTime @map("ends_on") @db.Date
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Set aside: every approved collection of it was undone.
+  voidedAt   DateTime? @map("voided_at") @db.Timestamptz(6)
 
   merchant    Merchant       @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "cycles_merchant_fkey")
   customer    Customer       @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "cycles_customer_fkey")
@@ -990,7 +996,7 @@ model SavingsCycle {
   collections Collection[]
 
   @@unique([merchantId, id], map: "cycles_merchant_id_id_key")
-  @@unique([customerId, number], map: "cycles_customer_number_key")
+  // One standing cycle per number (cycles_customer_number_key, a partial unique index in the migration).
   @@map("cycles")
   @@schema("savings")
 }
@@ -2138,6 +2144,7 @@ model ConfirmationRequest {
   aboutCustomer Customer?          @relation(fields: [merchantId, aboutCustomerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_about_customer_fkey")
   requestedBy MerchantMembership  @relation("ConfirmationAskedBy", fields: [merchantId, requestedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_requested_by_fkey")
   decidedBy   MerchantMembership? @relation("ConfirmationDecidedBy", fields: [merchantId, decidedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "confirmation_requests_decided_by_fkey")
+  savingsReversal SavingsReversal[]
 
   @@unique([merchantId, id], map: "confirmation_requests_merchant_id_id_key")
   @@map("confirmation_requests")
@@ -2159,4 +2166,30 @@ model ProductAccess {
   @@unique([merchantId, product], map: "product_access_one_per_product")
   @@map("product_access")
   @@schema("tenancy")
+}
+
+/// A collection or movement undone by mirror entries (20261228100000). Written by the database functions alone, once
+/// per record; the record itself is not changed.
+model SavingsReversal {
+  id                      String   @id @default(dbgenerated("util.uuid_v7()")) @db.Uuid
+  merchantId              String   @map("merchant_id") @db.Uuid
+  customerId              String   @map("customer_id") @db.Uuid
+  subjectType             String   @map("subject_type")
+  subjectId               String   @map("subject_id") @db.Uuid
+  requestedByMembershipId String   @map("requested_by_membership_id") @db.Uuid
+  reversedByMembershipId  String   @map("reversed_by_membership_id") @db.Uuid
+  confirmationId          String   @map("confirmation_id") @db.Uuid
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  merchant     Merchant            @relation(fields: [merchantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "reversals_merchant_fkey")
+  customer     Customer            @relation(fields: [merchantId, customerId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "reversals_customer_fkey")
+  requestedBy  MerchantMembership  @relation("ReversalAskedBy", fields: [merchantId, requestedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "reversals_requested_by_fkey")
+  reversedBy   MerchantMembership  @relation("ReversalMadeBy", fields: [merchantId, reversedByMembershipId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "reversals_reversed_by_fkey")
+  confirmation ConfirmationRequest @relation(fields: [merchantId, confirmationId], references: [merchantId, id], onDelete: Restrict, onUpdate: Restrict, map: "reversals_confirmation_fkey")
+
+  @@unique([merchantId, id], map: "reversals_merchant_id_id_key")
+  @@unique([subjectType, subjectId], map: "reversals_subject_key")
+  @@index([merchantId, customerId], map: "reversals_customer_idx")
+  @@map("reversals")
+  @@schema("savings")
 }

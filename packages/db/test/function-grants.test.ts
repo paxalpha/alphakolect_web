@@ -236,6 +236,13 @@ const EXPECTED: Record<string, Grantee[]> = {
   'savings.self_savings(uuid)': APP,
   'savings.set_target_goal(uuid, uuid, bigint, date, text, text, text)': APP,
   'savings.summary_of(uuid, uuid)': OWNER_ONLY,
+  // undoing a record (20261228100000): the two commands and the read are the app's
+  'savings.reversal_refusal(uuid, text, uuid)': OWNER_ONLY,
+  'savings.request_reversal(uuid, text, uuid, text, text, text, text, text, text)': APP,
+  'savings.confirm_reversal(uuid, uuid, text, text, text, text, text)': APP,
+  'savings.reversals_of(uuid, uuid[])': APP,
+  'savings.remittance_reversals(uuid, uuid[])': APP,
+  'savings.reversal_requests(uuid)': APP,
   'savings.update_package(uuid, uuid, jsonb, text, text, text)': APP,
   // loans — P11 first slice: the commands and reads the API calls; the answers and the schedule are definer-only
   'loans.application_branch(uuid, uuid)': APP,

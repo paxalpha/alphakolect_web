@@ -29,7 +29,7 @@ test('fixed and flexible packages charge the right fee only on the first contrib
   page,
   request,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const business = seed();
   await signIn(page, business.owner, business.business);
   const ids = await setUp(page, business.agent.email);
@@ -105,6 +105,36 @@ test('fixed and flexible packages charge the right fee only on the first contrib
 
       await page.goto(`/customers/${customerId}`);
       await expect(section(page, 'Savings')).toContainText(`Savings balance${finalBalance}`);
+    });
+    if (kind !== 'flexible') continue;
+
+    // Undoing, on a phone. The business has nobody else who may confirm, so the owner does both and is told so.
+    await test.step('Undo the later collection; the one that started the cycle waits for it', async () => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const row = (amount: string) => page.getByRole('row').filter({ hasText: amount });
+      const ask = async (amount: string) => {
+        await row(amount).getByRole('button', { name: 'Undo', exact: true }).click();
+        await row(amount).getByLabel('Why it must be undone').fill('Recorded for the wrong customer');
+        await row(amount).getByRole('button', { name: 'Review', exact: true }).click();
+        await row(amount).getByRole('button', { name: 'Ask to undo' }).click();
+      };
+
+      await ask('NGN 700.00');
+      await expect(row('NGN 700.00').getByRole('alert')).toContainText('started its cycle');
+      await row('NGN 700.00').getByRole('button', { name: 'Back' }).click();
+
+      await ask('NGN 800.00');
+      await expect(row('NGN 800.00')).toContainText('Waiting to be confirmed');
+      const request = page.getByRole('article', { name: 'Undo NGN 800.00 collection' });
+      await expect(request).toContainText('Recorded for the wrong customer');
+      await expect(request).toContainText('there was no second person');
+      await request.getByRole('button', { name: 'Review undo' }).click();
+      await request.getByRole('button', { name: 'Confirm undo' }).click();
+
+      await expect(row('NGN 800.00')).toContainText('Undone on');
+      await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 0.00');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      await page.setViewportSize({ width: 1280, height: 720 });
     });
   }
 });

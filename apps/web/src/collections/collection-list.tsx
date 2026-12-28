@@ -9,9 +9,10 @@ import { useAgents } from '../people/agents';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
+import { Undo, UndoRequests } from '../savings/reversal';
 import { CollectionCancel } from './collection-cancel';
 import { CollectionFilters, isCollectionReference, type CollectionScope } from './collection-filters';
-import { COLLECTION_STATUS } from './collection-status';
+import { COLLECTION_STATUS, collectionStatus } from './collection-status';
 
 type Status = Schemas['CollectionStatus'];
 
@@ -67,6 +68,7 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
         </select>
       </label>
       {customerId ? null : <CollectionFilters filters={scope} onChange={setScope} />}
+      <UndoRequests customerId={customerId} recordType="collection" />
       {cancelled ? <p role="status">Collection cancelled.</p> : null}
       {refusal ? (
         <p className="state-error" role="alert">
@@ -90,6 +92,7 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
                 <th>Amount</th>
                 <th>Status</th>
                 <th>Fee</th>
+                <th>Undo</th>
               </tr>
             </thead>
             <tbody>
@@ -106,7 +109,7 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
                   <td>{nameOf(collection.agentMembershipId)}</td>
                   <td>{formatMoney(collection.amount)}</td>
                   <td>
-                    {COLLECTION_STATUS[collection.status]}
+                    {collectionStatus(collection)}
                     {collection.cancelReason ? `: ${collection.cancelReason}` : ''}
                     {mayCancel && collection.status === 'recorded' ? (
                       <CollectionCancel
@@ -120,6 +123,15 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
                     ) : null}
                   </td>
                   <td>{collection.fee ? formatMoney(collection.fee) : '—'}</td>
+                  <td>
+                    {collection.status === 'approved' ? (
+                      <Undo
+                        recordType="collection"
+                        recordId={collection.collectionId}
+                        reversedAt={collection.reversedAt}
+                      />
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>

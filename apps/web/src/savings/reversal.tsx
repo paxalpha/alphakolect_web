@@ -1,0 +1,219 @@
+'use client';
+
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, useState } from 'react';
+import { api, type Schemas } from '../api/client';
+import { ApiError, unwrap } from '../api/errors';
+import { CustomerName } from '../collections/collection-list';
+import { formatMoney } from '../money';
+import { useCan, useMembership } from '../session/signed-in';
+import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
+import { Failure } from '../ui/states';
+import { useChange } from '../ui/use-change';
+
+// Undoing an approved collection, a withdrawal or a move to target savings: one person asks, with a reason, and someone
+// else confirms. The amounts are undone whole; every condition is the server's.
+
+type RecordType = 'collection' | 'movement';
+type Waiting = Schemas['ReversalRequestList']['items'][number];
+
+const PERMISSION = {
+  collection: 'merchant.remittances.approve',
+  movement: 'merchant.withdrawals.create',
+} as const;
+const WORDS = { collection: 'collection', movement: 'withdrawal or move' } as const;
+const KEY = 'reversal-requests';
+
+/** Words for the refusals that mean something else here than where they were first written. */
+const explain = async (error: unknown) =>
+  !(error instanceof ApiError)
+    ? undefined
+    : error.code === 'INSUFFICIENT_BALANCE'
+      ? 'The money has moved on since, so this cannot be undone now. Nothing was changed.'
+      : // Removed or deactivated, or who must ask instead: the server's own words say which.
+        error.code === 'INACTIVE_CUSTOMER' || error.code === 'SECOND_PERSON_NEEDED'
+        ? `${error.message}.`
+        : error.code === 'ALREADY_REVERSED'
+          ? 'This was already undone. Reload the page.'
+          : undefined;
+
+function useWaiting() {
+  const mayRead = useCan('merchant.savings.read');
+  return useQuery({
+    queryKey: [KEY],
+    queryFn: () => unwrap(api().GET('/v1/merchant/savings/reversal-requests')),
+    enabled: mayRead,
+  });
+}
+
+/** One record's place in a table: undone, waiting to be confirmed, or a way to ask. */
+export function Undo({
+  recordType,
+  recordId,
+  reversedAt,
+}: {
+  recordType: RecordType;
+  recordId: string;
+  reversedAt?: string | null;
+}) {
+  const mayAsk = useCan(PERMISSION[recordType]);
+  const waiting = useWaiting();
+  const cache = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<string>();
+
+  if (reversedAt) return <span>Undone on {reversedAt.slice(0, 10)}</span>;
+  if (waiting.data?.items.some((r) => r.recordId === recordId)) return <span>Waiting to be confirmed</span>;
+  if (!mayAsk) return null;
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)}>
+        Undo
+      </button>
+    );
+
+  function review(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const words = String(new FormData(event.currentTarget).get('reason') ?? '').trim();
+    if (words) setReason(words);
+  }
+  const close = () => {
+    setReason(undefined);
+    setOpen(false);
+  };
+
+  return reason === undefined ? (
+    <form method="post" onSubmit={review}>
+      <label>
+        Why it must be undone
+        <input name="reason" required maxLength={500} />
+      </label>
+      <button type="submit">Review</button>
+      <button type="button" onClick={close}>
+        Back
+      </button>
+    </form>
+  ) : (
+    <IdempotentConfirmation
+      action="Ask to undo"
+      explain={explain}
+      onEdit={() => setReason(undefined)}
+      send={async (key) => {
+        const header = { 'idempotency-key': key };
+        const body = { reason };
+        await unwrap(
+          recordType === 'collection'
+            ? api().POST('/v1/merchant/collections/{collectionId}/reversal-request', {
+                params: { path: { collectionId: recordId }, header },
+                body,
+              })
+            : api().POST('/v1/merchant/savings/movements/{movementId}/reversal-request', {
+                params: { path: { movementId: recordId }, header },
+                body,
+              }),
+        );
+        close();
+        await cache.invalidateQueries({ queryKey: [KEY] });
+      }}
+    >
+      <p>Ask to undo this {WORDS[recordType]}. Nothing changes until someone confirms it.</p>
+    </IdempotentConfirmation>
+  );
+}
+
+/** The requests waiting about this kind of record (of one customer, on their page), to confirm or withdraw. */
+export function UndoRequests({ recordType, customerId }: { recordType: RecordType; customerId?: string }) {
+  const mayAct = useCan(PERMISSION[recordType]);
+  // Only who asked, or the owner, may withdraw a request.
+  const isOwner = useMembership().kind === 'owner';
+  const waiting = useWaiting();
+  const cache = useQueryClient();
+  const change = useChange([KEY]);
+  const [confirming, setConfirming] = useState<string>();
+  const [done, setDone] = useState<string>();
+
+  if (waiting.isError) return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
+  const requests: Waiting[] = (waiting.data?.items ?? []).filter(
+    (r) => r.recordType === recordType && (!customerId || r.customerId === customerId),
+  );
+
+  return (
+    <>
+      {change.outcome}
+      {done ? <p role="status">{done}</p> : null}
+      {requests.map((request) => {
+        const what = `${formatMoney(request.amount)} ${WORDS[recordType]}`;
+        const path = { confirmationId: request.confirmationId };
+        return (
+          <article key={request.confirmationId} aria-label={`Undo ${what}`}>
+            <p>
+              Asked to undo the {what} of <CustomerName customerId={request.customerId} />: {request.reason}
+            </p>
+            {request.wouldBeAlone ? (
+              <p>
+                Nobody else in this business can confirm it. If you confirm it yourself, the activity record
+                says there was no second person.
+              </p>
+            ) : !request.mayConfirm ? (
+              <p>Someone else must confirm it.</p>
+            ) : null}
+            {confirming === request.confirmationId ? (
+              <IdempotentConfirmation
+                action="Confirm undo"
+                explain={explain}
+                onEdit={() => setConfirming(undefined)}
+                send={async (key) => {
+                  const params = { path, header: { 'idempotency-key': key } };
+                  await unwrap(
+                    recordType === 'collection'
+                      ? api().POST(
+                          '/v1/merchant/savings/collection-reversal-requests/{confirmationId}/confirmation',
+                          { params },
+                        )
+                      : api().POST(
+                          '/v1/merchant/savings/movement-reversal-requests/{confirmationId}/confirmation',
+                          { params },
+                        ),
+                  );
+                  setConfirming(undefined);
+                  setDone(`The ${what} is undone.`);
+                  await cache.invalidateQueries();
+                }}
+              >
+                <p>The whole amount is reversed in the books, dated today.</p>
+              </IdempotentConfirmation>
+            ) : request.mayConfirm && mayAct ? (
+              <button type="button" onClick={() => setConfirming(request.confirmationId)}>
+                Review undo
+              </button>
+            ) : null}
+            {mayAct && (request.mine || isOwner) ? (
+              <button
+                type="button"
+                disabled={change.disabled}
+                onClick={() =>
+                  void change.run(async () => {
+                    await unwrap(
+                      recordType === 'collection'
+                        ? api().POST(
+                            '/v1/merchant/savings/collection-reversal-requests/{confirmationId}/withdrawal',
+                            { params: { path } },
+                          )
+                        : api().POST(
+                            '/v1/merchant/savings/movement-reversal-requests/{confirmationId}/withdrawal',
+                            { params: { path } },
+                          ),
+                    );
+                    return 'The request is withdrawn.';
+                  })
+                }
+              >
+                Withdraw request
+              </button>
+            ) : null}
+          </article>
+        );
+      })}
+    </>
+  );
+}

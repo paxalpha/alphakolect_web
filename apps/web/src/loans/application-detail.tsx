@@ -7,7 +7,7 @@ import { unwrap, passing } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
-import { Failure, Loading } from '../ui/states';
+import { Failure, Loading, Stale } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { FREQUENCY, STATUS, formatRate } from './terms';
 
@@ -65,6 +65,7 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
         <a href="/loans">All loan applications</a>
       </p>
       <h1>Loan application</h1>
+      {application.isError ? <Stale retry={() => void application.refetch()} /> : null}
       <dl>
         <dt>Status</dt>
         <dd>{STATUS[a.status]}</dd>

@@ -16,7 +16,7 @@ import { SavingsMove } from '../savings/savings-move';
 import { Settlement } from '../savings/settlement';
 import { Movements, SavingsSummary } from '../savings/savings-view';
 import { useCan } from '../session/signed-in';
-import { Failure, Loading } from '../ui/states';
+import { Failure, Loading, Stale } from '../ui/states';
 import { CustomerProfile } from './customer-profile';
 import { CustomerAssignments } from './customer-assignments';
 import { CustomerLifecycle } from './customer-lifecycle';
@@ -65,6 +65,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         <a href="/customers">All customers</a>
       </p>
       <h1>{data.fullName}</h1>
+      {customer.isError ? <Stale retry={() => void customer.refetch()} /> : null}
       {mayReadSavings ? (
         <section aria-label="Savings">
           <h2>Savings</h2>

@@ -6,7 +6,7 @@ import { api, type Schemas } from '../api/client';
 import { unwrap, passing } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
-import { Failure, Loading } from '../ui/states';
+import { Failure, Loading, Stale } from '../ui/states';
 
 type Draft = Schemas['SettlementPayoutRequest'];
 
@@ -79,9 +79,11 @@ export function Settlement({ customerId, owner }: { customerId: string; owner: b
         so, approve the collection to put the books right, and do not collect the cash again.
       </p>
       <p>Their personal details do not come back. Find who they are in your own records.</p>
+      {state.isError ? <Stale retry={() => void state.refetch()} /> : null}
       {recorded.said ? <p role="status">{recorded.said}</p> : null}
       <form key={recorded.count} method="post" onSubmit={review} hidden={draft !== undefined}>
-        <fieldset disabled={draft !== undefined}>
+        {/* Nothing new is started from figures that may be old. */}
+        <fieldset disabled={state.isError || draft !== undefined}>
           <legend>Record a payout</legend>
           <label>
             Wallet
@@ -116,6 +118,7 @@ export function Settlement({ customerId, owner }: { customerId: string; owner: b
       {draft ? (
         <IdempotentConfirmation
           action="Record this payout"
+          blocked={state.isError}
           reviewRecord="the customer's movement history"
           onEdit={() => setDraft(undefined)}
           send={async (idempotencyKey) => {

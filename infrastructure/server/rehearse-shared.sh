@@ -49,6 +49,9 @@ ready() {
     fi
     sleep 2
   done
+  # What the machine says about itself: without it a boot that hangs leaves nothing to read.
+  sudo lxc info "$vm" || true
+  sudo lxc console "$vm" --show-log 2>&1 | tail -n 80 || true
   fail "the machine did not start"
 }
 address() { sudo lxc list "$vm" -c 4 --format csv | tr -d '"' | grep -E '\(e(np|th)' | head -n 1 | cut -d' ' -f1; }
@@ -272,6 +275,14 @@ sleep 200
 in_vm rm /root/busy
 wait "$worker" || { cat "$work/work"; fail "the merchant's work failed"; }
 grep RESULT "$work/work"
+# Each part's own peak against its ceiling, after the day's work.
+for unit in api web jobs relay; do
+  pid=$(in_vm systemctl show "alphakolect-pilot-$unit" --property MainPID --value)
+  peak_kb=$(in_vm awk '/^VmHWM/ {print $2}' "/proc/$pid/status")
+  limit=$(in_vm systemctl show "alphakolect-pilot-$unit" --property MemoryMax --value)
+  result "alphakolect-pilot-$unit: highest resident $((peak_kb / 1024)) MB, limit $((limit / 1048576)) MB"
+done
+result "database container: $(in_vm docker stats --no-stream --format '{{.MemUsage}}')"
 works "after the merchant's day" published
 no_harm "after the merchant's day"
 same_neighbours "after the merchant's day"
@@ -305,6 +316,13 @@ works "after a restore" published
 no_harm "before the reboot"
 same_neighbours "before the reboot"
 
+highest() { in_vm awk -v busy="$1" -v column="$2" '$3 == busy { v = column == 0 ? $1 + $2 : $column; if (v > m) m = v } END {print m + 0}' /root/samples; }
+peak=$(highest 0 0)
+result "highest in use outside the busy hour: $peak MB of memory and swap together, $((peak - base)) MB over the neighbours (budget $budget_mb); memory $(highest 0 1) MB, swap $(highest 0 2) MB"
+result "highest in the busy hour: memory $(highest 1 1) MB, swap $(highest 1 2) MB"
+result "disk in use: $(in_vm df -BM --output=used / | tail -n 1 | tr -d ' ')"
+[ $((peak - base)) -le "$budget_mb" ] || fail "the agreed memory was passed"
+
 echo "── a reboot needs no person ──"
 sudo lxc restart "$vm"
 ready
@@ -314,13 +332,6 @@ works "after a reboot" published
 private "after a reboot"
 no_harm "after a reboot"
 same_neighbours "after a reboot" rebooted
-
-highest() { in_vm awk -v busy="$1" -v column="$2" '$3 == busy { v = column == 0 ? $1 + $2 : $column; if (v > m) m = v } END {print m + 0}' /root/samples; }
-peak=$(highest 0 0)
-result "highest in use outside the busy hour: $peak MB of memory and swap together, $((peak - base)) MB over the neighbours (budget $budget_mb); memory $(highest 0 1) MB, swap $(highest 0 2) MB"
-result "highest in the busy hour: memory $(highest 1 1) MB, swap $(highest 1 2) MB"
-result "disk in use: $(in_vm df -BM --output=used / | tail -n 1 | tr -d ' ')"
-[ $((peak - base)) -le "$budget_mb" ] || fail "the agreed memory was passed"
 
 echo "── out of memory: ours is killed, a neighbour never ──"
 in_vm bash /root/neighbours.sh state >"$work/before"

@@ -3,8 +3,8 @@
 **No accountant has confirmed anything in this document, or anything the software does.** Please answer each question
 with yes, no, or what you would change.
 
-It describes first release candidate 3 (28 December 2026). The payout to a removed customer (section 4) is in that
-candidate and not yet in the main development line. Payments by bank or wallet, loans and investments are not covered.
+It describes first release candidate 3 (28 December 2026), which the development line (`dev`) now holds, the payout to a
+removed customer (section 4) included. Payments by bank or wallet, loans and investments are not covered.
 
 **Who chose each thing** is marked:
 

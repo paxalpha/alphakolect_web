@@ -73,7 +73,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
           {mayReadLedger ? <SavingsHistory customerId={customerId} since={data.createdAt} /> : null}
         </section>
       ) : null}
-      <CustomerProfile key={customerId} customer={data} />
+      <CustomerProfile key={`profile-${customerId}`} customer={data} />
       {data.status === 'anonymised' && mayMoveSavings ? (
         <Settlement key={`settlement-${customerId}`} customerId={customerId} owner={mayRemove} />
       ) : null}

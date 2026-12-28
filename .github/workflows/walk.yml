@@ -89,10 +89,20 @@ jobs:
           if [ -f $out/problems.txt ]; then echo '--- problems'; cat $out/problems.txt; fi
           grep '^FAULT' $out/release.txt || true
           [ "${pass:-0}" -gt 0 ] && [ "${fault:-0}" -eq 0 ] && [ ! -f $out/problems.txt ] && [ ! -f $out/seed-refused.txt ]
-      - name: Keep the pictures and the words
+      # The words apart from the pictures, so that a result can be read without bringing any picture down.
+      - name: Keep the words
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.walk }}
-          path: apps/web/walk-out/
+          name: words-${{ matrix.walk }}
+          path: |
+            apps/web/walk-out/
+            !apps/web/walk-out/**/*.png
+          if-no-files-found: warn
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures-${{ matrix.walk }}
+          path: apps/web/walk-out/**/*.png
           if-no-files-found: warn

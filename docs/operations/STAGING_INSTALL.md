@@ -446,7 +446,7 @@ Add a customer in the browser, wait two minutes, then restore and time it:
 systemctl stop alphakolect-pilot-backup.timer alphakolect-pilot-recovery-backup.timer alphakolect-pilot-removals.timer
 systemctl stop alphakolect-pilot-web alphakolect-pilot-api alphakolect-pilot-jobs alphakolect-pilot-relay
 date; bash $S/recovery.sh restore; date
-bash $S/recovery.sh complete
+bash $S/recovery.sh complete --checked "staging rehearsal with invented data, run by YOUR NAME"
 bash $S/recovery.sh backup full
 docker exec -i alphakolect-pilot-postgres psql -U alphakolect -d alphakolect -XqAt -c "SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state WHERE id = 1))"
 systemctl start alphakolect-pilot-api alphakolect-pilot-web alphakolect-pilot-jobs alphakolect-pilot-relay

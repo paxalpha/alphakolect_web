@@ -169,7 +169,7 @@ export const Remittance = z
     createdAt: Timestamp,
     /**
      * What was undone of this hand-in since, in the lists of hand-ins. The figures above stay as they were handed in.
-     * Null or absent: nothing was undone.
+     * Absent: nothing was undone.
      */
     undone: z.object({ count: z.number().int(), amount: Money }).nullish(),
   })

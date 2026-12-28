@@ -412,7 +412,8 @@ export class SavingsService {
     return {
       items: items.map((item) => {
         const found = undone.get(item.remittanceId);
-        return { ...item, undone: found ? { count: found.count, amount: money(found.amountMinor) } : null };
+        // Said only of a hand-in something was undone of: the others read as they did.
+        return found ? { ...item, undone: { count: found.count, amount: money(found.amountMinor) } } : item;
       }),
       nextCursor,
     };

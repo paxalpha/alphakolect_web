@@ -182,7 +182,7 @@ async function journey(b: Business, size: Size) {
   );
   check(
     `${size}: once settled no further payout is accepted`,
-    again.status === 409 && again.body?.code === 'SETTLEMENT_NOT_OPEN',
+    again.status === 409 && again.body?.error?.code === 'SETTLEMENT_NOT_OPEN',
     `${again.status} ${JSON.stringify(again.body).slice(0, 160)}`,
   );
   await picture('r30-settled');
@@ -215,8 +215,8 @@ async function staff(b: Business, c: Customer, waiting: string, size: Size) {
   );
   check(
     `${size}: a payout sent by staff directly is refused`,
-    direct.status === 403 && direct.body?.code === 'OWNER_ONLY',
-    `${direct.status} ${direct.body?.code}`,
+    direct.status === 403 && direct.body?.error?.code === 'OWNER_ONLY',
+    `${direct.status} ${direct.body?.error?.code}`,
   );
 
   const list = () =>

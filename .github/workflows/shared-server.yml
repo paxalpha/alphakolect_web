@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  probe:
-    name: What Docker and the application take on a small AlmaLinux 9 machine
+  rehearsal:
+    name: Install beside neighbours on a small AlmaLinux 9 machine
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -28,23 +28,16 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: shellcheck -S warning infrastructure/server/probe-shared.sh
+      - name: The shell scripts are well formed
+        run: >-
+          shellcheck -S warning infrastructure/server/setup-shared.sh infrastructure/server/rehearse-shared.sh
+          infrastructure/server/rehearse-shared-neighbours.sh
       - run: pnpm install --frozen-lockfile
       - run: API_ORIGIN=http://127.0.0.1:14000 pnpm build
       - run: RELEASE_VERSION=rehearsal bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
-      - name: Start the machine
-        run: |
-          sudo snap list lxd >/dev/null 2>&1 || sudo snap install lxd
-          sudo lxd waitready
-          sudo lxd init --auto
-          # Docker on the runner drops forwarded traffic, the new machine's included.
-          sudo iptables -P FORWARD ACCEPT
-          sudo lxc launch images:almalinux/9/cloud probe --vm -c limits.cpu=2 -c limits.memory=2GiB \
-            -c boot.mode=uefi-nosecureboot -d root,size=25GiB
-          for _ in $(seq 1 180); do sudo lxc exec probe -- true 2>/dev/null && break; sleep 2; done
-          sudo lxc exec probe -- cloud-init status --wait >/dev/null 2>&1 || true
-      - name: Measure
-        run: |
-          sudo lxc file push -q "$RUNNER_TEMP"/release/alphakolect-rehearsal.tar.gz* probe/root/
-          sudo lxc file push -q infrastructure/server/probe-shared.sh probe/root/probe.sh
-          sudo lxc exec probe --env ALPHAKOLECT_THROWAWAY=yes -- bash /root/probe.sh /root/alphakolect-rehearsal.tar.gz
+      # The same build under another version: enough to change the release on a server and roll it back.
+      - run: RELEASE_VERSION=rehearsal-next bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
+      - name: Rehearse
+        run: >-
+          bash infrastructure/server/rehearse-shared.sh "$RUNNER_TEMP/release/alphakolect-rehearsal.tar.gz"
+          "$RUNNER_TEMP/release/alphakolect-rehearsal-next.tar.gz"

@@ -207,6 +207,7 @@ no_harm() { # <when>
     fail "$1: something was killed for memory"
   fi
 }
+result "added to the firewall by Docker: $(in_vm bash -c 'cd /etc/firewalld && ls zones/docker.xml policies/docker-forwarding.xml 2>/dev/null' | tr '\n' ' ')"
 works "installed"
 private "installed"
 in_vm bash -c 'postqueue -p | grep -q admin@example.test || grep -q "to=<admin@example.test>" /var/log/maillog' ||
@@ -353,7 +354,8 @@ same_neighbours "uninstalled"
 in_vm bash -c 'test -e /etc/alphakolect-pilot/backup.key && ls /var/backups/alphakolect-pilot/*.dump.enc >/dev/null' ||
   fail "the records' keys or backups were removed without being asked"
 left() {
-  in_vm bash -c 'ls -d /opt/alphakolect-pilot /srv/panel/conf.d/alphakolect.conf /etc/systemd/system/alphakolect-pilot-* /usr/bin/docker 2>/dev/null
+  in_vm bash -c 'ls -d /opt/alphakolect-pilot /srv/panel/conf.d/alphakolect.conf /etc/systemd/system/alphakolect-pilot-* /usr/bin/docker \
+      /etc/firewalld/zones/docker.xml /etc/firewalld/policies/docker-forwarding.xml 2>/dev/null
     getent passwd | grep "^ak-" || true' || true
 }
 [ -z "$(left)" ] || fail "something of ours was left: $(left)"

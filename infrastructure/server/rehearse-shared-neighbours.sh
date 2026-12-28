@@ -122,7 +122,8 @@ state() {
   # Their settings, ours apart.
   find /etc/nginx /srv/panel /etc/httpd /etc/php.ini /etc/php.d /etc/php-fpm.conf /etc/php-fpm.d /etc/my.cnf /etc/my.cnf.d \
     /etc/postfix /var/lib/pgsql/data/postgresql.conf /var/lib/pgsql/data/pg_hba.conf /etc/firewalld -type f \
-    ! -path /srv/panel/conf.d/alphakolect.conf -print0 | sort -z | xargs -0 sha256sum
+    ! -path /srv/panel/conf.d/alphakolect.conf \
+    ! -path /etc/firewalld/zones/docker.xml ! -path /etc/firewalld/policies/docker-forwarding.xml -print0 | sort -z | xargs -0 sha256sum
   echo "public zone: $(firewall-cmd --zone=public --list-services) | $(firewall-cmd --zone=public --list-ports)"
 }
 

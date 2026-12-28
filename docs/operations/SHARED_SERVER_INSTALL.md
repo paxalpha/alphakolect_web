@@ -13,6 +13,8 @@ It never stops, edits, restarts or removes another program, site, database or pa
 
 - Docker CE (only where there is no Docker), for the one database, on `127.0.0.1`. Docker turns forwarding on and sets
   the forwarding policy to DROP: on a machine that already forwards traffic the installer refuses.
+- Where Docker is added under firewalld, two firewall files of Docker's own: a `docker` zone and a `docker-forwarding`
+  policy. The zones and rules already there are unchanged. `uninstall` removes the two files with Docker.
 - Its own folders, accounts (`ak-*`) and `alphakolect-pilot-*` services.
 - One file in the web server's configuration folder, only on `publish`.
 

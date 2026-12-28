@@ -278,31 +278,48 @@ test('failures', async ({ browser, request, playwright }) => {
   };
   const snapshot = async (rows: () => Promise<number>) => ({ held: await held(), rows: await rows() });
 
-  /** The API is killed while the request waits to write. */
-  const killDuring = async (table: string, button: Locator, releaseAfterMs: number) => {
+  /** The API is killed while the request waits to write; held on past the database's ten seconds for a statement. */
+  const killDuring = async (table: string, button: Locator) => {
     const release = await hold(table);
     await button.click();
     await sleep(2000);
     await stop('api');
-    await sleep(releaseAfterMs);
+    await sleep(12_000);
     await release();
   };
 
-  // The database gives a statement ten seconds. Released after that, the work is given up; before it, it finishes.
-  for (const [id, after, finishes] of [
-    ['F-01', 12_000, false],
-    ['F-02', 2000, true],
+  /**
+   * The API commits only when it says so, so one killed while it waits takes the work back with it. To kill it after
+   * the commit, the answer is taken from it first and never handed to the browser.
+   */
+  const killAfter = async (url: string, button: Locator) => {
+    await actor.route(url, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const answer = await route.fetch();
+      expect(answer.status(), 'the answer the person never gets').toBeLessThan(300);
+      await stop('api');
+      await route.abort();
+    });
+    await button.click();
+    await expect.poll(() => alive('api'), { timeout: 30_000 }).toBe(false);
+    await actor.unroute(url);
+  };
+
+  for (const [id, committed] of [
+    ['F-01', false],
+    ['F-02', true],
   ] as const) {
     await scenario(
       id,
-      `API killed during a hand-in approval; the database ${finishes ? 'finishes it' : 'gives it up'}`,
-      'one collection waiting; the approval is held inside the database when the API is killed',
+      `API killed during a hand-in approval, ${committed ? 'after' : 'before'} the commit`,
+      `one collection waiting; ${committed ? 'approved, and the API killed before the answer arrives' : 'the approval is held inside the database when the API is killed'}`,
       'the page says the outcome is unknown; nothing half posted; checking and resubmitting posts exactly once',
       async (s) => {
-        const amount = finishes ? waiting[1]! : waiting[0]!;
+        const amount = committed ? waiting[1]! : waiting[0]!;
         const before = await snapshot(remittances);
         const button = await readyApproval(amount);
-        await killDuring('savings.remittances', button, after);
+        if (committed) await killAfter('**/v1/merchant/remittances', button);
+        else await killDuring('savings.remittances', button);
         const said = await visible(approvalUnknown());
         const now = (await actor.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 200);
         s.check(
@@ -315,14 +332,14 @@ test('failures', async ({ browser, request, playwright }) => {
         const down = await health();
         start('api');
         await up(`${API}/v1/health`);
-        if (!finishes) await nothing(s, before, remittances);
+        if (!committed) await nothing(s, before, remittances);
         if (!said) {
           await s.shot(actor, 'after-restart');
           return `${down}; the unknown state was not on the page to act on`;
         }
         await approval().getByRole('button', { name: 'Check submitted hand-in' }).click();
         const resubmit = approval().getByRole('button', { name: 'Resubmit the same hand-in' });
-        if (finishes) {
+        if (committed) {
           s.check(
             await visible(actor.getByRole('region', { name: 'Hand-in reconciliation' })),
             'the check finds it approved and shows it',
@@ -346,19 +363,20 @@ test('failures', async ({ browser, request, playwright }) => {
     );
   }
 
-  for (const [id, after, finishes] of [
-    ['F-03', 12_000, false],
-    ['F-04', 2000, true],
+  for (const [id, committed] of [
+    ['F-03', false],
+    ['F-04', true],
   ] as const) {
     await scenario(
       id,
-      `API killed during a withdrawal (payout); the database ${finishes ? 'finishes it' : 'gives it up'}`,
-      'a customer with savings; the withdrawal is held inside the database when the API is killed',
+      `API killed during a withdrawal (payout), ${committed ? 'after' : 'before'} the commit`,
+      `a customer with savings; ${committed ? 'recorded, and the API killed before the answer arrives' : 'the withdrawal is held inside the database when the API is killed'}`,
       'the page says the outcome is unknown; nothing half posted; retrying the same request posts exactly once',
       async (s) => {
         const before = await snapshot(movements);
         const button = await readyWithdrawal(10_000);
-        await killDuring('savings.movements', button, after);
+        if (committed) await killAfter('**/withdrawals', button);
+        else await killDuring('savings.movements', button);
         const said = await visible(unknown());
         s.check(said, `with the API dead the page says the outcome is unknown: ${said}`);
         await s.shot(actor, 'unknown');
@@ -366,7 +384,7 @@ test('failures', async ({ browser, request, playwright }) => {
         const down = await health();
         start('api');
         await up(`${API}/v1/health`);
-        if (!finishes) await nothing(s, before, movements);
+        if (!committed) await nothing(s, before, movements);
         const retry = await retryUntilRecorded();
         await posted(s, before, -10_000, movements);
         await s.shot(actor, 'after');

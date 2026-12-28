@@ -15,6 +15,8 @@ import { secret } from './record';
 // A business of an area's own, signed up with a unique name: nothing here reads or changes any other business, so it
 // can run against a preview that holds the owner's. Everything is invented. No database access.
 
+// Answers are read by name in scenarios; the contract's own types are the API tests' business.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Json = Record<string, any>;
 export type Member = SignInAs & { membershipId: string; name: string };
 export type Customer = { id: string; name: string; phone: string; address: string };
@@ -29,7 +31,7 @@ export async function patiently<T>(
       return await act();
     } catch (error) {
       if (attempt >= 20 || !(await limited())) throw error;
-      console.log('the server is limiting attempts from this address: waiting a minute');
+      process.stdout.write('the server is limiting attempts from this address: waiting a minute\n');
       await new Promise((resolve) => setTimeout(resolve, 60_000));
     }
   }

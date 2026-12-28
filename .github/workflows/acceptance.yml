@@ -1,0 +1,51 @@
+# Acceptance testing (apps/web/acceptance) against the private preview's dev container, on pushes to accept/** only.
+# One job for each area, each with a container and database of its own. The results are an artifact of each job.
+name: Acceptance
+
+on:
+  push:
+    branches: ['accept/**']
+
+permissions:
+  contents: read
+
+jobs:
+  areas:
+    runs-on: ubuntu-latest
+    outputs:
+      areas: ${{ steps.list.outputs.areas }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          echo "areas=$(ls apps/web/acceptance/*.spec.ts | xargs -n1 basename | sed 's/\.spec\.ts$//' | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  acceptance:
+    needs: areas
+    name: ${{ matrix.area }}
+    strategy:
+      fail-fast: false
+      matrix:
+        area: ${{ fromJSON(needs.areas.outputs.areas) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      DEVCONTAINER: npx --yes @devcontainers/cli@0.93.0
+      PLACE: >-
+        --workspace-folder . --remote-env CODESPACE_NAME=ci-preview --remote-env
+        GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN=app.github.dev
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the dev container, which runs the preview's setup and start
+        run: $DEVCONTAINER up $PLACE
+      - name: Acceptance scenarios
+        run: $DEVCONTAINER exec $PLACE bash apps/web/acceptance/run.sh ${{ matrix.area }}.spec
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-${{ matrix.area }}
+          path: |
+            apps/web/acceptance-out/
+            !apps/web/acceptance-out/playwright/
+          if-no-files-found: warn

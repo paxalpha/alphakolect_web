@@ -186,6 +186,42 @@ const savingsOf = async (customer: string) =>
   );
 
 describe('the savings races, staged (P8 §5; TA-13)', () => {
+  const claim = async (s: string, operation: string) => {
+    const k = key();
+    const fp = hash();
+    await a1.query(`SELECT * FROM util.claim_idempotency($1, $2, $3, $4)`, [s, operation, k, fp]);
+    return [k, fp] as const;
+  };
+
+  it(`two confirmations of one undoing at once — the mirror is posted once (${RUNS} runs)`, async () => {
+    const b = await business();
+    const agent = await b.agent();
+    for (let i = 0; i < RUNS; i++) {
+      const customer = await b.customer(agent.membershipId);
+      const c = await record(a1, agent.session, customer, 10_000);
+      await approve(b.ownerSession, agent.membershipId, c.id, 10_000)(a1);
+      const asked = (
+        await a1.query(`SELECT * FROM savings.request_reversal($1, 'savings_collection', $2, $3, $4, 'Race')`, [
+          b.managerSession,
+          c.id,
+          ...(await claim(b.managerSession, 'savings.reversal_request')),
+        ])
+      ).rows[0].confirmation_id as string;
+      const claims = [
+        await claim(b.ownerSession, 'savings.reversal_confirm'),
+        await claim(b.ownerSession, 'savings.reversal_confirm'),
+      ] as const;
+      const confirm = (n: 0 | 1) => (x: pg.Client) =>
+        x
+          .query(`SELECT * FROM savings.confirm_reversal($1, $2, $3, $4)`, [b.ownerSession, asked, ...claims[n]])
+          .then((r) => r.rows[0] as { outcome: string });
+      // The manager approves no hand-in here, so the owner, who did, is excluded unless nobody else may: nobody.
+      const second = await race(a1, a2, pid.a2, confirm(0), confirm(1));
+      expect(second.outcome).toBe('decided');
+      expect(await savingsOf(customer)).toBe(0);
+    }
+  });
+
   it(`TA-13: two remittances approving one collection at once — approved once, credited once (${RUNS} runs)`, async () => {
     const b = await business();
     const agent = await b.agent();

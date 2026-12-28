@@ -1597,3 +1597,177 @@ describe('my branch (savings.read_my_branch): a branch-limited person’s own br
     expect(await agents(mine.cashier.session)).toEqual([mine.here.membershipId]);
   });
 });
+
+describe('undoing a withdrawal or an approved collection (Q6; rule 11.1; 20261228100000)', () => {
+  const claimed = async (s: string, operation: string) => {
+    const k = key();
+    const fp = hash();
+    await app.query(`SELECT * FROM util.claim_idempotency($1, $2, $3, $4)`, [s, operation, k, fp]);
+    return [k, fp] as const;
+  };
+  const ask = async (s: string, type: 'savings_collection' | 'savings_movement', id: string) =>
+    call(`SELECT * FROM savings.request_reversal($1, $2, $3, $4, $5, 'Entered by mistake')`, [
+      s,
+      type,
+      id,
+      ...(await claimed(s, 'savings.reversal_request')),
+    ]);
+  const confirm = async (s: string, confirmationId: string) =>
+    (
+      await call(`SELECT * FROM savings.confirm_reversal($1, $2, $3, $4)`, [
+        s,
+        confirmationId,
+        ...(await claimed(s, 'savings.reversal_confirm')),
+      ])
+    ).outcome as string;
+  const cashStaff = (b: Business, permission: string, branchId?: string) =>
+    member(b, 'staff', { permissions: ['merchant.savings.read', permission], branchId: branchId ?? null });
+  const unbalanced = async (b: Business) =>
+    Number(
+      (
+        await one(
+          `SELECT coalesce(sum(CASE l.side WHEN 'debit' THEN l.amount_minor ELSE -l.amount_minor END), 0)::text AS d
+             FROM ledger.journal_lines l WHERE l.merchant_id = $1`,
+          [b.merchantId],
+        )
+      ).d,
+    );
+
+  /** A flexible package taking 1%, one approved collection of 1,000.00. */
+  async function funded(pkg: Parameters<typeof createPackage>[1] = { kind: 'flexible', amount: 1, rule: 'percentage', bp: 100 }) {
+    const s = await saver(pkg);
+    const c = await record(s.agent.session, s.customerId, 100_000);
+    expect((await approve(s.b.session, s.agent.membershipId, [c.id], 100_000)).outcome).toBe('ok');
+    return { ...s, collectionId: c.id as string };
+  }
+
+  it('a withdrawal: two people, its mirror once, dated today, in the activity record', async () => {
+    const { b, customerId } = await funded();
+    const cashier = await cashStaff(b, 'merchant.withdrawals.create');
+    const cash = await systemBalance(b, '1200');
+    const m = await move(cashier.session, customerId, 'savings_withdrawal', 40_000);
+    expect(m.outcome).toBe('ok');
+
+    const asked = await ask(cashier.session, 'savings_movement', m.id);
+    expect(asked.outcome).toBe('ok');
+    expect((await ask(b.session, 'savings_movement', m.id)).outcome).toBe('already_waiting');
+    // The one who made it asked: they may not confirm it.
+    expect(await confirm(cashier.session, asked.confirmation_id)).toBe('second_person_needed');
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('ok');
+
+    expect(await balance(customerId, '2100')).toBe(99_000);
+    expect(await systemBalance(b, '1200')).toBe(cash);
+    expect(await unbalanced(b)).toBe(0);
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('decided');
+    expect((await ask(b.session, 'savings_movement', m.id)).outcome).toBe('already_reversed');
+    const mirror = await one(
+      `SELECT e.effective_date = util.wat_date() AS today, x.entry_id <> e.id AS added
+         FROM savings.movements x JOIN ledger.journal_entries e ON e.reverses_entry_id = x.entry_id WHERE x.id = $1`,
+      [m.id],
+    );
+    expect(mirror).toEqual({ today: true, added: true });
+    const seen = await app.query(`SELECT subject_id FROM savings.reversals_of($1, $2)`, [b.session, [m.id]]);
+    expect(seen.rows).toEqual([{ subject_id: m.id }]);
+    const event = await one(
+      `SELECT summary ->> 'secondPerson' AS second FROM audit.audit_events
+        WHERE merchant_id = $1 AND action = 'savings.movement_reversed'`,
+      [b.merchantId],
+    );
+    expect(event.second).toBe('true');
+  });
+
+  it('a business with nobody else: the owner alone, and the record says so', async () => {
+    const { b, customerId, collectionId } = await funded();
+    const m = await move(b.session, customerId, 'savings_withdrawal', 10_000);
+    const asked = await ask(b.session, 'savings_movement', m.id);
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('ok');
+    const collection = await ask(b.session, 'savings_collection', collectionId);
+    expect(await confirm(b.session, collection.confirmation_id)).toBe('ok');
+    const { rows } = await owner.query(
+      `SELECT DISTINCT second_person FROM tenancy.confirmation_requests WHERE merchant_id = $1`,
+      [b.merchantId],
+    );
+    expect(rows).toEqual([{ second_person: false }]);
+  });
+
+  it('refused, changing nothing, while the money has gone elsewhere', async () => {
+    const { b, customerId, collectionId } = await funded();
+    const moved = await move(b.session, customerId, 'to_target', 30_000);
+    expect((await move(b.session, customerId, 'target_withdrawal', 30_000)).outcome).toBe('ok');
+    const back = await ask(b.session, 'savings_movement', moved.id);
+    expect(await confirm(b.session, back.confirmation_id)).toBe('insufficient_balance');
+    const collection = await ask(b.session, 'savings_collection', collectionId);
+    expect(await confirm(b.session, collection.confirmation_id)).toBe('insufficient_balance');
+    expect(await balance(customerId, '2100')).toBe(69_000);
+    expect((await one(`SELECT count(*)::int AS n FROM savings.reversals WHERE merchant_id = $1`, [b.merchantId])).n).toBe(0);
+    expect((await one(`SELECT count(*)::int AS n FROM ledger.journal_entries WHERE merchant_id = $1 AND reverses_entry_id IS NOT NULL`, [b.merchantId])).n).toBe(0);
+  });
+
+  it.each([
+    ['first contribution', { kind: 'fixed', amount: 100_000, rule: 'first_contribution' }, '4100', 100_000],
+    ['percentage', { kind: 'flexible', amount: 1, rule: 'percentage', bp: 100 }, '4110', 1_000],
+  ] as const)(
+    'a %s package: the opener after the others; nothing left; entered anew, the fee is taken again',
+    async (_name, pkg, income, fee) => {
+      const { b, agent, customerId, collectionId } = await funded(pkg);
+      const later = await record(agent.session, customerId, 200_000);
+      expect((await approve(b.session, agent.membershipId, [later.id], 200_000)).outcome).toBe('ok');
+      const officeBefore = await systemBalance(b, '1200');
+
+      expect((await ask(b.session, 'savings_collection', collectionId)).outcome).toBe('later_collections_first');
+      const second = await ask(b.session, 'savings_collection', later.id);
+      expect(await confirm(b.session, second.confirmation_id)).toBe('ok');
+      expect(await systemBalance(b, '1200')).toBe(officeBefore - 200_000);
+      const first = await ask(b.session, 'savings_collection', collectionId);
+      expect(await confirm(b.session, first.confirmation_id)).toBe('ok');
+
+      expect(await balance(customerId, '2100')).toBe(0);
+      expect(await systemBalance(b, income)).toBe(0);
+      expect(await systemBalance(b, '1200')).toBe(0);
+      expect(await systemBalance(b, '2190')).toBe(0);
+      expect(await balance(agent.membershipId, '1210')).toBe(0);
+      expect(await unbalanced(b)).toBe(0);
+      // The status is as it was: a release before this one reads it.
+      expect((await one(`SELECT status FROM savings.collections WHERE id = $1`, [collectionId])).status).toBe('approved');
+
+      const anew = await record(agent.session, customerId, 100_000);
+      expect((await approve(b.session, agent.membershipId, [anew.id], 100_000)).outcome).toBe('ok');
+      expect(await systemBalance(b, income)).toBe(fee);
+      const { rows } = await owner.query(
+        `SELECT number, voided_at IS NULL AS standing FROM savings.cycles WHERE customer_id = $1 ORDER BY created_at`,
+        [customerId],
+      );
+      expect(rows).toEqual([
+        { number: 1, standing: false },
+        { number: 1, standing: true },
+      ]);
+    },
+  );
+
+  it('refused for a collection not handed in, a removed customer, another branch and another business', async () => {
+    const { b, agent, customerId, collectionId } = await funded();
+    const waiting = await record(agent.session, customerId, 5_000);
+    expect((await ask(b.session, 'savings_collection', waiting.id)).outcome).toBe('invalid_status');
+    const elsewhere = await cashStaff(b, 'merchant.remittances.approve', b.branchB);
+    expect((await ask(elsewhere.session, 'savings_collection', collectionId)).outcome).toBe('not_found');
+    const other = await business();
+    expect((await ask(other.session, 'savings_collection', collectionId)).outcome).toBe('not_found');
+    const reader = await member(b, 'staff', { permissions: ['merchant.savings.read'] });
+    expect((await ask(reader.session, 'savings_collection', collectionId)).outcome).toBe('forbidden');
+
+    expect((await cancel(b.session, waiting.id)).outcome).toBe('ok');
+    const m = await move(b.session, customerId, 'savings_withdrawal', 99_000);
+    expect(m.outcome).toBe('ok');
+    expect((await call(`SELECT * FROM customers.anonymise_customer($1, $2)`, [b.session, customerId])).outcome).toBe('ok');
+    expect((await ask(b.session, 'savings_movement', m.id)).outcome).toBe('inactive_customer');
+  });
+
+  it('removing the customer’s details takes the words given for an undoing', async () => {
+    const { b, customerId, collectionId } = await funded();
+    const asked = await ask(b.session, 'savings_collection', collectionId);
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('ok');
+    expect((await call(`SELECT * FROM customers.anonymise_customer($1, $2)`, [b.session, customerId])).outcome).toBe('ok');
+    const left = await one(`SELECT reason FROM savings.reversals WHERE subject_id = $1`, [collectionId]);
+    expect(left.reason).toBeNull();
+  });
+});

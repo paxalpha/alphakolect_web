@@ -40,13 +40,22 @@ async function token(identityId: string, audience: 'merchant' | 'agent', members
     ip: null,
     userAgent: null,
   });
-  return accessTokens.sign({ sub: identityId, sid: session.session_id, aud: audience, mid: membershipId });
+  const signed = await accessTokens.sign({
+    sub: identityId,
+    sid: session.session_id,
+    aud: audience,
+    mid: membershipId,
+  });
+  sessions.set(signed, session.session_id);
+  return signed;
 }
+/** The session behind a token, to call what only this release's database has. */
+const sessions = new Map<string, string>();
 
 /** A request as the web app (cookies) or the agent's phone (bearer) makes it. */
 async function ask(
   who: { web: string } | { agent: string },
-  method: 'POST' | 'PUT',
+  method: 'GET' | 'POST' | 'PUT',
   path: string,
   body?: object,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -232,6 +241,96 @@ try {
   if ((await books()).collection !== 'approved') throw new Error('the owner’s approval did not approve it');
   process.stdout.write(
     'the previous API refuses a staff approval of a removed customer’s collection with 403, and the owner approves it\n',
+  );
+
+  // This release's database can undo a withdrawal and an approved collection. The previous API has no such command, but
+  // must still read everything afterwards, and hand a collection entered anew in with its fee.
+  const redone = await ask(web, 'POST', '/v1/merchant/customers', {
+    branchId: branch.id,
+    fullName: 'Synthetic Undone',
+    phone: '+2348030000003',
+    agentMembershipId: agent.id,
+  });
+  expectStatus('the third customer', redone, 201);
+  const redoneId = redone.body.customerId as string;
+  expectStatus(
+    'the third enrolment',
+    await ask(web, 'PUT', `/v1/merchant/customers/${redoneId}/enrolment`, { packageId: pkg.body.packageId }),
+    200,
+  );
+  const collectAndHandIn = async (who: typeof web) => {
+    const taken = await ask(phone, 'POST', '/v1/agent/collections', {
+      customerId: redoneId,
+      amountMinor: '100000',
+    });
+    expectStatus('a collection', taken, 201);
+    const handed = await ask(who, 'POST', '/v1/merchant/remittances', {
+      agentMembershipId: agent.id,
+      collectionIds: [taken.body.collectionId as string],
+      cashMinor: '100000',
+    });
+    expectStatus('its hand-in', handed, 201);
+    return { collectionId: taken.body.collectionId as string, fee: handed.body.feeTotal };
+  };
+  const first = await collectAndHandIn(desk);
+  const second = await collectAndHandIn(desk);
+  const paid = await ask(web, 'POST', `/v1/merchant/customers/${redoneId}/withdrawals`, {
+    wallet: 'savings',
+    amountMinor: '100000',
+  });
+  expectStatus('the withdrawal', paid, 201);
+
+  const claimed = async (session: string, operation: string) => {
+    const key = `rehearsal-${randomBytes(8).toString('hex')}`;
+    const fingerprint = randomBytes(32).toString('hex');
+    await sql.query(`SELECT * FROM util.claim_idempotency($1, $2, $3, $4)`, [
+      session,
+      operation,
+      key,
+      fingerprint,
+    ]);
+    return [key, fingerprint] as const;
+  };
+  const undo = async (type: string, id: string, asker: typeof web) => {
+    const session = sessions.get(asker.web)!;
+    const asked = await row(
+      `SELECT * FROM savings.request_reversal($1, $2, $3, $4, $5, 'Entered by mistake')`,
+      [session, type, id, ...(await claimed(session, 'savings.reversal_request'))],
+    );
+    if (asked.outcome !== 'ok') throw new Error(`asking to undo answered ${asked.outcome}`);
+    const owning = sessions.get(web.web)!;
+    const done = await row(`SELECT * FROM savings.confirm_reversal($1, $2, $3, $4)`, [
+      owning,
+      asked.confirmation_id,
+      ...(await claimed(owning, 'savings.reversal_confirm')),
+    ]);
+    if (done.outcome !== 'ok') throw new Error(`confirming the undoing answered ${done.outcome}`);
+  };
+  await undo('savings_movement', paid.body.movementId as string, web);
+  await undo('savings_collection', second.collectionId, desk);
+  await undo('savings_collection', first.collectionId, desk);
+
+  const reversal = await row(
+    `SELECT e.id FROM savings.collections c JOIN ledger.journal_entries e ON e.reverses_entry_id = c.confirmed_entry_id
+      WHERE c.id = $1`,
+    [first.collectionId],
+  );
+  for (const [who, path] of [
+    [web, `/v1/merchant/collections?customerId=${redoneId}`],
+    [web, `/v1/merchant/customers/${redoneId}/savings`],
+    [web, `/v1/merchant/customers/${redoneId}/savings/movements`],
+    [web, '/v1/merchant/remittances'],
+    [web, `/v1/merchant/ledger/entries/${reversal.id as string}`],
+    [web, '/v1/merchant/audit-events'],
+    [phone, '/v1/agent/collections'],
+  ] as const) {
+    expectStatus(`after an undoing, GET ${path}`, await ask(who, 'GET', path), 200);
+  }
+  const anew = await collectAndHandIn(web);
+  if ((anew.fee as { amountMinor: string }).amountMinor !== '100000')
+    throw new Error('the collection entered anew paid no first-contribution fee');
+  process.stdout.write(
+    'the previous API reads every record after an undoing, and the collection entered anew pays its fee\n',
   );
 } finally {
   await sql.end();

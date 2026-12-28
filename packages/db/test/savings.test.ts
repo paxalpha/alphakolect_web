@@ -1643,6 +1643,61 @@ describe('undoing a withdrawal or an approved collection (Q6; rule 11.1; 2026122
     return { ...s, collectionId: c.id as string };
   }
 
+  it('a request is unknown when confirmed or withdrawn as the other type, and nothing changes', async () => {
+    const { b, customerId, collectionId } = await funded();
+    const cashier = await member(b, 'staff', {
+      permissions: ['merchant.savings.read', 'merchant.remittances.approve', 'merchant.withdrawals.create'],
+      branchId: null,
+    });
+    const m = await move(cashier.session, customerId, 'savings_withdrawal', 10_000);
+    const asked = {
+      savings_collection: (await ask(cashier.session, 'savings_collection', collectionId)).confirmation_id,
+      savings_movement: (await ask(cashier.session, 'savings_movement', m.id)).confirmation_id,
+    };
+    const state = () =>
+      one(
+        `SELECT (SELECT count(*) FROM ledger.journal_entries WHERE merchant_id = $1)::int AS entries,
+                (SELECT string_agg(status, ',' ORDER BY id) FROM tenancy.confirmation_requests
+                  WHERE merchant_id = $1) AS requests,
+                (SELECT count(*) FROM audit.audit_events WHERE merchant_id = $1)::int AS events`,
+        [b.merchantId],
+      );
+    const before = await state();
+    for (const [mine, other] of [
+      ['savings_collection', 'savings_movement'],
+      ['savings_movement', 'savings_collection'],
+    ] as const) {
+      const [k, fp] = await claimed(b.session, 'savings.reversal_confirm');
+      const confirmed = await call(
+        `SELECT * FROM savings.confirm_reversal($1, $2, $3, $4, NULL, NULL, NULL, $5)`,
+        [b.session, asked[mine], k, fp, other],
+      );
+      expect(confirmed.outcome).toBe('not_found');
+      const withdrawn = await call(
+        `SELECT * FROM tenancy.withdraw_confirmation($1, $2, NULL, NULL, NULL, $3)`,
+        [cashier.session, asked[mine], other],
+      );
+      expect(withdrawn.outcome).toBe('not_found');
+    }
+    expect(await state()).toEqual(before);
+    // Each as its own type still does.
+    const [k, fp] = await claimed(b.session, 'savings.reversal_confirm');
+    const own = await call(`SELECT * FROM savings.confirm_reversal($1, $2, $3, $4, NULL, NULL, NULL, $5)`, [
+      b.session,
+      asked.savings_movement,
+      k,
+      fp,
+      'savings_movement',
+    ]);
+    expect(own.outcome).toBe('ok');
+    const gone = await call(`SELECT * FROM tenancy.withdraw_confirmation($1, $2, NULL, NULL, NULL, $3)`, [
+      cashier.session,
+      asked.savings_collection,
+      'savings_collection',
+    ]);
+    expect(gone.outcome).toBe('ok');
+  });
+
   it('a withdrawal: two people, its mirror once, dated today, in the activity record', async () => {
     const { b, customerId } = await funded();
     const cashier = await cashStaff(b, 'merchant.withdrawals.create');

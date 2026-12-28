@@ -659,7 +659,8 @@ export class SavingsService {
       this.deps.idempotency,
       tenant,
       claim,
-      () => withTenant(this.deps.db, tenant, (tx) => repo.confirmReversal(tx, claim, confirmationId, ctx)),
+      () =>
+        withTenant(this.deps.db, tenant, (tx) => repo.confirmReversal(tx, claim, type, confirmationId, ctx)),
       () => this.refused(tenant, reversalAction(type), confirmationId, ctx),
     );
   }
@@ -671,7 +672,7 @@ export class SavingsService {
     ctx: RequestContext,
   ): Promise<ConfirmationAccepted> {
     const { outcome } = await withTenant(this.deps.db, tenant, (tx) =>
-      repo.withdrawConfirmation(tx, confirmationId, ctx),
+      repo.withdrawConfirmation(tx, type, confirmationId, ctx),
     );
     if (outcome === 'ok' || outcome === 'replayed') return { confirmationId };
     if (outcome === 'forbidden') {

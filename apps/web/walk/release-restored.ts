@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { expect } from '@playwright/test';
-import { call, heading, section } from '../e2e/support/browser';
+import { expect, type Page } from '@playwright/test';
+import { call, heading, section, signIn } from '../e2e/support/browser';
 import { lagosDay } from '../e2e/support/date';
 import { all, api } from './api';
 import { check, step } from './capture';
@@ -30,9 +30,28 @@ type Size = keyof typeof WIDTHS;
  * what was already paid, approves the waiting collection on the hand-in screen and pays the rest.
  */
 export async function restored(b: Business) {
+  // Staff who may record withdrawals, and the branch cashier who approves hand-ins: neither is the owner.
+  const roleId = await b.role('Cash desk', [
+    'merchant.customers.read',
+    'merchant.savings.read',
+    'merchant.withdrawals.create',
+  ]);
+  const desk = await b.join('cash-desk', 'Ngozi Cash Desk', { kind: 'staff', roleId, branchId: b.here });
+  // Recording withdrawals needs a second factor, set up at the first sign-in and kept on this object.
+  desk.owner = true;
+  const clerk = await b.open('cash-desk');
+  await signIn(clerk.page, desk, b.name);
+  const cashier = await b.open('cashier-restored');
+  await signIn(cashier.page, b.cashier, b.name);
+  people.clerk = clerk.page;
+  people.cashier = cashier.page;
   for (const size of ['desktop', 'phone'] as const) await journey(b, size);
   await b.o.setViewportSize(WIDTHS.desktop);
+  await clerk.context.close();
+  await cashier.context.close();
 }
+
+const people = {} as { clerk: Page; cashier: Page };
 
 async function journey(b: Business, size: Size) {
   const { o } = b;
@@ -80,6 +99,9 @@ async function journey(b: Business, size: Size) {
     text.replace(/\s+/g, ' ').slice(0, 160),
   );
   await picture('r24-money-owed');
+  await staff(b, c, waiting, size);
+  await o.setViewportSize(WIDTHS[size]);
+  await open();
 
   const paidOn = lagosDay(-3);
   await amount.fill('990');
@@ -165,6 +187,56 @@ async function journey(b: Business, size: Size) {
   );
   await picture('r30-settled');
   o.off('request', count);
+}
+
+/** Neither a clerk who may record withdrawals nor the cashier can pay or approve a removed customer's money. */
+async function staff(b: Business, c: Customer, waiting: string, size: Size) {
+  const { clerk, cashier } = people;
+  await clerk.setViewportSize(WIDTHS[size]);
+  await clerk.goto(`/customers/${c.id}`);
+  const theirs = section(clerk, 'Money still owed');
+  await expect(theirs).toBeVisible();
+  const said = (await theirs.innerText()).replace(/\s+/g, ' ');
+  check(
+    `${size}: staff are told only the owner can pay, and have nothing to pay with`,
+    said.includes('Only the business owner can pay or approve it.') &&
+      (await theirs.getByRole('button').count()) === 0 &&
+      (await theirs.getByRole('textbox').count()) === 0 &&
+      (await theirs.getByRole('radio').count()) === 0,
+    said.slice(0, 160),
+  );
+  await step(clerk, `r31-staff-money-owed-${size}`, async () => {});
+  const direct = await call(
+    clerk,
+    'POST',
+    `/v1/merchant/customers/${c.id}/settlement/payouts`,
+    { wallet: 'savings', amountMinor: '100', payment: 'paid_now' },
+    { idempotencyKey: randomUUID() },
+  );
+  check(
+    `${size}: a payout sent by staff directly is refused`,
+    direct.status === 403 && direct.body?.code === 'OWNER_ONLY',
+    `${direct.status} ${direct.body?.code}`,
+  );
+
+  const list = () =>
+    all(b.o, `/v1/merchant/collections?status=recorded&agentMembershipId=${b.agentB.membershipId}`);
+  const cash = (await list()).reduce((sum, x) => sum + BigInt(x.amount.amountMinor), 0n);
+  await cashier.setViewportSize(WIDTHS[size]);
+  await step(cashier, `r32-cashier-restored-hand-in-ready-${size}`, () =>
+    readyHandIn(cashier, b.agentB.membershipId, cash),
+  );
+  await cashier.setViewportSize(WIDTHS[size]);
+  await cashier.getByRole('button', { name: 'Confirm and approve' }).click();
+  await cashier.waitForTimeout(3000);
+  const refusal = (await cashier.getByRole('main').getByRole('alert').allInnerTexts()).join(' / ');
+  check(
+    `${size}: the cashier cannot approve it, and is told why`,
+    refusal.includes('Only the business owner can do this') &&
+      (await list()).some((x) => x.collectionId === waiting),
+    refusal.replace(/\s+/g, ' ') || 'no message',
+  );
+  await step(cashier, `r33-cashier-restored-hand-in-refused-${size}`, async () => {});
 }
 
 /** The waiting collection is approved by the owner through the hand-in screen itself. */

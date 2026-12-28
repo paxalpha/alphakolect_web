@@ -164,18 +164,21 @@ BEGIN
                   WHERE c.merchant_id = p_merchant_id AND c.id = v_customer AND c.status = 'active') THEN
     RETURN 'inactive_customer';
   END IF;
-  -- The collection that opened its cycle (the first approved) sets the cycle's days and, for a first-contribution
-  -- package, carries the fee: while others of the cycle stand, it stays. Any other may be undone in any order.
+  -- The collection that opened its cycle sets the cycle's days and, for a first-contribution package, carries the fee:
+  -- while others of the cycle stand, it stays. Any other may be undone in any order. Which one opened it cannot be told
+  -- from the approval times alone: they are the start of each hand-in's transaction, and a hand-in that began first can
+  -- commit after the one that opened the cycle. The cycle's own time is that same start for the hand-in that made it,
+  -- which takes its collections by id (savings.approve_remittance): the opener is the lowest id approved at that time.
   IF p_subject_type = 'savings_collection'
+     AND v_collection.id = (SELECT o.id FROM savings.collections o
+                              JOIN savings.cycles y ON y.merchant_id = o.merchant_id AND y.id = o.cycle_id
+                             WHERE o.merchant_id = p_merchant_id AND o.cycle_id = v_collection.cycle_id
+                               AND o.approved_at = y.created_at
+                             ORDER BY o.id LIMIT 1)
      AND EXISTS (SELECT 1 FROM savings.collections o
                   WHERE o.merchant_id = p_merchant_id AND o.cycle_id = v_collection.cycle_id AND o.id <> v_collection.id
                     AND NOT EXISTS (SELECT 1 FROM savings.reversals r
-                                     WHERE r.subject_type = 'savings_collection' AND r.subject_id = o.id))
-     AND NOT EXISTS (SELECT 1 FROM savings.collections o
-                      WHERE o.merchant_id = p_merchant_id AND o.cycle_id = v_collection.cycle_id
-                        AND (o.approved_at, o.id) < (v_collection.approved_at, v_collection.id)
-                        AND NOT EXISTS (SELECT 1 FROM savings.reversals r
-                                         WHERE r.subject_type = 'savings_collection' AND r.subject_id = o.id)) THEN
+                                     WHERE r.subject_type = 'savings_collection' AND r.subject_id = o.id)) THEN
     RETURN 'later_collections_first';
   END IF;
   RETURN NULL;

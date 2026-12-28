@@ -20,7 +20,8 @@ export async function snapshot(page: Page) {
     '/v1/merchant/support/tickets',
   ];
   const state: Json = {};
-  for (const path of lists) state[path] = await all(page, path);
+  // Not every list takes a page size; what is here is far less than a page.
+  for (const path of lists) state[path] = (await api(page, 'GET', path)).items;
   state.accounts = (await api(page, 'GET', '/v1/merchant/ledger/accounts?includeSubaccounts=true')).items;
   return JSON.stringify(state);
 }

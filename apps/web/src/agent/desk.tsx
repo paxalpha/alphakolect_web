@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ApiError, unwrap } from '../api/errors';
+import { ApiError, passing, unwrap } from '../api/errors';
 import { Failure, Loading } from '../ui/states';
 import { visit } from '../ui/visit';
 import { AgentCollections } from './agent-collections';
@@ -35,7 +35,8 @@ export function Desk({ token, onEnded }: { token: string; onEnded: (why: string)
   }
 
   if (membership.isPending) return <Loading what="your account" />;
-  if (membership.isError) return <Failure error={membership.error} retry={() => void membership.refetch()} />;
+  if (!membership.data || (membership.isError && !passing(membership.error)))
+    return <Failure error={membership.error} retry={() => void membership.refetch()} />;
   return (
     <>
       <header className="bar">

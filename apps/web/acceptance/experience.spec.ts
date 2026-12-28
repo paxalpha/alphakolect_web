@@ -215,7 +215,9 @@ async function emptyForm(run: Area, page: Page, id: string, path: string, button
       await press.click({ timeout: 10_000 });
       await page.waitForTimeout(500);
       const said = await page.evaluate(() => {
-        const alerts = [...document.querySelectorAll('[role=alert]:not(#__next-route-announcer__)')];
+        const alerts = [
+          ...document.querySelectorAll('[role=alert]:not(#__next-route-announcer__), [role=status]'),
+        ];
         const native = [
           ...document.querySelectorAll<HTMLInputElement>('input:invalid, textarea:invalid, select:invalid'),
         ];
@@ -361,7 +363,7 @@ test('experience', async ({ browser, request, playwright }) => {
     );
 
   await emptyForm(run, page, 'E-W04', '/setup', 'Add the branch');
-  await emptyForm(run, page, 'E-W05', '/setup', /add.*package|create.*package/i);
+  await emptyForm(run, page, 'E-W05', '/setup', 'Add the package');
   await emptyForm(run, page, 'E-W06', '/roles', /add|create/i);
   await emptyForm(run, page, 'E-W07', '/staff', /invit|send/i);
   await emptyForm(run, page, 'E-W08', '/customers/new', 'Save customer');

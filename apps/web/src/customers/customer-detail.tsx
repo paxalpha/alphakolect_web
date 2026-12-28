@@ -77,7 +77,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
       {data.status === 'anonymised' && mayMoveSavings ? (
         <Settlement key={`settlement-${customerId}`} customerId={customerId} owner={mayRemove} />
       ) : null}
-      <CustomerAssignments key={customerId} customer={data} />
+      <CustomerAssignments key={`assignments-${customerId}`} customer={data} />
       <CustomerLifecycle key={`lifecycle-${customerId}`} customer={data} />
       {mayReadSavings ? (
         <>

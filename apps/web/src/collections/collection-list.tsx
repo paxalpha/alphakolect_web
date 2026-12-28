@@ -99,17 +99,17 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
             <tbody>
               {items.map((collection) => (
                 <tr key={collection.collectionId}>
-                  <td>
+                  <td data-label="Collected on">
                     <time dateTime={collection.collectedOn}>{collection.collectedOn}</time>
                   </td>
                   {customerId ? null : (
-                    <td>
+                    <td data-label="Customer">
                       <CustomerName customerId={collection.customerId} />
                     </td>
                   )}
-                  <td>{nameOf(collection.agentMembershipId)}</td>
-                  <td>{formatMoney(collection.amount)}</td>
-                  <td>
+                  <td data-label="Agent">{nameOf(collection.agentMembershipId)}</td>
+                  <td data-label="Amount">{formatMoney(collection.amount)}</td>
+                  <td data-label="Status">
                     {collectionStatus(collection)}
                     {collection.cancelReason ? `: ${collection.cancelReason}` : ''}
                     {mayCancel && collection.status === 'recorded' ? (
@@ -123,7 +123,7 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
                       />
                     ) : null}
                   </td>
-                  <td>{collection.fee ? formatMoney(collection.fee) : '—'}</td>
+                  <td data-label="Fee">{collection.fee ? formatMoney(collection.fee) : '—'}</td>
                   <td>
                     {collection.status === 'approved' ? (
                       <Undo

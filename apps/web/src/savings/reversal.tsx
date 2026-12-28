@@ -120,50 +120,53 @@ export function Undo({
     setOpen(false);
   };
 
-  return reason === undefined ? (
-    <form method="post" onSubmit={review}>
-      <label>
-        Why it must be undone
-        <input name="reason" required maxLength={500} />
-      </label>
-      <button type="submit">Review</button>
-      <button type="button" onClick={close}>
-        Back
-      </button>
-    </form>
-  ) : (
-    <IdempotentConfirmation
-      action="Ask to undo"
-      explain={explain}
-      blocked={stale || waiting.isError || held}
-      onEdit={() => setReason(undefined)}
-      send={async (key) => {
-        const header = { 'idempotency-key': key };
-        const body = { reason };
-        try {
-          await unwrap(
-            recordType === 'collection'
-              ? api().POST('/v1/merchant/collections/{collectionId}/reversal-request', {
-                  params: { path: { collectionId: recordId }, header },
-                  body,
-                })
-              : api().POST('/v1/merchant/savings/movements/{movementId}/reversal-request', {
-                  params: { path: { movementId: recordId }, header },
-                  body,
-                }),
-          );
-        } catch (error) {
-          if (definitive(error)) setRefusedAsk(true);
-          throw error;
-        }
-        close();
-        await cache.invalidateQueries({ queryKey: [KEY] });
-      }}
-    >
-      <p>Ask to undo this {WORDS[recordType]}. Nothing changes until someone confirms it.</p>
-      <NoCashMoves recordType={recordType} />
-    </IdempotentConfirmation>
-  );
+  // The class lets a narrow screen give the open step the full width.
+  const step =
+    reason === undefined ? (
+      <form method="post" onSubmit={review}>
+        <label>
+          Why it must be undone
+          <input name="reason" required maxLength={500} />
+        </label>
+        <button type="submit">Review</button>
+        <button type="button" onClick={close}>
+          Back
+        </button>
+      </form>
+    ) : (
+      <IdempotentConfirmation
+        action="Ask to undo"
+        explain={explain}
+        blocked={stale || waiting.isError || held}
+        onEdit={() => setReason(undefined)}
+        send={async (key) => {
+          const header = { 'idempotency-key': key };
+          const body = { reason };
+          try {
+            await unwrap(
+              recordType === 'collection'
+                ? api().POST('/v1/merchant/collections/{collectionId}/reversal-request', {
+                    params: { path: { collectionId: recordId }, header },
+                    body,
+                  })
+                : api().POST('/v1/merchant/savings/movements/{movementId}/reversal-request', {
+                    params: { path: { movementId: recordId }, header },
+                    body,
+                  }),
+            );
+          } catch (error) {
+            if (definitive(error)) setRefusedAsk(true);
+            throw error;
+          }
+          close();
+          await cache.invalidateQueries({ queryKey: [KEY] });
+        }}
+      >
+        <p>Ask to undo this {WORDS[recordType]}. Nothing changes until someone confirms it.</p>
+        <NoCashMoves recordType={recordType} />
+      </IdempotentConfirmation>
+    );
+  return <div className="undo-step">{step}</div>;
 }
 
 /** The requests waiting about this kind of record (of one customer, on their page), to confirm or withdraw. */

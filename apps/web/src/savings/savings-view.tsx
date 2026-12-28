@@ -101,9 +101,9 @@ export function Movements({ customerId }: { customerId: string }) {
           <tbody>
             {items.map((movement) => (
               <tr key={movement.movementId}>
-                <td>{movement.createdAt.slice(0, 10)}</td>
-                <td>{MOVEMENTS[movement.kind]}</td>
-                <td>{formatMoney(movement.amount)}</td>
+                <td data-label="When">{movement.createdAt.slice(0, 10)}</td>
+                <td data-label="What">{MOVEMENTS[movement.kind]}</td>
+                <td data-label="Amount">{formatMoney(movement.amount)}</td>
                 <td>
                   <Undo
                     recordType="movement"

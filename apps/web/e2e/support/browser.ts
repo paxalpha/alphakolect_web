@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { totpCode } from '../../demo/totp.mjs';
 
 // What a person does in the browser, and what a script inside the signed-in page could try. One place, so that a
@@ -106,4 +106,15 @@ export async function call(
     },
     [method, path, body === undefined ? null : JSON.stringify(body), csrf, idempotencyKey] as const,
   );
+}
+
+/** Read without swiping: each of these lies wholly between the left and right edges of the screen. */
+export async function inSight(page: Page, ...parts: Locator[]) {
+  const width = page.viewportSize()!.width;
+  for (const part of parts) {
+    await expect(part).toBeVisible();
+    const box = (await part.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
 }

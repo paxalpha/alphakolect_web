@@ -109,9 +109,16 @@ from savings to target savings, and withdrawn from there.
 | Move ₦300 to target savings | Customer savings ₦300 | Customer target savings ₦300 |
 | Withdraw ₦300 from target savings | Customer target savings ₦300 | Cash at office ₦300 |
 
-As with collections, **a withdrawal recorded by mistake cannot be reversed in the software.**
+A withdrawal or a move recorded by mistake is undone in the same way as a collection (section 1): one person asks, a
+second confirms, and it may not be whoever recorded it **[Delegated]**. The entry is made again the other way round,
+dated the day it is confirmed. **No cash moves:** undoing a withdrawal is right only when the money was not paid out, or
+has been given back.
 
-> **Question 3.** Is one person enough for a withdrawal, and are these entries right?
+| Undo the ₦500 withdrawal | Debit | Credit |
+|---|---|---|
+| Dated the day it is confirmed | Cash at office ₦500 | Customer savings ₦500 |
+
+> **Question 3.** Is one person enough for a withdrawal, are these entries right, and is this the right way to undo one?
 > Yes ☐  No ☐  Change to: ______________________  Name: ______________  Date: ________
 
 ## 4. A removed customer who is owed money after a restore

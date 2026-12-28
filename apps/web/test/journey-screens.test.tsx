@@ -307,6 +307,33 @@ describe('a reload that gets no answer', () => {
     await vi.waitFor(() => expect(outOfDate()).toHaveLength(0));
   });
 
+  it('shows the balance, then the money that moved, and keeps deactivating and removing to the end', async () => {
+    show(<CustomerDetail customerId="c-1" />, {
+      'GET /v1/merchant/membership': ok({
+        kind: 'owner',
+        branchId: null,
+        merchant: { name: 'Synthetic A' },
+        permissions: ['customers.read', 'customers.manage', 'customers.anonymise', 'savings.read'].map(
+          (name) => `merchant.${name}`,
+        ),
+      }),
+      'GET /v1/merchant/customers/c-1': ok({
+        ...customer,
+        address: 'Invented Row',
+        email: null,
+        branchId: 'b-1',
+        agentMembershipId: null,
+        createdAt: '2026-12-01T09:00:00.000Z',
+        updatedAt: '2026-12-01T09:00:00.000Z',
+      }),
+      'GET /v1/merchant/customers/c-1/savings': savings,
+    });
+    await screen.findByRole('heading', { name: 'Customer lifecycle' });
+    const order = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(order.slice(0, 3)).toEqual(['Savings', 'Collections', 'Withdrawals and moves']);
+    expect(order.at(-1)).toBe('Customer lifecycle');
+  });
+
   it('keeps an unanswered withdrawal, and retries it under the same key', async () => {
     const post = 'POST /v1/merchant/customers/c-1/withdrawals';
     show(<CustomerDetail customerId="c-1" />, {

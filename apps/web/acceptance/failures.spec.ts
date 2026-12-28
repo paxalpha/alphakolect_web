@@ -293,16 +293,31 @@ test('failures', async ({ browser, request, playwright }) => {
    * the commit, the answer is taken from it first and never handed to the browser.
    */
   const killAfter = async (url: string, button: Locator) => {
+    let cut!: () => void;
+    let notCut!: (error: unknown) => void;
+    const done = new Promise<void>((resolve, reject) => {
+      cut = resolve;
+      notCut = reject;
+    });
     await actor.route(url, async (route) => {
-      if (route.request().method() !== 'POST') return route.continue();
-      const answer = await route.fetch();
-      expect(answer.status(), 'the answer the person never gets').toBeLessThan(300);
-      await stop('api');
-      await route.abort();
+      // Anything but the change itself goes on as if nothing were here.
+      if (route.request().method() !== 'POST') return route.fallback();
+      try {
+        const answer = await route.fetch();
+        expect(answer.status(), 'the answer the person never gets').toBeLessThan(300);
+        await stop('api');
+        await route.abort();
+        cut();
+      } catch (error) {
+        notCut(error);
+      }
     });
     await button.click();
-    await expect.poll(() => alive('api'), { timeout: 30_000 }).toBe(false);
+    // Taken away only once the request is settled: removed while its handler still waits, the library lets the request
+    // through by itself, and the abort then finds it already gone.
+    await done;
     await actor.unroute(url);
+    expect(alive('api')).toBe(false);
   };
 
   for (const [id, committed] of [

@@ -1698,6 +1698,19 @@ describe('undoing a withdrawal or an approved collection (Q6; rule 11.1; 2026122
     expect(gone.outcome).toBe('ok');
   });
 
+  it('an expired request is refused and changes nothing; it can be asked again', async () => {
+    const { b, customerId, collectionId } = await funded();
+    const cashier = await cashStaff(b, 'merchant.remittances.approve');
+    const asked = await ask(cashier.session, 'savings_collection', collectionId);
+    await owner.query(`UPDATE tenancy.confirmation_requests SET expires_at = now() WHERE id = $1`, [
+      asked.confirmation_id,
+    ]);
+    const before = await balance(customerId, '2100');
+    expect(await confirm(b.session, asked.confirmation_id)).toBe('expired');
+    expect(await balance(customerId, '2100')).toBe(before);
+    expect((await ask(cashier.session, 'savings_collection', collectionId)).outcome).toBe('ok');
+  });
+
   it('a withdrawal: two people, its mirror once, dated today, in the activity record', async () => {
     const { b, customerId } = await funded();
     const cashier = await cashStaff(b, 'merchant.withdrawals.create');

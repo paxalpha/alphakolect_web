@@ -47,12 +47,24 @@ A collection recorded by mistake can be cancelled with a reason **before** appro
 | Approved | Collections awaiting approval ₦1,000 | Customer savings (A) ₦1,000 |
 | Cancelled instead | Collections awaiting approval ₦1,000 | Cash with agents ₦1,000 |
 
-**A gap you should know.** The owner's rule was that a mistake found **after** approval is corrected by a reversing
-entry. **The software has no way to do this yet.** An approved collection cannot be reversed, and nobody can post by
-hand to a customer's savings or an agent's cash.
+**After** approval a mistake is corrected by undoing the collection, never by editing it **[Owner]**. One person asks and
+gives a reason; a second person confirms, and it may not be whoever approved the hand-in **[Delegated]**. The owner may
+act alone only when nobody else could, and the record says so **[Delegated]**. Each entry is made again the other way
+round, for the whole amount, dated the day it is confirmed; earlier days are not restated **[Delegated]**.
 
-> **Question 1.** Is this the right way to record collections and hand-ins, and may real money be used before
-> approved collections can be corrected?
+| Undoing the ₦1,000 above | Debit | Credit |
+|---|---|---|
+| The fee, if one was taken | Fees | Customer savings (A) |
+| The approval | Customer savings (A) ₦1,000 | Collections awaiting approval ₦1,000 |
+| The approval | Cash with agents ₦1,000 | Cash at office ₦1,000 |
+| The recording | Collections awaiting approval ₦1,000 | Cash with agents ₦1,000 |
+
+**This corrects the books only; no cash moves.** It is right when the cash was never received, or has been given back to
+the customer. It is refused if savings or office cash would go below zero, and for the collection that opened a savings
+cycle while others of that cycle stand. Part of an amount cannot be undone. Cash an agent collected and lost has no entry
+of its own.
+
+> **Question 1.** Is this the right way to record collections and hand-ins, and to undo an approved collection?
 > Yes ☐  No ☐  Change to: ______________________  Name: ______________  Date: ________
 
 ## 2. The savings fee, and when it becomes income

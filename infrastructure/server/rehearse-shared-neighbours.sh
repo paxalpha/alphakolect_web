@@ -71,7 +71,8 @@ UNIT
 
   postgresql-setup --initdb >/dev/null
   systemctl enable --now postgresql >/dev/null 2>&1
-  postconf -e smtpd_tls_security_level=none
+  # Mail to anywhere else is held in the queue: the invented people's links are read from there.
+  postconf -e smtpd_tls_security_level=none defer_transports=smtp
   systemctl enable --now postfix >/dev/null 2>&1
 
   for port in 3000 3001; do

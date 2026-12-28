@@ -32,6 +32,8 @@ jobs:
         run: >-
           shellcheck -S warning infrastructure/server/setup-shared.sh infrastructure/server/rehearse-shared.sh
           infrastructure/server/rehearse-shared-neighbours.sh
+      - name: The work script parses
+        run: node --check infrastructure/server/rehearse-shared-work.mjs
       - run: pnpm install --frozen-lockfile
       - run: API_ORIGIN=http://127.0.0.1:14000 pnpm build
       - run: RELEASE_VERSION=rehearsal bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"

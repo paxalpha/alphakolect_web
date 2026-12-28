@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # CI ONLY (.github/workflows/shared-server.yml). On an AlmaLinux 9 virtual machine of 2 processors and 2 GB that
 # already serves others: the installer refuses what it must, installs, takes and gives back the public name, survives a
-# firewall reload and a reboot, changes release and goes back, restores its backup, and leaves. It FAILS, not only
+# firewall reload and a reboot, does a merchant's work for ten minutes (long enough for the Node heaps and the
+# database cache to fill and for the jobs and backups to come round) with four of them at the neighbours' busy hour,
+# changes release and goes back, restores its backup, survives running out of memory, and leaves. It FAILS, not only
 # reports, when a neighbour answers or is set differently, the application does not work, the agreed memory is passed,
 # something is killed for memory or restarts by itself, or a private port answers from outside. Synthetic data only.
 #
@@ -23,7 +25,11 @@ result() { echo "RESULT $*"; }
 in_vm() { sudo lxc exec "$vm" --env ALPHAKOLECT_THROWAWAY=yes -- "$@"; }
 push() { sudo lxc file push -q "$1" "$vm$2"; }
 setup() { in_vm bash /root/setup-shared.sh "$@"; }
-used() { in_vm awk '/^MemTotal/ {t = $2} /^MemAvailable/ {a = $2} END {print int((t - a) / 1024)}' /proc/meminfo; }
+# Memory and swap together: what was pushed out to swap is still ours to answer for.
+used() {
+  in_vm awk '/^MemTotal/ {t=$2} /^MemAvailable/ {a=$2} /^SwapTotal/ {s=$2} /^SwapFree/ {f=$2}
+    END {print int((t - a + s - f) / 1024)}' /proc/meminfo
+}
 
 cleanup() {
   status=$?
@@ -63,8 +69,10 @@ for file in "$archive" "$next"; do
 done
 release=/root/$(basename "$archive")
 push "$here/rehearse-shared-neighbours.sh" /root/neighbours.sh
-in_vm bash -c "tar -xzOf '$release' release/infrastructure/server/setup-shared.sh >/root/setup-shared.sh"
 in_vm bash /root/neighbours.sh start "$name" "$ip"
+in_vm bash -c "tar -xzOf '$release' release/infrastructure/server/setup-shared.sh >/root/setup-shared.sh"
+# The neighbours' own files: about 10 GB of disk stays free, as on the machine this stands for.
+in_vm bash -c 'f=$(($(df -BM --output=avail / | tail -n 1 | tr -dc 0-9) - 10240)); [ "$f" -le 0 ] || fallocate -l "${f}M" /srv/neighbour-files'
 
 cat >"$work/shared.conf" <<CONF
 HOST_NAME=$name
@@ -117,6 +125,9 @@ in_vm systemd-run -q --unit=fill python3 -c 'import time; h = bytearray(600 * 10
 sleep 8
 refused 'of memory is free'
 in_vm systemctl stop fill
+in_vm bash -c 'fallocate -l "$(($(df -BM --output=avail / | tail -n 1 | tr -dc 0-9) - 2000))M" /srv/full'
+refused 'of disk is free'
+in_vm rm /srv/full
 in_vm systemd-run -q --unit=squatter python3 -m http.server 13000 --bind 127.0.0.1
 sleep 2
 refused 'port 13000 is in use'
@@ -134,7 +145,8 @@ echo "── install ──"
 # The highest memory and swap in use, looked at every second, across everything that follows.
 in_vm bash -c 'cat >/root/sample.sh <<"SH"
 while :; do
-  awk "/^MemTotal/ {t=\$2} /^MemAvailable/ {a=\$2} /^SwapTotal/ {s=\$2} /^SwapFree/ {f=\$2} END {print int((t-a)/1024), int((s-f)/1024)}" /proc/meminfo >>/root/samples
+  busy=0; [ ! -e /root/busy ] || busy=1
+  awk -v busy=$busy "/^MemTotal/ {t=\$2} /^MemAvailable/ {a=\$2} /^SwapTotal/ {s=\$2} /^SwapFree/ {f=\$2} END {print int((t-a)/1024), int((s-f)/1024), busy}" /proc/meminfo >>/root/samples
   sleep 1
 done
 SH
@@ -209,6 +221,52 @@ in_vm panel-nginx -t || fail "the web server's configuration was left broken"
 same_neighbours "after a refused publish"
 setup publish /root/shared.conf
 
+echo "── the order in which processes are killed when memory runs out ──"
+score() { in_vm cat "/proc/$1/oom_score_adj"; }
+for unit in api web jobs relay; do
+  pid=$(in_vm systemctl show "alphakolect-pilot-$unit" --property MainPID --value)
+  [ "$(score "$pid")" -ge 800 ] || fail "alphakolect-pilot-$unit is not set to be killed first"
+done
+pid=$(in_vm bash -c 'docker inspect -f "{{.State.Pid}}" "$(docker ps -q | head -n 1)"')
+[ "$(score "$pid")" = 600 ] || fail "the database is not set to be killed before a neighbour"
+for unit in mariadb httpd panel-nginx postgresql postfix neighbour-memory; do
+  pid=$(in_vm systemctl show "$unit" --property MainPID --value)
+  [ "$(score "$pid")" -le 0 ] || fail "$unit would be killed as readily as ours"
+done
+
+echo "── ten minutes of a merchant's work, the neighbours' busy hour inside it ──"
+in_vm cat /root/tls/cert.pem >"$work/cert.pem"
+echo "$ip $name" | sudo tee -a /etc/hosts >/dev/null
+NODE_EXTRA_CA_CERTS=$work/cert.pem node "$here/rehearse-shared-work.mjs" "https://$name" 600 >"$work/work" 2>&1 &
+worker=$!
+for _ in $(seq 1 300); do
+  grep -qx working "$work/work" && break
+  kill -0 "$worker" 2>/dev/null || break
+  sleep 2
+done
+grep -qx working "$work/work" || { cat "$work/work"; fail "the merchant could not start work"; }
+sleep 120
+in_vm touch /root/busy
+# The stand-ins grow by 300 MB and keep touching it, so that it cannot simply be put away in swap.
+in_vm systemd-run -q --unit=busy-hour --property=RuntimeMaxSec=240 python3 -c '
+import time
+h = bytearray(300 * 1048576)
+while True:
+    h[::4096] = b"x" * len(h[::4096])
+    time.sleep(1)'
+sleep 60
+same_neighbours "in the busy hour"
+works "in the busy hour" published
+# The scheduled work and the nightly backup, while the merchant works and the neighbours are busy.
+in_vm systemctl start alphakolect-pilot-backup.service || fail "the backup failed in the busy hour"
+sleep 200
+in_vm rm /root/busy
+wait "$worker" || { cat "$work/work"; fail "the merchant's work failed"; }
+grep RESULT "$work/work"
+works "after the merchant's day" published
+no_harm "after the merchant's day"
+same_neighbours "after the merchant's day"
+
 echo "── a firewall reload ──"
 in_vm firewall-cmd -q --reload
 sleep 5
@@ -219,8 +277,7 @@ diff <(grep -v '^firewalld:' "$work/before") <(grep -v '^firewalld:' "$work/now"
 
 echo "── another release, and back, under the same limits ──"
 releases() { in_vm bash /opt/alphakolect-pilot/current/infrastructure/server/releases.sh "$@"; }
-releases install "/root/$(basename "$next")"
-releases activate rehearsal-next
+setup upgrade /root/shared.conf "/root/$(basename "$next")"
 works "on the second release" published
 releases rollback
 [ "$(in_vm readlink /opt/alphakolect-pilot/current)" = /opt/alphakolect-pilot/releases/rehearsal ] || fail "the rollback did not return"
@@ -249,11 +306,37 @@ private "after a reboot"
 no_harm "after a reboot"
 same_neighbours "after a reboot" rebooted
 
-peak=$(in_vm awk '$1 > m {m = $1} END {print m}' /root/samples)
-swap=$(in_vm awk '$2 > m {m = $2} END {print m}' /root/samples)
-result "highest in use: $peak MB of memory ($((peak - base)) MB over the neighbours, budget $budget_mb), $swap MB of swap"
+highest() { in_vm awk -v busy="$1" -v column="$2" '$3 == busy { v = column == 0 ? $1 + $2 : $column; if (v > m) m = v } END {print m + 0}' /root/samples; }
+peak=$(highest 0 0)
+result "highest in use outside the busy hour: $peak MB of memory and swap together, $((peak - base)) MB over the neighbours (budget $budget_mb); memory $(highest 0 1) MB, swap $(highest 0 2) MB"
+result "highest in the busy hour: memory $(highest 1 1) MB, swap $(highest 1 2) MB"
 result "disk in use: $(in_vm df -BM --output=used / | tail -n 1 | tr -d ' ')"
 [ $((peak - base)) -le "$budget_mb" ] || fail "the agreed memory was passed"
+
+echo "── out of memory: ours is killed, a neighbour never ──"
+in_vm bash /root/neighbours.sh state >"$work/before"
+in_vm bash -euc '
+  since=$(date "+%F %T")
+  systemd-run -q --unit=runaway python3 -c "
+import time
+held = []
+while True:
+    held.append(bytearray(b\"x\" * (20 * 1048576)))
+    time.sleep(0.1)"
+  for _ in $(seq 1 1200); do
+    journalctl -k --since "$since" --no-pager | grep "Killed process" >/root/killed && break
+    sleep 0.2
+  done
+  systemctl stop runaway 2>/dev/null || true
+  systemctl reset-failed runaway 2>/dev/null || true'
+in_vm cat /root/killed >"$work/killed" || fail "nothing was killed: the machine did not run out of memory"
+cat "$work/killed"
+[ -s "$work/killed" ] || fail "nothing was killed: the machine did not run out of memory"
+grep -vE 'oom_score_adj:(600|800|900)' "$work/killed" && fail "something that is not ours was killed"
+sleep 30
+works "after running out of memory" published
+same_neighbours "after running out of memory"
+result "out of memory: killed $(grep -oE 'Killed process [0-9]+ \([^)]*\)' "$work/killed" | awk '{print $4}' | tr '\n' ' ')and no neighbour"
 
 echo "── it leaves, keeping the records; then installs again and leaves nothing ──"
 in_vm bash /root/neighbours.sh state >"$work/before"

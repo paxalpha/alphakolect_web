@@ -2,22 +2,24 @@
 import { KEPT_WHEN_RESTRICTED, PERMISSIONS } from '@alphakolect/contracts';
 import { createApiClient } from '@alphakolect/contracts/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CollectionList } from '../src/collections/collection-list';
 import { Remittances } from '../src/collections/remittance';
 import { CustomerCreate } from '../src/customers/customer-create';
+import { CustomerDetail } from '../src/customers/customer-detail';
 import { Today } from '../src/dashboard/today';
 import { CustomerList } from '../src/customers/customer-list';
 import { UndoRequests } from '../src/savings/reversal';
 import { Enrolment } from '../src/savings/enrolment';
 import { SavingsSummary } from '../src/savings/savings-view';
+import { Settlement } from '../src/savings/settlement';
 import { keptWhenRestricted, SignedIn } from '../src/session/signed-in';
 
 type Answer = { status: number; body?: unknown } | 'unreachable';
 const server = vi.hoisted(() => ({
   routes: {} as Record<string, (url?: URL) => Answer>,
-  sent: [] as Array<{ call: string; body: unknown }>,
+  sent: [] as Array<{ call: string; body: unknown; key: string | null }>,
 }));
 
 vi.mock('../src/api/client', () => ({
@@ -27,7 +29,8 @@ vi.mock('../src/api/client', () => ({
       fetch: async (request: Request) => {
         const call = `${request.method} ${new URL(request.url).pathname}`;
         const text = await request.text();
-        server.sent.push({ call, body: text ? JSON.parse(text) : undefined });
+        const key = request.headers.get('Idempotency-Key');
+        server.sent.push({ call, body: text ? JSON.parse(text) : undefined, key });
         const answer = server.routes[call]?.(new URL(request.url)) ?? {
           status: 403,
           body: { error: { code: 'FORBIDDEN' } },
@@ -56,6 +59,7 @@ const customer = {
   status: 'active',
 };
 
+let cache: QueryClient;
 function show(under: React.ReactNode, routes: Record<string, (url?: URL) => Answer>) {
   server.routes = {
     'GET /v1/merchant/membership': ok({
@@ -72,8 +76,9 @@ function show(under: React.ReactNode, routes: Record<string, (url?: URL) => Answ
     'GET /v1/merchant/savings/reversal-requests': ok({ items: [] }),
     ...routes,
   };
+  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={cache}>
       <SignedIn go={vi.fn()}>{under}</SignedIn>
     </QueryClientProvider>,
   );
@@ -273,6 +278,100 @@ describe('savings', () => {
     press('Enrol');
     expect(await screen.findByText(/applies from the next cycle/)).toBeTruthy();
     expect(calls('PUT /v1/merchant/customers/c-1/enrolment')[0]!.body).toEqual({ packageId: 'p-1' });
+  });
+});
+
+describe('a reload that gets no answer', () => {
+  const failing = refuse(500, 'INTERNAL_ERROR');
+  const reload = () => act(() => cache.invalidateQueries());
+  const outOfDate = () => screen.queryAllByText(/could not be reloaded, so they may be out of date/);
+  const savings = ok({
+    packageId: null,
+    nextPackageId: null,
+    cycle: null,
+    savings: naira('150000'),
+    targetSavings: naira('0'),
+    awaitingConfirmation: naira('0'),
+  });
+
+  it('keeps the balance and says it may be out of date, until Try again gets it', async () => {
+    show(<SavingsSummary customerId="c-1" />, { 'GET /v1/merchant/customers/c-1/savings': savings });
+    expect(await screen.findByText('NGN 1,500.00')).toBeTruthy();
+    expect(outOfDate()).toHaveLength(0);
+    server.routes['GET /v1/merchant/customers/c-1/savings'] = failing;
+    await reload();
+    await vi.waitFor(() => expect(outOfDate()).toHaveLength(1));
+    expect(screen.getByText('NGN 1,500.00')).toBeTruthy();
+    server.routes['GET /v1/merchant/customers/c-1/savings'] = savings;
+    press('Try again');
+    await vi.waitFor(() => expect(outOfDate()).toHaveLength(0));
+  });
+
+  it('keeps an unanswered withdrawal, and retries it under the same key', async () => {
+    const post = 'POST /v1/merchant/customers/c-1/withdrawals';
+    show(<CustomerDetail customerId="c-1" />, {
+      'GET /v1/merchant/membership': ok({
+        kind: 'owner',
+        branchId: null,
+        merchant: { name: 'Synthetic A' },
+        permissions: ['merchant.customers.read', 'merchant.savings.read', 'merchant.withdrawals.create'],
+      }),
+      'GET /v1/merchant/customers/c-1': ok({
+        ...customer,
+        address: 'Invented Row',
+        email: null,
+        branchId: 'b-1',
+        agentMembershipId: 'agent-000001',
+        createdAt: '2026-12-01T09:00:00.000Z',
+        updatedAt: '2026-12-01T09:00:00.000Z',
+      }),
+      'GET /v1/merchant/customers/c-1/savings': savings,
+      [post]: failing,
+    });
+    fireEvent.change(await screen.findByLabelText('Movement amount (NGN)'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'savings' } });
+    press('Review movement');
+    press('Confirm withdrawal record');
+    await screen.findByRole('button', { name: 'Retry the same request' });
+    server.routes['GET /v1/merchant/customers/c-1'] = failing;
+    await reload();
+    await vi.waitFor(() => expect(outOfDate().length).toBeGreaterThan(0));
+    server.routes[post] = ok({ movementId: 'm-1' }, 201);
+    press('Retry the same request');
+    await screen.findByText('Cash withdrawal recorded.');
+    const [first, again] = calls(post);
+    expect(first!.key).toBeTruthy();
+    expect(again).toEqual(first);
+  });
+
+  it('starts no new payout from old figures, and still retries the one already sent', async () => {
+    const state = 'GET /v1/merchant/customers/c-1/settlement';
+    const post = 'POST /v1/merchant/customers/c-1/settlement/payouts';
+    show(<Settlement customerId="c-1" owner />, { [state]: ok({ open: true }), [post]: failing });
+    const review = async () => {
+      fireEvent.change(await screen.findByLabelText('Payout amount (NGN)'), { target: { value: '100' } });
+      fireEvent.click(screen.getByLabelText(/Not paid: pay it now/));
+      press('Review payout');
+    };
+    await review();
+    const confirm = () =>
+      screen.getByRole('button', { name: /Record this payout|Retry the same request/ }) as HTMLButtonElement;
+    // Reviewed but not yet sent: it may not be sent now.
+    server.routes[state] = failing;
+    await reload();
+    await vi.waitFor(() => expect(confirm().disabled).toBe(true));
+    server.routes[state] = ok({ open: true });
+    await reload();
+    await vi.waitFor(() => expect(confirm().disabled).toBe(false));
+    press('Record this payout');
+    await screen.findByRole('button', { name: 'Retry the same request' });
+    server.routes[state] = failing;
+    await reload();
+    await vi.waitFor(() => expect(outOfDate()).toHaveLength(1));
+    expect(confirm().disabled).toBe(false);
+    press('Retry the same request');
+    await vi.waitFor(() => expect(calls(post)).toHaveLength(2));
+    expect(calls(post)[1]).toEqual(calls(post)[0]);
   });
 });
 

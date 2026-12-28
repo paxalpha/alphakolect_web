@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { ApiError, unwrap } from '../api/errors';
+import { ApiError, unwrap, passing } from '../api/errors';
 import { CollectionList } from '../collections/collection-list';
 
 import { InvestmentApplications } from '../investments/applications';
@@ -16,7 +16,7 @@ import { SavingsMove } from '../savings/savings-move';
 import { Settlement } from '../savings/settlement';
 import { Movements, SavingsSummary } from '../savings/savings-view';
 import { useCan } from '../session/signed-in';
-import { Failure, Loading } from '../ui/states';
+import { Failure, Loading, Stale } from '../ui/states';
 import { CustomerProfile } from './customer-profile';
 import { CustomerAssignments } from './customer-assignments';
 import { CustomerLifecycle } from './customer-lifecycle';
@@ -55,7 +55,8 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         </p>
       </>
     );
-  if (customer.isError) return <Failure error={customer.error} retry={() => void customer.refetch()} />;
+  if (!customer.data || (customer.isError && !passing(customer.error)))
+    return <Failure error={customer.error} retry={() => void customer.refetch()} />;
   const { data } = customer;
 
   return (
@@ -64,6 +65,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         <a href="/customers">All customers</a>
       </p>
       <h1>{data.fullName}</h1>
+      {customer.isError ? <Stale retry={() => void customer.refetch()} /> : null}
       {mayReadSavings ? (
         <section aria-label="Savings">
           <h2>Savings</h2>
@@ -75,7 +77,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
       {data.status === 'anonymised' && mayMoveSavings ? (
         <Settlement key={`settlement-${customerId}`} customerId={customerId} owner={mayRemove} />
       ) : null}
-      <CustomerAssignments key={customerId} customer={data} />
+      <CustomerAssignments key={`assignments-${customerId}`} customer={data} />
       <CustomerLifecycle key={`lifecycle-${customerId}`} customer={data} />
       {mayReadSavings ? (
         <>

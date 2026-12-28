@@ -8,7 +8,7 @@ import { formatMoney } from '../money';
 import { useAgents } from '../people/agents';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
-import { Empty, Failure, Loading } from '../ui/states';
+import { Empty, Failure, Loading, Stale } from '../ui/states';
 import { Undo, UndoRequests } from '../savings/reversal';
 import { CollectionCancel } from './collection-cancel';
 import { CollectionFilters, isCollectionReference, type CollectionScope } from './collection-filters';
@@ -75,6 +75,7 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
           {refusal}
         </p>
       ) : null}
+      {query.isRefetchError ? <Stale retry={() => void query.refetch()} /> : null}
       {query.isPending ? (
         <Loading what="collections" />
       ) : query.isError && items.length === 0 ? (

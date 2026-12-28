@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { CSRF_COOKIE } from '../api/auth-names';
-import { ApiError, unwrap } from '../api/errors';
+import { ApiError, passing, unwrap } from '../api/errors';
 import { onRefusedWrite } from '../api/refused-writes';
 import { readCookie } from '../api/session-fetch';
 import { RestrictedNotice } from '../subscription/restricted-notice';
@@ -120,7 +120,9 @@ export function SignedIn({ children, go }: { children: React.ReactNode; go: (pat
   }
 
   if (membership.isPending || signedOut || mustEnrol) return <Loading what="your business" />;
-  if (membership.isError)
+  // A reload that got no answer keeps the page: replacing it would lose what the person was doing, such as a change
+  // whose outcome is unknown.
+  if (!membership.data || (membership.isError && !passing(membership.error)))
     return (
       <>
         {accessChanged}

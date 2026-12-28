@@ -242,6 +242,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'savings.request_reversal(uuid, text, uuid, text, text, text, text, text, text)': APP,
   'savings.confirm_reversal(uuid, uuid, text, text, text, text, text)': APP,
   'savings.reversals_of(uuid, uuid[])': APP,
+  'savings.remittance_reversals(uuid,uuid[])': APP,
   'savings.reversal_requests(uuid)': APP,
   'savings.update_package(uuid, uuid, jsonb, text, text, text)': APP,
   // loans — P11 first slice: the commands and reads the API calls; the answers and the schedule are definer-only

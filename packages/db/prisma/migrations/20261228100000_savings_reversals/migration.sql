@@ -155,7 +155,11 @@ BEGIN
               WHERE r.subject_type = p_subject_type AND r.subject_id = p_subject_id) THEN
     RETURN 'already_reversed';
   END IF;
-  -- A removed or deactivated customer: the ledger takes no reversal for them.
+  -- A removed or deactivated customer: the ledger takes no reversal for them. A deactivated one can be reactivated.
+  IF EXISTS (SELECT 1 FROM customers.customers c
+              WHERE c.merchant_id = p_merchant_id AND c.id = v_customer AND c.status = 'deactivated') THEN
+    RETURN 'deactivated_customer';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM customers.customers c
                   WHERE c.merchant_id = p_merchant_id AND c.id = v_customer AND c.status = 'active') THEN
     RETURN 'inactive_customer';
@@ -179,7 +183,8 @@ END
 $function$;
 
 -- Ask to undo. Outcomes: 'ok', 'forbidden', 'not_claimed', 'invalid', 'not_found', 'invalid_status',
--- 'already_reversed', 'inactive_customer', 'later_collections_first', 'already_waiting'.
+-- 'already_reversed', 'inactive_customer', 'deactivated_customer', 'later_collections_first', 'already_waiting' and
+-- 'ask_another' (nobody could confirm what this member asks, though another could ask and they confirm).
 CREATE FUNCTION savings.request_reversal(p_session_id uuid, p_subject_type text, p_subject_id uuid, p_idempotency_key text, p_fingerprint text, p_reason text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text, p_request_id text DEFAULT NULL::text)
  RETURNS TABLE(outcome text, confirmation_id uuid)
  LANGUAGE plpgsql
@@ -251,6 +256,22 @@ BEGIN
   v_refusal := savings.reversal_refusal(v_merchant, p_subject_type, p_subject_id);
   IF v_refusal IS NOT NULL THEN
     RETURN QUERY SELECT v_refusal, NULL::uuid;
+    RETURN;
+  END IF;
+  -- No dead end: a request is taken only when somebody could confirm it. Whoever confirms it is judged again then.
+  IF NOT EXISTS (SELECT 1 FROM tenancy.confirmation_requests q
+                  WHERE q.merchant_id = v_merchant AND q.subject_type = p_subject_type
+                    AND q.subject_id = p_subject_id::text AND q.status = 'waiting' AND q.expires_at > now())
+     AND NOT EXISTS (SELECT 1 FROM tenancy.merchant_memberships mm
+                      WHERE mm.merchant_id = v_merchant AND mm.id <> v_actor
+                        AND mm.id <> ALL (tenancy.confirmation_excluded(v_merchant, v_kind, p_subject_id::text))
+                        AND tenancy.member_may(mm.id, v_permission,
+                                               tenancy.confirmation_branch(v_merchant, p_subject_type, p_subject_id::text)))
+     AND (NOT tenancy.is_owner(v_actor)
+          OR tenancy.two_people_exist(v_merchant, v_permission, v_permission,
+                                      tenancy.confirmation_branch(v_merchant, p_subject_type, p_subject_id::text),
+                                      tenancy.confirmation_excluded(v_merchant, v_kind, p_subject_id::text))) THEN
+    RETURN QUERY SELECT 'ask_another', NULL::uuid;
     RETURN;
   END IF;
   SELECT o.outcome, o.id INTO v_outcome, v_id
@@ -457,6 +478,28 @@ AS $function$
                             AND r.subject_id = ANY (p_subject_ids)
    WHERE s.audience = 'customer';
 $function$;
+
+-- How much of each of these hand-ins was undone since. The hand-in itself keeps what was handed in. Read by whoever may
+-- read the hand-ins, with the same reach as savings.list_remittances.
+CREATE FUNCTION savings.remittance_reversals(p_session_id uuid, p_remittance_ids uuid[])
+ RETURNS TABLE(remittance_id uuid, undone_count integer, undone_minor bigint)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT x.remittance_id, count(*)::integer, sum(x.amount_minor)::bigint
+    FROM identity.session_authority(p_session_id) s
+    JOIN savings.reversals r ON r.merchant_id = s.merchant_id AND r.subject_type = 'savings_collection'
+    JOIN savings.collections x ON x.merchant_id = r.merchant_id AND x.id = r.subject_id
+                              AND x.remittance_id = ANY (p_remittance_ids)
+    JOIN customers.customers c ON c.merchant_id = x.merchant_id AND c.id = x.customer_id
+   WHERE s.audience = 'merchant' AND 'merchant.savings.read' = ANY (s.permissions)
+     AND (s.branch_id IS NULL OR (c.branch_id = s.branch_id AND s.branch_status = 'active'))
+   GROUP BY x.remittance_id;
+$function$;
+
+REVOKE ALL ON FUNCTION savings.remittance_reversals(uuid, uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION savings.remittance_reversals(uuid, uuid[]) TO alphakolect_app;
 
 -- The undoings waiting that the member may ask for or confirm (tenancy.list_confirmations decides which), with whose
 -- money and how much, so that whoever confirms sees what they confirm.

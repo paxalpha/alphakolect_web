@@ -1649,7 +1649,10 @@ describe('undoing a withdrawal or an approved collection (Q6; rule 11.1; 2026122
       permissions: ['merchant.savings.read', 'merchant.remittances.approve', 'merchant.withdrawals.create'],
       branchId: null,
     });
+    // The owner approved the hand-in, so asking about the collection needs another who could confirm it.
+    await cashStaff(b, 'merchant.remittances.approve');
     const m = await move(cashier.session, customerId, 'savings_withdrawal', 10_000);
+    expect(m.outcome).toBe('ok');
     const asked = {
       savings_collection: (await ask(cashier.session, 'savings_collection', collectionId)).confirmation_id,
       savings_movement: (await ask(cashier.session, 'savings_movement', m.id)).confirmation_id,
@@ -1662,6 +1665,8 @@ describe('undoing a withdrawal or an approved collection (Q6; rule 11.1; 2026122
                 (SELECT count(*) FROM audit.audit_events WHERE merchant_id = $1)::int AS events`,
         [b.merchantId],
       );
+    // Both were really asked: an id that does not exist would be unknown whatever its type.
+    expect(Object.values(asked).every(Boolean)).toBe(true);
     const before = await state();
     for (const [mine, other] of [
       ['savings_collection', 'savings_movement'],
@@ -1701,12 +1706,14 @@ describe('undoing a withdrawal or an approved collection (Q6; rule 11.1; 2026122
   it('an expired request is refused and changes nothing; it can be asked again', async () => {
     const { b, customerId, collectionId } = await funded();
     const cashier = await cashStaff(b, 'merchant.remittances.approve');
+    const second = await cashStaff(b, 'merchant.remittances.approve');
     const asked = await ask(cashier.session, 'savings_collection', collectionId);
+    expect(asked.outcome).toBe('ok');
     await owner.query(`UPDATE tenancy.confirmation_requests SET expires_at = now() WHERE id = $1`, [
       asked.confirmation_id,
     ]);
     const before = await balance(customerId, '2100');
-    expect(await confirm(b.session, asked.confirmation_id)).toBe('expired');
+    expect(await confirm(second.session, asked.confirmation_id)).toBe('expired');
     expect(await balance(customerId, '2100')).toBe(before);
     expect((await ask(cashier.session, 'savings_collection', collectionId)).outcome).toBe('ok');
   });

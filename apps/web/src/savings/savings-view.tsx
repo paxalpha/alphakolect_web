@@ -86,8 +86,8 @@ export function Movements({ customerId }: { customerId: string }) {
 
   return (
     <>
-      <UndoRequests customerId={customerId} recordType="movement" />
       {query.isRefetchError ? <Stale retry={() => void query.refetch()} /> : null}
+      <UndoRequests customerId={customerId} recordType="movement" stale={query.isRefetchError} />
       <div className="table">
         <table>
           <thead>
@@ -108,7 +108,9 @@ export function Movements({ customerId }: { customerId: string }) {
                   <Undo
                     recordType="movement"
                     recordId={movement.movementId}
+                    customerId={customerId}
                     reversedAt={movement.reversedAt}
+                    stale={query.isRefetchError}
                   />
                 </td>
               </tr>

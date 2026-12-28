@@ -143,3 +143,4 @@
 20261227100000_removal_recorded safe adds a column the release before does not read, two functions, and replaces an operator function that keeps its call and answers
 20261227110000_removal_settlement safe adds columns the release before neither reads nor writes, and functions; each replaced function takes the same calls and gives only answers the release before knows; they differ only for a customer this release marks as owed, shown by the release before as removed: it cannot pay them out, its owner can still approve their waiting collections (staff are answered forbidden), and they can still be cancelled
 20261228100000_savings_reversals safe the previous release calls the same functions with the same answers; a record that was undone reads with its old status, and the ledger carries the mirror entries
+20261228200000_reversal_type_bound safe two functions gain an optional last argument; the release before calls them without it and is answered as before

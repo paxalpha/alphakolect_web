@@ -68,7 +68,7 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
         </select>
       </label>
       {customerId ? null : <CollectionFilters filters={scope} onChange={setScope} />}
-      <UndoRequests customerId={customerId} recordType="collection" />
+      <UndoRequests customerId={customerId} recordType="collection" stale={query.isRefetchError} />
       {cancelled ? <p role="status">Collection cancelled.</p> : null}
       {refusal ? (
         <p className="state-error" role="alert">
@@ -129,7 +129,9 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
                       <Undo
                         recordType="collection"
                         recordId={collection.collectionId}
+                        customerId={collection.customerId}
                         reversedAt={collection.reversedAt}
+                        stale={query.isRefetchError}
                       />
                     ) : null}
                   </td>

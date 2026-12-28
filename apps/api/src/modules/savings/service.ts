@@ -653,13 +653,16 @@ export class SavingsService {
     const claim: Claim = {
       operation: 'savings.reversal_confirm',
       key,
-      fingerprint: fingerprintOf('savings.reversal_confirm', confirmationId, {}),
+      // The type is part of the request: a stored answer is given before the database looks, so without it a
+      // confirmation could be replayed through the other type's route.
+      fingerprint: fingerprintOf('savings.reversal_confirm', `${type}:${confirmationId}`, {}),
     };
     return keyedConfirmation(
       this.deps.idempotency,
       tenant,
       claim,
-      () => withTenant(this.deps.db, tenant, (tx) => repo.confirmReversal(tx, claim, confirmationId, ctx)),
+      () =>
+        withTenant(this.deps.db, tenant, (tx) => repo.confirmReversal(tx, claim, type, confirmationId, ctx)),
       () => this.refused(tenant, reversalAction(type), confirmationId, ctx),
     );
   }
@@ -671,7 +674,7 @@ export class SavingsService {
     ctx: RequestContext,
   ): Promise<ConfirmationAccepted> {
     const { outcome } = await withTenant(this.deps.db, tenant, (tx) =>
-      repo.withdrawConfirmation(tx, confirmationId, ctx),
+      repo.withdrawConfirmation(tx, type, confirmationId, ctx),
     );
     if (outcome === 'ok' || outcome === 'replayed') return { confirmationId };
     if (outcome === 'forbidden') {

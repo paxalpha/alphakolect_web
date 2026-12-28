@@ -68,7 +68,8 @@ async function books(customerId: string) {
     cash: await closing('1200'),
     customerSavings: await closing('2100'),
     customerTarget: await closing('2110'),
-    fees: await closing('4110'),
+    firstContributionFees: await closing('4100'),
+    commission: await closing('4110'),
     trialDebit: trial.totalDebit.amountMinor,
     trialCredit: trial.totalCredit.amountMinor,
   };
@@ -356,8 +357,10 @@ test('money', async ({ browser, request, playwright }) => {
       await api(owner, 'POST', `/v1/merchant/collections/${gone}/cancellation`, { reason: 'Taken back' });
       const before = await books(c.customerId);
       await confirmHandIn(form).click();
-      await expect(owner.getByRole('alert').first()).toBeVisible();
-      s.check(true, `the page says: ${await owner.getByRole('alert').first().innerText()}`);
+      const refusal = owner.getByRole('alert').filter({ hasText: /\S/ }).first();
+      await expect(refusal).toBeVisible();
+      const said = await refusal.innerText();
+      s.check(/nothing was approved|changed|no longer|awaiting/i.test(said), `the page says: ${said}`);
       same(s, before, await books(c.customerId));
     },
   );
@@ -371,21 +374,23 @@ test('money', async ({ browser, request, playwright }) => {
     },
     async (s) => {
       const c = await customer();
-      await collect(c.customerId, '40000');
+      await collect(c.customerId, '60000');
       const before = await books(c.customerId);
       const other = await secondBrowser();
-      const a = await handInForm(owner, '40000');
-      const z = await handInForm(other, '40000');
+      const a = await handInForm(owner, '60000');
+      const z = await handInForm(other, '60000');
       await Promise.all([confirmHandIn(a).click(), confirmHandIn(z).click()]);
       await expect.poll(async () => (await held(c.customerId)).awaitingConfirmation.amountMinor).toBe('0');
-      await expect(other.getByRole('alert').or(other.getByRole('status')).first()).toBeVisible();
+      const told = other.getByRole('alert').or(other.getByRole('status')).filter({ hasText: /\S/ }).first();
+      await expect(told).toBeVisible();
+      s.check(true, `the other approver is told: ${await told.innerText()}`);
       await s.shot(other, 'other-approver');
       const after = await books(c.customerId);
       s.check(
-        BigInt(after.cash) - BigInt(before.cash) === 40000n,
+        BigInt(after.cash) - BigInt(before.cash) === 60000n,
         `cash rose ${before.cash} -> ${after.cash}`,
       );
-      s.check(after.savings === '39600', `savings ${after.savings} kobo`);
+      s.check(after.savings === '59400', `savings ${after.savings} kobo`);
       moved(s, before, after);
     },
   );
@@ -549,7 +554,7 @@ test('money', async ({ browser, request, playwright }) => {
       const types = async (code: string) => [
         ...new Set((await statement(code)).items.map((l) => l.entryType)),
       ];
-      for (const code of ['1200', '2100', '2110', '2190', '4110']) {
+      for (const code of ['1200', '2100', '2110', '2190', '4100', '4110']) {
         const found = await types(code);
         s.check(found.length > 0, `${code}: ${found.join(', ')}`);
       }
@@ -586,8 +591,10 @@ test('money', async ({ browser, request, playwright }) => {
       await owner.goto('/ledger/reports');
       await owner.getByLabel('As of').fill('2020-01-31');
       await owner.getByRole('button', { name: 'View report' }).click();
-      await expect(section(owner, 'Trial balance')).toContainText('No account balances for this date.');
-      s.check(true, 'a trial balance before the business is empty');
+      await expect(
+        section(owner, 'Trial balance').getByRole('row').filter({ hasText: 'Total' }),
+      ).toContainText('NGN 0.00NGN 0.00');
+      s.check(true, 'a trial balance before the business totals zero on both sides');
     },
   );
 
@@ -611,7 +618,9 @@ test('money', async ({ browser, request, playwright }) => {
       const rows = results.getByRole('table', { name: 'Statement lines' }).getByRole('row');
       await expect(rows.nth(1)).toBeVisible();
       const more = results.getByRole('button', { name: 'Show more' });
+      let pages = 1;
       while (await more.isVisible()) {
+        pages += 1;
         const had = await rows.count();
         await more.click();
         await expect.poll(() => rows.count()).toBeGreaterThan(had);
@@ -619,7 +628,10 @@ test('money', async ({ browser, request, playwright }) => {
       const last = naira(await closing('1200'));
       await expect(rows.last()).toContainText(last);
       await expect(results).toContainText(`Closing balance${last}`);
-      s.check(true, `${(await rows.count()) - 1} lines, ending at the closing balance ${last}`);
+      s.check(
+        pages > 1,
+        `${(await rows.count()) - 1} lines over ${pages} pages, ending at the closing balance ${last}`,
+      );
     },
   );
 
@@ -653,7 +665,8 @@ test('money', async ({ browser, request, playwright }) => {
         for (const item of page.items) fees += BigInt(item.fee?.amountMinor ?? '0');
         cursor = page.nextCursor ? `&cursor=${encodeURIComponent(page.nextCursor)}` : '';
       } while (cursor);
-      s.check((await closing('4110')) === String(fees), `fee income against approved fees ${fees} kobo`);
+      const income = BigInt(await closing('4100')) + BigInt(await closing('4110'));
+      s.check(income === fees, `fee income 4100 + 4110 = ${income} kobo, approved fees ${fees} kobo`);
       const trial = await trialBalance();
       await owner.goto('/ledger/reports');
       await owner.getByLabel('As of').fill(lagosDay());

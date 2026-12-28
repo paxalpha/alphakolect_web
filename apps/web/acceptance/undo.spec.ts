@@ -584,10 +584,16 @@ test('undo', async ({ browser, request: web, playwright }) => {
       });
       const line = await askOnScreen(small.page, 'collection', e.id, 'NGN 600.00');
       await expect(line.getByRole('alert')).toContainText('Nobody could confirm this if you ask');
+      s.check(true, 'the owner is told who must ask');
       await s.shot(small.page, 'ask-another');
       await askOnScreen(k, 'collection', e.id, 'NGN 600.00');
       await confirmOnScreen(small.page, e.id, 'NGN 600.00 collection');
       await expect(row(small.page, 'collection', 'NGN 600.00')).toContainText('Undone');
+      const written = await events(small.page, 'savings.collection_reversed');
+      s.check(
+        written[0]?.summary.secondPerson === true,
+        `undone by two people: ${JSON.stringify(written[0]?.summary)}`,
+      );
     },
   );
 

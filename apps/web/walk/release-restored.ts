@@ -6,7 +6,7 @@ import { call, heading, section, signIn } from '../e2e/support/browser';
 import { lagosDay } from '../e2e/support/date';
 import { all, api } from './api';
 import { check, step } from './capture';
-import { readyHandIn, type Business, type Customer } from './release-setup';
+import { readyHandIn, type Business, type Customer, type Person } from './release-setup';
 
 const COMPOSE = fileURLToPath(new URL('../../../infrastructure/compose.yaml', import.meta.url));
 
@@ -45,23 +45,25 @@ export async function restored(b: Business) {
   await signIn(cashier.page, b.cashier, b.name);
   people.clerk = clerk.page;
   people.cashier = cashier.page;
+  // An agent of its own, so that the only cash waiting on the hand-in screen is the restored customer's.
+  people.agent = await b.join('agent-restored', 'Chidi Restored Agent', { kind: 'agent' });
   for (const size of ['desktop', 'phone'] as const) await journey(b, size);
   await b.o.setViewportSize(WIDTHS.desktop);
   await clerk.context.close();
   await cashier.context.close();
 }
 
-const people = {} as { clerk: Page; cashier: Page };
+const people = {} as { clerk: Page; cashier: Page; agent: Person };
 
 async function journey(b: Business, size: Size) {
   const { o } = b;
-  const c = await b.customer(b.agentB);
+  const c = await b.customer(people.agent);
   await api(o, 'POST', '/v1/merchant/remittances', {
-    agentMembershipId: b.agentB.membershipId,
-    collectionIds: [await b.collect(b.agentB, c.id, '100000')],
+    agentMembershipId: people.agent.membershipId,
+    collectionIds: [await b.collect(people.agent, c.id, '100000')],
     cashMinor: '100000',
   });
-  const waiting = await b.collect(b.agentB, c.id, '100000');
+  const waiting = await b.collect(people.agent, c.id, '100000');
   // What recovery runs for a customer the off-server record says was removed, over a database from before it.
   database(`SELECT customers.repeat_anonymisation('${c.id}')`);
 
@@ -220,11 +222,11 @@ async function staff(b: Business, c: Customer, waiting: string, size: Size) {
   );
 
   const list = () =>
-    all(b.o, `/v1/merchant/collections?status=recorded&agentMembershipId=${b.agentB.membershipId}`);
+    all(b.o, `/v1/merchant/collections?status=recorded&agentMembershipId=${people.agent.membershipId}`);
   const cash = (await list()).reduce((sum, x) => sum + BigInt(x.amount.amountMinor), 0n);
   await cashier.setViewportSize(WIDTHS[size]);
   await step(cashier, `r32-cashier-restored-hand-in-ready-${size}`, () =>
-    readyHandIn(cashier, b.agentB.membershipId, cash),
+    readyHandIn(cashier, people.agent.membershipId, cash),
   );
   await cashier.setViewportSize(WIDTHS[size]);
   await cashier.getByRole('button', { name: 'Confirm and approve' }).click();
@@ -243,10 +245,10 @@ async function staff(b: Business, c: Customer, waiting: string, size: Size) {
 async function handIn(b: Business, waiting: string, size: Size) {
   const { o } = b;
   const list = () =>
-    all(o, `/v1/merchant/collections?status=recorded&agentMembershipId=${b.agentB.membershipId}`);
+    all(o, `/v1/merchant/collections?status=recorded&agentMembershipId=${people.agent.membershipId}`);
   const cash = (await list()).reduce((sum, c) => sum + BigInt(c.amount.amountMinor), 0n);
   await o.setViewportSize(WIDTHS[size]);
-  await step(o, `r27-restored-hand-in-ready-${size}`, () => readyHandIn(o, b.agentB.membershipId, cash));
+  await step(o, `r27-restored-hand-in-ready-${size}`, () => readyHandIn(o, people.agent.membershipId, cash));
   await o.setViewportSize(WIDTHS[size]);
   await o.getByRole('button', { name: 'Confirm and approve' }).dblclick();
   await expect(o.getByRole('status').filter({ hasText: 'Approved:' })).toBeVisible();

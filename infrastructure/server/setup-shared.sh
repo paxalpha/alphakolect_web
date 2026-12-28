@@ -517,6 +517,8 @@ uninstall() { # <--delete-data or nothing>
       local policy
       policy=$(sed -n 's/^forward_policy=//p' "$marker")
       [ -z "$policy" ] || iptables -P FORWARD "$policy"
+      # What Docker told the firewall about itself. No reload here: it would drop rules others added for now only.
+      rm -f /etc/firewalld/zones/docker.xml /etc/firewalld/policies/docker-forwarding.xml
       rm -f "$etc/packages-added" /etc/systemd/system/{docker,containerd}.service.d/alphakolect.conf
       rmdir /etc/systemd/system/{docker,containerd}.service.d 2>/dev/null || true
       systemctl daemon-reload

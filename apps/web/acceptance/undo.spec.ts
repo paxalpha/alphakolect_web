@@ -6,8 +6,11 @@ import { reconcile } from './support/reconcile';
 import { area } from './support/record';
 
 // Undoing an approved collection, a withdrawal and a move to target savings: one person asks, another confirms.
+// A request expires after 72 hours, which no walk can wait for: packages/db/test/savings.test.ts, "an expired request
+// is refused and changes nothing", proves it.
 
 const WHY = 'Recorded for the wrong customer';
+const NO_CASH = 'This corrects the books. It moves no cash.';
 const day = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date());
 
 const balances = async (page: Page, customerId: string) => {
@@ -79,6 +82,7 @@ async function askOnScreen(page: Page, of: keyof typeof LIST, customerId: string
   await line.getByRole('button', { name: 'Undo', exact: true }).click();
   await line.getByLabel('Why it must be undone').fill(WHY);
   await line.getByRole('button', { name: 'Review', exact: true }).click();
+  await expect(line.getByText(NO_CASH)).toBeVisible();
   await line.getByRole('button', { name: 'Ask to undo' }).click();
   return line;
 }
@@ -89,6 +93,7 @@ async function confirmOnScreen(page: Page, customerId: string, what: string) {
   await page.goto(`/customers/${customerId}`);
   const asked = request(page, what);
   await asked.getByRole('button', { name: 'Review undo' }).click();
+  await expect(asked.getByText(NO_CASH)).toBeVisible();
   await asked.getByRole('button', { name: 'Confirm undo' }).click();
   await expect(page.getByRole('status').filter({ hasText: `The ${what} is undone.` })).toBeVisible();
 }
@@ -226,6 +231,13 @@ test('undo', async ({ browser, request: web, playwright }) => {
       confirmWords: 'Confirm transfer',
       shown: 'Moved to target savings',
     },
+    {
+      id: 'U-03b',
+      title: 'A cash withdrawal from target savings is undone by two people',
+      action: 'target',
+      confirmWords: 'Confirm withdrawal record',
+      shown: 'Withdrawal from target savings',
+    },
   ]) {
     await run.scenario(
       {
@@ -237,6 +249,11 @@ test('undo', async ({ browser, request: web, playwright }) => {
       async (s) => {
         s.watch(a);
         s.watch(s2);
+        // Something in target savings to pay out of.
+        if (kind.action === 'target')
+          await api(b.page, 'POST', `/v1/merchant/customers/${c.id}/target-transfers`, {
+            amountMinor: '50000',
+          });
         const before = await balances(b.page, c.id);
         await a.goto(`/customers/${c.id}`);
         await a.getByLabel('Action').selectOption(kind.action);
@@ -245,7 +262,8 @@ test('undo', async ({ browser, request: web, playwright }) => {
         await a.getByRole('button', { name: kind.confirmWords }).click();
         await expect(row(a, 'movement', kind.shown)).toBeVisible();
         const moved = await balances(b.page, c.id);
-        await askOnScreen(a, 'movement', c.id, kind.shown);
+        const line = await askOnScreen(a, 'movement', c.id, kind.shown);
+        await expect(line).toContainText('Waiting to be confirmed');
         const what = 'NGN 500.00 withdrawal or move';
         const id = (await api(a, 'GET', '/v1/merchant/savings/reversal-requests')).items[0]
           .confirmationId as string;
@@ -403,8 +421,8 @@ test('undo', async ({ browser, request: web, playwright }) => {
       s.watch(s2);
       const d = await b.customer(agent);
       const opened = await b.collect(agent, d.id, '100000');
-      const target = await b.collect(agent, d.id, '30000');
-      await b.handIn(agent, [opened, target], '130000');
+      const target = await b.collect(agent, d.id, '80000');
+      await b.handIn(agent, [opened, target], '180000');
       const before = await balances(b.page, d.id);
       const lose = (page: Page, path: string) =>
         page.route(
@@ -417,7 +435,7 @@ test('undo', async ({ browser, request: web, playwright }) => {
         );
 
       await lose(a, '**/reversal-request');
-      const line = await askOnScreen(a, 'collection', d.id, 'NGN 300.00');
+      const line = await askOnScreen(a, 'collection', d.id, 'NGN 800.00');
       await expect(a.getByText('The outcome is unknown.')).toBeVisible();
       await s.shot(a, 'lost-asking');
       await a.getByRole('button', { name: 'Retry the same request' }).click();
@@ -427,7 +445,7 @@ test('undo', async ({ browser, request: web, playwright }) => {
 
       await lose(s2, '**/confirmation');
       await s2.goto(`/customers/${d.id}`);
-      const theirs = request(s2, 'NGN 300.00 collection');
+      const theirs = request(s2, 'NGN 800.00 collection');
       await theirs.getByRole('button', { name: 'Review undo' }).click();
       await theirs.getByRole('button', { name: 'Confirm undo' }).click();
       await expect(s2.getByText('The outcome is unknown.')).toBeVisible();
@@ -436,7 +454,7 @@ test('undo', async ({ browser, request: web, playwright }) => {
       await expect(s2.getByRole('status').filter({ hasText: 'is undone.' })).toBeVisible();
       const after = await balances(b.page, d.id);
       s.money('customer savings', before.savings, after.savings);
-      s.check(BigInt(before.savings) - BigInt(after.savings) === 29700n, `undone once: ${after.savings}`);
+      s.check(BigInt(before.savings) - BigInt(after.savings) === 79200n, `undone once: ${after.savings}`);
     },
   );
 
@@ -520,9 +538,9 @@ test('undo', async ({ browser, request: web, playwright }) => {
   const runner = await small.join('agent', 'Small Agent', { kind: 'agent' });
   const e = await small.customer(runner);
   const x = await small.collect(runner, e.id, '100000');
-  const y = await small.collect(runner, e.id, '40000');
-  const z = await small.collect(runner, e.id, '20000');
-  await small.handIn(runner, [x, y], '140000');
+  const y = await small.collect(runner, e.id, '80000');
+  const z = await small.collect(runner, e.id, '60000');
+  await small.handIn(runner, [x, y], '180000');
 
   await run.scenario(
     {
@@ -533,11 +551,11 @@ test('undo', async ({ browser, request: web, playwright }) => {
     },
     async (s) => {
       s.watch(small.page);
-      await askOnScreen(small.page, 'collection', e.id, 'NGN 400.00');
-      const asked = request(small.page, 'NGN 400.00 collection');
+      await askOnScreen(small.page, 'collection', e.id, 'NGN 800.00');
+      const asked = request(small.page, 'NGN 800.00 collection');
       await expect(asked).toContainText('there was no second person');
       await s.shot(small.page, 'alone');
-      await confirmOnScreen(small.page, e.id, 'NGN 400.00 collection');
+      await confirmOnScreen(small.page, e.id, 'NGN 800.00 collection');
       const written = await events(small.page, 'savings.collection_reversed');
       s.check(written[0]?.summary.secondPerson === false, JSON.stringify(written[0]?.summary));
     },
@@ -562,14 +580,45 @@ test('undo', async ({ browser, request: web, playwright }) => {
       await api(k, 'POST', '/v1/merchant/remittances', {
         agentMembershipId: runner.membershipId,
         collectionIds: [z],
-        cashMinor: '20000',
+        cashMinor: '60000',
       });
-      const line = await askOnScreen(small.page, 'collection', e.id, 'NGN 200.00');
+      const line = await askOnScreen(small.page, 'collection', e.id, 'NGN 600.00');
       await expect(line.getByRole('alert')).toContainText('Nobody could confirm this if you ask');
       await s.shot(small.page, 'ask-another');
-      await askOnScreen(k, 'collection', e.id, 'NGN 200.00');
-      await confirmOnScreen(small.page, e.id, 'NGN 200.00 collection');
-      await expect(row(small.page, 'collection', 'NGN 200.00')).toContainText('Undone');
+      await askOnScreen(k, 'collection', e.id, 'NGN 600.00');
+      await confirmOnScreen(small.page, e.id, 'NGN 600.00 collection');
+      await expect(row(small.page, 'collection', 'NGN 600.00')).toContainText('Undone');
+    },
+  );
+
+  await run.scenario(
+    {
+      id: 'U-11',
+      title: 'Another business, and the other type of route',
+      start: 'a request waiting in the first business',
+      expected: 'each answered as a request that does not exist, and it is still waiting',
+    },
+    async (s) => {
+      const waiting = async () =>
+        (await api(a, 'GET', '/v1/merchant/savings/reversal-requests')).items as Json[];
+      if (!(await waiting()).some((w) => w.recordId === spare)) await askCollection(a, spare);
+      const id = (await waiting()).find((w) => w.recordId === spare)!.confirmationId as string;
+      const withdraw = (page: Page, of: 'collection' | 'movement') =>
+        post(page, `/v1/merchant/savings/${of}-reversal-requests/${id}/withdrawal`);
+      for (const [what, answer] of [
+        ['another business asking', await askCollection(small.page, spare)],
+        ['another business confirming', await confirm(small.page, 'collection', id)],
+        ['another business withdrawing', await withdraw(small.page, 'collection')],
+        ['confirmed as a movement', await confirm(s2, 'movement', id)],
+        ['withdrawn as a movement', await withdraw(a, 'movement')],
+      ] as const)
+        s.check(answer.status === 404, `${what}: ${answered(answer)}`);
+      s.check(
+        (await waiting()).some((w) => w.confirmationId === id),
+        'still waiting',
+      );
+      const own = await withdraw(a, 'collection');
+      s.check(own.status === 200, `withdrawn by who asked: ${answered(own)}`);
     },
   );
 

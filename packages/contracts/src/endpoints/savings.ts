@@ -761,6 +761,8 @@ export const ReversalRequestList = z
         confirmationId: Id,
         recordType: z.enum(['collection', 'movement']),
         recordId: Id,
+        customerId: Id,
+        amount: Money,
         reason: z.string(),
         requestedByMembershipId: Id,
         requestedAt: Timestamp,

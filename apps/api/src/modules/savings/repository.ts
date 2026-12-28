@@ -82,6 +82,8 @@ export type ReversalRequestRow = {
   id: string;
   kind: 'savings.collection_reversal' | 'savings.movement_reversal';
   subject_id: string;
+  customer_id: string;
+  amount_minor: string;
   reason: string;
   requested_by_membership_id: string;
   requested_at: Date;
@@ -353,14 +355,13 @@ export const savingsRepository = {
     return new Map(rows.map((r) => [r.subject_id, r.reversed_at]));
   },
 
-  /** tenancy.list_confirmations, of the two kinds that undo a savings record. */
+  /** savings.reversal_requests: the waiting undoings within the caller's reach. */
   async reversalRequests(tx: TenantTx): Promise<ReversalRequestRow[]> {
     const { sessionId } = scopeOf(tx);
     return tx.query<ReversalRequestRow>(
-      `SELECT id, kind, subject_id, reason, requested_by_membership_id, requested_at, expires_at, mine, may_confirm,
-              would_be_alone
-         FROM tenancy.list_confirmations($1)
-        WHERE kind IN ('savings.collection_reversal', 'savings.movement_reversal')`,
+      `SELECT id, kind, subject_id, customer_id, amount_minor, reason, requested_by_membership_id, requested_at,
+              expires_at, mine, may_confirm, would_be_alone
+         FROM savings.reversal_requests($1)`,
       [sessionId],
     );
   },

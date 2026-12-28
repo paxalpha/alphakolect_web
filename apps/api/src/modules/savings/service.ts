@@ -591,6 +591,8 @@ export class SavingsService {
         confirmationId: r.id,
         recordType: r.kind === 'savings.collection_reversal' ? 'collection' : 'movement',
         recordId: r.subject_id,
+        customerId: r.customer_id,
+        amount: money(r.amount_minor),
         reason: r.reason,
         requestedByMembershipId: r.requested_by_membership_id,
         requestedAt: iso(r.requested_at),

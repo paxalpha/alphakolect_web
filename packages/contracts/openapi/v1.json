@@ -24597,6 +24597,12 @@
                 "recordId": {
                   "$ref": "#/components/schemas/Id"
                 },
+                "customerId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/Money"
+                },
                 "reason": {
                   "type": "string"
                 },
@@ -24625,6 +24631,8 @@
                 "confirmationId",
                 "recordType",
                 "recordId",
+                "customerId",
+                "amount",
                 "reason",
                 "requestedByMembershipId",
                 "requestedAt",

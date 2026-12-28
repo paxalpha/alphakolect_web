@@ -458,6 +458,26 @@ AS $function$
    WHERE s.audience = 'customer';
 $function$;
 
+-- The undoings waiting that the member may ask for or confirm (tenancy.list_confirmations decides which), with whose
+-- money and how much, so that whoever confirms sees what they confirm.
+CREATE FUNCTION savings.reversal_requests(p_session_id uuid)
+ RETURNS TABLE(id uuid, kind text, subject_id text, customer_id uuid, amount_minor bigint, reason text,
+               requested_by_membership_id uuid, requested_at timestamp with time zone,
+               expires_at timestamp with time zone, mine boolean, may_confirm boolean, would_be_alone boolean)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT l.id, l.kind, l.subject_id, r.about_customer_id, (r.facts ->> 'amountMinor')::bigint, l.reason,
+         l.requested_by_membership_id, l.requested_at, l.expires_at, l.mine, l.may_confirm, l.would_be_alone
+    FROM tenancy.list_confirmations(p_session_id) l
+    JOIN tenancy.confirmation_requests r ON r.id = l.id
+   WHERE l.kind IN ('savings.collection_reversal', 'savings.movement_reversal')
+   ORDER BY l.requested_at DESC, l.id;
+$function$;
+
+REVOKE ALL ON FUNCTION savings.reversal_requests(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION savings.reversal_requests(uuid) TO alphakolect_app;
 REVOKE ALL ON FUNCTION savings.clear_reversal_words() FROM PUBLIC;
 REVOKE ALL ON FUNCTION savings.reversal_refusal(uuid, text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION savings.request_reversal(uuid, text, uuid, text, text, text, text, text, text) FROM PUBLIC;

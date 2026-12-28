@@ -92,6 +92,8 @@ export async function crossBusiness(run: Area, cast: Cast, other: Cast['b'], ids
         // A statement is asked for before it is read.
         const view = other.page.getByRole('button', { name: 'View statement' });
         if (await view.count()) {
+          await other.page.getByLabel('From').fill('2020-01-01');
+          await other.page.getByLabel('To').fill('2030-01-01');
           await view.click();
           await other.page.waitForTimeout(2000);
         }

@@ -1,26 +1,37 @@
 # Staging on the Google Cloud free trial
 
-For a person who has never used Google Cloud. Invented data only. Checked against Google's documentation on 26 December
-2026; **nobody has followed these clicks**, so a button may be named a little differently.
+For a person who has never used Google Cloud. Invented data only. Google's pages were read on 28 December 2026;
+**nobody has followed these clicks**, so a button may be named a little differently.
 
-**What the trial gives:** $300 of credit for 90 days. You give a payment card to prove who you are, and are not charged
-unless you upgrade yourself. When the 90 days or the credit run out, everything **stops**; upgrading within 30 days
-brings it back, and after that it is gone.
+**Who can have the free trial:** someone who has never paid for Google Cloud, Google Maps Platform or Firebase and has
+never had this trial before. Government bodies cannot. If Google does not offer it to you, **stop here** and say so:
+carrying on would be a paid account. ([Google's page](https://docs.cloud.google.com/free/docs/free-cloud-features),
+[terms](https://cloud.google.com/terms/free-trial))
+
+**What the trial gives:** $300 of credit for 90 days. **Where money could be taken:**
+
+- You give a payment card to prove who you are. A hold of up to $1 may show for a while; it is not a charge. In some
+  countries a bank account is checked instead.
+- You are **not billed** during the trial. Charges start only if **you** press **Activate** or **Upgrade**. Never press
+  either.
+- When the 90 days or the credit run out, everything **stops**. Google says upgrading within 30 days _might_ bring the
+  server back; do not count on it.
+
 **So staging must be moved or upgraded before the trial ends.** Put a reminder for day 75 in your calendar now.
-([Google's page](https://docs.cloud.google.com/free/docs/free-cloud-features))
 
 ## 1. Sign up
 
 1. Open `console.cloud.google.com`, sign in with a Google account and choose **Start free**.
-2. Give your country, name, address and card. **Do not press "Upgrade"** or "Activate full account" at any time.
+2. Give your country, name, address and card. **Do not press "Activate" or "Upgrade"** at any time.
 3. At the top, open the project list, choose **New project**, name it `alphakolect-staging` and select it.
 4. Search for **Compute Engine API** and press **Enable**. Do the same for **Identity-Aware Proxy API**.
 
 ## 2. Ask to be told what is being spent
 
-**Billing** → **Budgets & alerts** → **Create budget**. Amount: `100` US dollars a month. Under savings, **untick
-"Promotions"** (the free credit): left ticked, the spending shows as nothing and no alert is ever sent. Keep the
-thresholds 50 %, 90 %, 100 %, and finish. It sends email; it does not stop anything.
+**Billing** → **Budgets & alerts** → **Create budget** (choose **Alerts only** if asked). Amount: `100` US dollars a
+month. Under **Savings**, **untick everything**, "Promotions" (the free credit) above all: left ticked, the spending
+shows as nothing and no alert is ever sent. Keep the thresholds 50 %, 90 %, 100 %, and finish. It sends email; it does
+**not** stop or cap anything.
 
 ## 3. The server
 
@@ -38,6 +49,9 @@ thresholds 50 %, 90 %, 100 %, and finish. It sends email; it does not stop anyth
 | Networking → network interface → External IPv4 address | **Reserve static external IP address**, name it `staging` |
 | Everything else       | leave as offered; install nothing, and add no startup script and no control panel           |
 
+If that list offers no reservation, reserve the address first: **VPC network** → **IP addresses** → **Reserve external
+static IP** (name `staging`, IPv4, regional, `europe-west1`), then choose it in the list.
+
 Press **Create**. Note the **External IP**. Do not pick `e2-medium`: it has the same 4 GB but only half of each
 processor. The disk is encrypted without asking.
 
@@ -46,26 +60,18 @@ script also accepts 24.04, and CI installs on both.
 
 ## 4. Point the name at it
 
-The server needs a name, because the certificate is issued for a name and not for a number.
+The server needs a name, because the certificate is issued for a name and not for a number. Use a name under a domain the
+business already owns, `staging.<your domain>` (below: the staging name).
 
-**If you own a domain**, add an **A** record for the staging name (such as `staging.example.org`) with the external IP,
-where the domain's DNS is managed. Then go to step 5.
+Where the domain's DNS is managed, **add one record and change nothing else**, since the other records serve live things:
 
-**If you have no domain**, a free name from DuckDNS does for staging. It is for **staging with invented data only**:
-the name is not yours, and it can be lost. Production needs a domain the business owns.
+| Type | Name      | Value                    |
+| ---- | --------- | ------------------------ |
+| A    | `staging` | the server's external IP |
 
-1. Open `www.duckdns.org` and sign in with your own Google or GitHub account. You sign in yourself: nobody else needs
-   this account.
-2. Type a name in the box for a new domain, such as `alphakolect-staging`, and press **add domain**. The full name is
-   then `alphakolect-staging.duckdns.org`; if the name is taken, choose another.
-3. In the row of your name, replace the address in **current ip** with the server's external IP (the site may fill in
-   the address of your own computer: that is the wrong one) and press **update ip**.
-4. Leave **ipv6** empty. An address there would be tried first when the certificate is asked for.
-
-Use that full name wherever these pages say the staging name. **Do not copy the DuckDNS token anywhere, and put nothing
-of DuckDNS on the server**: the address is reserved and does not change, so nothing needs to update it. The names of
-the box and buttons in steps 2 and 3 are only seen after signing in and have not been checked; choose the nearest if
-they differ.
+**Add no AAAA record**, and if `staging` already has one, delete it: it would be tried first when the certificate is
+asked for, and the server has no such address. If the domain has **CAA** records, one of them must allow
+`letsencrypt.org`.
 
 ## 5. The firewall
 
@@ -84,7 +90,8 @@ Port 80 stays open to all (the certificate needs it).
 
 ## 6. Put the release on it and run the script
 
-**Get the release from GitHub.** Nothing is built on your computer. You are told two things by whoever asks you to
+**Get the release from GitHub.** Nothing is built on your computer. If you are given the link of a run that has already
+built it, open the link while signed in to GitHub and go to step 4. You are told two things by whoever asks you to
 install: a **branch** name (`main`, or one that starts with `release/`) and a commit's **full number** (40 characters).
 
 1. Open `github.com/paxalpha/alphakolect_web` and sign in.
@@ -197,8 +204,8 @@ disk and the address are still billed, the unused address at a higher rate.
    ([Google's page](https://docs.cloud.google.com/resource-manager/docs/delete-restore-projects)).
 2. If nothing else uses the account: **Billing** → **Account management** → **Close billing account**, so that no charge
    can follow. Google warns that a project can still be charged up to the end of the billing month.
-3. Remove the **A** record for the staging name where your DNS is managed (at DuckDNS: delete the domain), so that
-   the name does not lead to whoever gets the address next.
+3. Remove the **A** record for the staging name where your DNS is managed, and no other record, so that the name does
+   not lead to whoever gets the address next.
 4. Delete the test webhook in your chat tool, and the staging entries in your password manager.
 
 ## Before the trial ends

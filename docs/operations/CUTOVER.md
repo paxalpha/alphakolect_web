@@ -64,14 +64,18 @@ umask 077
 sudo mkdir -m 700 /root/alphaweb-before-cutover
 sudo -u postgres pg_dump -Fc <old database> | sudo tee /root/alphaweb-before-cutover/database.dump >/dev/null
 sudo -u postgres pg_dumpall --globals-only | sudo tee /root/alphaweb-before-cutover/roles.sql >/dev/null
-sudo tar -czf /root/alphaweb-before-cutover/files.tar.gz -C /home/mayowae/public_html alphaweb
+sudo tar -czf /root/alphaweb-before-cutover/files.tar.gz -C <the folder above the application> <the application>
+sudo tar -czf /root/alphaweb-before-cutover/uploads.tar.gz -C <the folder above the uploads> <the uploads>
 sudo cp -a /etc/nginx /root/alphaweb-before-cutover/nginx
 sudo sh -c 'cd /root/alphaweb-before-cutover && find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS'
 ```
 
 The folder holds secrets and private data: **encrypt it, copy it off the server**, and keep the key apart from it. Then
-restore the dump into an empty PostgreSQL that nothing else uses, count the tables again and compare with step 0. A
-backup that has not been restored does not count.
+restore the dump into an empty PostgreSQL that nothing else uses, count the tables again and compare with step 0. Count
+the uploaded files in the archive and compare with the folder, without opening one. A backup that has not been restored
+does not count.
+
+The uploads may lie outside the application's own folder: look where the running application writes them, and take both.
 
 ## 3. Set up the new books (operator and owner, _not proved here_)
 

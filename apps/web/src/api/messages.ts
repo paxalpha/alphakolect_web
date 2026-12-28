@@ -67,7 +67,8 @@ const MESSAGES: Record<string, string> = {
     'The ledger rejected this request reference. Check the ledger before starting another entry.',
   CASH_MISMATCH:
     'The cash entered does not match the chosen collections. Nothing was approved. Count the cash again and check the selection.',
-  INVALID_LIFECYCLE_TRANSITION: 'The record changed in the meantime. Reload the page and look again.',
+  INVALID_LIFECYCLE_TRANSITION:
+    'The record changed in the meantime: someone else may have just dealt with it. Reload the page and look again.',
   SUPPORT_BRANCH_CLOSED:
     'Your branch is closed, so you cannot open a ticket. Ask the business owner to move you to an open branch.',
   SUPPORT_TOO_MANY_OPEN: 'Five tickets are already open. Wait for one to be resolved.',

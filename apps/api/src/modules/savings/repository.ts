@@ -404,27 +404,29 @@ export const savingsRepository = {
   async confirmReversal(
     tx: TenantTx,
     claim: Claim,
+    type: ReversalSubject,
     confirmationId: string,
     ctx: RequestContext,
   ): Promise<ConfirmationResult> {
     const { sessionId } = scopeOf(tx);
     const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
-      `SELECT outcome FROM savings.confirm_reversal($1, $2, $3, $4, $5, $6, $7)`,
-      [sessionId, confirmationId, claim.key, claim.fingerprint, ...audit(ctx)],
+      `SELECT outcome FROM savings.confirm_reversal($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [sessionId, confirmationId, claim.key, claim.fingerprint, ...audit(ctx), type],
     );
     return { outcome: row!.outcome, confirmation_id: confirmationId };
   },
 
-  /** tenancy.withdraw_confirmation. */
+  /** tenancy.withdraw_confirmation, for a request about this type of record only. */
   async withdrawConfirmation(
     tx: TenantTx,
+    type: ReversalSubject,
     confirmationId: string,
     ctx: RequestContext,
   ): Promise<ConfirmationResult> {
     const { sessionId } = scopeOf(tx);
     const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
-      `SELECT outcome FROM tenancy.withdraw_confirmation($1, $2, $3, $4, $5)`,
-      [sessionId, confirmationId, ...audit(ctx)],
+      `SELECT outcome FROM tenancy.withdraw_confirmation($1, $2, $3, $4, $5, $6)`,
+      [sessionId, confirmationId, ...audit(ctx), type],
     );
     return { outcome: row!.outcome, confirmation_id: confirmationId };
   },

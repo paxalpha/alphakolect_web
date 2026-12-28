@@ -74,7 +74,7 @@ export function StaffLifecycle({
               ? 'This member will return with no permissions.'
               : 'This will revoke active sessions and remove all permissions.'}
           </p>
-          <button type="button" disabled={busy} onClick={() => void change()}>
+          <button type="button" className="primary" disabled={busy} onClick={() => void change()}>
             Confirm {action.toLowerCase()}
           </button>
           <button type="button" disabled={busy} onClick={() => setReview(false)}>

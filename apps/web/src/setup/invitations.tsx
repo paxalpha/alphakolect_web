@@ -153,6 +153,7 @@ export function Invitations() {
                           <>
                             <button
                               type="button"
+                              className="primary"
                               disabled={!ready || busy}
                               onClick={() => void withdraw(item.invitationId, item.email)}
                             >

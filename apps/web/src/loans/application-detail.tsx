@@ -3,11 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { unwrap, passing } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
-import { Failure, Loading } from '../ui/states';
+import { Failure, Loading, Stale } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { FREQUENCY, STATUS, formatRate } from './terms';
 
@@ -54,7 +54,7 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
 
   if (!mayRead) return <p role="alert">Your account is not allowed to view loan applications.</p>;
   if (application.isPending) return <Loading what="the loan application" />;
-  if (application.isError)
+  if (!application.data || (application.isError && !passing(application.error)))
     return <Failure error={application.error} retry={() => void application.refetch()} />;
   const a = application.data;
   const waiting = a.status === 'submitted';
@@ -65,6 +65,7 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
         <a href="/loans">All loan applications</a>
       </p>
       <h1>Loan application</h1>
+      {application.isError ? <Stale retry={() => void application.refetch()} /> : null}
       <dl>
         <dt>Status</dt>
         <dd>{STATUS[a.status]}</dd>
@@ -109,6 +110,7 @@ export function LoanApplicationDetail({ applicationId }: { applicationId: string
             <>
               <button
                 type="button"
+                className="primary"
                 disabled={!ready || act.isPending || !reason.trim()}
                 onClick={() => act.mutate('approved')}
               >

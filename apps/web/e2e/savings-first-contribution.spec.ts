@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { call, section, signIn } from './support/browser';
+import { call, inSight, section, signIn } from './support/browser';
 import { enrolledCustomer, listed, setUp } from './support/business';
 import { agentSession, seed } from './support/demo';
 
@@ -119,9 +119,23 @@ test('fixed and flexible packages charge the right fee only on the first contrib
         await row(amount).getByRole('button', { name: 'Ask to undo' }).click();
       };
 
-      await ask('NGN 700.00');
-      await expect(row('NGN 700.00').getByRole('alert')).toContainText('started its cycle');
-      await row('NGN 700.00').getByRole('button', { name: 'Back' }).click();
+      // At 320px the whole step is read without swiping the table: the words, the reason, both buttons, a refusal.
+      await page.setViewportSize({ width: 320, height: 720 });
+      const older = row('NGN 700.00');
+      const words = older.getByText('This corrects the books. It moves no cash.');
+      const back = older.getByRole('button', { name: 'Back' });
+      await older.getByRole('button', { name: 'Undo', exact: true }).click();
+      const reason = older.getByLabel('Why it must be undone');
+      await inSight(page, reason, older.getByRole('button', { name: 'Review', exact: true }), back);
+      await reason.fill('Recorded for the wrong customer');
+      await older.getByRole('button', { name: 'Review', exact: true }).click();
+      const send = older.getByRole('button', { name: 'Ask to undo' });
+      await inSight(page, words, send, back, older.getByText('NGN 700.00', { exact: false }).first());
+      await send.click();
+      await expect(older.getByRole('alert')).toContainText('started its cycle');
+      await inSight(page, older.getByRole('alert'), words, send, back);
+      await back.click();
+      await page.setViewportSize({ width: 390, height: 844 });
 
       await ask('NGN 800.00');
       await expect(row('NGN 800.00')).toContainText('Waiting to be confirmed');

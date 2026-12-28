@@ -3,11 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { unwrap, passing } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
-import { Failure, Loading } from '../ui/states';
+import { Failure, Loading, Stale } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
 import { formatRate } from '../loans/terms';
 import { STATUS } from './terms';
@@ -59,7 +59,7 @@ export function InvestmentApplicationDetail({
 
   if (!mayRead) return <p role="alert">Your account is not allowed to view investment applications.</p>;
   if (application.isPending) return <Loading what="the investment application" />;
-  if (application.isError)
+  if (!application.data || (application.isError && !passing(application.error)))
     return <Failure error={application.error} retry={() => void application.refetch()} />;
   const a = application.data;
   const waiting = a.status === 'submitted';
@@ -70,6 +70,7 @@ export function InvestmentApplicationDetail({
         <a href="/investments">All investment applications</a>
       </p>
       <h1>Investment application</h1>
+      {application.isError ? <Stale retry={() => void application.refetch()} /> : null}
       <dl>
         <dt>Status</dt>
         <dd>{STATUS[a.status]}</dd>
@@ -112,6 +113,7 @@ export function InvestmentApplicationDetail({
             <>
               <button
                 type="button"
+                className="primary"
                 disabled={!ready || act.isPending || !reason.trim()}
                 onClick={() => act.mutate('approved')}
               >

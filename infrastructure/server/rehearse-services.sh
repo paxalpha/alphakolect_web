@@ -91,7 +91,7 @@ refused() {
 }
 
 echo "── the release, the settings and the database, laid out as on the server ──"
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin akpilot
+sudo bash "$here/accounts.sh"
 sudo install -d /opt/alphakolect-pilot/tools/node/bin "$release"
 sudo ln -sf "$(command -v node)" /opt/alphakolect-pilot/tools/node/bin/node
 # Copied, not linked: the units cannot see /home.
@@ -107,8 +107,7 @@ node "$here/make-secrets.mjs" relay --database-env "$work/database.env" --out "$
 node "$here/make-secrets.mjs" worker --database-env "$work/database.env" --api-env "$work/api.env" --out "$work/worker.env"
 sed -i 's/^JOBS_PASS_SECONDS=.*/JOBS_PASS_SECONDS=2/' "$work/jobs.env"
 sed -i 's/^RELAY_PASS_SECONDS=.*/RELAY_PASS_SECONDS=1/' "$work/relay.env"
-sudo install -d -m 750 -o root -g akpilot "$etc"
-put() { sudo install -m 640 -o root -g akpilot "$work/$1.env" "$etc/$1.env"; }
+put() { sudo install -m 640 -o root -g "ak-$1" "$work/$1.env" "$etc/$1.env"; }
 for name in jobs relay worker; do put "$name"; done
 
 compose up -d --wait
@@ -159,7 +158,7 @@ echo "the scheduler and the relay came back without anyone touching them"
 echo "── another role's address is refused ──"
 sed "s#^CORE_JOBS_DATABASE_URL=.*#CORE_JOBS_DATABASE_URL=$(grep '^DATABASE_URL=' "$work/api.env" | cut -d= -f2-)#" \
   "$work/jobs.env" >"$work/wrong.env"
-sudo install -m 640 -o root -g akpilot "$work/wrong.env" "$etc/jobs.env"
+sudo install -m 640 -o root -g ak-jobs "$work/wrong.env" "$etc/jobs.env"
 refused "$jobs"
 said "$jobs" "$started" 'must connect as alphakolect_core_jobs' || fail "the refusal did not say why"
 put jobs

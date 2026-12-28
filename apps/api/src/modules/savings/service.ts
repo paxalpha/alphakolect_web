@@ -1,7 +1,9 @@
+import type { CustomerSettlement, SettlementPayoutRequest } from '@alphakolect/contracts';
 import type {
   AgentCollection,
   AgentCollectionList,
   AgentCollectionListQuery,
+  AgentCollectionTotals,
   Collection,
   CollectionList,
   CollectionListQuery,
@@ -14,6 +16,7 @@ import type {
   Money,
   PageQuery,
   Permission,
+  MyBranch,
   Remittance,
   RemittanceList,
   RemittanceListQuery,
@@ -168,6 +171,12 @@ const customerNotFound = () => new AppError(404, 'NOT_FOUND', 'Customer not foun
 const transition = () => new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'The status does not allow this');
 const keyReused = () =>
   new AppError(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was used with another request');
+const ownerOnly = () =>
+  new AppError(
+    403,
+    'OWNER_ONLY',
+    'This is money of a removed customer: only the business owner can pay or approve it',
+  );
 /** The session is no longer an active agent's: authentication found it valid moments ago. */
 const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
 
@@ -227,6 +236,8 @@ export class SavingsService {
       enrolCustomer: ofCustomer,
       getCustomerSavings: ofCustomer,
       listSavingsMovements: ofCustomer,
+      getCustomerSettlement: ofCustomer,
+      createSettlementPayout: ofCustomer,
       createWithdrawal: ofCustomer,
       createTargetTransfer: ofCustomer,
       setTargetGoal: ofCustomer,
@@ -364,16 +375,50 @@ export class SavingsService {
     return pageOf(rows, query.limit, scope, toRemittance);
   }
 
+  /** The branch the caller is limited to; the database decides it, and whether its agents are theirs to see. */
+  async myBranch(tenant: TenantContext): Promise<MyBranch> {
+    const rows = await withTenant(this.deps.db, tenant, (tx) => repo.myBranch(tx));
+    const [branch] = rows;
+    if (!branch) throw new AppError(404, 'NOT_FOUND', 'You are not limited to an active branch');
+    return {
+      branchId: branch.branch_id,
+      name: branch.branch_name,
+      agents: branch.may_list_agents
+        ? rows.flatMap((row) =>
+            row.agent_membership_id
+              ? [
+                  {
+                    membershipId: row.agent_membership_id,
+                    displayName: row.agent_display_name,
+                    email: row.agent_email!,
+                  },
+                ]
+              : [],
+          )
+        : null,
+    };
+  }
+
   async approveRemittance(
     tenant: TenantContext,
     input: CreateRemittanceRequest,
     ctx: RequestContext,
   ): Promise<Remittance> {
-    const r = await withTenant(this.deps.db, tenant, (tx) => repo.approveRemittance(tx, input, ctx));
+    // The database answers 'forbidden', as the release before knows it; why is read here, to say who may approve.
+    const { r, ownerNeeded } = await withTenant(this.deps.db, tenant, async (tx) => {
+      const r = await repo.approveRemittance(tx, input, ctx);
+      const ownerNeeded =
+        r.outcome === 'forbidden' && (await repo.ownerApprovalNeeded(tx, input.collectionIds));
+      return { r, ownerNeeded };
+    });
     switch (r.outcome) {
       case 'ok':
         return toRemittance({ ...(r as RemittanceFields), approved_by_membership_id: tenant.membershipId! });
       case 'forbidden':
+        if (ownerNeeded) {
+          await this.refused(tenant, 'savings.remittance_approved', null, ctx);
+          throw ownerOnly();
+        }
         throw await this.refused(tenant, 'savings.remittance_approved', null, ctx);
       case 'not_found':
         throw new AppError(404, 'NOT_FOUND', 'A collection is not this agent’s, or not one you can reach');
@@ -507,6 +552,46 @@ export class SavingsService {
     }
   }
 
+  // ── money owed to a removed customer after a restore: every rule is the database's ──
+
+  async settlement(tenant: TenantContext, customerId: string): Promise<CustomerSettlement> {
+    const row = await withTenant(this.deps.db, tenant, (tx) => repo.settlement(tx, customerId));
+    if (!row) throw customerNotFound();
+    return { open: row.open };
+  }
+
+  async paySettlement(
+    tenant: TenantContext,
+    customerId: string,
+    key: string,
+    body: SettlementPayoutRequest,
+    ctx: RequestContext,
+  ): Promise<SavingsMovement> {
+    const r = await withTenant(this.deps.db, tenant, (tx) =>
+      repo.paySettlement(tx, customerId, key, body, ctx),
+    );
+    switch (r.outcome) {
+      case 'ok':
+      case 'replayed':
+        return toMovement(r as MovementFields);
+      case 'forbidden':
+        throw await this.refused(tenant, 'savings.money_moved', customerId, ctx);
+      case 'owner_only':
+        await this.refused(tenant, 'savings.money_moved', customerId, ctx);
+        throw ownerOnly();
+      case 'not_found':
+        throw customerNotFound();
+      case 'not_open':
+        throw new AppError(409, 'SETTLEMENT_NOT_OPEN', 'Nothing is owed to this customer');
+      case 'insufficient_balance':
+        throw new AppError(422, 'INSUFFICIENT_BALANCE', 'More than the wallet holds');
+      case 'key_reused':
+        throw keyReused();
+      case 'invalid':
+        throw new AppError(400, 'VALIDATION_ERROR', 'Check the amount and the day it was paid');
+    }
+  }
+
   async movements(tenant: TenantContext, customerId: string, query: PageQuery): Promise<SavingsMovementList> {
     const scope = `listSavingsMovements|customerId=${customerId}`;
     const after = decodeCursor(query.cursor, scope);
@@ -593,6 +678,17 @@ export class SavingsService {
       repo.agentCollections(tx, query.status ?? null, { limit: query.limit, after }),
     );
     return pageOf(rows, query.limit, scope, toAgentCollection);
+  }
+
+  async agentCollectionTotals(tenant: TenantContext): Promise<AgentCollectionTotals> {
+    const row = await withTenant(this.deps.db, tenant, (tx) => repo.agentCollectionTotals(tx));
+    // validate_session established the agent on this request; absent only if it changed in between.
+    if (!row) throw unauthenticated();
+    return {
+      date: row.day,
+      today: { amount: money(row.today_minor), count: row.today_count },
+      waiting: { amount: money(row.waiting_minor), count: row.waiting_count },
+    };
   }
 
   // ── the customer audience (BR-5.6) ──

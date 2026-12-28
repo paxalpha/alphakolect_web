@@ -15,6 +15,8 @@ received an alert._
 | Database                   | it does not answer, three looks in a row                                           |
 | Continuous recovery        | archiving off; no WAL in the store for 5 minutes or the last attempt failed        |
 | Base backup / daily backup | none readable, or the newest is over 26 hours old                                  |
+| Record of removals | with archiving expected: never written, or not written for 15 minutes |
+| Removal waiting | with archiving expected: a removal not recorded off the machine for 10 minutes |
 | Disk                       | 80% full                                                                           |
 | Certificate                | under 14 days left                                                                 |
 | Scheduler                  | a task that is switched on is 15 minutes overdue                                   |
@@ -42,9 +44,10 @@ destination**: with none, the unit fails instead of losing the alert.
 ```sh
 cd /opt/alphakolect-pilot/current
 E=/etc/alphakolect-pilot
-install -m 640 -o root -g akpilot infrastructure/server/monitor.env.example $E/monitor.env
+install -m 600 infrastructure/server/monitor.env.example $E/monitor.env
 # edit $E/monitor.env: the destinations, MONITOR_TLS_NAME, and the services that are installed
 cp infrastructure/server/systemd/later/alphakolect-pilot-monitor.{service,timer} /etc/systemd/system/
+bash infrastructure/server/accounts.sh      # the monitor's account, which reads monitor.env and no other file
 systemctl daemon-reload
 systemctl start alphakolect-pilot-monitor && journalctl -u alphakolect-pilot-monitor -n 20 --no-pager
 systemctl enable --now alphakolect-pilot-monitor.timer
@@ -58,7 +61,7 @@ message arrive on the owner's own phone. Do this before the first real record.
 One command, on the server, after `monitor.env` is filled in and again whenever a destination changes:
 
 ```sh
-sudo -u akpilot /opt/alphakolect-pilot/tools/node/bin/node --env-file=/etc/alphakolect-pilot/monitor.env /opt/alphakolect-pilot/current/infrastructure/server/monitor.mjs --test-alert
+sudo -u ak-monitor /opt/alphakolect-pilot/tools/node/bin/node --env-file=/etc/alphakolect-pilot/monitor.env /opt/alphakolect-pilot/current/infrastructure/server/monitor.mjs --test-alert
 ```
 
 It sends a test to every destination set, each with its own code, and waits up to 15 minutes. The person who receives

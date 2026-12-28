@@ -34,6 +34,7 @@ import { tenancyRepository as repo, type InvitationRow } from './repository.js';
 export const toInvitation = (row: InvitationRow, now = new Date()): Invitation => ({
   invitationId: row.id,
   email: row.email,
+  displayName: row.display_name ?? null,
   kind: row.kind,
   roleId: row.role_id,
   branchId: row.branch_id,
@@ -90,6 +91,7 @@ export class InvitationService {
     const token = newOpaqueToken();
     const setup = newOpaqueToken();
     const result = await withTenant(db, tenant, async (tx) => {
+      if (input.displayName) await repo.nameNewInvitation(tx, input.displayName);
       const issued = await repo.issueInvitation(
         tx,
         {

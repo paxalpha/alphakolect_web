@@ -99,6 +99,12 @@ const EXPECTED: Record<string, Grantee[]> = {
   'billing.platform_list_notice_problems(uuid, integer, timestamp with time zone, uuid, text, text, text)':
     APP,
   'billing.resend_notice(uuid, uuid, text, text, text)': APP,
+  'billing.propose_payment_account(uuid, text, text, text, text, text, text, text)': APP,
+  'billing.confirm_payment_account(uuid, uuid, text, text, text)': APP,
+  'billing.hide_payment_account(uuid, text, text, text)': APP,
+  'billing.proposed_payment_account(uuid)': APP,
+  'billing.protect_account_change()': OWNER_ONLY,
+  'billing.current_payment_account(uuid)': APP,
   'billing.decide_cancellation(uuid, uuid, text, text, text, text)': APP,
   'billing.request_cancellation(uuid, uuid, text, text, text, text)': APP,
   'billing.create_price(uuid, integer, integer, bigint, date, text, text, text)': APP,
@@ -135,6 +141,8 @@ const EXPECTED: Record<string, Grantee[]> = {
   'customers.read_self(uuid)': APP,
   // BR-11.3 after a restore: the operator only
   'customers.repeat_anonymisation(uuid)': OWNER_ONLY,
+  'customers.mark_removals_recorded(uuid[], timestamp with time zone)': OWNER_ONLY,
+  'customers.removal_recorded(uuid, uuid)': APP,
   'customers.set_customer_status(uuid, uuid, text, text, text, text)': APP,
   'customers.update_customer(uuid, uuid, jsonb, text, text, text)': APP,
   // payments — P9: the worker's functions are the worker's alone (P9-R1: they trust their caller for what a provider
@@ -196,6 +204,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'payments.template_accounts(uuid, text, jsonb)': OWNER_ONLY,
   // savings — P8: the commands and reads the API calls; the commands' answers, the summary and the lock helpers are
   // called by definer functions only
+  'savings.agent_collection_totals(uuid)': APP,
   'savings.agent_collections(uuid, text, integer, timestamp with time zone, uuid)': APP,
   'savings.approve_remittance(uuid, uuid, uuid[], bigint, text, text, text)': APP,
   'savings.cancel_collection(uuid, uuid, text, text, text, text)': APP,
@@ -211,6 +220,11 @@ const EXPECTED: Record<string, Grantee[]> = {
   'savings.lock_collections(uuid[], uuid[])': OWNER_ONLY,
   'savings.lock_enrolments(uuid[], uuid[])': OWNER_ONLY,
   'savings.move_savings(uuid, uuid, text, bigint, text, text, text, text)': APP,
+  // money owed to a removed customer (20261227110000): the two commands and the read are the app's
+  'savings.close_settlement(uuid, uuid[])': OWNER_ONLY,
+  'savings.settlement_of(uuid, uuid)': APP,
+  'savings.owner_approval_needed(uuid, uuid[])': APP,
+  'savings.pay_settlement(uuid, uuid, text, text, bigint, text, date, text, text, text)': APP,
   'savings.list_opening_balances(uuid, uuid)': APP,
   'savings.opening_balance_result(text, uuid)': OWNER_ONLY,
   'savings.record_opening_balance(uuid, uuid, text, bigint, text, text, text, text, text)': APP,
@@ -316,6 +330,15 @@ const EXPECTED: Record<string, Grantee[]> = {
     APP,
   'support.set_faq(uuid, uuid, text, text, integer, boolean, text, text, text, text)': APP,
   'support.update_announcement(uuid, uuid, text, text, timestamp with time zone, text, text, text)': APP,
+  // member names (P14 walk, finding 15): reads and writes beside the lists; the triggers name new rows
+  'savings.read_my_branch(uuid)': APP, // the caller's own branch (P14 walk, finding 24)
+  'tenancy.member_names(uuid, uuid[])': APP,
+  'tenancy.invitation_names(uuid, uuid[])': APP,
+  'identity.platform_staff_names(uuid, uuid[])': APP,
+  'tenancy.name_member(uuid, uuid, text, text, text, text)': APP,
+  'identity.name_platform_staff(uuid, uuid, text, text, text, text)': APP,
+  'tenancy.name_new_row()': OWNER_ONLY,
+  'tenancy.carry_invited_name()': OWNER_ONLY,
   'tenancy.accept_invitation(text, uuid, text, text, text)': APP,
   'tenancy.issue_invitation(uuid, text, text, uuid, uuid, text, text, integer, text, text, text)': APP,
   'tenancy.list_members(uuid, uuid, integer, timestamp with time zone, uuid)': APP, // P5.8: paginated (O9)
@@ -386,7 +409,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'ledger.create_account(uuid, text, text, text, text, text, text)': APP,
   'ledger.post_manual_entry(uuid, text, text, date, text, jsonb, text, text, text)': APP,
   'ledger.reverse_entry(uuid, uuid, text, text, text, text, text, text)': APP,
-  'ledger.list_accounts(uuid, boolean)': APP,
+  'ledger.list_accounts(uuid, boolean, uuid)': APP,
   'ledger.read_account(uuid, uuid)': APP,
   'ledger.read_statement(uuid, uuid, date, date, integer, date, uuid)': APP,
   'ledger.statement_balances(uuid, uuid, date, date)': APP,
@@ -396,6 +419,25 @@ const EXPECTED: Record<string, Grantee[]> = {
   'ledger.first_open_month(uuid)': OWNER_ONLY,
   'ledger.read_periods(uuid)': APP,
   'ledger.close_period(uuid, date, text, text, text)': APP,
+  'ledger.request_period_reopen(uuid, text, text, date, text, text, text, text)': APP,
+  'ledger.confirm_period_reopen(uuid, uuid, text, text, text, text, text)': APP,
+  'tenancy.confirmation_permissions(text)': OWNER_ONLY,
+  'tenancy.is_owner(uuid)': OWNER_ONLY,
+  'tenancy.member_permissions(uuid)': OWNER_ONLY,
+  'tenancy.reaches_branch(uuid, uuid)': OWNER_ONLY,
+  'tenancy.member_may(uuid, text, uuid)': OWNER_ONLY,
+  'tenancy.confirmation_branch(uuid, text, text)': OWNER_ONLY,
+  'tenancy.confirmation_excluded(uuid, text, text)': OWNER_ONLY,
+  'tenancy.hold_waiting_confirmation(uuid, text, text)': OWNER_ONLY,
+  'tenancy.two_people_exist(uuid, text, text, uuid, uuid[])': OWNER_ONLY,
+  'tenancy.open_confirmation(uuid, uuid, uuid, text, text, text, text, jsonb, text, text, text, uuid)':
+    OWNER_ONLY,
+  'tenancy.take_confirmation(uuid, uuid, text)': OWNER_ONLY,
+  'tenancy.judge_confirmation(uuid, uuid, uuid, uuid, uuid[])': OWNER_ONLY,
+  'tenancy.set_aside_confirmation(uuid)': OWNER_ONLY,
+  'tenancy.complete_confirmation(uuid, uuid, uuid, text, text, text)': OWNER_ONLY,
+  'tenancy.withdraw_confirmation(uuid, uuid, text, text, text)': APP,
+  'tenancy.list_confirmations(uuid)': APP,
   // util — id default and RLS helper run as the querying role; the rate limiter is a request path
   'util.current_merchant_id()': APP,
   // P6 (TA-6): a command's key is claimed and released in its own transaction
@@ -407,6 +449,7 @@ const EXPECTED: Record<string, Grantee[]> = {
   'util.wat_date(timestamp with time zone)': OWNER_ONLY,
   'util.wat_midnight(date)': OWNER_ONLY,
   'util.set_authorization_containment(boolean, boolean, text)': OWNER_ONLY, // P5.5 step 6: operator only (§11.1)
+  'tenancy.set_product_access(uuid, text, boolean, text, text)': OWNER_ONLY, // the product switches: operator only
 };
 
 /** Functions whose body writes a grant table or the catalog (none in P5.1), in name order. */

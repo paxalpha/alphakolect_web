@@ -110,6 +110,7 @@ describe('the platform grant editor', () => {
     const items = PlatformStaffPermissionCatalogue.parse(response.body).items;
     expect(items.map((item) => item.identifier)).toEqual([
       'platform.audit.read',
+      'platform.billing.account',
       'platform.billing.custom_price',
       'platform.billing.manage',
       'platform.billing.prices',

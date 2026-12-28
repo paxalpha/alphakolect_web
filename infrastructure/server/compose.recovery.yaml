@@ -25,6 +25,12 @@ services:
       PGBACKREST_REPO1_S3_URI_STYLE: ${RECOVERY_S3_URI_STYLE:-path}
       PGBACKREST_REPO1_STORAGE_PORT: ${RECOVERY_S3_PORT:-443}
       PGBACKREST_REPO1_CIPHER_PASS: ${RECOVERY_CIPHER_PASS:?RECOVERY_CIPHER_PASS is not set}
+      # The record of removals (removal-record.sh): a bucket and a key of its own. Unset, nothing can be recorded and no
+      # removal is ever shown as final; the backups work without them.
+      RECORD_S3_BUCKET: ${RECORD_S3_BUCKET:-}
+      RECORD_S3_KEY: ${RECORD_S3_KEY:-}
+      RECORD_S3_KEY_SECRET: ${RECORD_S3_KEY_SECRET:-}
+      RECORD_RETENTION_DAYS: ${RECORD_RETENTION_DAYS:-90}
     volumes:
       - ./postgres-recovery/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
       # A restore first keeps the data directory as it was, here. Nothing else writes to it.

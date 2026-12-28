@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, unwrap } from '../api/errors';
 import { CollectionList } from '../collections/collection-list';
 
 import { InvestmentApplications } from '../investments/applications';
@@ -11,7 +11,9 @@ import { LoanApplications } from '../loans/applications';
 import { NewLoanApplication } from '../loans/new-application';
 import { Enrolment } from '../savings/enrolment';
 import { OpeningBalances } from '../savings/opening-balances';
+import { SavingsHistory } from '../savings/savings-history';
 import { SavingsMove } from '../savings/savings-move';
+import { Settlement } from '../savings/settlement';
 import { Movements, SavingsSummary } from '../savings/savings-view';
 import { useCan } from '../session/signed-in';
 import { Failure, Loading } from '../ui/states';
@@ -34,10 +36,25 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
   const mayInvest = useCan('merchant.investments.apply');
   const mayEnrol = useCan('merchant.packages.manage');
   const mayMoveSavings = useCan('merchant.withdrawals.create');
+  const mayReadLedger = useCan('merchant.ledger.read');
   const mayOpenSavings = useCan('merchant.savings.opening');
+  const mayRemove = useCan('merchant.customers.anonymise');
 
   if (!mayReadCustomer) return <p role="alert">Your account is not allowed to view this customer.</p>;
   if (customer.isPending) return <Loading what="the customer" />;
+  // Nothing to try again: no such address, or a customer of a branch this person is not in.
+  if (
+    customer.error instanceof ApiError &&
+    (customer.error.status === 404 || customer.error.code === 'VALIDATION_ERROR')
+  )
+    return (
+      <>
+        <h1>Customer not found</h1>
+        <p>
+          <a href="/customers">All customers</a>
+        </p>
+      </>
+    );
   if (customer.isError) return <Failure error={customer.error} retry={() => void customer.refetch()} />;
   const { data } = customer;
 
@@ -47,33 +64,21 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
         <a href="/customers">All customers</a>
       </p>
       <h1>{data.fullName}</h1>
+      {mayReadSavings ? (
+        <section aria-label="Savings">
+          <h2>Savings</h2>
+          <SavingsSummary customerId={customerId} mayManage={mayMoveSavings && data.status === 'active'} />
+          {mayReadLedger ? <SavingsHistory customerId={customerId} since={data.createdAt} /> : null}
+        </section>
+      ) : null}
       <CustomerProfile key={customerId} customer={data} />
+      {data.status === 'anonymised' && mayMoveSavings ? (
+        <Settlement key={`settlement-${customerId}`} customerId={customerId} owner={mayRemove} />
+      ) : null}
       <CustomerAssignments key={customerId} customer={data} />
       <CustomerLifecycle key={`lifecycle-${customerId}`} customer={data} />
-      {mayReadLoans ? (
-        <section aria-label="Loans">
-          <h2>Loans</h2>
-          {mayApply && data.status === 'active' ? (
-            <NewLoanApplication key={customerId} customerId={customerId} />
-          ) : null}
-          <LoanApplications customerId={customerId} />
-        </section>
-      ) : null}
-      {mayReadInvestments ? (
-        <section aria-label="Investments">
-          <h2>Investments</h2>
-          {mayInvest && data.status === 'active' ? (
-            <NewInvestmentApplication key={customerId} customerId={customerId} />
-          ) : null}
-          <InvestmentApplications customerId={customerId} />
-        </section>
-      ) : null}
       {mayReadSavings ? (
         <>
-          <section aria-label="Savings">
-            <h2>Savings</h2>
-            <SavingsSummary customerId={customerId} mayManage={mayMoveSavings && data.status === 'active'} />
-          </section>
           {mayEnrol && data.status === 'active' ? (
             <section aria-label="Enrolment">
               <h2>Enrolment</h2>
@@ -98,6 +103,24 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
             <Movements customerId={customerId} />
           </section>
         </>
+      ) : null}
+      {mayReadLoans ? (
+        <section aria-label="Loans">
+          <h2>Loans</h2>
+          {mayApply && data.status === 'active' ? (
+            <NewLoanApplication key={customerId} customerId={customerId} />
+          ) : null}
+          <LoanApplications customerId={customerId} />
+        </section>
+      ) : null}
+      {mayReadInvestments ? (
+        <section aria-label="Investments">
+          <h2>Investments</h2>
+          {mayInvest && data.status === 'active' ? (
+            <NewInvestmentApplication key={customerId} customerId={customerId} />
+          ) : null}
+          <InvestmentApplications customerId={customerId} />
+        </section>
       ) : null}
     </>
   );

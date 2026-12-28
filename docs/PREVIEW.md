@@ -5,7 +5,7 @@ invented. Payments are switched off.
 
 ## Steps
 
-1. On <https://github.com/paxalpha/alphakolect_web>, choose the branch you were given, then press **Code**, **Codespaces**, **Create codespace**. Pick the 2-core machine if asked.
+1. On <https://github.com/paxalpha/alphakolect_web>, choose the branch **main**, then press **Code**, **Codespaces**, **Create codespace**. Pick the 2-core machine if asked.
 2. Wait about ten minutes, until the terminal at the bottom says `The preview is running`.
 3. In that terminal type `bash .devcontainer/show.sh` and press Enter: it lists the people, their passwords and their six-digit codes.
 4. Open the **Ports** tab and click the globe beside **AlphaKolect**. Leave its visibility **Private**.

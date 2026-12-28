@@ -15,7 +15,7 @@ const MESSAGES: Record<string, string> = {
   INVALID_OR_EXPIRED_TOKEN: 'This step is no longer available. Sign in again.',
   INVALID_MFA_CODE: 'That code is not right. Wait for a new one and try again.',
   MFA_ALREADY_ENROLLED: 'A second factor is already set up for this account.',
-  NETWORK: 'The server could not be reached. Check that it is running and try again.',
+  NETWORK: 'AlphaKolect could not be reached. Check your connection and try again.',
   UNAUTHENTICATED: 'Your session has ended. Sign in again.',
   FORBIDDEN: 'Your account is not allowed to do this.',
   SUBSCRIPTION_SUSPENDED:
@@ -24,7 +24,8 @@ const MESSAGES: Record<string, string> = {
   NOT_FOUND: 'This record was not found.',
   PHONE_TAKEN: 'Another customer already has this phone number.',
   EMAIL_IN_USE: 'This email address is already used.',
-  BALANCE_NOT_ZERO: 'The balance must be zero before this change can be made.',
+  BALANCE_NOT_ZERO:
+    'The balance must be zero before this change can be made. For a customer, settle any savings or loan, and approve or cancel waiting collections, first.',
   ALREADY_EXISTS: 'This already exists.',
   NAME_TAKEN: 'This name is already used. Choose another.',
   INVALID_ASSIGNMENT: 'Choose an active role and branch from this business, or choose All branches.',
@@ -47,6 +48,14 @@ const MESSAGES: Record<string, string> = {
   PERIOD_CLOSED: 'The month of that date is closed. Use a later date.',
   PERIOD_NOT_ENDED: 'That month has not ended yet.',
   PERIOD_OUT_OF_ORDER: 'Close the earlier months first, oldest first.',
+  PERIOD_NOT_LATEST: 'Only the latest closed month can be reopened.',
+  CONFIRMATION_WAITING: 'This was already asked and is waiting to be confirmed.',
+  CONFIRMATION_DECIDED: 'That request is no longer waiting.',
+  CONFIRMATION_EXPIRED: 'That request has expired. Ask again.',
+  CONFIRMATION_CHANGED: 'Things are no longer as they were asked. Ask again.',
+  SECOND_PERSON_NEEDED: 'Someone else must confirm this request.',
+  SETTLEMENT_NOT_OPEN: 'Nothing is owed to this customer.',
+  OWNER_ONLY: 'Only the business owner can do this: it is money of a removed customer.',
   NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',
   ACCOUNT_NOT_POSTABLE:
     'A journal line uses an account that cannot accept postings. Choose an active posting account.',

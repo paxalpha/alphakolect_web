@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { onRefusedWrite, type Refusal } from '../src/api/refused-writes';
 import { createSessionFetch } from '../src/api/session-fetch';
 
 const ORIGIN = 'http://web.test';
@@ -96,5 +97,32 @@ describe('session transport', () => {
     const h = harness(() => 401);
     await h.send(new Request(`${ORIGIN}/v1/auth/login`, { method: 'POST', body: '{}' }));
     expect(h.paths()).toEqual(['POST /v1/auth/login']);
+  });
+});
+
+describe('a change refused as not allowed', () => {
+  async function refusals(statuses: (number | 'lost')[], method = 'POST') {
+    const heard: Refusal[] = [];
+    const stop = onRefusedWrite((refusal) => heard.push(refusal));
+    const h = harness((_, calls) => {
+      const status = statuses[calls.length - 1]!;
+      if (status === 'lost') throw new TypeError('Synthetic: connection lost');
+      return status;
+    });
+    for (let i = 0; i < statuses.length; i++)
+      await h.send(new Request(`${ORIGIN}/v1/merchant/remittances`, { method })).catch(() => {});
+    stop();
+    return heard;
+  }
+
+  it('is said, and a refused read is not', async () => {
+    expect(await refusals([403])).toEqual([{ unsure: false }]);
+    expect(await refusals([403], 'GET')).toEqual([]);
+    expect(await refusals([422])).toEqual([]);
+  });
+
+  it('claims nothing about an earlier attempt that got no answer', async () => {
+    expect(await refusals(['lost', 403])).toEqual([{ unsure: true }]);
+    expect(await refusals([503, 403])).toEqual([{ unsure: true }]);
   });
 });

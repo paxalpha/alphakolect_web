@@ -2,6 +2,7 @@ import type {
   AgentCollection,
   AgentCollectionList,
   AgentCollectionListQuery,
+  AgentCollectionTotals,
   CancelCollectionRequest,
   Collection,
   CollectionList,
@@ -14,9 +15,12 @@ import type {
   Enrolment,
   PageQuery,
   RecordCollectionRequest,
+  MyBranch,
   Remittance,
   RemittanceList,
   RemittanceListQuery,
+  CustomerSettlement,
+  SettlementPayoutRequest,
   SavingsMovement,
   SavingsMovementList,
   CreateOpeningBalanceRequest,
@@ -118,6 +122,11 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const getMyBranch: RequestHandler = async (req, res) => {
+    const body: MyBranch = await service.myBranch(tenant(req));
+    res.json(body);
+  };
+
   const listRemittances: RequestHandler = async (req, res) => {
     const body: RemittanceList = await service.remittances(
       tenant(req),
@@ -191,6 +200,11 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const getAgentCollectionTotals: RequestHandler = async (req, res) => {
+    const body: AgentCollectionTotals = await service.agentCollectionTotals(tenant(req));
+    res.json(body);
+  };
+
   const getCustomerSelfSavings: RequestHandler = async (req, res) => {
     const body: CustomerSavings = await service.selfSavings(tenant(req));
     res.json(body);
@@ -231,7 +245,25 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const getCustomerSettlement: RequestHandler = async (req, res) => {
+    const body: CustomerSettlement = await service.settlement(tenant(req), customerId(req));
+    res.json(body);
+  };
+
+  const createSettlementPayout: RequestHandler = async (req, res) => {
+    const body: SavingsMovement = await service.paySettlement(
+      tenant(req),
+      customerId(req),
+      idempotencyKey(req),
+      req.body as SettlementPayoutRequest,
+      contextOf(req),
+    );
+    res.status(201).json(body);
+  };
+
   return {
+    getCustomerSettlement,
+    createSettlementPayout,
     listOpeningBalances,
     createOpeningBalance,
     reverseOpeningBalance,
@@ -243,6 +275,7 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     listSavingsMovements,
     listCollections,
     cancelCollection,
+    getMyBranch,
     listRemittances,
     createRemittance,
     createWithdrawal,
@@ -250,6 +283,7 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     setTargetGoal,
     recordCollection,
     listAgentCollections,
+    getAgentCollectionTotals,
     getCustomerSelfSavings,
     listCustomerSelfCollections,
   };

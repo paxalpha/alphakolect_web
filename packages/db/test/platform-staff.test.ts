@@ -33,6 +33,7 @@ const SETUP_TTL = 86400;
 const GRANTABLE = ['platform.audit.read', 'platform.merchants.read'];
 const ALL_PLATFORM = [
   'platform.audit.read',
+  'platform.billing.account',
   'platform.billing.custom_price',
   'platform.billing.manage',
   'platform.billing.prices',
@@ -586,6 +587,7 @@ describe('the scoped grant editor', () => {
       // the editor offers the support permissions too: a super admin gives them to staff
       expect(visible.rows.map((row) => row.identifier)).toEqual([
         'platform.audit.read',
+        'platform.billing.account',
         'platform.billing.custom_price',
         'platform.billing.manage',
         'platform.billing.prices',

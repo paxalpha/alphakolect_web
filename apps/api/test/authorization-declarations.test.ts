@@ -45,6 +45,7 @@ const FROZEN: Record<string, unknown> = {
   getAgentMembership: SELF,
   getMerchantProfile: perm('merchant.profile.read'),
   updateMerchantProfile: perm('merchant.profile.update'),
+  getMyBranch: SELF,
   listBranches: perm('merchant.branches.read'),
   getBranch: perm('merchant.branches.read'),
   createBranch: perm('merchant.branches.manage'),
@@ -59,6 +60,7 @@ const FROZEN: Record<string, unknown> = {
   listMembers: perm('merchant.members.read'),
   getMember: perm('merchant.members.read'),
   assignMember: perm('merchant.members.manage'),
+  nameMember: perm('merchant.members.manage'),
   deactivateMember: perm('merchant.members.manage'),
   reactivateMember: perm('merchant.members.manage'),
   listInvitations: perm('merchant.invitations.read'),
@@ -72,6 +74,7 @@ const FROZEN: Record<string, unknown> = {
   listPlatformStaffPermissionCatalogue: perm('platform.staff.manage'),
   editPlatformStaffPermissions: perm('platform.staff.manage'),
   createPlatformStaff: perm('platform.staff.manage'),
+  namePlatformStaff: perm('platform.staff.manage'),
   deactivatePlatformStaff: perm('platform.staff.manage'),
   reactivatePlatformStaff: perm('platform.staff.manage'),
   setPlatformStaffPermissions: perm('platform.staff.manage'),
@@ -92,6 +95,10 @@ const FROZEN: Record<string, unknown> = {
   getTrialBalance: perm('merchant.ledger.read'),
   getLedgerPeriods: perm('merchant.ledger.read'),
   closeLedgerPeriod: perm('merchant.periods.close'),
+  listPeriodReopenRequests: perm('merchant.periods.reopen.confirm'),
+  requestPeriodReopen: perm('merchant.periods.close'),
+  confirmPeriodReopen: perm('merchant.periods.reopen.confirm'),
+  withdrawPeriodReopen: perm('merchant.periods.close'),
   getBalanceSheet: perm('merchant.ledger.read'),
   getProfitAndLoss: perm('merchant.ledger.read'),
   // P7: customers (plan §4; the owner's answers): branch-scoped for the business; the agent's own (self); the
@@ -143,6 +150,8 @@ const FROZEN: Record<string, unknown> = {
   listRemittances: bperm('merchant.savings.read'),
   createRemittance: perm('merchant.remittances.approve'),
   createWithdrawal: bperm('merchant.withdrawals.create'),
+  getCustomerSettlement: bperm('merchant.withdrawals.create'),
+  createSettlementPayout: bperm('merchant.withdrawals.create'),
   listOpeningBalances: perm('merchant.savings.opening'),
   createOpeningBalance: perm('merchant.savings.opening'),
   reverseOpeningBalance: perm('merchant.savings.opening'),
@@ -150,6 +159,7 @@ const FROZEN: Record<string, unknown> = {
   setTargetGoal: bperm('merchant.withdrawals.create'),
   recordCollection: SELF,
   listAgentCollections: SELF,
+  getAgentCollectionTotals: SELF,
   getCustomerSelfSavings: SELF,
   listCustomerSelfCollections: SELF,
   // P9: payments — the business's Live wallet; the platform team's lists and resolutions; a webhook takes no session
@@ -186,6 +196,11 @@ const FROZEN: Record<string, unknown> = {
   declineInvoiceCancellation: perm('platform.billing.verify'),
   listBillingNoticeProblems: perm('platform.billing.read'),
   resendBillingNotice: perm('platform.billing.manage'),
+  getSubscriptionPaymentAccount: perm('merchant.subscription.read'),
+  getBillingPaymentAccount: perm('platform.billing.read'),
+  proposeBillingPaymentAccount: perm('platform.billing.account'),
+  confirmBillingPaymentAccount: perm('platform.billing.account'),
+  hideBillingPaymentAccount: perm('platform.billing.account'),
   // P12: the caller's own in-app notices
   listNotifications: SELF,
   getUnreadNotificationCount: SELF,
@@ -218,11 +233,11 @@ const FROZEN: Record<string, unknown> = {
 };
 
 describe('the registry’s declarations', () => {
-  it('declare exactly the frozen route map: 180 operations, one class each', () => {
+  it('declare exactly the frozen route map: 195 operations, one class each', () => {
     const declared = Object.fromEntries(
       (Object.values(endpoints) as EndpointContract[]).map((e) => [e.id, e.authorization]),
     );
-    expect(Object.keys(declared)).toHaveLength(180);
+    expect(Object.keys(declared)).toHaveLength(195);
     expect(declared).toEqual(FROZEN);
   });
 

@@ -258,6 +258,19 @@ export type AgentCollectionList = z.infer<typeof AgentCollectionList>;
 export const AgentCollectionListQuery = PageQuery.extend({ status: CollectionStatus.optional() });
 export type AgentCollectionListQuery = z.infer<typeof AgentCollectionListQuery>;
 
+const CollectionTotal = z
+  .object({ amount: Money, count: z.number().int().min(0) })
+  .meta({ id: 'CollectionTotal' });
+
+export const AgentCollectionTotals = z
+  .object({ date: LedgerDate, today: CollectionTotal, waiting: CollectionTotal })
+  .meta({
+    id: 'AgentCollectionTotals',
+    description:
+      'date is today in Lagos. today: collected that day, cancelled ones left out. waiting: awaiting approval, whatever its day.',
+  });
+export type AgentCollectionTotals = z.infer<typeof AgentCollectionTotals>;
+
 export const CustomerCollection = Collection.pick({
   collectionId: true,
   amount: true,
@@ -476,7 +489,9 @@ export const createRemittance = defineEndpoint({
   responses: {
     201: { description: 'The remittance', schema: Remittance },
     400: error('VALIDATION_ERROR'),
-    ...forbidden('merchant.remittances.approve'),
+    403: error(
+      'FORBIDDEN — the caller does not hold merchant.remittances.approve; OWNER_ONLY — a collection is of a removed customer still owed money: only the business owner approves it',
+    ),
     404: error('NOT_FOUND — a collection is not this agent’s in this business (or in your branch)'),
     409: error('INVALID_LIFECYCLE_TRANSITION — a collection is already approved or cancelled'),
     422: error(
@@ -579,6 +594,17 @@ export const listAgentCollections = defineEndpoint({
     200: { description: 'One page, oldest first', schema: AgentCollectionList },
     400: error('VALIDATION_ERROR; INVALID_CURSOR'),
   },
+});
+
+export const getAgentCollectionTotals = defineEndpoint({
+  id: 'getAgentCollectionTotals',
+  method: 'get',
+  path: '/v1/agent/collections/totals',
+  authorization: { class: 'self' },
+  audience: 'agent',
+  security: ['bearer'],
+  summary: 'What the signed-in agent collected today, and what of theirs still awaits approval',
+  responses: { 200: { description: 'The totals', schema: AgentCollectionTotals } },
 });
 
 // ── the customer's app (BR-5.6) ──

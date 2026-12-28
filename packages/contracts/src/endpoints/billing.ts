@@ -176,6 +176,48 @@ export const PlatformPaymentList = z
   .meta({ id: 'PlatformPaymentList', description: 'Newest first' });
 export type PlatformPaymentList = z.infer<typeof PlatformPaymentList>;
 
+export const PaymentAccount = z
+  .object({
+    accountName: z.string(),
+    bankName: z.string(),
+    accountNumber: z.string(),
+    instructions: z.string(),
+  })
+  .meta({ id: 'PaymentAccount', description: 'Where a business pays AlphaKolect by transfer' });
+export const CurrentPaymentAccount = z
+  .object({
+    /** null until a second person has confirmed one, and while it is hidden. */
+    account: PaymentAccount.nullable(),
+    /** Hidden by AlphaKolect's team: payment details are being updated. */
+    updating: z.boolean(),
+  })
+  .meta({ id: 'CurrentPaymentAccount' });
+export type CurrentPaymentAccount = z.infer<typeof CurrentPaymentAccount>;
+export const PlatformPaymentAccount = z
+  .object({
+    account: PaymentAccount.nullable(),
+    updating: z.boolean(),
+    /** Waiting for a second person. */
+    proposal: z
+      .object({ changeId: Id, account: PaymentAccount, proposedAt: Timestamp, proposedByYou: z.boolean() })
+      .nullable(),
+  })
+  .meta({ id: 'PlatformPaymentAccount' });
+export type PlatformPaymentAccount = z.infer<typeof PlatformPaymentAccount>;
+export const ProposedPaymentAccount = z.object({ changeId: Id }).meta({ id: 'ProposedPaymentAccount' });
+export const ProposePaymentAccountRequest = z
+  .object({
+    accountName: z.string().trim().min(1).max(100),
+    bankName: z.string().trim().min(1).max(100),
+    accountNumber: z
+      .string()
+      .trim()
+      .regex(/^[0-9]{10}$/, 'a ten-digit account number'),
+    instructions: z.string().trim().max(500),
+  })
+  .meta({ id: 'ProposePaymentAccountRequest' });
+export type ProposePaymentAccountRequest = z.infer<typeof ProposePaymentAccountRequest>;
+
 export const BillingNoticeProblem = z
   .object({
     invoiceId: Id,
@@ -252,7 +294,8 @@ const platform = (
     | 'platform.billing.custom_price'
     | 'platform.billing.manage'
     | 'platform.billing.record'
-    | 'platform.billing.verify',
+    | 'platform.billing.verify'
+    | 'platform.billing.account',
 ) => ({ class: 'permission', permission, branchScope: 'merchant_wide' }) as const;
 const forbidden = (permission: string) => ({
   403: error(`FORBIDDEN — the caller does not hold ${permission}`),
@@ -631,4 +674,76 @@ export const resendBillingNotice = defineEndpoint({
         'active owner',
     ),
   },
+});
+
+export const getSubscriptionPaymentAccount = defineEndpoint({
+  id: 'getSubscriptionPaymentAccount',
+  method: 'get',
+  path: '/v1/merchant/subscription/payment-account',
+  authorization: merchantRead,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Where to pay AlphaKolect',
+  responses: {
+    200: { description: 'The account, if one is set', schema: CurrentPaymentAccount },
+    ...forbidden('merchant.subscription.read'),
+  },
+});
+
+export const getBillingPaymentAccount = defineEndpoint({
+  id: 'getBillingPaymentAccount',
+  method: 'get',
+  path: '/v1/platform/billing/payment-account',
+  authorization: platform('platform.billing.read'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'The account businesses are told to pay, and any change waiting',
+  responses: {
+    200: { description: 'The account and the proposal', schema: PlatformPaymentAccount },
+    ...forbidden('platform.billing.read'),
+  },
+});
+
+export const proposeBillingPaymentAccount = defineEndpoint({
+  id: 'proposeBillingPaymentAccount',
+  method: 'post',
+  path: '/v1/platform/billing/payment-account/proposals',
+  authorization: platform('platform.billing.account'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Propose where businesses pay; a second person confirms it before anyone sees it',
+  request: { body: ProposePaymentAccountRequest },
+  responses: {
+    201: { description: 'Waiting for a second person', schema: ProposedPaymentAccount },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('platform.billing.account'),
+    409: error('INVALID_LIFECYCLE_TRANSITION — it is what is shown already'),
+  },
+});
+
+export const confirmBillingPaymentAccount = defineEndpoint({
+  id: 'confirmBillingPaymentAccount',
+  method: 'post',
+  path: '/v1/platform/billing/payment-account/proposals/{changeId}/confirm',
+  authorization: platform('platform.billing.account'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Confirm an account somebody else proposed: businesses see it from now',
+  request: { params: z.object({ changeId: Id }) },
+  responses: {
+    204: { description: 'Shown to businesses' },
+    ...forbidden('platform.billing.account, or the caller proposed it'),
+    409: error('INVALID_LIFECYCLE_TRANSITION — no longer waiting'),
+  },
+});
+
+export const hideBillingPaymentAccount = defineEndpoint({
+  id: 'hideBillingPaymentAccount',
+  method: 'post',
+  path: '/v1/platform/billing/payment-account/hide',
+  authorization: platform('platform.billing.account'),
+  audience: 'platform',
+  security: ['cookieSession'],
+  summary: 'Hide the account at once; one person is enough',
+  responses: { 204: { description: 'Hidden' }, ...forbidden('platform.billing.account') },
 });

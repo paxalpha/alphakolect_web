@@ -3774,6 +3774,306 @@
         }
       }
     },
+    "/v1/platform/billing/payment-account": {
+      "get": {
+        "operationId": "getBillingPaymentAccount",
+        "summary": "The account businesses are told to pay, and any change waiting",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.billing.read",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account and the proposal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformPaymentAccount"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold platform.billing.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/subscription/payment-account": {
+      "get": {
+        "operationId": "getSubscriptionPaymentAccount",
+        "summary": "Where to pay AlphaKolect",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.subscription.read",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account, if one is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentPaymentAccount"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.subscription.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/billing/payment-account/proposals": {
+      "post": {
+        "operationId": "proposeBillingPaymentAccount",
+        "summary": "Propose where businesses pay; a second person confirms it before anyone sees it",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.billing.account",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposePaymentAccountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Waiting for a second person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposedPaymentAccount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold platform.billing.account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_LIFECYCLE_TRANSITION — it is what is shown already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/billing/payment-account/proposals/{changeId}/confirm": {
+      "post": {
+        "operationId": "confirmBillingPaymentAccount",
+        "summary": "Confirm an account somebody else proposed: businesses see it from now",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.billing.account",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "changeId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Shown to businesses"
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold platform.billing.account, or the caller proposed it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_LIFECYCLE_TRANSITION — no longer waiting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/billing/payment-account/hide": {
+      "post": {
+        "operationId": "hideBillingPaymentAccount",
+        "summary": "Hide the account at once; one person is enough",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.billing.account",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Hidden"
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold platform.billing.account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/notifications": {
       "get": {
         "operationId": "listNotifications",
@@ -5816,6 +6116,56 @@
         }
       }
     },
+    "/v1/merchant/my-branch": {
+      "get": {
+        "operationId": "getMyBranch",
+        "summary": "The branch the caller is limited to, with its agents for those who approve hand-ins",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "self"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller’s own branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyBranch"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — the caller is not limited to a branch, or their branch is archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/merchant/branches": {
       "get": {
         "operationId": "listBranches",
@@ -6868,6 +7218,100 @@
         }
       }
     },
+    "/v1/merchant/members/{membershipId}/name": {
+      "put": {
+        "operationId": "nameMember",
+        "summary": "Set or remove a member’s display name; only the owner changes the owner’s",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.members.manage",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "membershipId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplayNameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — only the business owner; and never the owner’s own membership (use a transfer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — also for another business’s items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/merchant/members/{membershipId}/deactivate": {
       "post": {
         "operationId": "deactivateMember",
@@ -7728,6 +8172,100 @@
           },
           "409": {
             "description": "INVALID_LIFECYCLE_TRANSITION — already in that state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/staff/{platformMembershipId}/name": {
+      "put": {
+        "operationId": "namePlatformStaff",
+        "summary": "Set or remove a staff member’s display name",
+        "tags": [
+          "platform"
+        ],
+        "x-audience": "platform",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "platform.staff.manage",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platformMembershipId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplayNameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The staff member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformStaffMember"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — only a platform super admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — not a platform staff member (the super admin included)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8922,6 +9460,13 @@
                 "false"
               ]
             }
+          },
+          {
+            "in": "query",
+            "name": "customerId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
           }
         ],
         "responses": {
@@ -9645,6 +10190,325 @@
           },
           "409": {
             "description": "PERIOD_NOT_ENDED — the month has not ended; PERIOD_OUT_OF_ORDER — an earlier month is open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/ledger/period-reopen-requests": {
+      "get": {
+        "operationId": "listPeriodReopenRequests",
+        "summary": "Requests to reopen a month that are waiting",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.periods.reopen.confirm",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeriodReopenRequestList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.periods.reopen.confirm",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "requestPeriodReopen",
+        "summary": "Ask to reopen the latest closed month. Posts nothing until it is confirmed",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.periods.close",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodReopenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Asked (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.periods.close",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PERIOD_NOT_LATEST — only the latest closed month is reopened; CONFIRMATION_WAITING — it was asked already; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/ledger/period-reopen-requests/{confirmationId}/confirmation": {
+      "post": {
+        "operationId": "confirmPeriodReopen",
+        "summary": "Confirm a reopening someone else asked for: the month is open again",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.periods.reopen.confirm",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmationId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reopened (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.periods.reopen.confirm; SECOND_PERSON_NEEDED — someone else must confirm",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such request in this business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED — no longer as asked, ask again; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/ledger/period-reopen-requests/{confirmationId}/withdrawal": {
+      "post": {
+        "operationId": "withdrawPeriodReopen",
+        "summary": "Withdraw a waiting request",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.periods.close",
+          "branchScope": "merchant_wide"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmationId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Withdrawn (or already withdrawn)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationAccepted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.periods.close",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such request in this business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIRMATION_DECIDED — it is no longer waiting",
             "content": {
               "application/json": {
                 "schema": {
@@ -10790,7 +11654,7 @@
             }
           },
           "422": {
-            "description": "BALANCE_NOT_ZERO — the customer still has savings or a loan with the business",
+            "description": "BALANCE_NOT_ZERO — the customer still has savings, a loan or a waiting collection with the business; settle the savings or loan, and approve or cancel waiting collections, first",
             "content": {
               "application/json": {
                 "schema": {
@@ -13429,6 +14293,206 @@
         }
       }
     },
+    "/v1/merchant/customers/{customerId}/settlement": {
+      "get": {
+        "operationId": "getCustomerSettlement",
+        "summary": "Whether a removed customer is still owed money",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.withdrawals.create",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customerId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSettlement"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.withdrawals.create",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such customer in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/merchant/customers/{customerId}/settlement/payouts": {
+      "post": {
+        "operationId": "createSettlementPayout",
+        "summary": "Record what a removed customer is paid of what they are still owed: the owner only",
+        "tags": [
+          "merchant"
+        ],
+        "x-audience": "merchant",
+        "x-authorization": {
+          "class": "permission",
+          "permission": "merchant.withdrawals.create",
+          "branchScope": "branch"
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customerId",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "required": true,
+            "description": "UUIDv7 identifier"
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200,
+              "pattern": "^[!-~]+$",
+              "description": "Client-generated unique key for this operation; reuse it when retrying"
+            },
+            "required": true,
+            "description": "Client-generated unique key for this operation; reuse it when retrying"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettlementPayoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded (or, for a retry, the first answer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsMovement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN — the caller does not hold merchant.withdrawals.create; OWNER_ONLY — only the business owner may pay a removed customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND — no such customer in this business (or in your branch)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SETTLEMENT_NOT_OPEN — nothing is owed to this customer; IDEMPOTENCY_KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INSUFFICIENT_BALANCE — more than the wallet holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/merchant/customers/{customerId}/opening-balances": {
       "get": {
         "operationId": "listOpeningBalances",
@@ -14095,7 +15159,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN — the caller does not hold merchant.remittances.approve",
+            "description": "FORBIDDEN — the caller does not hold merchant.remittances.approve; OWNER_ONLY — a collection is of a removed customer still owed money: only the business owner approves it",
             "content": {
               "application/json": {
                 "schema": {
@@ -14669,6 +15733,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error (standard error envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agent/collections/totals": {
+      "get": {
+        "operationId": "getAgentCollectionTotals",
+        "summary": "What the signed-in agent collected today, and what of theirs still awaits approval",
+        "tags": [
+          "agent"
+        ],
+        "x-audience": "agent",
+        "x-authorization": {
+          "class": "self"
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCollectionTotals"
                 }
               }
             }
@@ -15942,6 +17046,35 @@
           "reason"
         ]
       },
+      "ProposePaymentAccountRequest": {
+        "type": "object",
+        "properties": {
+          "accountName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "bankName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "accountNumber": {
+            "type": "string",
+            "pattern": "^[0-9]{10}$"
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "accountName",
+          "bankName",
+          "accountNumber",
+          "instructions"
+        ]
+      },
       "LoginRequest": {
         "type": "object",
         "properties": {
@@ -16242,6 +17375,26 @@
           "branchId"
         ]
       },
+      "DisplayNameRequest": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "displayName"
+        ]
+      },
       "TransferOwnershipRequest": {
         "type": "object",
         "properties": {
@@ -16269,6 +17422,11 @@
           },
           "role": {
             "$ref": "#/components/schemas/PlatformStaffRole"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           }
         },
         "required": [
@@ -16334,6 +17492,11 @@
         "properties": {
           "email": {
             "$ref": "#/components/schemas/Email"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           },
           "kind": {
             "type": "string",
@@ -16570,6 +17733,23 @@
         "type": "string",
         "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
         "description": "A calendar month (YYYY-MM), West Africa Time"
+      },
+      "PeriodReopenRequest": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "$ref": "#/components/schemas/LedgerMonth"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "month",
+          "reason"
+        ]
       },
       "CustomerStatus": {
         "type": "string",
@@ -17102,6 +18282,41 @@
         "required": [
           "packageId"
         ]
+      },
+      "SettlementPayoutRequest": {
+        "type": "object",
+        "properties": {
+          "wallet": {
+            "type": "string",
+            "enum": [
+              "savings",
+              "target"
+            ]
+          },
+          "amountMinor": {
+            "$ref": "#/components/schemas/AmountMinor"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/SettlementPayment"
+          },
+          "paidOn": {
+            "$ref": "#/components/schemas/LedgerDate"
+          }
+        },
+        "required": [
+          "wallet",
+          "amountMinor",
+          "payment"
+        ],
+        "description": "No words are typed: only these choices are kept"
+      },
+      "SettlementPayment": {
+        "type": "string",
+        "enum": [
+          "paid_now",
+          "already_paid"
+        ],
+        "description": "already_paid: the business’s own records show it was handed over before the restore, so no cash is paid now; paid_now: it was not, and cash is paid"
       },
       "CreateOpeningBalanceRequest": {
         "type": "object",
@@ -18837,6 +20052,121 @@
         "additionalProperties": false,
         "description": "An unpaid invoice whose owner has not been told of it"
       },
+      "PlatformPaymentAccount": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAccount"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updating": {
+            "type": "boolean"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "changeId": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "account": {
+                    "$ref": "#/components/schemas/PaymentAccount"
+                  },
+                  "proposedAt": {
+                    "$ref": "#/components/schemas/Timestamp"
+                  },
+                  "proposedByYou": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "changeId",
+                  "account",
+                  "proposedAt",
+                  "proposedByYou"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "account",
+          "updating",
+          "proposal"
+        ],
+        "additionalProperties": false
+      },
+      "PaymentAccount": {
+        "type": "object",
+        "properties": {
+          "accountName": {
+            "type": "string"
+          },
+          "bankName": {
+            "type": "string"
+          },
+          "accountNumber": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accountName",
+          "bankName",
+          "accountNumber",
+          "instructions"
+        ],
+        "additionalProperties": false,
+        "description": "Where a business pays AlphaKolect by transfer"
+      },
+      "CurrentPaymentAccount": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAccount"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updating": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account",
+          "updating"
+        ],
+        "additionalProperties": false
+      },
+      "ProposedPaymentAccount": {
+        "type": "object",
+        "properties": {
+          "changeId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "required": [
+          "changeId"
+        ],
+        "additionalProperties": false
+      },
       "NotificationList": {
         "type": "object",
         "properties": {
@@ -19312,6 +20642,56 @@
         "additionalProperties": false,
         "description": "The business the session belongs to"
       },
+      "MyBranch": {
+        "type": "object",
+        "properties": {
+          "branchId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "agents": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "membershipId": {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    "displayName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "email": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "membershipId",
+                    "displayName",
+                    "email"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "branchId",
+          "name",
+          "agents"
+        ],
+        "additionalProperties": false
+      },
       "BranchList": {
         "type": "object",
         "properties": {
@@ -19508,6 +20888,12 @@
           "email": {
             "type": "string"
           },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "roleId": {
             "anyOf": [
               {
@@ -19547,6 +20933,7 @@
           "kind",
           "status",
           "email",
+          "displayName",
           "roleId",
           "branchId",
           "createdAt",
@@ -19685,6 +21072,12 @@
           "email": {
             "type": "string"
           },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "role": {
             "$ref": "#/components/schemas/PlatformStaffRole"
           },
@@ -19714,6 +21107,7 @@
         "required": [
           "platformMembershipId",
           "email",
+          "displayName",
           "role",
           "status",
           "permissions",
@@ -20069,6 +21463,12 @@
           "email": {
             "type": "string"
           },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -20109,6 +21509,7 @@
         "required": [
           "invitationId",
           "email",
+          "displayName",
           "kind",
           "roleId",
           "branchId",
@@ -20628,6 +22029,78 @@
         "additionalProperties": false,
         "description": "Which months of the books are closed"
       },
+      "PeriodReopenRequestList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "confirmationId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "month": {
+                  "$ref": "#/components/schemas/LedgerMonth"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "requestedByMembershipId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "requestedAt": {
+                  "$ref": "#/components/schemas/Timestamp"
+                },
+                "expiresAt": {
+                  "$ref": "#/components/schemas/Timestamp"
+                },
+                "mine": {
+                  "type": "boolean",
+                  "description": "The caller asked for it"
+                },
+                "mayConfirm": {
+                  "type": "boolean"
+                },
+                "wouldBeAlone": {
+                  "type": "boolean",
+                  "description": "The caller may confirm their own request: nobody else can be found"
+                }
+              },
+              "required": [
+                "confirmationId",
+                "month",
+                "reason",
+                "requestedByMembershipId",
+                "requestedAt",
+                "expiresAt",
+                "mine",
+                "mayConfirm",
+                "wouldBeAlone"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "The requests waiting to be confirmed"
+      },
+      "ConfirmationAccepted": {
+        "type": "object",
+        "properties": {
+          "confirmationId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        "required": [
+          "confirmationId"
+        ],
+        "additionalProperties": false,
+        "description": "The request a command concerned"
+      },
       "TrialBalance": {
         "type": "object",
         "properties": {
@@ -21040,6 +22513,16 @@
             ]
           },
           "anonymisedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "removalRecordedAt": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Timestamp"
@@ -22154,6 +23637,19 @@
         ],
         "additionalProperties": false
       },
+      "CustomerSettlement": {
+        "type": "object",
+        "properties": {
+          "open": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "open"
+        ],
+        "additionalProperties": false,
+        "description": "Whether a removed customer is still owed money"
+      },
       "OpeningBalanceList": {
         "type": "object",
         "properties": {
@@ -22573,6 +24069,45 @@
         ],
         "additionalProperties": false,
         "description": "Oldest first"
+      },
+      "AgentCollectionTotals": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "$ref": "#/components/schemas/LedgerDate"
+          },
+          "today": {
+            "$ref": "#/components/schemas/CollectionTotal"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/CollectionTotal"
+          }
+        },
+        "required": [
+          "date",
+          "today",
+          "waiting"
+        ],
+        "additionalProperties": false,
+        "description": "date is today in Lagos. today: collected that day, cancelled ones left out. waiting: awaiting approval, whatever its day."
+      },
+      "CollectionTotal": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "amount",
+          "count"
+        ],
+        "additionalProperties": false
       },
       "CustomerCollectionList": {
         "type": "object",

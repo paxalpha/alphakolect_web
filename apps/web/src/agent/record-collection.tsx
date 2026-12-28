@@ -102,7 +102,9 @@ export function RecordCollection({ token, onEnded }: { token: string; onEnded: (
       setMessage(
         unresolved
           ? 'The outcome is still unknown. Keep this page open and retry this entry to check its result.'
-          : refusalMessage(error),
+          : error instanceof ApiError && error.code === 'INVALID_AMOUNT'
+            ? 'This customer’s package does not take that amount. It takes its set amount or a multiple of it, and nothing below its minimum: ask your manager what it is.'
+            : refusalMessage(error),
       );
       if (!unresolved) setEntry(undefined);
     } finally {
@@ -156,6 +158,11 @@ export function RecordCollection({ token, onEnded }: { token: string; onEnded: (
                   onChange={(event) => setAmount(event.target.value)}
                 />
               </label>
+              {message ? (
+                <p className="state-error" role="alert">
+                  {message}
+                </p>
+              ) : null}
               {entry ? null : (
                 <button type="submit" disabled={!ready}>
                   Review
@@ -166,11 +173,6 @@ export function RecordCollection({ token, onEnded }: { token: string; onEnded: (
           {entry ? null : <More query={found.query} />}
         </>
       )}
-      {message ? (
-        <p className="state-error" role="alert">
-          {message}
-        </p>
-      ) : null}
       {done ? <p role="status">{done}</p> : null}
       {entry ? (
         <div role="group" aria-label="Confirm the entry">

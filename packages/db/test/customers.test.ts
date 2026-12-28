@@ -854,6 +854,15 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
     const byOwner = await create(b.session, b.branchA, details());
     const repeated = await create(b.session, b.branchA, details());
     for (const c of [byOwner, repeated]) await issue(b.session, c.id!, hash());
+    for (const c of [byOwner, repeated])
+      await owner.query(
+        `INSERT INTO tenancy.confirmation_requests
+           (merchant_id, kind, subject_type, subject_id, reason, about_customer_id, facts,
+            requested_by_membership_id, expires_at)
+         VALUES ($1, 'ledger.period_reopen', 'ledger_month', $2::text, 'Words about the customer', $2::uuid, '{}',
+                 $3, now() + interval '1 hour')`,
+        [b.merchantId, c.id, b.membershipId],
+      );
     const repeat = async (id: string) =>
       (await one(`SELECT customers.repeat_anonymisation($1) AS outcome`, [id])).outcome as string;
     const left = async (id: string) => ({
@@ -866,6 +875,10 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
       ...(await one(
         `SELECT count(*) FILTER (WHERE revoked_at IS NULL)::int AS open_invitations
            FROM customers.app_invitations WHERE customer_id = $1`,
+        [id],
+      )),
+      ...(await one(
+        `SELECT reason, status AS request_status FROM tenancy.confirmation_requests WHERE about_customer_id = $1`,
         [id],
       )),
     });
@@ -903,10 +916,94 @@ describe('removing a customer’s personal details (BR-11.3, Q9)', () => {
         ]),
       ],
     );
+    // Money left no longer keeps the details: they go, the books stay, and the answer still stops a person.
+    const books = async () =>
+      (
+        await owner.query(
+          `SELECT p.account_id, p.balance_minor::text FROM ledger.balance_projection p
+             JOIN ledger.accounts a ON a.id = p.account_id WHERE a.merchant_id = $1 ORDER BY p.account_id`,
+          [b.merchantId],
+        )
+      ).rows;
+    const before = await books();
     expect(await repeat(holding.id!)).toBe('money_left');
-    expect((await one(`SELECT status FROM customers.customers WHERE id = $1`, [holding.id])).status).toBe(
-      'active',
+    expect(
+      await one(`SELECT full_name, phone, status FROM customers.customers WHERE id = $1`, [holding.id]),
+    ).toEqual({ full_name: 'Removed customer', phone: null, status: 'anonymised' });
+    expect(await books()).toEqual(before);
+    expect((await eventsOf(holding.id!)).at(-1)).toMatchObject({ action: 'customer.anonymisation_repeated' });
+    // Asked again it says the same, and changes nothing.
+    const whole = async () => ({
+      customer: await one(`SELECT * FROM customers.customers WHERE id = $1`, [holding.id]),
+      books: await books(),
+      events: await eventsOf(holding.id!),
+    });
+    const between = await whole();
+    expect(await repeat(holding.id!)).toBe('money_left');
+    expect(await whole()).toEqual(between);
+  });
+
+  it('clears words left on a customer removed before, when the removal is repeated', async () => {
+    const b = await business();
+    const c = await create(b.session, b.branchA);
+    expect((await anonymise(b.session, c.id!)).outcome).toBe('ok');
+    await owner.query(
+      `INSERT INTO tenancy.confirmation_requests
+         (merchant_id, kind, subject_type, subject_id, reason, about_customer_id, facts,
+          requested_by_membership_id, expires_at)
+       VALUES ($1, 'ledger.period_reopen', 'ledger_month', $2::text, 'Words left behind', $2::uuid, '{}',
+               $3, now() + interval '1 hour')`,
+      [b.merchantId, c.id, b.membershipId],
     );
+    expect((await one(`SELECT customers.repeat_anonymisation($1) AS outcome`, [c.id])).outcome).toBe(
+      'already',
+    );
+    expect(
+      await one(`SELECT reason FROM tenancy.confirmation_requests WHERE about_customer_id = $1`, [c.id]),
+    ).toEqual({ reason: "Removed with the customer's details" });
+  });
+
+  it('marks only removed customers as recorded, once, and only for the operator', async () => {
+    const b = await business();
+    const removed = await create(b.session, b.branchA);
+    const kept = await create(b.session, b.branchA);
+    expect((await anonymise(b.session, removed.id!)).outcome).toBe('ok');
+    const mark = async (at: string) =>
+      (
+        await one(`SELECT customers.mark_removals_recorded($1::uuid[], $2) AS marked`, [
+          [removed.id, kept.id, randomUUID()],
+          at,
+        ])
+      ).marked as number;
+    const recordedAt = async (id: string) =>
+      (await one(`SELECT removal_recorded_at FROM customers.customers WHERE id = $1`, [id]))
+        .removal_recorded_at as Date | null;
+
+    expect(await recordedAt(removed.id!)).toBeNull();
+    await expectSqlState(
+      app.query(`SELECT customers.mark_removals_recorded($1::uuid[], now())`, [[removed.id]]),
+      SQLSTATE.insufficientPrivilege,
+    );
+    expect(await mark('2026-12-27T10:00:00Z')).toBe(1);
+    expect(await mark('2026-12-28T10:00:00Z')).toBe(0);
+    expect((await recordedAt(removed.id!))!.toISOString()).toBe('2026-12-27T10:00:00.000Z');
+    expect(await recordedAt(kept.id!)).toBeNull();
+  });
+
+  it('removing details and repeating it after a restore leave the same columns empty', async () => {
+    // A migration that teaches one of the two to clear a column has to teach the other.
+    const cleared = async (name: string) => {
+      const { prosrc } = await one(`SELECT prosrc FROM pg_proc WHERE oid = $1::regproc`, [name]);
+      const columns = [
+        ...(prosrc as string).matchAll(/UPDATE\s+([a-z_.]+)\s+\w+\s+SET\s([\s\S]*?)\sWHERE\s/g),
+      ].flatMap(([, table, set]) =>
+        [...set!.matchAll(/(\w+) = (?:NULL\b|'Removed)/g)].map(([, column]) => `${table}.${column}`),
+      );
+      return [...new Set(columns)].sort();
+    };
+    const atOnce = await cleared('customers.anonymise_customer');
+    expect(atOnce).toContain('tenancy.confirmation_requests.reason');
+    expect(await cleared('customers.repeat_anonymisation')).toEqual(atOnce);
   });
 
   it("[coverage customer.anonymisation_repeated/success] with that pair's insert failing, nothing is removed", async () => {

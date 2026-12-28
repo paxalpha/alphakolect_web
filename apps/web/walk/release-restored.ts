@@ -210,6 +210,14 @@ async function staff(b: Business, c: Customer, waiting: string, size: Size) {
       (await theirs.getByRole('radio').count()) === 0,
     said.slice(0, 160),
   );
+  const main = await clerk.getByRole('main').innerText();
+  const found = [c.name, c.phone, c.address].filter((word) => main.includes(word));
+  const width = await clerk.evaluate(() => document.documentElement.scrollWidth);
+  check(
+    `${size}: the page staff see holds no removed detail and fits the window`,
+    found.length === 0 && width <= WIDTHS[size].width,
+    `${found.join('; ') || 'none'}, ${width} px wide`,
+  );
   await step(clerk, `r31-staff-money-owed-${size}`, async () => {});
   const direct = await call(
     clerk,

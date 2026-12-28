@@ -79,6 +79,7 @@ export function body(schema: Schema | undefined, ids: Ids, name = ''): unknown {
   if (ids[name]) return ids[name];
   if (/Id$/.test(name)) return unknownId();
   if (/Minor$/.test(name)) return '100';
+  if (name === 'month') return '2026-01';
   if (/(On|Date)$/.test(name) || schema.format === 'date') return '2026-01-01';
   if (/email/i.test(name)) return `planted-${randomUUID().slice(0, 8)}@example.test`;
   if (/phone/i.test(name)) return '+2348100000009';

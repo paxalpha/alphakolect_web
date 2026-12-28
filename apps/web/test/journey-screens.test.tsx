@@ -4,6 +4,7 @@ import { createApiClient } from '@alphakolect/contracts/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AppQueryClient } from '../src/api/query-client';
 import { CollectionList } from '../src/collections/collection-list';
 import { Remittances } from '../src/collections/remittance';
 import { CustomerCreate } from '../src/customers/customer-create';
@@ -13,7 +14,7 @@ import { CustomerList } from '../src/customers/customer-list';
 import { Enrolment } from '../src/savings/enrolment';
 import { OpeningBalances } from '../src/savings/opening-balances';
 import { SavingsMove } from '../src/savings/savings-move';
-import { SavingsSummary } from '../src/savings/savings-view';
+import { Movements, SavingsSummary } from '../src/savings/savings-view';
 import { Settlement } from '../src/savings/settlement';
 import { keptWhenRestricted, SignedIn } from '../src/session/signed-in';
 
@@ -76,7 +77,7 @@ function show(under: React.ReactNode, routes: Record<string, (url?: URL) => Answ
     }),
     ...routes,
   };
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  cache = new AppQueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={cache}>
       <SignedIn go={vi.fn()}>{under}</SignedIn>
@@ -399,6 +400,58 @@ describe('a reload that gets no answer', () => {
     expect(fieldsetOf('Review opening balance').disabled).toBe(true);
     press('Keep it');
     expect(button('Reverse').disabled).toBe(true);
+  });
+
+  const collections = page([
+    {
+      collectionId: 'k-1',
+      customerId: 'c-1',
+      agentMembershipId: 'agent-000001',
+      amount: naira('150000'),
+      collectedOn: '2026-12-05',
+      status: 'recorded',
+      fee: null,
+      cancelReason: null,
+    },
+  ]);
+  const movements = page([
+    { movementId: 'm-1', kind: 'withdrawal_savings', amount: naira('150000'), createdAt: '2026-12-05' },
+  ]);
+
+  it.each([
+    ['balances', <SavingsSummary key="s" customerId="c-1" />, balances, savings],
+    ['collections', <CollectionList key="c" />, 'GET /v1/merchant/collections', collections],
+    [
+      'withdrawals',
+      <Movements key="m" customerId="c-1" />,
+      'GET /v1/merchant/customers/c-1/savings/movements',
+      movements,
+    ],
+  ])('keeps the %s through a passing failure only', async (_what, under, route, answer) => {
+    for (const [status, code] of [
+      [401, 'UNAUTHENTICATED'],
+      [403, 'FORBIDDEN'],
+      [404, 'NOT_FOUND'],
+    ] as const) {
+      show(under, { [route]: answer, 'GET /v1/merchant/customers/c-1': ok(customer) });
+      const record = () => screen.queryAllByText('NGN 1,500.00');
+      await vi.waitFor(() => expect(record().length).toBeGreaterThan(0));
+      server.routes[route] = failing;
+      await reload();
+      await vi.waitFor(() => expect(outOfDate()).toHaveLength(1));
+      expect(record().length).toBeGreaterThan(0);
+      server.routes[route] = refuse(status, code);
+      await reload();
+      await vi.waitFor(() => expect(record()).toHaveLength(0));
+      expect(outOfDate()).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: 'Cancel entry' })).toBeNull();
+      // A later failure that says nothing must not bring back what was refused.
+      server.routes[route] = failing;
+      await reload();
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy());
+      expect(record()).toHaveLength(0);
+      cleanup();
+    }
   });
 
   it('starts no new payout from old figures, and still retries the one already sent', async () => {

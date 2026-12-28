@@ -318,10 +318,8 @@ test('experience', async ({ browser, request, playwright }) => {
       await signedOut.goto('/signup');
       await signedOut.getByLabel(/business name/i).fill(owner.business);
       await signedOut.getByLabel(/email/i).fill(owner.email);
-      await signedOut
-        .getByLabel(/password/i)
-        .first()
-        .fill(owner.password);
+      await signedOut.getByLabel('New password').fill(owner.password);
+      await signedOut.getByLabel('Repeat the password').fill(owner.password);
       await signedOut.getByRole('button', { name: /sign up|create/i }).click();
       await signedOut.waitForTimeout(2000);
       await s.shot(signedOut, 'sent');

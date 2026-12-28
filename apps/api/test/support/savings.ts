@@ -156,9 +156,15 @@ export async function reversalResources(
       ])
     ).id as string;
   const waiting = async (type: string, recordId: string) => {
+    const [claim, fingerprint] = [key(), 'a'.repeat(64)];
+    await owner.query(`SELECT * FROM util.claim_idempotency($1, 'savings.reversal_request', $2, $3)`, [
+      ownerSessionId,
+      claim,
+      fingerprint,
+    ]);
     const row = await one(
       `SELECT outcome, confirmation_id FROM savings.request_reversal($1, $2, $3, $4, $5, 'Matrix')`,
-      [ownerSessionId, type, recordId, key(), 'a'.repeat(64)],
+      [ownerSessionId, type, recordId, claim, fingerprint],
     );
     if (row.outcome !== 'ok') throw new Error(`reversal request: ${String(row.outcome)}`);
     return row.confirmation_id as string;

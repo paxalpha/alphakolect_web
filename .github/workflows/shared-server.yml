@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: shared-server-${{ github.ref }}
@@ -21,6 +22,9 @@ jobs:
     name: Install beside neighbours on a small AlmaLinux 9 machine
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      CANDIDATE_RUN: '52364296127'
+      CANDIDATE_ARTIFACT: alphakolect-release-6014b178d10c
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -36,10 +40,14 @@ jobs:
         run: node --check infrastructure/server/rehearse-shared-work.mjs
       - run: pnpm install --frozen-lockfile
       - run: API_ORIGIN=http://127.0.0.1:14000 pnpm build
-      - run: RELEASE_VERSION=rehearsal bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
+      # The release candidate's own archive, as the Releases workflow made it, installed unchanged.
+      - name: Take the candidate's archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$CANDIDATE_RUN" --name "$CANDIDATE_ARTIFACT" --dir "$RUNNER_TEMP/candidate"
       # The same build under another version: enough to change the release on a server and roll it back.
       - run: RELEASE_VERSION=rehearsal-next bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
       - name: Rehearse
         run: >-
-          bash infrastructure/server/rehearse-shared.sh "$RUNNER_TEMP/release/alphakolect-rehearsal.tar.gz"
+          bash infrastructure/server/rehearse-shared.sh "$(ls "$RUNNER_TEMP"/candidate/*.tar.gz)"
           "$RUNNER_TEMP/release/alphakolect-rehearsal-next.tar.gz"

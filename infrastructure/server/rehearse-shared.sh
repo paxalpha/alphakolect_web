@@ -70,7 +70,10 @@ done
 release=/root/$(basename "$archive")
 push "$here/rehearse-shared-neighbours.sh" /root/neighbours.sh
 in_vm bash /root/neighbours.sh start "$name" "$ip"
-in_vm bash -c "tar -xzOf '$release' release/infrastructure/server/setup-shared.sh >/root/setup-shared.sh"
+# The installer is the one under test, from this checkout: the archive may have been made before it was written.
+push "$here/setup-shared.sh" /root/setup-shared.sh
+first=$(tar -xzOf "$archive" release/RELEASE_VERSION)
+result "installing release $first, checksum $(cut -c1-64 "$archive.sha256")"
 # The neighbours' own files: about 10 GB of disk stays free, as on the machine this stands for.
 in_vm bash -c 'f=$(($(df -BM --output=avail / | tail -n 1 | tr -dc 0-9) - 10240)); [ "$f" -le 0 ] || fallocate -l "${f}M" /srv/neighbour-files'
 
@@ -280,7 +283,7 @@ releases() { in_vm bash /opt/alphakolect-pilot/current/infrastructure/server/rel
 setup upgrade /root/shared.conf "/root/$(basename "$next")"
 works "on the second release" published
 releases rollback
-[ "$(in_vm readlink /opt/alphakolect-pilot/current)" = /opt/alphakolect-pilot/releases/rehearsal ] || fail "the rollback did not return"
+[ "$(in_vm readlink /opt/alphakolect-pilot/current)" = "/opt/alphakolect-pilot/releases/$first" ] || fail "the rollback did not return"
 works "after the rollback" published
 
 echo "── the backup restores while everything runs ──"

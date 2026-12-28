@@ -12,6 +12,7 @@ export function IdempotentConfirmation({
   send,
   reviewRecord = 'the ledger',
   explain,
+  blocked = false,
 }: {
   action: string;
   children?: React.ReactNode;
@@ -20,6 +21,8 @@ export function IdempotentConfirmation({
   reviewRecord?: string;
   /** Better words for a refusal this screen knows more about. */
   explain?: (error: unknown) => Promise<string | undefined>;
+  /** Not to be sent for the first time. One already sent and unanswered can still be retried. */
+  blocked?: boolean;
 }) {
   const ready = useHydrated();
   const review = useRef<HTMLDivElement>(null);
@@ -69,7 +72,11 @@ export function IdempotentConfirmation({
           before starting again.
         </p>
       ) : null}
-      <button type="button" disabled={!ready || busy} onClick={() => void confirm()}>
+      <button
+        type="button"
+        disabled={!ready || busy || (blocked && !uncertain)}
+        onClick={() => void confirm()}
+      >
         {busy ? 'Saving…' : uncertain ? 'Retry the same request' : action}
       </button>
       {!uncertain ? (

@@ -810,6 +810,12 @@ describe('a waiting request to undo', () => {
     await reload();
     await vi.waitFor(() => expect(screen.queryByText(/Asked to undo/)).toBeNull());
     expect(screen.queryByRole('button', { name: 'Confirm undo' })).toBeNull();
+    // Nor does a later reload that succeeds bring the one under review back.
+    server.routes[list] = ok({ items: [] });
+    press('Try again');
+    await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.queryByText(/Asked to undo/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Confirm undo' })).toBeNull();
   });
 
   it('retries an unanswered confirm under its key, though the request is no longer listed', async () => {

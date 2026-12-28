@@ -79,13 +79,19 @@ export function Undo({
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<string>();
 
+  // Refused outright, not merely unanswered: what was under review is dropped, and nothing is offered.
+  const refused = waiting.isError && !passing(waiting.error);
+  if (refused && (open || reason !== undefined)) {
+    setOpen(false);
+    setReason(undefined);
+  }
+
   // A request already under review stays, so that one left unanswered is retried under its key.
   if (reason === undefined) {
     if (reversedAt) return <span>Undone on {reversedAt.slice(0, 10)}</span>;
     if (waiting.data?.items.some((r) => r.recordId === recordId)) return <span>Waiting to be confirmed</span>;
   }
-  // Refused outright, not merely unanswered: nothing is offered.
-  if (!mayAsk || (waiting.isError && !passing(waiting.error))) return null;
+  if (!mayAsk || refused) return null;
   if (!open)
     return (
       <button type="button" onClick={() => setOpen(true)}>
@@ -163,7 +169,9 @@ export function UndoRequests({
   const [confirming, setConfirming] = useState<Waiting>();
   const [done, setDone] = useState<string>();
 
-  // A reload that got no answer keeps the requests, with a warning; a refusal takes them and their buttons away.
+  // A reload that got no answer keeps the requests, with a warning; a refusal takes them and their buttons away,
+  // and the one under review is not brought back by a later reload.
+  if (confirming && waiting.isError && !passing(waiting.error)) setConfirming(undefined);
   if (waiting.isError && (!waiting.data || !passing(waiting.error)))
     return <Failure error={waiting.error} retry={() => void waiting.refetch()} />;
   const requests: Waiting[] = (waiting.data?.items ?? []).filter(

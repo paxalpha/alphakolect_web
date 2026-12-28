@@ -321,7 +321,10 @@ try {
     [web, `/v1/merchant/customers/${redoneId}/savings/movements`],
     [web, '/v1/merchant/remittances'],
     [web, `/v1/merchant/ledger/entries/${reversal.id as string}`],
-    [web, '/v1/merchant/audit-events'],
+    [
+      web,
+      `/v1/merchant/audit-events?from=${new Date(Date.now() - 86_400_000).toISOString()}&to=${new Date(Date.now() + 60_000).toISOString()}`,
+    ],
     [phone, '/v1/agent/collections'],
   ] as const) {
     expectStatus(`after an undoing, GET ${path}`, await ask(who, 'GET', path), 200);
@@ -329,6 +332,17 @@ try {
   const anew = await collectAndHandIn(web);
   if ((anew.fee as { amountMinor: string }).amountMinor !== '100000')
     throw new Error('the collection entered anew paid no first-contribution fee');
+  const later = await collectAndHandIn(web);
+  if ((later.fee as { amountMinor: string }).amountMinor !== '0')
+    throw new Error('the collection after it paid a second fee');
+  const cycles = await row(
+    `SELECT count(*) FILTER (WHERE voided_at IS NULL)::int AS standing,
+            count(*) FILTER (WHERE voided_at IS NOT NULL)::int AS set_aside
+       FROM savings.cycles WHERE customer_id = $1`,
+    [redoneId],
+  );
+  if (cycles.standing !== 1 || cycles.set_aside !== 1)
+    throw new Error(`cycles after the undoing: ${JSON.stringify(cycles)}`);
   process.stdout.write(
     'the previous API reads every record after an undoing, and the collection entered anew pays its fee\n',
   );

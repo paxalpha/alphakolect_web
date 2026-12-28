@@ -374,6 +374,7 @@ function PastRemittances({ onReview }: { onReview: (item: Schemas['Remittance'])
                   <a href={`/collections?remittanceId=${remittance.remittanceId}`}>
                     {remittance.collectionCount} collection(s)
                   </a>
+                  {remittance.undone ? <span className="hint"> {remittance.undone.count} undone</span> : null}
                 </td>
                 <td>{formatMoney(remittance.feeTotal)}</td>
                 <td>

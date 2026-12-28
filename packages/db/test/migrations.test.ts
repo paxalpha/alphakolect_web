@@ -99,6 +99,7 @@ const TABLES = [
   'savings.opening_balances',
   'savings.packages',
   'savings.remittances',
+  'savings.reversals',
   'savings.target_goals',
   // P12: support
   'support.announcement_targets',

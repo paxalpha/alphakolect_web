@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
 import { COLLECTION_STATUS, CustomerName } from '../collections/collection-list';
+import { collectionStatus } from '../collections/collection-status';
 import { formatMoney } from '../money';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
@@ -86,7 +87,7 @@ function AgentCollections({ membershipId }: { membershipId: string }) {
                     </td>
                   ) : null}
                   <td>{formatMoney(item.amount)}</td>
-                  <td>{COLLECTION_STATUS[item.status]}</td>
+                  <td>{collectionStatus(item)}</td>
                 </tr>
               ))}
             </tbody>
@@ -133,7 +134,10 @@ function AgentRemittances({ membershipId }: { membershipId: string }) {
                   <td>
                     <time dateTime={item.createdAt}>{watTime.format(new Date(item.createdAt))}</time>
                   </td>
-                  <td>{item.collectionCount}</td>
+                  <td>
+                    {item.collectionCount}
+                    {item.undone ? <span className="hint"> ({item.undone.count} undone)</span> : null}
+                  </td>
                   <td>{formatMoney(item.cash)}</td>
                   <td>{formatMoney(item.feeTotal)}</td>
                 </tr>

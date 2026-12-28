@@ -138,6 +138,13 @@ import {
   recordCollection,
   setTargetGoal,
   updateSavingsPackage,
+  listReversalRequests,
+  requestCollectionReversal,
+  requestMovementReversal,
+  confirmCollectionReversal,
+  confirmMovementReversal,
+  withdrawCollectionReversal,
+  withdrawMovementReversal,
 } from './endpoints/savings.js';
 import { getCustomerSettlement, createSettlementPayout } from './endpoints/settlement.js';
 import {
@@ -414,6 +421,13 @@ export const endpoints = {
   createOpeningBalance,
   reverseOpeningBalance,
   listCollections,
+  listReversalRequests,
+  requestCollectionReversal,
+  requestMovementReversal,
+  confirmCollectionReversal,
+  confirmMovementReversal,
+  withdrawCollectionReversal,
+  withdrawMovementReversal,
   cancelCollection,
   listRemittances,
   createRemittance,

@@ -54,6 +54,8 @@ const MESSAGES: Record<string, string> = {
   CONFIRMATION_EXPIRED: 'That request has expired. Ask again.',
   CONFIRMATION_CHANGED: 'Things are no longer as they were asked. Ask again.',
   SECOND_PERSON_NEEDED: 'Someone else must confirm this request.',
+  LATER_COLLECTIONS_FIRST:
+    'This collection started its cycle. Undo the other collections of that cycle first.',
   SETTLEMENT_NOT_OPEN: 'Nothing is owed to this customer.',
   OWNER_ONLY: 'Only the business owner can do this: it is money of a removed customer.',
   NOT_REVERSIBLE: 'Only an original manual journal entry can be reversed here.',

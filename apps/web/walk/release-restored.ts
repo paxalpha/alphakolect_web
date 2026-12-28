@@ -5,7 +5,7 @@ import { heading, section } from '../e2e/support/browser';
 import { lagosDay } from '../e2e/support/date';
 import { all, api } from './api';
 import { check, step } from './capture';
-import type { Business, Customer } from './release-setup';
+import { readyHandIn, type Business, type Customer } from './release-setup';
 
 const COMPOSE = fileURLToPath(new URL('../../../infrastructure/compose.yaml', import.meta.url));
 
@@ -111,7 +111,59 @@ async function journey(b: Business, size: Size) {
     `${posts.length} sent, ${(await movements()).length} movement, form ${(await amount.inputValue()) === '' ? 'empty' : 'still filled'}`,
   );
   await picture('r26-already-paid-recorded');
+
+  await handIn(b, waiting, size);
+  await open();
+  await expect(owed).toBeVisible();
+  await amount.fill('990');
+  await owed.getByRole('radio', { name: 'Not paid: pay it now' }).check();
+  await review.click();
+  await expect(reviewed).toBeVisible();
+  const now = (await reviewed.innerText()).replace(/\s+/g, ' ');
+  check(
+    `${size}: paying now says to hand over the cash`,
+    now.includes('NGN 990.00 from savings. It was not paid before: hand over the cash.'),
+    now.slice(0, 200),
+  );
+  await picture('r29-pay-now-review');
+  await confirm.dblclick();
+  await expect(owed).toHaveCount(0);
+  await o.waitForTimeout(1500);
+  check(
+    `${size}: a double press pays once, and the section then goes`,
+    posts.length === 2 && (await movements()).length === 2,
+    `${posts.length} sent in all, ${(await movements()).length} movements`,
+  );
+  const held = await api(o, 'GET', `${endpoint}/savings`);
+  check(
+    `${size}: nothing is left held for the removed customer`,
+    held.savings.amountMinor === '0' && held.targetSavings.amountMinor === '0',
+    `savings ${held.savings.amountMinor}, target ${held.targetSavings.amountMinor}`,
+  );
+  await shown(b, c, size, 'once settled');
+  await picture('r30-settled');
   o.off('request', count);
+}
+
+/** The waiting collection is approved by the owner through the hand-in screen itself. */
+async function handIn(b: Business, waiting: string, size: Size) {
+  const { o } = b;
+  const list = () =>
+    all(o, `/v1/merchant/collections?status=recorded&agentMembershipId=${b.agentB.membershipId}`);
+  const cash = (await list()).reduce((sum, c) => sum + BigInt(c.amount.amountMinor), 0n);
+  await o.setViewportSize(WIDTHS[size]);
+  await step(o, `r27-restored-hand-in-ready-${size}`, () => readyHandIn(o, b.agentB.membershipId, cash));
+  await o.setViewportSize(WIDTHS[size]);
+  await o.getByRole('button', { name: 'Confirm and approve' }).dblclick();
+  await expect(o.getByRole('status').filter({ hasText: 'Approved:' })).toBeVisible();
+  const left = await list();
+  check(
+    `${size}: the owner approves the waiting collection through the hand-in screen`,
+    !left.some((c) => c.collectionId === waiting),
+    `${left.length} still waiting, ${cash} kobo handed in`,
+  );
+  await step(o, `r28-restored-hand-in-approved-${size}`, async () => {});
+  await o.setViewportSize(WIDTHS[size]);
 }
 
 /** The removed details are not on the page, and the page does not scroll sideways on a phone. */

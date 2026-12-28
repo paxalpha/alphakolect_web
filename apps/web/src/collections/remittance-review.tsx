@@ -9,7 +9,7 @@ import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Failure, Loading } from '../ui/states';
 import { CustomerName } from './collection-list';
-import { COLLECTION_STATUS } from './collection-status';
+import { collectionStatus } from './collection-status';
 
 import { cashStatementHref, remittanceBusinessDate } from './remittance-date';
 
@@ -46,6 +46,14 @@ export function RemittanceReview({ remittance }: { remittance: Schemas['Remittan
         <dd>{formatMoney(feeTotal)}</dd>
         <dt>Collections approved</dt>
         <dd>{collectionCount}</dd>
+        {remittance.undone ? (
+          <>
+            <dt>Undone since</dt>
+            <dd>
+              {remittance.undone.count} collection(s), {formatMoney(remittance.undone.amount)}
+            </dd>
+          </>
+        ) : null}
       </dl>
       {query.isPending ? (
         <Loading what="linked collections" />
@@ -81,7 +89,7 @@ export function RemittanceReview({ remittance }: { remittance: Schemas['Remittan
                         <CustomerName customerId={item.customerId} />
                       </td>
                       <td>{item.collectedOn}</td>
-                      <td>{COLLECTION_STATUS[item.status]}</td>
+                      <td>{collectionStatus(item)}</td>
                       <td>{formatMoney(item.amount)}</td>
                       <td>{item.fee ? formatMoney(item.fee) : '—'}</td>
                     </tr>

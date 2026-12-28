@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { ApiSchemas } from '@alphakolect/contracts/client';
 import { unwrap } from '../api/errors';
-import { COLLECTION_STATUS } from '../collections/collection-status';
+import { COLLECTION_STATUS, collectionStatus } from '../collections/collection-status';
 import { formatMoney } from '../money';
 import { More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
@@ -91,7 +91,7 @@ export function AgentCollections({ token, onEnded }: { token: string; onEnded: (
                   </td>
                   <td>{nameOf(item.customerId)}</td>
                   <td>{formatMoney(item.amount)}</td>
-                  <td>{COLLECTION_STATUS[item.status]}</td>
+                  <td>{collectionStatus(item)}</td>
                 </tr>
               ))}
             </tbody>

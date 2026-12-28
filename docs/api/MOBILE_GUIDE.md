@@ -435,7 +435,7 @@ A collection is dated by the server when it arrives, not when the cash was taken
 
 ### 1.9 Cash and hand-ins
 
-The agent hands the cash to the business, which approves the collections it covers. The app reads the outcome: `recorded` is cash still to hand in or not yet approved, `approved` is covered by a hand-in, `cancelled` was withdrawn. There is no list of the hand-ins themselves yet (section 4).
+The agent hands the cash to the business, which approves the collections it covers. The app reads the outcome: `recorded` is cash still to hand in or not yet approved, `approved` is covered by a hand-in, `cancelled` was withdrawn. The business can later **undo** an approved collection: it stays `approved` and gains `reversedAt`, the time it was undone. Show it as undone, and do not count it as money saved. There is no list of the hand-ins themselves yet (section 4).
 
 ```http
 GET /v1/agent/collections?status=recorded
@@ -464,7 +464,7 @@ HTTP/1.1 200
 }
 ```
 
-For the figures on the agent's screen, ask for the totals rather than reading the whole history. `today` is what was collected on the day `date` names (the server's day in Lagos), cancelled collections left out; `waiting` is everything not yet approved, whatever its day.
+For the figures on the agent's screen, ask for the totals rather than reading the whole history. `today` is what was collected on the day `date` names (the server's day in Lagos), cancelled and undone collections left out; `waiting` is everything not yet approved, whatever its day.
 
 ```http
 GET /v1/agent/collections/totals
@@ -723,6 +723,7 @@ Sign-in and password calls are limited per network address and per email (or per
 | `362aa4772d22` | 2026-12-26 | First version of this guide |
 | `3722c22e9e77` | 2026-12-26 | `restricted` on the agent's membership; a restricted business's agents are refused with `403 MERCHANT_SUSPENDED` |
 | `7b3e8c0a35f6` | 2026-12-27 | `GET /v1/agent/collections/totals`: what the agent collected today and what still waits |
+| `179682ce0394` | 2026-12-28 | `reversedAt` on an agent’s and a customer’s collections: an approved collection the business undid; the agent’s totals leave it out |
 
 ## 4. What you can rely on
 

@@ -13,7 +13,12 @@ import {
   requiredHeaders,
 } from '../support/ledger.js';
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from '../support/customers.js';
-import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from '../support/savings.js';
+import {
+  reversalResources,
+  savingsBodies,
+  savingsResources,
+  SAVINGS_SNAPSHOT_SQL,
+} from '../support/savings.js';
 import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from '../support/loans.js';
 import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from '../support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from '../support/payments.js';
@@ -61,6 +66,7 @@ async function setUp(name: string) {
     b.owner.sessionId,
   ]);
   expect(closed.rows[0].outcome).toBe('ok');
+  const savings = await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId, agent);
   return {
     ...b,
     ticketId: ticket.body.id as string,
@@ -70,7 +76,8 @@ async function setUp(name: string) {
     invitationId: invited.body.invitationId as string,
     ledger,
     customerId: await customerOf(owner, b.merchantId, b.branchId),
-    savings: await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId, agent),
+    savings,
+    reversals: await reversalResources(owner, b.owner.sessionId, b.branchId, savings),
     loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
@@ -89,6 +96,7 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   customerId: (t) => t.customerId,
   packageId: (t) => t.savings.packageId,
   openingBalanceId: (t) => t.savings.openingBalanceId,
+  movementId: (t) => t.reversals.movementId,
   productId: (t) => t.loans.productId,
   applicationId: (t) => t.loans.applicationId,
   investmentProductId: (t) => t.investments.productId,
@@ -100,6 +108,13 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   findingId: (t) => t.payments.findingId,
   ticketId: (t) => t.ticketId,
 };
+
+/** The resource for one endpoint's parameter: an undoing is confirmed or withdrawn by its own kind of request. */
+function resourceOf(id: keyof typeof endpoints, p: string, t: Tenant): string {
+  if (p === 'confirmationId' && id.endsWith('CollectionReversal')) return t.reversals.collectionReversalId;
+  if (p === 'confirmationId' && id.endsWith('MovementReversal')) return t.reversals.movementReversalId;
+  return RESOLVERS[p]!(t);
+}
 
 /** A valid request body for each tenant endpoint that takes one (`t` is the CALLER's tenant). */
 const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
@@ -242,7 +257,7 @@ describe('another tenant’s resources are not found (T15)', () => {
     '%s: B’s resource → 404, the same answer as a missing one; B unchanged',
     async (id, e) => {
       const before = await snapshot(B.merchantId);
-      const foreign = await send(id, e, callerFor(e, A), (p) => RESOLVERS[p]!(B), A);
+      const foreign = await send(id, e, callerFor(e, A), (p) => resourceOf(id, p, B), A);
       const missing = await send(id, e, callerFor(e, A), () => MISSING, A);
       expect(answer(foreign), JSON.stringify(foreign.body)).toEqual({
         status: 404,
@@ -257,7 +272,7 @@ describe('another tenant’s resources are not found (T15)', () => {
   it.each(withParams)(
     '%s: control — the same call on A’s own resource is not a 404 or a 5xx',
     async (id, e) => {
-      const own = await send(id, e, callerFor(e, A), (p) => RESOLVERS[p]!(A), A);
+      const own = await send(id, e, callerFor(e, A), (p) => resourceOf(id, p, A), A);
       const detail = `${id}: ${own.status} ${JSON.stringify(own.body)}`;
       expect(own.status, detail).not.toBe(404);
       expect(own.status, detail).toBeLessThan(500);

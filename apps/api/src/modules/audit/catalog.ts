@@ -255,6 +255,16 @@ export const AUDIT_CATALOG = [
     kind: { type: 'string', max: 32 },
     amountMinor: { type: 'string', max: 20 },
   }),
+  atomicA('savings.collection_reversed', {
+    customerId: uuid,
+    amountMinor: { type: 'string', max: 20 },
+    secondPerson: { type: 'boolean' },
+  }),
+  atomicA('savings.movement_reversed', {
+    customerId: uuid,
+    amountMinor: { type: 'string', max: 20 },
+    secondPerson: { type: 'boolean' },
+  }),
   atomicA('savings.settlement_paid', {
     wallet: { type: 'string', max: 16 },
     amountMinor: { type: 'string', max: 20 },
@@ -542,6 +552,8 @@ export const AUDIT_CATALOG = [
       'savings.collection_cancelled',
       'savings.remittance_approved',
       'savings.money_moved',
+      'savings.collection_reversed',
+      'savings.movement_reversed',
       'savings.target_goal_set',
       'savings.opening_balance_recorded',
       'savings.opening_balance_reversed',

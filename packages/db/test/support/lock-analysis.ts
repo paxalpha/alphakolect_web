@@ -72,6 +72,7 @@ export const CATEGORY: Readonly<Record<string, number>> = {
   'savings.packages': 17,
   'savings.enrolments': 17,
   'savings.cycles': 17,
+  'savings.reversals': 17,
   'savings.target_goals': 17,
   'savings.collections': 17,
   'savings.remittances': 17,

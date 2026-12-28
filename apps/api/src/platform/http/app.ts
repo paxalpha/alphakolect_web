@@ -178,7 +178,7 @@ export function createApp({
     webAppUrl,
     customerApp,
   });
-  const savings = new SavingsService({ db, audit });
+  const savings = new SavingsService({ db, audit, idempotency: new IdempotencyStore(db) });
   const loans = new LoansService({ db, audit });
   const investments = new InvestmentsService({ db, audit });
   // None when payments are disabled: every payment route then answers unavailable.

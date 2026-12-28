@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createApiClient } from '@alphakolect/contracts/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BusinessChoice } from '../src/auth/business-choice';
 import { SignInForm } from '../src/auth/sign-in-form';
@@ -205,6 +205,27 @@ describe('behind sign-in', () => {
       expect((screen.getByRole('button', { name: 'Sign out' }) as HTMLButtonElement).disabled).toBe(false);
     },
   );
+
+  it.each([
+    [refusal(500, 'INTERNAL_ERROR'), true],
+    [refusal(429, 'RATE_LIMITED'), true],
+    [refusal(403, 'FORBIDDEN'), false],
+  ])('keeps the page when a reload fails only for the moment', async (answer, kept) => {
+    server.answer = () => signedIn;
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={cache}>
+        <SignedIn go={vi.fn()}>
+          <p>unfinished</p>
+        </SignedIn>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('unfinished')).toBeTruthy();
+    server.answer = () => answer;
+    await act(() => cache.invalidateQueries());
+    await vi.waitFor(() => expect(cache.getQueryState(['membership'])?.status).toBe('error'));
+    await vi.waitFor(() => expect(screen.queryByText('unfinished') !== null).toBe(kept));
+  });
 
   it('shows a failure with its reference and offers to try again', async () => {
     server.answer = () => refusal(500, 'INTERNAL_ERROR');

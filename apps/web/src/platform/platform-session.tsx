@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
-import { ApiError, unwrap } from '../api/errors';
+import { ApiError, unwrap, passing } from '../api/errors';
 import { NotificationsLink } from '../ui/notifications';
 import { Failure, Loading } from '../ui/states';
 import { visit } from '../ui/visit';
@@ -44,7 +44,12 @@ export function PlatformSession({ children }: { children: ReactNode }) {
         <Loading what="your platform session" />
       </main>
     );
-  if (session.isError && !(session.error instanceof ApiError && session.error.status === 401))
+  // As behind a business's sign-in: a reload that got no answer keeps the page and what was on it.
+  if (
+    session.isError &&
+    !(session.error instanceof ApiError && session.error.status === 401) &&
+    !(session.data && passing(session.error))
+  )
     return (
       <main>
         <Failure error={session.error} retry={() => void session.refetch()} />
@@ -76,6 +81,7 @@ export function PlatformSession({ children }: { children: ReactNode }) {
           {permissions.includes('platform.billing.read') ? <a href="/platform/billing">Billing</a> : null}
           {permissions.includes('platform.jobs.read') ? <a href="/platform/jobs">Background work</a> : null}
           {permissions.includes('platform.audit.read') ? <a href="/platform/audit">Platform audit</a> : null}
+          <a href="/platform/password">Password</a>
         </nav>
         <button type="button" disabled={leaving} onClick={() => void logout()}>
           Sign out

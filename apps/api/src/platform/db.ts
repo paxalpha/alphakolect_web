@@ -25,6 +25,13 @@ export function createDb(connectionString: string): Db {
     statement_timeout: 10_000,
     idle_in_transaction_session_timeout: 10_000,
   });
+  // A connection the database closes (a restart, a failover, a terminated backend) is reported as an 'error' event.
+  // With nobody listening, Node ends the process. The pool drops the connection and opens another when next asked.
+  const lost = (err: Error & { code?: string }) =>
+    process.stderr.write(
+      `${JSON.stringify({ level: 'warn', msg: 'A database connection was lost', code: err.code })}\n`,
+    );
+  pool.on('error', lost);
 
   const queryOn =
     (client: pg.Pool | pg.PoolClient) =>
@@ -35,6 +42,9 @@ export function createDb(connectionString: string): Db {
     query: queryOn(pool),
     async transaction(fn) {
       const client = await pool.connect();
+      // The pool listens only while a connection is idle: one checked out needs a listener of its own. The statement
+      // that next uses it fails, and the transaction with it.
+      client.on('error', lost);
       try {
         await client.query('BEGIN');
         const result = await fn({ query: queryOn(client) });
@@ -44,6 +54,7 @@ export function createDb(connectionString: string): Db {
         await client.query('ROLLBACK').catch(() => undefined);
         throw err;
       } finally {
+        client.off('error', lost);
         client.release();
       }
     },

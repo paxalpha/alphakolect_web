@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AmountMinor, ErrorResponse, Id, IdempotencyKeyHeader, Money, PageQuery } from '../primitives.js';
 import { defineEndpoint } from '../registry.js';
-import { LedgerDate } from './ledger.js';
+import { ConfirmationAccepted, LedgerDate } from './ledger.js';
 import { Timestamp } from './merchant.js';
 
 // Savings (P8; docs/architecture/P8_IMPLEMENTATION_PLAN.md; the owner's answers of 2026-10-25,
@@ -133,6 +133,8 @@ export const Collection = z
     approvedAt: Timestamp.nullable(),
     cancelledAt: Timestamp.nullable(),
     cancelReason: z.string().nullable(),
+    /** When it was undone by mirror entries; the status stays as it was. Null or absent: it stands. */
+    reversedAt: Timestamp.nullable().optional(),
   })
   .meta({ id: 'Collection', description: 'A cash collection recorded by an agent' });
 export type Collection = z.infer<typeof Collection>;
@@ -165,6 +167,11 @@ export const Remittance = z
     feeTotal: Money,
     approvedByMembershipId: Id,
     createdAt: Timestamp,
+    /**
+     * What was undone of this hand-in since, in the lists of hand-ins. The figures above stay as they were handed in.
+     * Absent: nothing was undone.
+     */
+    undone: z.object({ count: z.number().int(), amount: Money }).nullish(),
   })
   .meta({ id: 'Remittance', description: 'An agent’s cash, approved for the collections it covers' });
 export type Remittance = z.infer<typeof Remittance>;
@@ -209,6 +216,8 @@ export const SavingsMovement = z
     amount: Money,
     entryId: Id,
     createdAt: Timestamp,
+    /** When it was undone by mirror entries; the status stays as it was. Null or absent: it stands. */
+    reversedAt: Timestamp.nullable().optional(),
   })
   .meta({ id: 'SavingsMovement' });
 export type SavingsMovement = z.infer<typeof SavingsMovement>;
@@ -249,6 +258,7 @@ export const AgentCollection = Collection.pick({
   createdAt: true,
   approvedAt: true,
   cancelledAt: true,
+  reversedAt: true,
 }).meta({ id: 'AgentCollection', description: 'A collection the agent recorded' });
 export type AgentCollection = z.infer<typeof AgentCollection>;
 export const AgentCollectionList = z
@@ -257,6 +267,19 @@ export const AgentCollectionList = z
 export type AgentCollectionList = z.infer<typeof AgentCollectionList>;
 export const AgentCollectionListQuery = PageQuery.extend({ status: CollectionStatus.optional() });
 export type AgentCollectionListQuery = z.infer<typeof AgentCollectionListQuery>;
+
+const CollectionTotal = z
+  .object({ amount: Money, count: z.number().int().min(0) })
+  .meta({ id: 'CollectionTotal' });
+
+export const AgentCollectionTotals = z
+  .object({ date: LedgerDate, today: CollectionTotal, waiting: CollectionTotal })
+  .meta({
+    id: 'AgentCollectionTotals',
+    description:
+      'date is today in Lagos. today: collected that day, cancelled ones left out. waiting: awaiting approval, whatever its day.',
+  });
+export type AgentCollectionTotals = z.infer<typeof AgentCollectionTotals>;
 
 export const CustomerCollection = Collection.pick({
   collectionId: true,
@@ -268,6 +291,7 @@ export const CustomerCollection = Collection.pick({
   createdAt: true,
   approvedAt: true,
   cancelledAt: true,
+  reversedAt: true,
 }).meta({
   id: 'CustomerCollection',
   description: 'One of the customer’s collections; "recorded" is awaiting the business’s confirmation',
@@ -476,7 +500,9 @@ export const createRemittance = defineEndpoint({
   responses: {
     201: { description: 'The remittance', schema: Remittance },
     400: error('VALIDATION_ERROR'),
-    ...forbidden('merchant.remittances.approve'),
+    403: error(
+      'FORBIDDEN — the caller does not hold merchant.remittances.approve; OWNER_ONLY — a collection is of a removed customer still owed money: only the business owner approves it',
+    ),
     404: error('NOT_FOUND — a collection is not this agent’s in this business (or in your branch)'),
     409: error('INVALID_LIFECYCLE_TRANSITION — a collection is already approved or cancelled'),
     422: error(
@@ -579,6 +605,17 @@ export const listAgentCollections = defineEndpoint({
     200: { description: 'One page, oldest first', schema: AgentCollectionList },
     400: error('VALIDATION_ERROR; INVALID_CURSOR'),
   },
+});
+
+export const getAgentCollectionTotals = defineEndpoint({
+  id: 'getAgentCollectionTotals',
+  method: 'get',
+  path: '/v1/agent/collections/totals',
+  authorization: { class: 'self' },
+  audience: 'agent',
+  security: ['bearer'],
+  summary: 'What the signed-in agent collected today, and what of theirs still awaits approval',
+  responses: { 200: { description: 'The totals', schema: AgentCollectionTotals } },
 });
 
 // ── the customer's app (BR-5.6) ──
@@ -711,4 +748,160 @@ export const reverseOpeningBalance = defineEndpoint({
     409: error('ALREADY_REVERSED; INVALID_LIFECYCLE_TRANSITION — the customer is not active'),
     422: error('INSUFFICIENT_BALANCE — the wallet no longer holds the amount'),
   },
+});
+
+// ── undoing an approved collection, a withdrawal or a move to target savings (Q6; rule 11.1) ──
+// Two people, by the confirmation mechanism (SECOND_PERSON_RULE.md): one asks with a reason, someone else confirms, and
+// the mirror of each entry is posted, the whole amount. The database decides every condition.
+
+export const ReversalRequest = z
+  .object({ reason: z.string().trim().min(1).max(500) })
+  .meta({ id: 'ReversalRequest' });
+export type ReversalRequest = z.infer<typeof ReversalRequest>;
+
+export const ReversalRequestList = z
+  .object({
+    items: z.array(
+      z.object({
+        confirmationId: Id,
+        recordType: z.enum(['collection', 'movement']),
+        recordId: Id,
+        customerId: Id,
+        amount: Money,
+        reason: z.string(),
+        requestedByMembershipId: Id,
+        requestedAt: Timestamp,
+        expiresAt: Timestamp,
+        mine: z.boolean().meta({ description: 'The caller asked for it' }),
+        mayConfirm: z.boolean(),
+        wouldBeAlone: z
+          .boolean()
+          .meta({ description: 'The caller may confirm their own request: nobody else can be found' }),
+      }),
+    ),
+  })
+  .meta({ id: 'ReversalRequestList', description: 'The undoings waiting to be confirmed' });
+export type ReversalRequestList = z.infer<typeof ReversalRequestList>;
+
+export const listReversalRequests = defineEndpoint({
+  id: 'listReversalRequests',
+  method: 'get',
+  path: '/v1/merchant/savings/reversal-requests',
+  authorization: readWide,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Requests to undo a collection or a withdrawal that the caller may ask for or confirm',
+  request: {},
+  responses: {
+    200: { description: 'The requests', schema: ReversalRequestList },
+    ...forbidden('merchant.savings.read'),
+  },
+});
+
+const askRefusals = {
+  409: error(
+    'INVALID_LIFECYCLE_TRANSITION — the collection is not approved; ALREADY_REVERSED; CONFIRMATION_WAITING — it was asked already; LATER_COLLECTIONS_FIRST — it opened its cycle: undo the others of the cycle first; INACTIVE_CUSTOMER — a removed or deactivated customer; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS',
+  ),
+};
+const confirmResponses = (permission: string) => ({
+  200: { description: 'Undone (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+  403: error(
+    `FORBIDDEN — the caller does not hold ${permission}; SECOND_PERSON_NEEDED — someone else must confirm`,
+  ),
+  404: error('NOT_FOUND — no such request in this business (or in your branch)'),
+  409: error(
+    'CONFIRMATION_DECIDED; CONFIRMATION_EXPIRED; CONFIRMATION_CHANGED; ALREADY_REVERSED; LATER_COLLECTIONS_FIRST; INACTIVE_CUSTOMER; IDEMPOTENCY_KEY_REUSED; IDEMPOTENCY_IN_PROGRESS',
+  ),
+  422: error('INSUFFICIENT_BALANCE — the money has moved on; nothing was changed'),
+});
+const withdrawResponses = (permission: string) => ({
+  200: { description: 'Withdrawn (or already withdrawn)', schema: ConfirmationAccepted },
+  ...forbidden(permission),
+  404: error('NOT_FOUND — no such request in this business (or in your branch)'),
+  409: error('CONFIRMATION_DECIDED — it is no longer waiting'),
+});
+const wideWithdrawals = { ...withdrawals, branchScope: 'merchant_wide' } as const;
+
+export const requestCollectionReversal = defineEndpoint({
+  id: 'requestCollectionReversal',
+  method: 'post',
+  path: '/v1/merchant/collections/{collectionId}/reversal-request',
+  authorization: remittances,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Ask to undo an approved collection. Posts nothing until it is confirmed',
+  request: { params: z.object({ collectionId: Id }), headers: IdempotencyKeyHeader, body: ReversalRequest },
+  responses: {
+    201: { description: 'Asked (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.remittances.approve'),
+    404: error('NOT_FOUND — no such collection in this business (or in your branch)'),
+    ...askRefusals,
+  },
+});
+
+export const requestMovementReversal = defineEndpoint({
+  id: 'requestMovementReversal',
+  method: 'post',
+  path: '/v1/merchant/savings/movements/{movementId}/reversal-request',
+  authorization: wideWithdrawals,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Ask to undo a withdrawal or a move to target savings. Posts nothing until it is confirmed',
+  request: { params: z.object({ movementId: Id }), headers: IdempotencyKeyHeader, body: ReversalRequest },
+  responses: {
+    201: { description: 'Asked (or, for a retry, the first answer)', schema: ConfirmationAccepted },
+    400: error('VALIDATION_ERROR'),
+    ...forbidden('merchant.withdrawals.create'),
+    404: error('NOT_FOUND — no such movement in this business (or in your branch)'),
+    ...askRefusals,
+  },
+});
+
+export const confirmCollectionReversal = defineEndpoint({
+  id: 'confirmCollectionReversal',
+  method: 'post',
+  path: '/v1/merchant/savings/collection-reversal-requests/{confirmationId}/confirmation',
+  authorization: remittances,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Confirm the undoing of a collection someone else asked for',
+  request: { params: z.object({ confirmationId: Id }), headers: IdempotencyKeyHeader },
+  responses: confirmResponses('merchant.remittances.approve'),
+});
+
+export const confirmMovementReversal = defineEndpoint({
+  id: 'confirmMovementReversal',
+  method: 'post',
+  path: '/v1/merchant/savings/movement-reversal-requests/{confirmationId}/confirmation',
+  authorization: wideWithdrawals,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Confirm the undoing of a withdrawal or move someone else asked for',
+  request: { params: z.object({ confirmationId: Id }), headers: IdempotencyKeyHeader },
+  responses: confirmResponses('merchant.withdrawals.create'),
+});
+
+export const withdrawCollectionReversal = defineEndpoint({
+  id: 'withdrawCollectionReversal',
+  method: 'post',
+  path: '/v1/merchant/savings/collection-reversal-requests/{confirmationId}/withdrawal',
+  authorization: remittances,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Withdraw a waiting request (the one who asked, or the owner)',
+  request: { params: z.object({ confirmationId: Id }) },
+  responses: withdrawResponses('merchant.remittances.approve'),
+});
+
+export const withdrawMovementReversal = defineEndpoint({
+  id: 'withdrawMovementReversal',
+  method: 'post',
+  path: '/v1/merchant/savings/movement-reversal-requests/{confirmationId}/withdrawal',
+  authorization: wideWithdrawals,
+  audience: 'merchant',
+  security: ['cookieSession'],
+  summary: 'Withdraw a waiting request (the one who asked, or the owner)',
+  request: { params: z.object({ confirmationId: Id }) },
+  responses: withdrawResponses('merchant.withdrawals.create'),
 });

@@ -12,9 +12,9 @@ import { AUDIT_CATALOG } from '../../src/modules/audit/catalog.js';
 import { auditRows, FORMER_TRANSITIONAL_PAIRS, failAuditInsert, markerRequestId } from '../support/audit.js';
 import { ledgerBodies, ledgerResources } from '../support/ledger.js';
 import { customerOf, uniquePhone } from '../support/customers.js';
-import { loanResources } from '../support/loans.js';
+import { loanResources, switchOn } from '../support/loans.js';
 import { investmentResources } from '../support/investments.js';
-import { savingsResources } from '../support/savings.js';
+import { reversalResources, savingsResources } from '../support/savings.js';
 import { paymentResources } from '../support/payments.js';
 import { withIssuing } from '../support/billing.js';
 import { completeSecondStep } from '../support/second-factor.js';
@@ -225,6 +225,23 @@ const ownerActor = (b: Awaited<ReturnType<typeof fx.business>>) => ({
 const lagosMonth = (ago: number) => {
   const now = new Date(Date.now() + 3_600_000);
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - ago, 1)).toISOString().slice(0, 7);
+};
+const closedMonthOf = async (ledgerId: string) =>
+  (
+    await one(`SELECT to_char(closed_through, 'YYYY-MM') AS month FROM ledger.ledgers WHERE id = $1`, [
+      ledgerId,
+    ])
+  ).month as string;
+/** A business's last month, with an entry in it, closed. */
+const closedMonth = async (b: Awaited<ReturnType<typeof fx.business>>) => {
+  const l = await ledgerResources(owner, b.merchantId);
+  const month = lagosMonth(1);
+  await asOwner(b, 'post', '/v1/merchant/ledger/entries', markerRequestId('cov-setup'), {
+    ...ledgerBodies.postJournalEntry(l),
+    effectiveDate: `${month}-01`,
+  }).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+  await asOwner(b, 'post', '/v1/merchant/ledger/period-closes', markerRequestId('cov-setup'), { month });
+  return month;
 };
 const asOwner = (
   b: Awaited<ReturnType<typeof fx.business>>,
@@ -1037,6 +1054,27 @@ const CASES: Case[] = [
     },
   })),
   {
+    pair: 'merchant.member_renamed/success',
+    status: 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const staff = await fx.member(b, 'staff');
+      const res = await asOwner(b, 'put', `/v1/merchant/members/${staff.membershipId}/name`, rid, {
+        displayName: 'Ada Clerk',
+      });
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'membership', target_id: staff.membershipId },
+        changed: async () =>
+          (
+            await one(`SELECT display_name FROM tenancy.merchant_memberships WHERE id = $1`, [
+              staff.membershipId,
+            ])
+          ).display_name === 'Ada Clerk',
+      };
+    },
+  },
+  {
     pair: 'merchant.invitation_issued/success',
     status: 201,
     run: async (rid) => {
@@ -1143,6 +1181,36 @@ const CASES: Case[] = [
     },
   },
   // P5.7: the platform team (#30, #31, #32, #37) — the super admin's changes, each recorded by its function
+  {
+    pair: 'platform.staff_renamed/success',
+    status: 200,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      const member = await fx.platformAdmin('support');
+      const res = await fx
+        .call(admin.token, 'put', `/v1/platform/staff/${member.membershipId}/name`, {
+          displayName: 'Ada Staff',
+        })
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: null,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'platform_membership',
+          target_id: member.membershipId,
+        },
+        changed: async () =>
+          (
+            await one(`SELECT display_name FROM identity.platform_memberships WHERE id = $1`, [
+              member.membershipId,
+            ])
+          ).display_name === 'Ada Staff',
+      };
+    },
+  },
   {
     pair: 'platform.staff_created/success',
     status: 201,
@@ -1307,6 +1375,64 @@ const CASES: Case[] = [
       };
     },
   },
+  ...(
+    [
+      'confirmation.requested',
+      'confirmation.withdrawn',
+      'confirmation.confirmed',
+      'ledger.period_reopened',
+    ] as const
+  ).map((action): Case => ({
+    pair: `${action}/success`,
+    status: action === 'confirmation.requested' ? 201 : 200,
+    run: async (rid) => {
+      const b = await fx.business();
+      const month = await closedMonth(b);
+      const ask = (r: string) =>
+        asOwner(b, 'post', '/v1/merchant/ledger/period-reopen-requests', r, {
+          month,
+          reason: 'A receipt was missed',
+        }).set('Idempotency-Key', `cov-${randomBytes(8).toString('hex')}`);
+      const asked =
+        action === 'confirmation.requested' ? null : (await ask(markerRequestId('cov-setup'))).body;
+      const path = `/v1/merchant/ledger/period-reopen-requests/${asked?.confirmationId}`;
+      // With nobody else in the business, the owner confirms alone.
+      const res =
+        action === 'confirmation.requested'
+          ? await ask(rid)
+          : action === 'confirmation.withdrawn'
+            ? await asOwner(b, 'post', `${path}/withdrawal`, rid)
+            : await asOwner(b, 'post', `${path}/confirmation`, rid).set(
+                'Idempotency-Key',
+                `cov-${randomBytes(8).toString('hex')}`,
+              );
+      const ledgerId = (await one(`SELECT id FROM ledger.ledgers WHERE merchant_id = $1`, [b.merchantId]))
+        .id as string;
+      const requestId = (asked ?? res.body).confirmationId ?? null;
+      return {
+        res,
+        expected: {
+          ...ownerActor(b),
+          ...(action === 'ledger.period_reopened'
+            ? { target_type: 'ledger', target_id: ledgerId }
+            : { target_type: 'confirmation_request', target_id: requestId }),
+        },
+        changed: async () => {
+          const row = await one(
+            // The ledger fixture leaves a request of its own about another month.
+            `SELECT (SELECT status FROM tenancy.confirmation_requests
+                      WHERE merchant_id = $1 AND subject_id = $3) AS status,
+                      (SELECT closed_through IS NOT NULL FROM ledger.ledgers WHERE id = $2) AS still_closed`,
+            [b.merchantId, ledgerId, month],
+          );
+          if (action === 'confirmation.requested') return row.status === 'waiting';
+          if (action === 'confirmation.withdrawn') return row.status === 'withdrawn';
+          // A month before the books' first: reopening it moves closed_through back a month, never to none.
+          return row.status === 'confirmed' && (await closedMonthOf(ledgerId)) !== month;
+        },
+      };
+    },
+  })),
   ...(['posted', 'reversed'] as const).map((step): Case => ({
     pair: step === 'posted' ? 'ledger.manual_entry_posted/success' : 'ledger.entry_reversed/success',
     status: 201,
@@ -1768,6 +1894,101 @@ const CASES: Case[] = [
     },
   })),
   {
+    pair: 'billing.payment_account_proposed/success',
+    status: 201,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      // a number of this request's own, so that the change is one and is seen
+      const accountNumber = String(Date.now()).slice(-10);
+      const account = {
+        accountName: 'Synthetic',
+        bankName: 'Synthetic Bank',
+        accountNumber,
+        instructions: '',
+      };
+      const base = '/v1/platform/billing/payment-account';
+      const shown = async () =>
+        (await count(
+          `SELECT count(*)::int AS n FROM billing.payment_account_changes WHERE account_number = $1 AND status = $2`,
+          [accountNumber, 'proposed'],
+        )) === 1;
+      const expected = (who: typeof admin, target: string | null) => ({
+        merchant_id: null,
+        actor_identity_id: who.identityId,
+        actor_audience: 'platform',
+        actor_membership_id: who.membershipId,
+        target_type: 'billing_payment_account',
+        target_id: target,
+      });
+      const res = await fx.call(admin.token, 'post', `${base}/proposals`, account).set('X-Request-ID', rid);
+      const made = await owner.query(
+        `SELECT id FROM billing.payment_account_changes WHERE account_number = $1`,
+        [accountNumber],
+      );
+      return { res, expected: expected(admin, (made.rows[0]?.id as string) ?? null), changed: shown };
+    },
+  },
+  {
+    pair: 'billing.payment_account_confirmed/success',
+    status: 204,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      const second = await fx.platformAdmin();
+      // a number of this request's own, so that the change is one and is seen
+      const accountNumber = String(Date.now()).slice(-10);
+      const account = {
+        accountName: 'Synthetic',
+        bankName: 'Synthetic Bank',
+        accountNumber,
+        instructions: '',
+      };
+      const base = '/v1/platform/billing/payment-account';
+      const shown = async () =>
+        (await count(
+          `SELECT count(*)::int AS n FROM billing.payment_account_changes WHERE account_number = $1 AND status = $2`,
+          [accountNumber, 'confirmed'],
+        )) === 1;
+      const expected = (who: typeof admin, target: string | null) => ({
+        merchant_id: null,
+        actor_identity_id: who.identityId,
+        actor_audience: 'platform',
+        actor_membership_id: who.membershipId,
+        target_type: 'billing_payment_account',
+        target_id: target,
+      });
+      const made = await fx.call(admin.token, 'post', `${base}/proposals`, account).expect(201);
+      const changeId = made.body.changeId as string;
+      const res = await fx
+        .call(second.token, 'post', `${base}/proposals/${changeId}/confirm`)
+        .set('X-Request-ID', rid);
+      return { res, expected: expected(second, changeId), changed: shown };
+    },
+  },
+  {
+    pair: 'billing.payment_account_hidden/success',
+    status: 204,
+    run: async (rid) => {
+      const admin = await fx.platformAdmin();
+      await owner.query(`UPDATE billing.payment_account SET hidden = false`);
+      const res = await fx
+        .call(admin.token, 'post', '/v1/platform/billing/payment-account/hide')
+        .set('X-Request-ID', rid);
+      return {
+        res,
+        expected: {
+          merchant_id: null,
+          actor_identity_id: admin.identityId,
+          actor_audience: 'platform',
+          actor_membership_id: admin.membershipId,
+          target_type: 'billing_payment_account',
+          target_id: null,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*)::int AS n FROM billing.payment_account WHERE hidden`, [])) === 1,
+      };
+    },
+  },
+  {
     pair: 'billing.notice_resent/success',
     status: 204,
     run: async (rid) => {
@@ -1946,6 +2167,7 @@ const CASES: Case[] = [
     status: 201,
     run: async (rid) => {
       const b = await fx.business();
+      await switchOn(owner, b.merchantId, 'loans');
       const name = `Cover ${randomBytes(3).toString('hex')}`;
       const res = await asOwner(b, 'post', '/v1/merchant/loan-products', rid, {
         name,
@@ -2053,6 +2275,7 @@ const CASES: Case[] = [
     status: 201,
     run: async (rid) => {
       const b = await fx.business();
+      await switchOn(owner, b.merchantId, 'investments');
       const name = `Cover ${randomBytes(3).toString('hex')}`;
       const res = await asOwner(b, 'post', '/v1/merchant/investment-products', rid, {
         name,
@@ -2294,6 +2517,36 @@ const CASES: Case[] = [
     },
   },
   {
+    pair: 'savings.settlement_paid/success',
+    status: 201,
+    run: async (rid) => {
+      const b = await fx.business();
+      const s = await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+      await owner.query(`SELECT * FROM savings.approve_remittance($1, $2, $3, 200000)`, [
+        b.owner.sessionId,
+        s.agentMembershipId,
+        [s.collectionId, s.remittedId],
+      ]);
+      // As after a restore: the removal is repeated with the savings still there.
+      await owner.query(`SELECT customers.repeat_anonymisation($1)`, [s.customerId]);
+      const res = await asOwner(b, 'post', `/v1/merchant/customers/${s.customerId}/settlement/payouts`, rid, {
+        wallet: 'savings',
+        amountMinor: '100000',
+        payment: 'paid_now',
+      }).set('Idempotency-Key', `settled-${rid}`);
+      return {
+        res,
+        expected: { ...ownerActor(b), target_type: 'customer', target_id: s.customerId },
+        changed: async () =>
+          (
+            await one(`SELECT count(*)::int AS n FROM savings.movements WHERE customer_id = $1`, [
+              s.customerId,
+            ])
+          ).n === 1,
+      };
+    },
+  },
+  {
     pair: 'savings.money_moved/success',
     status: 201,
     run: async (rid) => {
@@ -2319,6 +2572,38 @@ const CASES: Case[] = [
       };
     },
   },
+  // The owner asked and, alone in the business, confirms: one function writes either pair.
+  ...(['collection', 'movement'] as const).map((of) => ({
+    pair: `savings.${of}_reversed/success`,
+    status: 200,
+    run: async (rid: string) => {
+      const b = await fx.business();
+      const s = await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
+      const r = await reversalResources(owner, b.owner.sessionId, b.branchId, s);
+      const confirmationId = of === 'collection' ? r.collectionReversalId : r.movementReversalId;
+      const res = await asOwner(
+        b,
+        'post',
+        `/v1/merchant/savings/${of}-reversal-requests/${confirmationId}/confirmation`,
+        rid,
+      ).set('Idempotency-Key', `cover-${randomBytes(8).toString('hex')}`);
+      const subject = await one(`SELECT subject_id FROM tenancy.confirmation_requests WHERE id = $1`, [
+        confirmationId,
+      ]);
+      return {
+        res,
+        expected: {
+          ...ownerActor(b),
+          target_type: `savings_${of}`,
+          target_id: subject.subject_id as string,
+        },
+        changed: async () =>
+          (await count(`SELECT count(*) AS n FROM savings.reversals WHERE subject_id = $1`, [
+            subject.subject_id,
+          ])) === 1,
+      };
+    },
+  })),
   {
     pair: 'savings.opening_balance_recorded/success',
     status: 201,
@@ -2402,6 +2687,7 @@ const DATABASE_COVERED = [
   'platform.second_factor_reset/success', // the operator reset: second-factor-reset.test.ts (db)
   'customer.anonymisation_repeated/success', // the operator, after a restore: customers.test.ts (db)
   'platform.authorization_containment_set/success', // P5.5 step 6: containment.test.ts (db)
+  'platform.product_access_set/success', // the product switches: product-access.test.ts (db)
   'platform.audit_purged/success',
   'platform.request_metadata_cleared/success',
   'platform.purge_report_delivered/success',

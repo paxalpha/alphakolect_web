@@ -1,7 +1,13 @@
+import type { CustomerSettlement, SettlementPayoutRequest } from '@alphakolect/contracts';
+import type { ConfirmationAccepted, ReversalRequest, ReversalRequestList } from '@alphakolect/contracts';
+import { confirmationRefusal, keyedConfirmation } from '../confirmations/index.js';
+import { fingerprintOf, type Claim, type IdempotencyStore } from '../../platform/idempotency.js';
+import type { ReversalSubject } from './repository.js';
 import type {
   AgentCollection,
   AgentCollectionList,
   AgentCollectionListQuery,
+  AgentCollectionTotals,
   Collection,
   CollectionList,
   CollectionListQuery,
@@ -14,6 +20,7 @@ import type {
   Money,
   PageQuery,
   Permission,
+  MyBranch,
   Remittance,
   RemittanceList,
   RemittanceListQuery,
@@ -168,8 +175,22 @@ const customerNotFound = () => new AppError(404, 'NOT_FOUND', 'Customer not foun
 const transition = () => new AppError(409, 'INVALID_LIFECYCLE_TRANSITION', 'The status does not allow this');
 const keyReused = () =>
   new AppError(409, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was used with another request');
+const ownerOnly = () =>
+  new AppError(
+    403,
+    'OWNER_ONLY',
+    'This is money of a removed customer: only the business owner can pay or approve it',
+  );
 /** The session is no longer an active agent's: authentication found it valid moments ago. */
 const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
+
+/** A listed record with when it was undone, if it was. */
+const withReversal = <T extends object>(record: T, at: Date | undefined) => ({
+  ...record,
+  reversedAt: at ? iso(at) : null,
+});
+const reversalAction = (type: ReversalSubject) =>
+  type === 'savings_collection' ? 'savings.collection_reversed' : 'savings.movement_reversed';
 
 /** The commands whose refusal by the database alone is recorded, with what they act on. */
 type SavingsAction =
@@ -179,6 +200,8 @@ type SavingsAction =
   | 'savings.collection_cancelled'
   | 'savings.remittance_approved'
   | 'savings.money_moved'
+  | 'savings.collection_reversed'
+  | 'savings.movement_reversed'
   | 'savings.target_goal_set'
   | 'savings.opening_balance_recorded'
   | 'savings.opening_balance_reversed';
@@ -195,6 +218,11 @@ const REFUSED: Record<SavingsAction, { permission: Permission; targetType: strin
     targetType: 'savings_remittance',
   },
   'savings.money_moved': { permission: 'merchant.withdrawals.create', targetType: 'customer' },
+  'savings.collection_reversed': {
+    permission: 'merchant.remittances.approve',
+    targetType: 'savings_collection',
+  },
+  'savings.movement_reversed': { permission: 'merchant.withdrawals.create', targetType: 'savings_movement' },
   'savings.target_goal_set': { permission: 'merchant.withdrawals.create', targetType: 'customer' },
   'savings.opening_balance_recorded': { permission: 'merchant.savings.opening', targetType: 'customer' },
   'savings.opening_balance_reversed': {
@@ -203,7 +231,11 @@ const REFUSED: Record<SavingsAction, { permission: Permission; targetType: strin
   },
 };
 
-export type SavingsDeps = { db: Db; audit: Pick<AuditLog, 'recordBestEffort'> };
+export type SavingsDeps = {
+  db: Db;
+  audit: Pick<AuditLog, 'recordBestEffort'>;
+  idempotency: IdempotencyStore;
+};
 
 export class SavingsService {
   constructor(private readonly deps: SavingsDeps) {}
@@ -227,6 +259,8 @@ export class SavingsService {
       enrolCustomer: ofCustomer,
       getCustomerSavings: ofCustomer,
       listSavingsMovements: ofCustomer,
+      getCustomerSettlement: ofCustomer,
+      createSettlementPayout: ofCustomer,
       createWithdrawal: ofCustomer,
       createTargetTransfer: ofCustomer,
       setTargetGoal: ofCustomer,
@@ -317,8 +351,8 @@ export class SavingsService {
   async collections(tenant: TenantContext, query: CollectionListQuery): Promise<CollectionList> {
     const scope = `listCollections|customerId=${query.customerId ?? ''}|agentMembershipId=${query.agentMembershipId ?? ''}|status=${query.status ?? ''}|remittanceId=${query.remittanceId ?? ''}`;
     const after = decodeCursor(query.cursor, scope);
-    const rows = await withTenant(this.deps.db, tenant, (tx) =>
-      repo.collections(
+    const { rows, undone } = await withTenant(this.deps.db, tenant, async (tx) => {
+      const rows = await repo.collections(
         tx,
         {
           customerId: query.customerId ?? null,
@@ -327,9 +361,16 @@ export class SavingsService {
           remittanceId: query.remittanceId ?? null,
         },
         { limit: query.limit, after },
-      ),
-    );
-    return pageOf(rows, query.limit, scope, toCollection);
+      );
+      return {
+        rows,
+        undone: await repo.reversalsOf(
+          tx,
+          rows.map((r) => r.id),
+        ),
+      };
+    });
+    return pageOf(rows, query.limit, scope, (r) => withReversal(toCollection(r), undone.get(r.id)));
   }
 
   async cancelCollection(
@@ -361,7 +402,45 @@ export class SavingsService {
     const rows = await withTenant(this.deps.db, tenant, (tx) =>
       repo.remittances(tx, query.agentMembershipId ?? null, { limit: query.limit, after }),
     );
-    return pageOf(rows, query.limit, scope, toRemittance);
+    const { items, nextCursor } = pageOf(rows, query.limit, scope, toRemittance);
+    const undone = await withTenant(this.deps.db, tenant, (tx) =>
+      repo.remittanceReversals(
+        tx,
+        items.map((item) => item.remittanceId),
+      ),
+    );
+    return {
+      items: items.map((item) => {
+        const found = undone.get(item.remittanceId);
+        // Said only of a hand-in something was undone of: the others read as they did.
+        return found ? { ...item, undone: { count: found.count, amount: money(found.amountMinor) } } : item;
+      }),
+      nextCursor,
+    };
+  }
+
+  /** The branch the caller is limited to; the database decides it, and whether its agents are theirs to see. */
+  async myBranch(tenant: TenantContext): Promise<MyBranch> {
+    const rows = await withTenant(this.deps.db, tenant, (tx) => repo.myBranch(tx));
+    const [branch] = rows;
+    if (!branch) throw new AppError(404, 'NOT_FOUND', 'You are not limited to an active branch');
+    return {
+      branchId: branch.branch_id,
+      name: branch.branch_name,
+      agents: branch.may_list_agents
+        ? rows.flatMap((row) =>
+            row.agent_membership_id
+              ? [
+                  {
+                    membershipId: row.agent_membership_id,
+                    displayName: row.agent_display_name,
+                    email: row.agent_email!,
+                  },
+                ]
+              : [],
+          )
+        : null,
+    };
   }
 
   async approveRemittance(
@@ -369,11 +448,21 @@ export class SavingsService {
     input: CreateRemittanceRequest,
     ctx: RequestContext,
   ): Promise<Remittance> {
-    const r = await withTenant(this.deps.db, tenant, (tx) => repo.approveRemittance(tx, input, ctx));
+    // The database answers 'forbidden', as the release before knows it; why is read here, to say who may approve.
+    const { r, ownerNeeded } = await withTenant(this.deps.db, tenant, async (tx) => {
+      const r = await repo.approveRemittance(tx, input, ctx);
+      const ownerNeeded =
+        r.outcome === 'forbidden' && (await repo.ownerApprovalNeeded(tx, input.collectionIds));
+      return { r, ownerNeeded };
+    });
     switch (r.outcome) {
       case 'ok':
         return toRemittance({ ...(r as RemittanceFields), approved_by_membership_id: tenant.membershipId! });
       case 'forbidden':
+        if (ownerNeeded) {
+          await this.refused(tenant, 'savings.remittance_approved', null, ctx);
+          throw ownerOnly();
+        }
         throw await this.refused(tenant, 'savings.remittance_approved', null, ctx);
       case 'not_found':
         throw new AppError(404, 'NOT_FOUND', 'A collection is not this agent’s, or not one you can reach');
@@ -507,15 +596,147 @@ export class SavingsService {
     }
   }
 
+  // ── undoing a record (Q6): two people, by the confirmation mechanism; every rule is the database's ──
+
+  async reversalRequests(tenant: TenantContext): Promise<ReversalRequestList> {
+    const rows = await withTenant(this.deps.db, tenant, (tx) => repo.reversalRequests(tx));
+    return {
+      items: rows.map((r) => ({
+        confirmationId: r.id,
+        recordType: r.kind === 'savings.collection_reversal' ? 'collection' : 'movement',
+        recordId: r.subject_id,
+        customerId: r.customer_id,
+        amount: money(r.amount_minor),
+        reason: r.reason,
+        requestedByMembershipId: r.requested_by_membership_id,
+        requestedAt: iso(r.requested_at),
+        expiresAt: iso(r.expires_at),
+        mine: r.mine,
+        mayConfirm: r.may_confirm,
+        wouldBeAlone: r.would_be_alone,
+      })),
+    };
+  }
+
+  async requestReversal(
+    tenant: TenantContext,
+    type: ReversalSubject,
+    recordId: string,
+    key: string,
+    body: ReversalRequest,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const claim: Claim = {
+      operation: 'savings.reversal_request',
+      key,
+      fingerprint: fingerprintOf('savings.reversal_request', `${type}:${recordId}`, body),
+    };
+    return keyedConfirmation(
+      this.deps.idempotency,
+      tenant,
+      claim,
+      () =>
+        withTenant(this.deps.db, tenant, (tx) =>
+          repo.requestReversal(tx, claim, type, recordId, body.reason, ctx),
+        ),
+      () => this.refused(tenant, reversalAction(type), recordId, ctx),
+    );
+  }
+
+  async confirmReversal(
+    tenant: TenantContext,
+    type: ReversalSubject,
+    confirmationId: string,
+    key: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const claim: Claim = {
+      operation: 'savings.reversal_confirm',
+      key,
+      // The type is part of the request: a stored answer is given before the database looks, so without it a
+      // confirmation could be replayed through the other type's route.
+      fingerprint: fingerprintOf('savings.reversal_confirm', `${type}:${confirmationId}`, {}),
+    };
+    return keyedConfirmation(
+      this.deps.idempotency,
+      tenant,
+      claim,
+      () =>
+        withTenant(this.deps.db, tenant, (tx) => repo.confirmReversal(tx, claim, type, confirmationId, ctx)),
+      () => this.refused(tenant, reversalAction(type), confirmationId, ctx),
+    );
+  }
+
+  async withdrawReversal(
+    tenant: TenantContext,
+    type: ReversalSubject,
+    confirmationId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationAccepted> {
+    const { outcome } = await withTenant(this.deps.db, tenant, (tx) =>
+      repo.withdrawConfirmation(tx, type, confirmationId, ctx),
+    );
+    if (outcome === 'ok' || outcome === 'replayed') return { confirmationId };
+    if (outcome === 'forbidden') {
+      throw await this.refused(tenant, reversalAction(type), confirmationId, ctx);
+    }
+    throw confirmationRefusal(outcome);
+  }
+
+  // ── money owed to a removed customer after a restore: every rule is the database's ──
+
+  async settlement(tenant: TenantContext, customerId: string): Promise<CustomerSettlement> {
+    const row = await withTenant(this.deps.db, tenant, (tx) => repo.settlement(tx, customerId));
+    if (!row) throw customerNotFound();
+    return { open: row.open };
+  }
+
+  async paySettlement(
+    tenant: TenantContext,
+    customerId: string,
+    key: string,
+    body: SettlementPayoutRequest,
+    ctx: RequestContext,
+  ): Promise<SavingsMovement> {
+    const r = await withTenant(this.deps.db, tenant, (tx) =>
+      repo.paySettlement(tx, customerId, key, body, ctx),
+    );
+    switch (r.outcome) {
+      case 'ok':
+      case 'replayed':
+        return toMovement(r as MovementFields);
+      case 'forbidden':
+        throw await this.refused(tenant, 'savings.money_moved', customerId, ctx);
+      case 'owner_only':
+        await this.refused(tenant, 'savings.money_moved', customerId, ctx);
+        throw ownerOnly();
+      case 'not_found':
+        throw customerNotFound();
+      case 'not_open':
+        throw new AppError(409, 'SETTLEMENT_NOT_OPEN', 'Nothing is owed to this customer');
+      case 'insufficient_balance':
+        throw new AppError(422, 'INSUFFICIENT_BALANCE', 'More than the wallet holds');
+      case 'key_reused':
+        throw keyReused();
+      case 'invalid':
+        throw new AppError(400, 'VALIDATION_ERROR', 'Check the amount and the day it was paid');
+    }
+  }
+
   async movements(tenant: TenantContext, customerId: string, query: PageQuery): Promise<SavingsMovementList> {
     const scope = `listSavingsMovements|customerId=${customerId}`;
     const after = decodeCursor(query.cursor, scope);
-    const { customer, rows } = await withTenant(this.deps.db, tenant, async (tx) => ({
-      customer: await repo.customerSavings(tx, customerId),
-      rows: await repo.movements(tx, customerId, { limit: query.limit, after }),
-    }));
+    const { customer, rows, undone } = await withTenant(this.deps.db, tenant, async (tx) => {
+      const customer = await repo.customerSavings(tx, customerId);
+      const rows = await repo.movements(tx, customerId, { limit: query.limit, after });
+      const undone = await repo.reversalsOf(
+        tx,
+        rows.map((r) => r.id),
+      );
+      return { customer, rows, undone };
+    });
     if (!customer) throw customerNotFound();
-    return pageOf(rows, query.limit, scope, toMovement);
+    return pageOf(rows, query.limit, scope, (r) => withReversal(toMovement(r), undone.get(r.id)));
   }
 
   async setGoal(
@@ -589,10 +810,28 @@ export class SavingsService {
   ): Promise<AgentCollectionList> {
     const scope = `listAgentCollections|status=${query.status ?? ''}`;
     const after = decodeCursor(query.cursor, scope);
-    const rows = await withTenant(this.deps.db, tenant, (tx) =>
-      repo.agentCollections(tx, query.status ?? null, { limit: query.limit, after }),
-    );
-    return pageOf(rows, query.limit, scope, toAgentCollection);
+    const { rows, undone } = await withTenant(this.deps.db, tenant, async (tx) => {
+      const rows = await repo.agentCollections(tx, query.status ?? null, { limit: query.limit, after });
+      return {
+        rows,
+        undone: await repo.reversalsOf(
+          tx,
+          rows.map((r) => r.id),
+        ),
+      };
+    });
+    return pageOf(rows, query.limit, scope, (r) => withReversal(toAgentCollection(r), undone.get(r.id)));
+  }
+
+  async agentCollectionTotals(tenant: TenantContext): Promise<AgentCollectionTotals> {
+    const row = await withTenant(this.deps.db, tenant, (tx) => repo.agentCollectionTotals(tx));
+    // validate_session established the agent on this request; absent only if it changed in between.
+    if (!row) throw unauthenticated();
+    return {
+      date: row.day,
+      today: { amount: money(row.today_minor), count: row.today_count },
+      waiting: { amount: money(row.waiting_minor), count: row.waiting_count },
+    };
   }
 
   // ── the customer audience (BR-5.6) ──
@@ -607,10 +846,17 @@ export class SavingsService {
   async selfCollections(tenant: TenantContext, query: PageQuery): Promise<CustomerCollectionList> {
     const scope = 'listCustomerSelfCollections';
     const after = decodeCursor(query.cursor, scope);
-    const rows = await withTenant(this.deps.db, tenant, (tx) =>
-      repo.selfCollections(tx, { limit: query.limit, after }),
-    );
-    return pageOf(rows, query.limit, scope, toCustomerCollection);
+    const { rows, undone } = await withTenant(this.deps.db, tenant, async (tx) => {
+      const rows = await repo.selfCollections(tx, { limit: query.limit, after });
+      return {
+        rows,
+        undone: await repo.reversalsOf(
+          tx,
+          rows.map((r) => r.id),
+        ),
+      };
+    });
+    return pageOf(rows, query.limit, scope, (r) => withReversal(toCustomerCollection(r), undone.get(r.id)));
   }
 
   /**

@@ -162,7 +162,7 @@ function Editor({
             <>
               <p>Add: {added.join(', ') || 'None'}</p>
               <p>Remove: {removed.join(', ') || 'None'}</p>
-              <button type="button" disabled={busy} onClick={() => void save(confirmed)}>
+              <button type="button" className="primary" disabled={busy} onClick={() => void save(confirmed)}>
                 Confirm permission replacement
               </button>
               <button type="button" disabled={busy} onClick={() => setConfirmed(undefined)}>
@@ -172,6 +172,7 @@ function Editor({
           ) : !stale ? (
             <button
               type="button"
+              className="primary"
               disabled={busy || catalogue.isFetching || !ready || (!added.length && !removed.length)}
               onClick={() => setConfirmed(next)}
             >

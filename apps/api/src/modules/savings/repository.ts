@@ -1,3 +1,6 @@
+import type { SettlementPayoutRequest } from '@alphakolect/contracts';
+import type { ConfirmationResult } from '../confirmations/index.js';
+import type { Claim } from '../../platform/idempotency.js';
 import { POSITION_AT, type Position, type Positioned } from '../../platform/pagination.js';
 import type { RequestContext } from '../../platform/request-context.js';
 import { scopeOf, type TenantTx } from '../../platform/tenant.js';
@@ -53,6 +56,13 @@ export type CollectionFields = {
   cancel_reason: string | null;
 };
 export type CollectionRow = CollectionFields & Positioned;
+export type AgentTotalsRow = {
+  day: string;
+  today_minor: string;
+  today_count: number;
+  waiting_minor: string;
+  waiting_count: number;
+};
 export type CollectionOutcome =
   | 'ok'
   | 'replayed'
@@ -65,6 +75,22 @@ export type CollectionOutcome =
   | 'invalid_amount';
 export type CollectionWrite = { outcome: CollectionOutcome } & {
   [K in keyof CollectionFields]: CollectionFields[K] | null;
+};
+
+export type ReversalSubject = 'savings_collection' | 'savings_movement';
+export type ReversalRequestRow = {
+  id: string;
+  kind: 'savings.collection_reversal' | 'savings.movement_reversal';
+  subject_id: string;
+  customer_id: string;
+  amount_minor: string;
+  reason: string;
+  requested_by_membership_id: string;
+  requested_at: Date;
+  expires_at: Date;
+  mine: boolean;
+  may_confirm: boolean;
+  would_be_alone: boolean;
 };
 
 export type RemittanceFields = {
@@ -141,6 +167,19 @@ export type MovementWrite = {
     | 'insufficient_balance';
 } & { [K in keyof MovementFields]: MovementFields[K] | null };
 
+export type SettlementWrite = {
+  outcome:
+    | 'ok'
+    | 'replayed'
+    | 'key_reused'
+    | 'forbidden'
+    | 'owner_only'
+    | 'invalid'
+    | 'not_found'
+    | 'not_open'
+    | 'insufficient_balance';
+} & { [K in keyof MovementFields]: MovementFields[K] | null };
+
 export type GoalWrite = {
   outcome: 'ok' | 'forbidden' | 'not_found' | 'invalid' | 'invalid_status';
   customer_id: string | null;
@@ -176,6 +215,15 @@ const SUMMARY_FIELDS = `customer_id, package_id, next_package_id, enrolled_at, c
               cycle_starts_on::text AS cycle_starts_on, cycle_ends_on::text AS cycle_ends_on, savings_minor,
               target_minor, pending_minor, goal_amount_minor, goal_date::text AS goal_date`;
 const audit = (ctx: RequestContext) => [ctx.ip, ctx.userAgent, ctx.requestId];
+
+export type MyBranchRow = {
+  branch_id: string;
+  branch_name: string;
+  may_list_agents: boolean;
+  agent_membership_id: string | null;
+  agent_display_name: string | null;
+  agent_email: string | null;
+};
 
 export const savingsRepository = {
   /** savings.list_packages: the business's packages, oldest first. */
@@ -296,6 +344,93 @@ export const savingsRepository = {
     return row!;
   },
 
+  /** savings.reversals_of: which of these records were undone, and when, within the caller's reach. */
+  async reversalsOf(tx: TenantTx, ids: string[]): Promise<Map<string, Date>> {
+    if (ids.length === 0) return new Map();
+    const { sessionId } = scopeOf(tx);
+    const rows = await tx.query<{ subject_id: string; reversed_at: Date }>(
+      `SELECT subject_id, reversed_at FROM savings.reversals_of($1, $2)`,
+      [sessionId, ids],
+    );
+    return new Map(rows.map((r) => [r.subject_id, r.reversed_at]));
+  },
+
+  /** savings.remittance_reversals: how much of each of these hand-ins was undone since. */
+  async remittanceReversals(
+    tx: TenantTx,
+    ids: string[],
+  ): Promise<Map<string, { count: number; amountMinor: string }>> {
+    if (ids.length === 0) return new Map();
+    const { sessionId } = scopeOf(tx);
+    const rows = await tx.query<{ remittance_id: string; undone_count: number; undone_minor: string }>(
+      `SELECT remittance_id, undone_count, undone_minor::text AS undone_minor
+         FROM savings.remittance_reversals($1, $2)`,
+      [sessionId, ids],
+    );
+    return new Map(
+      rows.map((r) => [r.remittance_id, { count: r.undone_count, amountMinor: r.undone_minor }]),
+    );
+  },
+
+  /** savings.reversal_requests: the waiting undoings within the caller's reach. */
+  async reversalRequests(tx: TenantTx): Promise<ReversalRequestRow[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<ReversalRequestRow>(
+      `SELECT id, kind, subject_id, customer_id, amount_minor, reason, requested_by_membership_id, requested_at,
+              expires_at, mine, may_confirm, would_be_alone
+         FROM savings.reversal_requests($1)`,
+      [sessionId],
+    );
+  },
+
+  /** savings.request_reversal: the request recorded under its claim, or refused. */
+  async requestReversal(
+    tx: TenantTx,
+    claim: Claim,
+    type: ReversalSubject,
+    recordId: string,
+    reason: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<ConfirmationResult>(
+      `SELECT outcome, confirmation_id FROM savings.request_reversal($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [sessionId, type, recordId, claim.key, claim.fingerprint, reason, ...audit(ctx)],
+    );
+    return row!;
+  },
+
+  /** savings.confirm_reversal: the mirror entries posted by the member confirming, or refused. */
+  async confirmReversal(
+    tx: TenantTx,
+    claim: Claim,
+    type: ReversalSubject,
+    confirmationId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
+      `SELECT outcome FROM savings.confirm_reversal($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [sessionId, confirmationId, claim.key, claim.fingerprint, ...audit(ctx), type],
+    );
+    return { outcome: row!.outcome, confirmation_id: confirmationId };
+  },
+
+  /** tenancy.withdraw_confirmation, for a request about this type of record only. */
+  async withdrawConfirmation(
+    tx: TenantTx,
+    type: ReversalSubject,
+    confirmationId: string,
+    ctx: RequestContext,
+  ): Promise<ConfirmationResult> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ outcome: ConfirmationResult['outcome'] }>(
+      `SELECT outcome FROM tenancy.withdraw_confirmation($1, $2, $3, $4, $5, $6)`,
+      [sessionId, confirmationId, ...audit(ctx), type],
+    );
+    return { outcome: row!.outcome, confirmation_id: confirmationId };
+  },
+
   /** savings.list_remittances: a page of the business's remittances. */
   async remittances(tx: TenantTx, agentMembershipId: string | null, page: Page): Promise<RemittanceRow[]> {
     const { sessionId } = scopeOf(tx);
@@ -304,6 +439,16 @@ export const savingsRepository = {
               created_at, ${POSITION_AT}
          FROM savings.list_remittances($1, $2, $3, $4::timestamptz, $5)`,
       [sessionId, agentMembershipId, page.limit, page.after?.at ?? null, page.after?.id ?? null],
+    );
+  },
+
+  /** savings.read_my_branch: the caller's own branch; no row when they are limited to none. */
+  async myBranch(tx: TenantTx): Promise<MyBranchRow[]> {
+    const { sessionId } = scopeOf(tx);
+    return tx.query<MyBranchRow>(
+      `SELECT branch_id, branch_name, may_list_agents, agent_membership_id, agent_display_name, agent_email
+         FROM savings.read_my_branch($1)`,
+      [sessionId],
     );
   },
 
@@ -320,6 +465,16 @@ export const savingsRepository = {
       [sessionId, input.agentMembershipId, input.collectionIds, input.cashMinor, ...audit(ctx)],
     );
     return row!;
+  },
+
+  /** savings.owner_approval_needed: why a hand-in was refused. */
+  async ownerApprovalNeeded(tx: TenantTx, collectionIds: string[]): Promise<boolean> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ yes: boolean }>(
+      `SELECT savings.owner_approval_needed($1, $2::uuid[]) AS yes`,
+      [sessionId, collectionIds],
+    );
+    return row!.yes;
   },
 
   /** savings.move_savings (BR-7, Q9): a withdrawal to cash, or a move into target savings; the key makes it once. */
@@ -341,6 +496,44 @@ export const savingsRepository = {
   },
 
   /** savings.list_movements: a page of a customer's withdrawals and moves. */
+  /** savings.settlement_of; no row for a customer the caller may not reach. */
+  async settlement(tx: TenantTx, customerId: string): Promise<{ open: boolean } | undefined> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<{ open: boolean }>(`SELECT open FROM savings.settlement_of($1, $2)`, [
+      sessionId,
+      customerId,
+    ]);
+    return row;
+  },
+
+  /** savings.pay_settlement */
+  async paySettlement(
+    tx: TenantTx,
+    customerId: string,
+    key: string,
+    body: SettlementPayoutRequest,
+    ctx: RequestContext,
+  ): Promise<SettlementWrite> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<SettlementWrite>(
+      `SELECT outcome, id, customer_id, kind, amount_minor::text, entry_id, created_at
+         FROM savings.pay_settlement($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10)`,
+      [
+        sessionId,
+        customerId,
+        key,
+        body.wallet,
+        body.amountMinor,
+        body.payment,
+        body.paidOn ?? null,
+        ctx.ip,
+        ctx.userAgent,
+        ctx.requestId,
+      ],
+    );
+    return row!;
+  },
+
   async movements(tx: TenantTx, customerId: string, page: Page): Promise<MovementRow[]> {
     const { sessionId } = scopeOf(tx);
     return tx.query<MovementRow>(
@@ -394,6 +587,17 @@ export const savingsRepository = {
          FROM savings.agent_collections($1, $2, $3, $4::timestamptz, $5)`,
       [sessionId, status, page.limit, page.after?.at ?? null, page.after?.id ?? null],
     );
+  },
+
+  /** savings.agent_collection_totals: today's and the still waiting, of the agent's own. */
+  async agentCollectionTotals(tx: TenantTx): Promise<AgentTotalsRow | null> {
+    const { sessionId } = scopeOf(tx);
+    const [row] = await tx.query<AgentTotalsRow>(
+      `SELECT day::text AS day, today_minor, today_count, waiting_minor, waiting_count
+         FROM savings.agent_collection_totals($1)`,
+      [sessionId],
+    );
+    return row ?? null;
   },
 
   /** savings.self_savings: the signed-in customer's own savings. */

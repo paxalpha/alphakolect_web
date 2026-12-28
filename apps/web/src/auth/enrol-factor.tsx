@@ -44,7 +44,7 @@ function RecoveryCodes({ codes, onKept }: { codes: string[]; onKept: () => void 
         <input type="checkbox" checked={kept} onChange={(event) => setKept(event.target.checked)} />I have
         saved these codes
       </label>
-      <button type="button" disabled={!kept} onClick={onKept}>
+      <button type="button" className="primary" disabled={!kept} onClick={onKept}>
         Continue
       </button>
     </>
@@ -167,7 +167,7 @@ export function EnrolFactor({
           Have something to write recovery codes on.
         </p>
         {refused}
-        <button type="button" disabled={!ready || busy} onClick={() => void start()}>
+        <button type="button" className="primary" disabled={!ready || busy} onClick={() => void start()}>
           {busy ? 'Preparing…' : 'Set up the second factor'}
         </button>
         <p>

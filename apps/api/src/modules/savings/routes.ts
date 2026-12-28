@@ -2,6 +2,7 @@ import type {
   AgentCollection,
   AgentCollectionList,
   AgentCollectionListQuery,
+  AgentCollectionTotals,
   CancelCollectionRequest,
   Collection,
   CollectionList,
@@ -14,9 +15,12 @@ import type {
   Enrolment,
   PageQuery,
   RecordCollectionRequest,
+  MyBranch,
   Remittance,
   RemittanceList,
   RemittanceListQuery,
+  CustomerSettlement,
+  SettlementPayoutRequest,
   SavingsMovement,
   SavingsMovementList,
   CreateOpeningBalanceRequest,
@@ -31,10 +35,14 @@ import type {
   TargetTransferRequest,
   UpdatePackageRequest,
   WithdrawalRequest,
+  ConfirmationAccepted,
+  ReversalRequest,
+  ReversalRequestList,
 } from '@alphakolect/contracts';
 import type { Request, RequestHandler } from 'express';
 import type { RequestContext } from '../../platform/request-context.js';
 import { tenantContextOf } from '../../platform/tenant.js';
+import type { ReversalSubject } from './repository.js';
 import type { SavingsService } from './service.js';
 
 // /v1/merchant/packages, …/customers/{customerId}/(enrolment|savings|withdrawals|target-transfers|target-goal),
@@ -118,6 +126,11 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const getMyBranch: RequestHandler = async (req, res) => {
+    const body: MyBranch = await service.myBranch(tenant(req));
+    res.json(body);
+  };
+
   const listRemittances: RequestHandler = async (req, res) => {
     const body: RemittanceList = await service.remittances(
       tenant(req),
@@ -191,6 +204,11 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const getAgentCollectionTotals: RequestHandler = async (req, res) => {
+    const body: AgentCollectionTotals = await service.agentCollectionTotals(tenant(req));
+    res.json(body);
+  };
+
   const getCustomerSelfSavings: RequestHandler = async (req, res) => {
     const body: CustomerSavings = await service.selfSavings(tenant(req));
     res.json(body);
@@ -231,7 +249,76 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     res.json(body);
   };
 
+  const listReversalRequests: RequestHandler = async (req, res) => {
+    const body: ReversalRequestList = await service.reversalRequests(tenant(req));
+    res.json(body);
+  };
+
+  const askReversal =
+    (type: ReversalSubject, param: string): RequestHandler =>
+    async (req, res) => {
+      const body: ConfirmationAccepted = await service.requestReversal(
+        tenant(req),
+        type,
+        String(req.params[param]),
+        idempotencyKey(req),
+        req.body as ReversalRequest,
+        contextOf(req),
+      );
+      res.status(201).json(body);
+    };
+
+  const confirmReversal =
+    (type: ReversalSubject): RequestHandler =>
+    async (req, res) => {
+      const body: ConfirmationAccepted = await service.confirmReversal(
+        tenant(req),
+        type,
+        String(req.params.confirmationId),
+        idempotencyKey(req),
+        contextOf(req),
+      );
+      res.json(body);
+    };
+
+  const withdrawReversal =
+    (type: ReversalSubject): RequestHandler =>
+    async (req, res) => {
+      const body: ConfirmationAccepted = await service.withdrawReversal(
+        tenant(req),
+        type,
+        String(req.params.confirmationId),
+        contextOf(req),
+      );
+      res.json(body);
+    };
+
+  const getCustomerSettlement: RequestHandler = async (req, res) => {
+    const body: CustomerSettlement = await service.settlement(tenant(req), customerId(req));
+    res.json(body);
+  };
+
+  const createSettlementPayout: RequestHandler = async (req, res) => {
+    const body: SavingsMovement = await service.paySettlement(
+      tenant(req),
+      customerId(req),
+      idempotencyKey(req),
+      req.body as SettlementPayoutRequest,
+      contextOf(req),
+    );
+    res.status(201).json(body);
+  };
+
   return {
+    listReversalRequests,
+    requestCollectionReversal: askReversal('savings_collection', 'collectionId'),
+    requestMovementReversal: askReversal('savings_movement', 'movementId'),
+    confirmCollectionReversal: confirmReversal('savings_collection'),
+    confirmMovementReversal: confirmReversal('savings_movement'),
+    withdrawCollectionReversal: withdrawReversal('savings_collection'),
+    withdrawMovementReversal: withdrawReversal('savings_movement'),
+    getCustomerSettlement,
+    createSettlementPayout,
     listOpeningBalances,
     createOpeningBalance,
     reverseOpeningBalance,
@@ -243,6 +330,7 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     listSavingsMovements,
     listCollections,
     cancelCollection,
+    getMyBranch,
     listRemittances,
     createRemittance,
     createWithdrawal,
@@ -250,6 +338,7 @@ export function savingsHandlers({ savings: service }: { savings: SavingsService 
     setTargetGoal,
     recordCollection,
     listAgentCollections,
+    getAgentCollectionTotals,
     getCustomerSelfSavings,
     listCustomerSelfCollections,
   };

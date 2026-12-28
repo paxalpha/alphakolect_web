@@ -1,4 +1,5 @@
 import { CSRF_COOKIE, CSRF_HEADER } from './auth-names';
+import { refusedWrite } from './refused-writes';
 
 // The one place requests leave the browser (P13 plan §5.2, §5.3). Authentication is the API's cookies only:
 // the tokens are HttpOnly, nothing is stored by this code, and no Authorization header is ever sent.
@@ -63,7 +64,7 @@ export function createSessionFetch(options: {
     return refreshing;
   };
 
-  return async (request) => {
+  const send: Transport = async (request) => {
     const url = new URL(request.url);
     const seen = readCookie(cookies(), CSRF_COOKIE);
     const again = request.clone();
@@ -77,5 +78,23 @@ export function createSessionFetch(options: {
     const repeatable =
       SAFE_METHODS.has(again.method) || url.pathname === LOGOUT_PATH || again.headers.has('Idempotency-Key');
     return repeatable ? transport(withCsrf(again)) : response;
+  };
+
+  /** Writes that ended without saying whether they were made. */
+  const unanswered = new Set<string>();
+
+  return async (request) => {
+    if (SAFE_METHODS.has(request.method)) return send(request);
+    const write = `${request.method} ${new URL(request.url).pathname}`;
+    try {
+      const response = await send(request);
+      // 409 may be the same request still being worked on.
+      if (response.status === 409 || response.status >= 500) unanswered.add(write);
+      else if (response.status === 403) refusedWrite({ unsure: unanswered.has(write) });
+      return response;
+    } catch (error) {
+      unanswered.add(write);
+      throw error;
+    }
   };
 }

@@ -85,7 +85,9 @@ section "what is already here with our names (nothing is created by this script)
 for path in /opt/alphakolect-pilot /etc/alphakolect-pilot /var/backups/alphakolect-pilot /etc/systemd/system/alphakolect-pilot-api.service; do
   [ -e "$path" ] && echo "EXISTS: $path" || echo "free:   $path"
 done
-id akpilot >/dev/null 2>&1 && echo "EXISTS: user akpilot" || echo "free:   user akpilot"
+for user in akpilot ak-web ak-api ak-jobs ak-relay ak-worker ak-monitor; do
+  id "$user" >/dev/null 2>&1 && echo "EXISTS: user $user" || echo "free:   user $user"
+done
 echo "-- top-level folders where applications usually live (names only)"
 ls -1 /opt /srv /var/www 2>/dev/null | head -n 40
 

@@ -3,12 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { passing, unwrap } from '../api/errors';
 import { changeFailure } from '../api/messages';
 import { formatMoney, parseAmount } from '../money';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
+import { useHold, useSavings } from './use-savings';
 
 const WALLETS = { savings: 'Savings', target_savings: 'Target savings' } as const;
 type Opening = {
@@ -39,10 +40,20 @@ export function OpeningBalances({ customerId, active }: { customerId: string; ac
       ),
   });
 
+  const savings = useSavings(customerId);
+  // Nothing new is recorded or reversed until both are here and reloaded.
+  const openingsHeld = useHold(openings, ['opening-balances', customerId]);
+  const balancesHeld = useHold(savings, ['savings', customerId]);
+  const old = openingsHeld || balancesHeld;
+
   function changed() {
     void cache.invalidateQueries({ queryKey: ['opening-balances', customerId] });
     void cache.invalidateQueries({ queryKey: ['savings', customerId] });
   }
+
+  // Refused: nothing of the balances or their forms stays, unanswered or not.
+  if (savings.isError && !passing(savings.error))
+    return <Failure error={savings.error} retry={() => void savings.refetch()} />;
 
   return (
     <>
@@ -71,7 +82,7 @@ export function OpeningBalances({ customerId, active }: { customerId: string; ac
                   {opening.reversalReason ? `: ${opening.reversalReason}` : ''}
                 </p>
               ) : active ? (
-                <Reversal openingBalanceId={opening.openingBalanceId} changed={changed} />
+                <Reversal openingBalanceId={opening.openingBalanceId} changed={changed} blocked={old} />
               ) : null}
             </li>
           ))}
@@ -84,6 +95,7 @@ export function OpeningBalances({ customerId, active }: { customerId: string; ac
             customerId={customerId}
             openings={openings.data?.items ?? []}
             changed={changed}
+            blocked={old}
           />
         </>
       ) : null}
@@ -110,11 +122,7 @@ function Chain({ opening, all }: { opening: Opening; all: Opening[] }) {
 
 /** What the wallets hold already, seen before an amount is entered. */
 function BalancesNow({ customerId }: { customerId: string }) {
-  const savings = useQuery({
-    queryKey: ['savings', customerId],
-    queryFn: () =>
-      unwrap(api().GET('/v1/merchant/customers/{customerId}/savings', { params: { path: { customerId } } })),
-  });
+  const savings = useSavings(customerId);
 
   if (savings.isPending) return <Loading what="the current balances" />;
   if (savings.isError) return <Failure error={savings.error} retry={() => void savings.refetch()} />;
@@ -130,7 +138,15 @@ function BalancesNow({ customerId }: { customerId: string }) {
   );
 }
 
-function Reversal({ openingBalanceId, changed }: { openingBalanceId: string; changed: () => void }) {
+function Reversal({
+  openingBalanceId,
+  changed,
+  blocked,
+}: {
+  openingBalanceId: string;
+  changed: () => void;
+  blocked: boolean;
+}) {
   const ready = useHydrated();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -148,7 +164,7 @@ function Reversal({ openingBalanceId, changed }: { openingBalanceId: string; cha
 
   if (!open)
     return (
-      <button type="button" disabled={!ready} onClick={() => setOpen(true)}>
+      <button type="button" disabled={!ready || blocked} onClick={() => setOpen(true)}>
         Reverse
       </button>
     );
@@ -160,7 +176,8 @@ function Reversal({ openingBalanceId, changed }: { openingBalanceId: string; cha
       </label>
       <button
         type="button"
-        disabled={!ready || reverse.isPending || !reason.trim()}
+        className="primary"
+        disabled={!ready || blocked || reverse.isPending || !reason.trim()}
         onClick={() => reverse.mutate()}
       >
         Confirm reversal
@@ -181,10 +198,12 @@ function NewOpeningBalance({
   customerId,
   openings,
   changed,
+  blocked,
 }: {
   customerId: string;
   openings: Opening[];
   changed: () => void;
+  blocked: boolean;
 }) {
   const ready = useHydrated();
   const [draft, setDraft] = useState({ wallet: 'savings', amount: '', reason: '' });
@@ -194,7 +213,7 @@ function NewOpeningBalance({
 
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!ready || intent) return;
+    if (!ready || intent || blocked) return;
     const amountMinor = parseAmount(draft.amount);
     const reason = draft.reason.trim();
     setNotice(undefined);
@@ -222,7 +241,7 @@ function NewOpeningBalance({
   return (
     <div>
       <form method="post" onSubmit={review} hidden={intent !== undefined}>
-        <fieldset disabled={!ready || intent !== undefined}>
+        <fieldset disabled={!ready || intent !== undefined || blocked}>
           <legend>Record an opening balance</legend>
           <label>
             Wallet
@@ -253,6 +272,7 @@ function NewOpeningBalance({
       {intent ? (
         <IdempotentConfirmation
           action="Record opening balance"
+          blocked={blocked}
           reviewRecord="the customer's opening balances"
           onEdit={() => setIntent(undefined)}
           send={(key) => save(intent, key)}

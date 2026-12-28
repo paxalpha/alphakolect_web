@@ -8,10 +8,11 @@ import { formatMoney } from '../money';
 import { useAgents } from '../people/agents';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
-import { Empty, Failure, Loading } from '../ui/states';
+import { Empty, Failure, Loading, Stale } from '../ui/states';
+import { Undo, UndoRequests } from '../savings/reversal';
 import { CollectionCancel } from './collection-cancel';
 import { CollectionFilters, isCollectionReference, type CollectionScope } from './collection-filters';
-import { COLLECTION_STATUS } from './collection-status';
+import { COLLECTION_STATUS, collectionStatus } from './collection-status';
 
 type Status = Schemas['CollectionStatus'];
 
@@ -67,12 +68,14 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
         </select>
       </label>
       {customerId ? null : <CollectionFilters filters={scope} onChange={setScope} />}
+      <UndoRequests customerId={customerId} recordType="collection" stale={query.isRefetchError} />
       {cancelled ? <p role="status">Collection cancelled.</p> : null}
       {refusal ? (
         <p className="state-error" role="alert">
           {refusal}
         </p>
       ) : null}
+      {query.isRefetchError ? <Stale retry={() => void query.refetch()} /> : null}
       {query.isPending ? (
         <Loading what="collections" />
       ) : query.isError && items.length === 0 ? (
@@ -90,23 +93,24 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
                 <th>Amount</th>
                 <th>Status</th>
                 <th>Fee</th>
+                <th>Undo</th>
               </tr>
             </thead>
             <tbody>
               {items.map((collection) => (
                 <tr key={collection.collectionId}>
-                  <td>
+                  <td data-label="Collected on">
                     <time dateTime={collection.collectedOn}>{collection.collectedOn}</time>
                   </td>
                   {customerId ? null : (
-                    <td>
+                    <td data-label="Customer">
                       <CustomerName customerId={collection.customerId} />
                     </td>
                   )}
-                  <td>{nameOf(collection.agentMembershipId)}</td>
-                  <td>{formatMoney(collection.amount)}</td>
-                  <td>
-                    {COLLECTION_STATUS[collection.status]}
+                  <td data-label="Agent">{nameOf(collection.agentMembershipId)}</td>
+                  <td data-label="Amount">{formatMoney(collection.amount)}</td>
+                  <td data-label="Status">
+                    {collectionStatus(collection)}
                     {collection.cancelReason ? `: ${collection.cancelReason}` : ''}
                     {mayCancel && collection.status === 'recorded' ? (
                       <CollectionCancel
@@ -119,7 +123,18 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
                       />
                     ) : null}
                   </td>
-                  <td>{collection.fee ? formatMoney(collection.fee) : '—'}</td>
+                  <td data-label="Fee">{collection.fee ? formatMoney(collection.fee) : '—'}</td>
+                  <td>
+                    {collection.status === 'approved' ? (
+                      <Undo
+                        recordType="collection"
+                        recordId={collection.collectionId}
+                        customerId={collection.customerId}
+                        reversedAt={collection.reversedAt}
+                        stale={query.isRefetchError}
+                      />
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -74,6 +74,7 @@ import {
 import { getHealth } from './endpoints/health.js';
 import {
   assignMember,
+  nameMember,
   createBranch,
   createInvitation,
   createRole,
@@ -83,6 +84,7 @@ import {
   getMember,
   getMerchantProfile,
   getRole,
+  getMyBranch,
   listBranches,
   listInvitations,
   listMembers,
@@ -97,6 +99,7 @@ import {
 } from './endpoints/merchant.js';
 import {
   closeLedgerPeriod,
+  confirmPeriodReopen,
   createLedgerAccount,
   getAccountStatement,
   getBalanceSheet,
@@ -105,9 +108,12 @@ import {
   getProfitAndLoss,
   getTrialBalance,
   listLedgerAccounts,
+  listPeriodReopenRequests,
   postJournalEntry,
+  requestPeriodReopen,
   reverseJournalEntry,
   updateLedgerAccount,
+  withdrawPeriodReopen,
 } from './endpoints/ledger.js';
 import { deactivateMerchant, reactivateMerchant, transferOwnership } from './endpoints/platform.js';
 import {
@@ -123,6 +129,7 @@ import {
   getCustomerSavings,
   getCustomerSelfSavings,
   listAgentCollections,
+  getAgentCollectionTotals,
   listCollections,
   listCustomerSelfCollections,
   listRemittances,
@@ -131,7 +138,15 @@ import {
   recordCollection,
   setTargetGoal,
   updateSavingsPackage,
+  listReversalRequests,
+  requestCollectionReversal,
+  requestMovementReversal,
+  confirmCollectionReversal,
+  confirmMovementReversal,
+  withdrawCollectionReversal,
+  withdrawMovementReversal,
 } from './endpoints/savings.js';
+import { getCustomerSettlement, createSettlementPayout } from './endpoints/settlement.js';
 import {
   cancelLoanApplication,
   createLoanProduct,
@@ -187,12 +202,18 @@ import {
   requestInvoiceCancellation,
   listBillingNoticeProblems,
   resendBillingNotice,
+  getBillingPaymentAccount,
+  getSubscriptionPaymentAccount,
+  proposeBillingPaymentAccount,
+  confirmBillingPaymentAccount,
+  hideBillingPaymentAccount,
 } from './endpoints/billing.js';
 import {
   createPlatformStaff,
   editPlatformStaffPermissions,
   listPlatformStaffPermissionCatalogue,
   deactivatePlatformStaff,
+  namePlatformStaff,
   listPlatformMerchantMembers,
   listPlatformMerchants,
   listPlatformStaff,
@@ -213,6 +234,7 @@ export * from './endpoints/audit.js';
 export * from './endpoints/ledger.js';
 export * from './endpoints/customers.js';
 export * from './endpoints/savings.js';
+export * from './endpoints/settlement.js';
 export * from './endpoints/loans.js';
 export * from './endpoints/investments.js';
 export * from './endpoints/payments.js';
@@ -269,6 +291,11 @@ export const endpoints = {
   requestInvoiceCancellation,
   listBillingNoticeProblems,
   resendBillingNotice,
+  getBillingPaymentAccount,
+  getSubscriptionPaymentAccount,
+  proposeBillingPaymentAccount,
+  confirmBillingPaymentAccount,
+  hideBillingPaymentAccount,
   listNotifications,
   getUnreadNotificationCount,
   markNotificationRead,
@@ -295,6 +322,7 @@ export const endpoints = {
   getCurrentMembership,
   getMerchantProfile,
   updateMerchantProfile,
+  getMyBranch,
   listBranches,
   createBranch,
   getBranch,
@@ -308,6 +336,7 @@ export const endpoints = {
   listMembers,
   getMember,
   assignMember,
+  nameMember,
   deactivateMember,
   reactivateMember,
   transferOwnership,
@@ -318,6 +347,7 @@ export const endpoints = {
   editPlatformStaffPermissions,
   createPlatformStaff,
   deactivatePlatformStaff,
+  namePlatformStaff,
   reactivatePlatformStaff,
   setPlatformStaffPermissions,
   listMerchantAuditEvents,
@@ -339,6 +369,10 @@ export const endpoints = {
   reverseJournalEntry,
   getLedgerPeriods,
   closeLedgerPeriod,
+  listPeriodReopenRequests,
+  requestPeriodReopen,
+  confirmPeriodReopen,
+  withdrawPeriodReopen,
   getTrialBalance,
   getBalanceSheet,
   getProfitAndLoss,
@@ -381,10 +415,19 @@ export const endpoints = {
   enrolCustomer,
   getCustomerSavings,
   listSavingsMovements,
+  getCustomerSettlement,
+  createSettlementPayout,
   listOpeningBalances,
   createOpeningBalance,
   reverseOpeningBalance,
   listCollections,
+  listReversalRequests,
+  requestCollectionReversal,
+  requestMovementReversal,
+  confirmCollectionReversal,
+  confirmMovementReversal,
+  withdrawCollectionReversal,
+  withdrawMovementReversal,
   cancelCollection,
   listRemittances,
   createRemittance,
@@ -393,6 +436,7 @@ export const endpoints = {
   setTargetGoal,
   recordCollection,
   listAgentCollections,
+  getAgentCollectionTotals,
   getCustomerSelfSavings,
   listCustomerSelfCollections,
   classifyWalletReceipt,

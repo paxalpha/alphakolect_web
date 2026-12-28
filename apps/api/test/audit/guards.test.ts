@@ -76,6 +76,11 @@ const INVENTORY: Record<
     pattern: 'A',
     writer: 'identity.reset_second_factor',
   },
+  'platform.product_access_set/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'tenancy.set_product_access',
+  },
   'platform.authorization_containment_set/success': {
     class: 'atomic',
     pattern: 'A',
@@ -97,6 +102,12 @@ const INVENTORY: Record<
     pattern: 'A',
     writer: 'identity.set_platform_staff_status',
   },
+  'platform.staff_renamed/success': { class: 'atomic', pattern: 'A', writer: 'identity.name_platform_staff' },
+  'merchant.member_renamed/success': { class: 'atomic', pattern: 'A', writer: 'tenancy.name_member' },
+  'platform.staff_renamed/denied': { class: 'best_effort' },
+  'platform.staff_renamed/failure': { class: 'best_effort' },
+  'merchant.member_renamed/denied': { class: 'best_effort' },
+  'merchant.member_renamed/failure': { class: 'best_effort' },
   'platform.grants_set/success': { class: 'atomic', pattern: 'A', writer: 'identity.set_platform_grants' },
   'platform.grants_edited/success': {
     class: 'atomic',
@@ -203,6 +214,18 @@ const INVENTORY: Record<
   'ledger.manual_entry_posted/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_manual_entry' },
   'ledger.entry_reversed/success': { class: 'atomic', pattern: 'A', writer: 'ledger.reverse_entry' },
   'ledger.period_closed/success': { class: 'atomic', pattern: 'A', writer: 'ledger.close_period' },
+  'ledger.period_reopened/success': { class: 'atomic', pattern: 'A', writer: 'ledger.confirm_period_reopen' },
+  'confirmation.requested/success': { class: 'atomic', pattern: 'A', writer: 'tenancy.open_confirmation' },
+  'confirmation.confirmed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'tenancy.complete_confirmation',
+  },
+  'confirmation.withdrawn/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'tenancy.withdraw_confirmation',
+  },
   // (P8 review, R2: the posting core's writes moved to ledger.post_entry_locked, which ledger.post_entry calls)
   'ledger.capital_debited/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_entry_locked' },
   'ledger.income_debited/success': { class: 'atomic', pattern: 'A', writer: 'ledger.post_entry_locked' },
@@ -244,6 +267,19 @@ const INVENTORY: Record<
     writer: 'savings.approve_remittance',
   },
   'savings.money_moved/success': { class: 'atomic', pattern: 'A', writer: 'savings.move_savings' },
+  'savings.collection_reversed/denied': { class: 'best_effort' },
+  'savings.collection_reversed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'savings.confirm_reversal',
+  },
+  'savings.movement_reversed/denied': { class: 'best_effort' },
+  'savings.movement_reversed/success': { class: 'atomic', pattern: 'A', writer: 'savings.confirm_reversal' },
+  'savings.settlement_paid/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'savings.pay_settlement',
+  },
   'support.ticket_opened/success': { class: 'atomic', pattern: 'A', writer: 'support.open_ticket' },
   'support.message_added/success': { class: 'atomic', pattern: 'A', writer: 'support.add_message' },
   'support.ticket_closed/success': { class: 'atomic', pattern: 'A', writer: 'support.close_resolved' },
@@ -403,6 +439,21 @@ const INVENTORY: Record<
     writer: 'billing.decide_cancellation',
   },
   'billing.notice_resent/success': { class: 'atomic', pattern: 'A', writer: 'billing.resend_notice' },
+  'billing.payment_account_proposed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.propose_payment_account',
+  },
+  'billing.payment_account_confirmed/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.confirm_payment_account',
+  },
+  'billing.payment_account_hidden/success': {
+    class: 'atomic',
+    pattern: 'A',
+    writer: 'billing.hide_payment_account',
+  },
   'billing.restricted/success': { class: 'atomic', pattern: 'A', writer: 'billing.restrict_overdue' },
   'billing.restored/success': {
     class: 'atomic',
@@ -477,6 +528,9 @@ const INVENTORY: Record<
       'ledger.manual_entry_posted/denied',
       'ledger.entry_reversed/denied',
       'ledger.period_closed/denied',
+      'confirmation.requested/denied',
+      'confirmation.confirmed/denied',
+      'confirmation.withdrawn/denied',
       // P7: a customer command refused by the database, and a failed acceptance of the app link
       ...[
         'created',
@@ -543,6 +597,9 @@ const INVENTORY: Record<
         'billing.cancellation_declined',
         'platform.billing_cancellations_read',
         'billing.notice_resent',
+        'billing.payment_account_proposed',
+        'billing.payment_account_confirmed',
+        'billing.payment_account_hidden',
         'platform.billing_notices_read',
         'platform.dead_event_requeued',
       ].map((i) => `${i}/denied`),

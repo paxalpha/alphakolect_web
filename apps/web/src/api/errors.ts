@@ -31,6 +31,10 @@ export function toApiError(body: unknown, status: number): ApiError {
   );
 }
 
+/** A failure that says nothing about what the person may do: no answer, too many requests, or a server fault. */
+export const passing = (error: unknown) =>
+  error instanceof ApiError && (error.status === 0 || error.status === 429 || error.status >= 500);
+
 type Result<T> = { data?: T; error?: unknown; response: Response };
 
 /** The data of a successful call; anything else throws an ApiError. */
@@ -42,7 +46,7 @@ export async function unwrap<T>(call: Promise<Result<T>>): Promise<T> {
     throw new ApiError(
       0,
       'NETWORK',
-      'The server could not be reached. Check that it is running and try again.',
+      'AlphaKolect could not be reached. Check your connection and try again.',
       undefined,
     );
   }

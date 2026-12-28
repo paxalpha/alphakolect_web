@@ -13,6 +13,8 @@ etc=/etc/alphakolect-pilot
 release=/opt/alphakolect-pilot/releases/ci
 export ALPHAKOLECT_ETC=$work/etc REHEARSAL_CERTS=$work/certs
 export RECOVERY_COMPOSE_EXTRA=$here/rehearse-recovery.compose.yaml
+# recovery.sh runs as root on a server; here it runs as the runner, which is given its folder, where the monitor looks.
+sudo install -d -o "$(id -un)" -m 755 /var/lib/alphakolect-recovery
 mkdir -p "$ALPHAKOLECT_ETC" "$REHEARSAL_CERTS" "$work/sink"
 started=$(date +%s)
 monitor=alphakolect-pilot-monitor
@@ -42,7 +44,12 @@ service() {
 }
 api() { service alphakolect-pilot-api "$(command -v node)" --env-file="$work/api.env" dist/server.js; }
 
-look() { sudo systemctl start "$monitor"; }
+# systemd refuses a sixth start of one unit within ten seconds, which these looks can reach on a fast machine. The count
+# is cleared before each; a unit that is not loaded has none to clear.
+look() {
+  sudo systemctl reset-failed "$monitor" 2>/dev/null || true
+  sudo systemctl start "$monitor"
+}
 # What the last look sent, by webhook and by mail.
 forget() { : >"$work/sink/webhook.txt"; : >"$work/sink/mail.txt"; }
 told() {
@@ -54,7 +61,7 @@ quiet() { [ ! -s "$work/sink/webhook.txt" ] && [ ! -s "$work/sink/mail.txt" ] ||
 setting() {
   sed -i "/^$1=/d" "$work/monitor.env"
   echo "$1=$2" >>"$work/monitor.env"
-  sudo install -m 640 -o root -g akpilot "$work/monitor.env" "$etc/monitor.env"
+  sudo install -m 640 -o root -g ak-monitor "$work/monitor.env" "$etc/monitor.env"
 }
 
 sink_pid=""
@@ -84,14 +91,21 @@ node "$here/make-secrets.mjs" recovery --out "$ALPHAKOLECT_ETC/recovery.env"
 sed -i "s#^RECOVERY_S3_ENDPOINT=.*#RECOVERY_S3_ENDPOINT=recovery-store#
   s#^RECOVERY_S3_REGION=.*#RECOVERY_S3_REGION=us-east-1#
   s#^RECOVERY_S3_BUCKET=.*#RECOVERY_S3_BUCKET=pilot-recovery#
-  s#^RECOVERY_S3_KEY=.*#RECOVERY_S3_KEY=rehearsal#
+  s#^RECOVERY_S3_KEY=.*#RECOVERY_S3_KEY=backup-key#
+  s#^RECORD_S3_BUCKET=.*#RECORD_S3_BUCKET=pilot-removals#
+  s#^RECORD_S3_KEY=.*#RECORD_S3_KEY=record-key#
+  s#^RECORD_S3_KEY_SECRET=.*#RECORD_S3_KEY_SECRET=$(openssl rand -hex 24)#
   s#^RECOVERY_S3_KEY_SECRET=.*#RECOVERY_S3_KEY_SECRET=$(openssl rand -hex 24)#
   s#^RECOVERY_S3_PORT=.*#RECOVERY_S3_PORT=7070#" "$ALPHAKOLECT_ETC/recovery.env"
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=recovery-store -addext subjectAltName=DNS:recovery-store \
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=recovery-store -addext subjectAltName=DNS:recovery-store,DNS:localhost \
   -keyout "$REHEARSAL_CERTS/store.key" -out "$REHEARSAL_CERTS/store.crt" 2>/dev/null
 chmod 644 "$REHEARSAL_CERTS/store.crt"
 
+# The stand-in store's own owner: not the server, whose keys are made below.
+printf 'REHEARSAL_STORE_KEY=store-owner\nREHEARSAL_STORE_SECRET=%s\n' "$(openssl rand -hex 24)" >>"$ALPHAKOLECT_ETC/recovery.env"
 bash "$here/recovery.sh" up
+# shellcheck source=rehearse-record-store.sh
+. "$here/rehearse-record-store.sh"
 set -a
 # shellcheck source=/dev/null
 . "$ALPHAKOLECT_ETC/database.env"
@@ -101,6 +115,7 @@ set +a
   pnpm --filter @alphakolect/api exec tsx ../../packages/db/test/support/rehearsal-seed.ts)
 bash "$here/recovery.sh" init
 bash "$here/recovery.sh" backup full
+bash "$here/recovery.sh" record
 
 node "$here/rehearse-alert-sink.mjs" "$work/sink" &
 sink_pid=$!
@@ -123,14 +138,13 @@ sql "UPDATE jobs.schedules SET last_result = NULL" >/dev/null
 sql "SELECT jobs.relay_release((SELECT epoch FROM jobs.relay_state WHERE id = 1))" >/dev/null
 
 echo "── the monitor's own unit, installed as on the server ──"
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin akpilot
-sudo usermod -aG docker akpilot
+sudo bash "$here/accounts.sh"
+if sudo runuser -u ak-monitor -- docker ps >/dev/null 2>&1; then fail "the monitor's account can use Docker"; fi
 sudo install -d /opt/alphakolect-pilot/tools/node/bin "$release/infrastructure/server" /var/backups/alphakolect-pilot
 sudo ln -sf "$(command -v node)" /opt/alphakolect-pilot/tools/node/bin/node
 sudo cp "$here/monitor.mjs" "$release/infrastructure/server/"
 sudo ln -sfn "$release" /opt/alphakolect-pilot/current
 sudo touch /var/backups/alphakolect-pilot/rehearsal.dump.enc
-sudo install -d -m 750 -o root -g akpilot "$etc"
 cp "$here/monitor.env.example" "$work/monitor.env"
 setting MONITOR_UNITS alphakolect-pilot-api,alphakolect-pilot-web,alphakolect-pilot-jobs,alphakolect-pilot-relay
 setting ALERT_WEBHOOK_URL http://127.0.0.1:18099/hook
@@ -175,6 +189,20 @@ if printf 'not-the-code\n' | test_alert >"$work/test-alert" 2>&1; then fail "a w
 grep -q 'NOT CONFIRMED' "$work/test-alert"
 forget
 echo "test alert: confirmed with the codes that arrived, refused with a wrong one"
+
+echo "── the database step fails: the look still runs, and says so ──"
+# A file where its folder belongs: the step run as root cannot write, and fails. The database itself is up.
+sudo rm -rf /run/alphakolect-pilot-facts
+sudo touch /run/alphakolect-pilot-facts
+look
+look
+look
+told 'PROBLEM: the database does not answer'
+forget
+sudo rm /run/alphakolect-pilot-facts
+look
+told 'RESOLVED: the database does not answer'
+forget
 
 echo "── the API stops ──"
 sudo systemctl stop alphakolect-pilot-api
@@ -264,11 +292,44 @@ look
 told 'RESOLVED: no WAL has reached'
 forget
 
+echo "── the record of removals is no longer written ──"
+compose stop recovery-store >/dev/null
+rm /var/lib/alphakolect-recovery/recorded # so that the next run has to reach the store
+# A removal that cannot be recorded is not marked, and after ten minutes a person is told.
+waiting=$(sql "SELECT id FROM customers.customers ORDER BY id LIMIT 1")
+test -n "$waiting"
+sql "UPDATE customers.customers SET full_name = 'Removed customer', phone = NULL, email = NULL, address = NULL,
+       nickname = NULL, identity_id = NULL, status = 'anonymised', deactivated_at = NULL,
+       anonymised_at = now() - interval '11 minutes' WHERE id = '$waiting'" >/dev/null
+if bash "$here/recovery.sh" record >/dev/null 2>&1; then fail "the record was called written with no store"; fi
+[ "$(sql "SELECT removal_recorded_at IS NULL FROM customers.customers WHERE id = '$waiting'")" = t ] ||
+  fail "a removal was marked as recorded with no store"
+# As if that had gone on for two hours.
+touch -d '2 hours ago' /var/lib/alphakolect-recovery/recorded-at
+look
+told 'the record of removals was last written 2.0 h ago'
+told 'a removal has waited 11 minutes to be recorded off this machine'
+forget
+compose start recovery-store >/dev/null
+record_written() { bash "$here/recovery.sh" record >/dev/null 2>&1; }
+wait_for "the record to be written again" record_written
+look
+told 'RESOLVED: the record of removals was last written'
+told 'RESOLVED: a removal has waited'
+[ "$(sql "SELECT removal_recorded_at IS NOT NULL FROM customers.customers WHERE id = '$waiting'")" = t ] ||
+  fail "the recorder did not mark the removal once the store held it"
+forget
+
 echo "── nobody can be reached ──"
 setting ALERT_WEBHOOK_URL http://127.0.0.1:1/hook
 setting ALERT_SMTP_URL smtp://127.0.0.1:1
 sql "UPDATE jobs.schedules SET last_result = '{\"outcome\":\"purge_due\"}' WHERE task = 'jobs.purge_reminder_state'" >/dev/null
+unreached=$(date +%s)
 if look 2>/dev/null; then fail "the monitor succeeded with nobody reached"; fi
+# It failed for that reason, and not because systemd refused to start it.
+sudo journalctl --sync
+sudo journalctl -u "$monitor" --since "@$unreached" --no-pager | grep 'there is something to tell and nobody was reached' >/dev/null ||
+  fail "the monitor failed for another reason than that nobody was reached"
 sudo systemctl reset-failed "$monitor"
 setting ALERT_WEBHOOK_URL http://127.0.0.1:18099/hook
 setting ALERT_SMTP_URL smtp://127.0.0.1:18025
@@ -298,7 +359,7 @@ sleep 3
 grep -q '"msg":"request' "$work/all-logs.txt" || fail "the API's request lines are not in what was searched"
 searched=0
 for value in "$marker" 'Synthetic Customer' '+2340000000001' \
-  $(grep -hE '^(POSTGRES|DB_[A-Z_]+)_?PASSWORD=|^RECOVERY_(CIPHER_PASS|S3_KEY_SECRET)=' "$ALPHAKOLECT_ETC"/{database,recovery}.env | cut -d= -f2) \
+  $(grep -hE '^(POSTGRES|DB_[A-Z_]+)_?PASSWORD=|^(RECOVERY_CIPHER_PASS|RECOVERY_S3_KEY_SECRET|RECORD_S3_KEY_SECRET|REHEARSAL_STORE_SECRET)=' "$ALPHAKOLECT_ETC"/{database,recovery}.env | cut -d= -f2) \
   $(grep -hE '^(AUTH_SIGNING_JWK|MFA_ENCRYPTION_KEY)=' "$work/api.env" | cut -d= -f2- | cut -c2-40); do
   searched=$((searched + 1))
   if grep -qF -- "$value" "$work/all-logs.txt"; then

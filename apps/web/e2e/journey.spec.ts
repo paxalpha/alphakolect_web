@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Schemas } from '../src/api/client';
 import { formatMoney } from '../src/money';
-import { section, signIn, fitsPhone } from './support/browser';
+import { heading, inSight, section, signIn, fitsPhone } from './support/browser';
 import { script, seed } from './support/demo';
 import { newBusiness, type Person } from './support/synthetic';
 import { lagosDay } from './support/date';
@@ -165,6 +165,13 @@ test('from a new customer to an approved collection on their balance', async ({
   ]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('p13-dashboard-phone.png'), fullPage: true });
+  // Every link of the menu is in sight on the narrowest phone, with nothing to swipe to.
+  await page.setViewportSize({ width: 320, height: 720 });
+  const menu = page.getByRole('navigation', { name: 'Sections' });
+  for (const link of await menu.getByRole('link').all()) await expect(link).toBeInViewport({ ratio: 1 });
+  expect(await menu.evaluate((nav) => nav.scrollWidth <= nav.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.screenshot({ path: testInfo.outputPath('p13-dashboard-desktop.png'), fullPage: true });
 
@@ -204,7 +211,7 @@ test('from a new customer to an approved collection on their balance', async ({
 
   await move('target', '500');
   await movements.getByRole('button', { name: 'Confirm withdrawal record' }).click();
-  await expect(movements.getByRole('alert')).toContainText('below its allowed balance');
+  await expect(movements.getByRole('alert')).toContainText('in that wallet');
   await expect(section(page, 'Savings')).toContainText('Target savings balanceNGN 400.00');
   await movements.getByRole('button', { name: 'Back' }).click();
   await move('target', '100');
@@ -216,6 +223,22 @@ test('from a new customer to an approved collection on their balance', async ({
   await expect(section(page, 'Savings')).toContainText('Savings balanceNGN 500.00');
   await expect(section(page, 'Savings')).toContainText('Target savings balanceNGN 300.00');
 
+  // Asking to undo a withdrawal on the narrowest phone: nothing of the step is off the screen. Nothing is sent.
+  await page.setViewportSize({ width: 320, height: 720 });
+  const taken = movements.getByRole('row').filter({ hasText: 'Withdrawal from savings' });
+  await taken.getByRole('button', { name: 'Undo', exact: true }).click();
+  await taken.getByLabel('Why it must be undone').fill('Recorded twice by mistake');
+  await taken.getByRole('button', { name: 'Review', exact: true }).click();
+  await inSight(
+    page,
+    taken.getByText('This corrects the books. It moves no cash.'),
+    taken.getByRole('button', { name: 'Ask to undo' }),
+    taken.getByRole('button', { name: 'Back' }),
+  );
+  await taken.getByRole('button', { name: 'Back' }).click();
+  await taken.getByRole('button', { name: 'Back' }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   await goal.getByRole('button', { name: 'Edit goal' }).click();
   await goal.getByLabel('Goal amount (NGN)').clear();
   await goal.getByRole('button', { name: 'Save goal' }).click();
@@ -223,15 +246,28 @@ test('from a new customer to an approved collection on their balance', async ({
 
   await page.getByRole('link', { name: 'Audit activity' }).click();
   const history = page.getByRole('table', { name: 'Audit history' });
-  await expect(history.getByRole('rowheader', { name: 'savings.money_moved', exact: true })).toHaveCount(3);
-  const latest = history.getByRole('row').filter({ hasText: 'savings.money_moved' }).first();
+  await expect(history.getByRole('rowheader', { name: 'Money moved (savings)', exact: true })).toHaveCount(3);
+  const latest = history.getByRole('row').filter({ hasText: 'Money moved (savings)' }).first();
   await latest.getByText('Event details', { exact: true }).click();
   await expect(latest).toContainText('savings_withdrawal');
   const today = lagosDay();
   await page.getByLabel('From (WAT)').fill(today);
   await page.getByLabel('To (WAT)').fill(today);
   await page.getByRole('button', { name: 'Show activity' }).click();
-  await expect(history.getByRole('rowheader', { name: 'savings.money_moved', exact: true })).toHaveCount(3);
+  await expect(history.getByRole('rowheader', { name: 'Money moved (savings)', exact: true })).toHaveCount(3);
+
+  // This business was never switched on for loans or investments: neither is offered in the menu, on a customer's
+  // page or by address.
+  await page.goto(customerUrl);
+  await expect(section(page, 'Savings')).toBeVisible();
+  for (const product of ['Loans', 'Investments']) {
+    await expect(page.getByRole('link', { name: product, exact: true })).toHaveCount(0);
+    await expect(section(page, product)).toHaveCount(0);
+  }
+  for (const product of ['loans', 'investments']) {
+    await page.goto(`/${product}`);
+    await expect(page.getByRole('alert').filter({ hasText: `not allowed to view ${product}` })).toBeVisible();
+  }
 
   // Another business cannot open this customer or the journal entry.
 
@@ -240,7 +276,7 @@ test('from a new customer to an approved collection on their balance', async ({
   const theirs = await other.newPage();
   await signIn(theirs, stranger, stranger.business);
   await theirs.goto(customerUrl);
-  await expect(theirs.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();
+  await expect(heading(theirs, 'Customer not found')).toBeVisible();
   await expect(theirs.getByText(name)).toHaveCount(0);
   await theirs.goto(journalUrl);
   await expect(theirs.getByRole('alert').filter({ hasText: 'not found' })).toBeVisible();

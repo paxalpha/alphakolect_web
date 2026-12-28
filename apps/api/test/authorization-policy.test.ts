@@ -35,7 +35,12 @@ import { tenancyFixtures, uniqueEmail } from './support/tenancy.js';
 import { requiredQuery } from './support/required-query.js';
 import { ledgerBodies, ledgerResources, LEDGER_SNAPSHOT_SQL, requiredHeaders } from './support/ledger.js';
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from './support/customers.js';
-import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from './support/savings.js';
+import {
+  reversalResources,
+  savingsBodies,
+  savingsResources,
+  SAVINGS_SNAPSHOT_SQL,
+} from './support/savings.js';
 import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from './support/loans.js';
 import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from './support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from './support/payments.js';
@@ -330,6 +335,7 @@ async function setUp() {
     })
     .set('Idempotency-Key', `matrix-${randomBytes(8).toString('hex')}`);
   expect(ticket.status).toBe(201);
+  const savings = await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId);
   return {
     ...b,
     staff,
@@ -338,7 +344,8 @@ async function setUp() {
     invitationId: invited.body.invitationId as string,
     ledger: await ledgerResources(owner, b.merchantId),
     customerId: await customerOf(owner, b.merchantId, b.branchId),
-    savings: await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
+    savings,
+    reversals: await reversalResources(owner, b.owner.sessionId, b.branchId, savings),
     loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
@@ -359,11 +366,13 @@ const PARAMS: Record<string, (w: World) => string> = {
   customerId: (w) => w.customerId,
   packageId: (w) => w.savings.packageId,
   openingBalanceId: (w) => w.savings.openingBalanceId,
+  movementId: (w) => w.reversals.movementId,
   productId: (w) => w.loans.productId,
   applicationId: (w) => w.loans.applicationId,
   investmentProductId: (w) => w.investments.productId,
   investmentApplicationId: (w) => w.investments.applicationId,
   collectionId: (w) => w.savings.collectionId,
+  confirmationId: (w) => w.ledger.confirmationId,
   receiptId: (w) => w.payments.receiptId,
   transactionId: (w) => w.payments.transactionId,
   findingId: (w) => w.payments.findingId,
@@ -375,6 +384,7 @@ const PARAMS: Record<string, (w: World) => string> = {
   invoiceId: (w) => w.billing.invoiceId,
   cancellationId: (w) => w.billing.cancellationId,
   eventId: () => '01900000-0000-7000-8000-00000000beef',
+  changeId: () => '01900000-0000-7000-8000-00000000beef',
 };
 const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   ...ledgerBodies,
@@ -402,6 +412,12 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   }),
   startBillingSubscription: (w) => ({ merchantId: w.merchantId }),
   setBillingCustomPrice: () => ({ priceMinor: '9000000' }),
+  proposeBillingPaymentAccount: () => ({
+    accountName: 'Synthetic AlphaKolect',
+    bankName: 'Synthetic Bank',
+    accountNumber: String(Date.now()).slice(-10),
+    instructions: '',
+  }),
   updateMerchantProfile: () => ({ name: `Policy ${randomBytes(3).toString('hex')}` }),
   createBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
   updateBranch: () => ({ name: `Branch ${randomBytes(3).toString('hex')}` }),
@@ -409,9 +425,11 @@ const BODIES: Partial<Record<keyof typeof endpoints, (w: World) => object>> = {
   updateRole: () => ({ name: `Role ${randomBytes(3).toString('hex')}` }),
   setRolePermissions: () => ({ permissions: [] }),
   assignMember: (w) => ({ roleId: w.roleId, branchId: null }),
+  nameMember: () => ({ displayName: 'Matrix Name' }),
   createInvitation: () => ({ email: uniqueEmail('policy'), kind: 'agent' }),
   deactivateMerchant: () => ({ reason: 'policy test' }),
   requeueDeadEvent: () => ({ reason: 'policy test' }),
+  namePlatformStaff: () => ({ displayName: 'Matrix Name' }),
   createPlatformStaff: () => ({ email: uniqueEmail('policy-staff'), role: 'support' }),
   setPlatformStaffPermissions: () => ({ permissions: [] }),
   editPlatformStaffPermissions: () => ({ permissions: [], expectedPermissions: [] }),

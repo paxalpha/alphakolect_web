@@ -3,10 +3,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
-import { unwrap } from '../api/errors';
+import { ApiError, passing, unwrap } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
 import { IdempotentConfirmation } from '../ui/idempotent-confirmation';
+import { Failure } from '../ui/states';
 import { useHydrated } from '../ui/use-hydrated';
+import { useHold, useSavings } from './use-savings';
 
 type Action = 'transfer' | 'savings' | 'target';
 type Intent = { action: Action; amountMinor: string };
@@ -18,6 +20,15 @@ const actions: Record<Action, string> = {
 };
 
 export function SavingsMove({ customerId }: { customerId: string }) {
+  const savings = useSavings(customerId);
+  const held = useHold(savings, ['savings', customerId]);
+  // Refused: no form, and with it goes anything unanswered. A passing failure keeps both, but starts nothing new.
+  if (savings.isError && !passing(savings.error))
+    return <Failure error={savings.error} retry={() => void savings.refetch()} />;
+  return <Movement customerId={customerId} held={held} />;
+}
+
+function Movement({ customerId, held }: { customerId: string; held: boolean }) {
   const cache = useQueryClient();
   const ready = useHydrated();
   const movementForm = useRef<HTMLFormElement>(null);
@@ -27,7 +38,7 @@ export function SavingsMove({ customerId }: { customerId: string }) {
 
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!ready || intent) return;
+    if (!ready || intent || held) return;
     const form = new FormData(event.currentTarget);
     const action = form.get('action');
     const amountMinor = parseAmount(String(form.get('amount') ?? ''));
@@ -36,6 +47,19 @@ export function SavingsMove({ customerId }: { customerId: string }) {
     if (action !== 'transfer' && action !== 'savings' && action !== 'target') return;
     setInvalid(false);
     setIntent({ action, amountMinor });
+  }
+
+  async function explain(action: Action, error: unknown) {
+    if (!(error instanceof ApiError && error.code === 'INSUFFICIENT_BALANCE')) return undefined;
+    try {
+      const now = await unwrap(
+        api().GET('/v1/merchant/customers/{customerId}/savings', { params: { path: { customerId } } }),
+      );
+      const held = action === 'target' ? now.targetSavings : now.savings;
+      return `There is ${formatMoney(held)} in that wallet: enter that or less. Nothing was recorded.`;
+    } catch {
+      return 'There is not that much in that wallet. Nothing was recorded.';
+    }
   }
 
   async function save(draft: Intent, key: string) {
@@ -66,7 +90,7 @@ export function SavingsMove({ customerId }: { customerId: string }) {
   return (
     <div>
       <form ref={movementForm} method="post" onSubmit={review} hidden={intent !== undefined}>
-        <fieldset disabled={!ready || intent !== undefined}>
+        <fieldset disabled={!ready || intent !== undefined || held}>
           <legend>Savings movement</legend>
           <label>
             Action
@@ -94,6 +118,8 @@ export function SavingsMove({ customerId }: { customerId: string }) {
         <IdempotentConfirmation
           action={intent.action === 'transfer' ? 'Confirm transfer' : 'Confirm withdrawal record'}
           reviewRecord="the customer's movement history"
+          blocked={held}
+          explain={(error) => explain(intent.action, error)}
           onEdit={() => setIntent(undefined)}
           send={(key) => save(intent, key)}
         >

@@ -3,8 +3,10 @@ import {
   QueryClient,
   type InvalidateOptions,
   type InvalidateQueryFilters,
+  type QueryClientConfig,
   type QueryKey,
 } from '@tanstack/react-query';
+import { passing } from './errors';
 
 /**
  * A client whose reload after a change always asks again. The library replaces a request under way only when the query
@@ -12,6 +14,16 @@ import {
  * the answer from before it.
  */
 export class AppQueryClient extends QueryClient {
+  /**
+   * A change is always attempted when it is asked for. By default the library holds one made while the browser is
+   * offline and sends it when the connection returns, with nothing said to the person, who may by then have done the
+   * same thing again. Sent at once it fails, and the screen says so.
+   */
+  constructor(config: QueryClientConfig = {}) {
+    const { mutations, ...others } = config.defaultOptions ?? {};
+    super({ ...config, defaultOptions: { ...others, mutations: { networkMode: 'always', ...mutations } } });
+  }
+
   override invalidateQueries<TKey extends QueryKey = QueryKey>(
     filters?: InvalidateQueryFilters<TKey>,
     options?: InvalidateOptions,
@@ -30,4 +42,11 @@ export class AppQueryClient extends QueryClient {
       return super.invalidateQueries(filters, options);
     });
   }
+
+  // A refusal also forgets what was read before it. Screens keep what they have through a reload that merely got no
+  // answer; after being told no, there is nothing left to keep, then or at a later failure.
+  private readonly forgetRefused = this.getQueryCache().subscribe((event) => {
+    if (event.type === 'updated' && event.action.type === 'error' && !passing(event.action.error))
+      event.query.setState({ data: undefined });
+  });
 }

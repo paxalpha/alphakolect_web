@@ -35,6 +35,7 @@ const status16 = { type: 'string', max: 16 } as const;
 const uuid = { type: 'string', max: 36 } as const;
 const nullableUuid = { type: 'string', max: 36, nullable: true } as const;
 const flag = { type: 'boolean' } as const;
+const confirmationKind = { type: 'string', max: 40 } as const;
 /** A timestamp as the database writes it (to_char … 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'). */
 const instant = { type: 'string', max: 40 } as const;
 const denial = { reason, kind } as const;
@@ -108,6 +109,13 @@ export const AUDIT_CATALOG = [
     operator: name,
     secondPerson: name,
   }),
+  atomicA('platform.product_access_set', {
+    merchantId: uuid,
+    product: { type: 'string', max: 16 },
+    enabled: flag,
+    reason: { type: 'string', max: 500 },
+    by: { type: 'string', max: 100 },
+  }),
   atomicA('platform.authorization_containment_set', {
     merchantGrantsSuspended: flag,
     platformGrantsSuspended: flag,
@@ -122,6 +130,7 @@ export const AUDIT_CATALOG = [
   atomicA('merchant.member_assigned', member),
   atomicA('merchant.member_deactivated', member),
   atomicA('merchant.member_reactivated', member),
+  atomicA('merchant.member_renamed', {}),
   atomicA('merchant.invitation_issued', {
     kind,
     roleId: nullableUuid,
@@ -141,6 +150,7 @@ export const AUDIT_CATALOG = [
     sessionsRevoked: { type: 'integer' },
   }),
   atomicA('platform.staff_reactivated', {}),
+  atomicA('platform.staff_renamed', {}),
   atomicA('platform.grants_set', { before: permissionList, after: permissionList }),
   atomicA('platform.grants_edited', { before: permissionList, after: permissionList }),
   // retention and report handover (P5.8, Part 2)
@@ -197,6 +207,16 @@ export const AUDIT_CATALOG = [
   }),
   atomicA('ledger.entry_reversed', { entryId: uuid, reversalId: uuid }),
   atomicA('ledger.period_closed', { month: { type: 'string', max: 7 } }),
+  atomicA('ledger.period_reopened', { month: { type: 'string', max: 7 }, secondPerson: flag }),
+  // a second person for the sensitive commands (SECOND_PERSON_RULE.md), whatever the command
+  atomicA('confirmation.requested', { kind: confirmationKind, subject: confirmationKind }),
+  atomicA('confirmation.confirmed', {
+    kind: confirmationKind,
+    subject: confirmationKind,
+    askedByMembershipId: uuid,
+    secondPerson: flag,
+  }),
+  atomicA('confirmation.withdrawn', { kind: confirmationKind, subject: confirmationKind }),
   atomicA('ledger.capital_debited', ledgerDebit),
   atomicA('ledger.income_debited', ledgerDebit),
   // customers (P7): identifiers, statuses and field names only — never a customer's personal details (TA-14)
@@ -234,6 +254,22 @@ export const AUDIT_CATALOG = [
   atomicA('savings.money_moved', {
     kind: { type: 'string', max: 32 },
     amountMinor: { type: 'string', max: 20 },
+  }),
+  atomicA('savings.collection_reversed', {
+    customerId: uuid,
+    amountMinor: { type: 'string', max: 20 },
+    secondPerson: { type: 'boolean' },
+  }),
+  atomicA('savings.movement_reversed', {
+    customerId: uuid,
+    amountMinor: { type: 'string', max: 20 },
+    secondPerson: { type: 'boolean' },
+  }),
+  atomicA('savings.settlement_paid', {
+    wallet: { type: 'string', max: 16 },
+    amountMinor: { type: 'string', max: 20 },
+    payment: { type: 'string', max: 16 },
+    paidOn: { type: 'string', max: 10 },
   }),
   atomicA('savings.opening_balance_recorded', {
     customerId: uuid,
@@ -339,6 +375,28 @@ export const AUDIT_CATALOG = [
   atomicA('billing.payment_rejected', { reason: { type: 'string', max: 200 } }),
   atomicA('billing.restricted', { billingOn: { type: 'string', max: 10 } }),
   atomicA('billing.restored', { billingOn: { type: 'string', max: 10 } }),
+  atomicA('billing.payment_account_proposed', {
+    accountName: { type: 'string', max: 100 },
+    bankName: { type: 'string', max: 100 },
+    accountNumber: { type: 'string', max: 10 },
+    instructions: { type: 'string', max: 500 },
+  }),
+  atomicA('billing.payment_account_confirmed', {
+    accountName: { type: 'string', max: 100 },
+    bankName: { type: 'string', max: 100 },
+    accountNumber: { type: 'string', max: 10 },
+    instructions: { type: 'string', max: 500 },
+    oldAccountName: { type: 'string', max: 100, nullable: true },
+    oldBankName: { type: 'string', max: 100, nullable: true },
+    oldAccountNumber: { type: 'string', max: 10, nullable: true },
+    oldInstructions: { type: 'string', max: 500, nullable: true },
+  }),
+  atomicA('billing.payment_account_hidden', {
+    accountName: { type: 'string', max: 100, nullable: true },
+    bankName: { type: 'string', max: 100, nullable: true },
+    accountNumber: { type: 'string', max: 10, nullable: true },
+    withdrawnChangeId: { type: 'string', max: 36, nullable: true },
+  }),
   atomicA('billing.cancellation_requested', {
     billingOn: { type: 'string', max: 10 },
     reason: { type: 'string', max: 200 },
@@ -425,6 +483,10 @@ export const AUDIT_CATALOG = [
   bestEffort('platform.staff_deactivated', 'failure', { reason }),
   bestEffort('platform.staff_reactivated', 'denied', { reason }),
   bestEffort('platform.staff_reactivated', 'failure', { reason }),
+  bestEffort('platform.staff_renamed', 'denied', { reason }),
+  bestEffort('platform.staff_renamed', 'failure', { reason }),
+  bestEffort('merchant.member_renamed', 'denied', { reason }),
+  bestEffort('merchant.member_renamed', 'failure', { reason }),
   bestEffort('platform.grants_set', 'denied', { reason }),
   bestEffort('platform.grants_set', 'failure', { reason }),
   bestEffort('platform.grants_edited', 'denied', { reason }),
@@ -439,6 +501,9 @@ export const AUDIT_CATALOG = [
   bestEffort('ledger.manual_entry_posted', 'denied', denial),
   bestEffort('ledger.entry_reversed', 'denied', denial),
   bestEffort('ledger.period_closed', 'denied', denial),
+  bestEffort('confirmation.requested', 'denied', denial),
+  bestEffort('confirmation.confirmed', 'denied', denial),
+  bestEffort('confirmation.withdrawn', 'denied', denial),
   ...(
     [
       'customer.created',
@@ -474,6 +539,9 @@ export const AUDIT_CATALOG = [
   bestEffort('billing.cancellation_declined', 'denied', { reason }),
   bestEffort('platform.billing_cancellations_read', 'denied', { reason }),
   bestEffort('billing.notice_resent', 'denied', { reason }),
+  bestEffort('billing.payment_account_proposed', 'denied', { reason }),
+  bestEffort('billing.payment_account_confirmed', 'denied', { reason }),
+  bestEffort('billing.payment_account_hidden', 'denied', { reason }),
   bestEffort('platform.billing_notices_read', 'denied', { reason }),
   bestEffort('platform.dead_event_requeued', 'denied', { reason }),
   ...(
@@ -484,6 +552,8 @@ export const AUDIT_CATALOG = [
       'savings.collection_cancelled',
       'savings.remittance_approved',
       'savings.money_moved',
+      'savings.collection_reversed',
+      'savings.movement_reversed',
       'savings.target_goal_set',
       'savings.opening_balance_recorded',
       'savings.opening_balance_reversed',

@@ -62,6 +62,9 @@ export function NewLoanApplication({ customerId }: { customerId: string }) {
     }
   }
 
+  // A business that offers nothing of this kind is not asked to fill in a form for it.
+  if (products.isSuccess && offered.length === 0) return null;
+
   return (
     <form method="post" onSubmit={(e) => void send(e)} noValidate>
       <h3>New loan application</h3>

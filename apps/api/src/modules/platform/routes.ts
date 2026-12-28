@@ -1,5 +1,6 @@
 import type {
   CreatePlatformStaffRequest,
+  DisplayNameRequest,
   EditPlatformStaffPermissionsRequest,
   PageQuery,
   PlatformMemberList,
@@ -57,6 +58,17 @@ export function platformStaffHandlers({ staff }: { staff: PlatformStaffService }
     res.status(201).json(body);
   };
 
+  const namePlatformStaff: RequestHandler = async (req, res) => {
+    const { displayName } = req.body as DisplayNameRequest;
+    const body: PlatformStaffMember = await staff.name(
+      req.auth!,
+      String(req.params.platformMembershipId),
+      displayName,
+      contextOf(req),
+    );
+    res.json(body);
+  };
+
   const deactivatePlatformStaff: RequestHandler = async (req, res) => {
     const body: PlatformStaffMember = await staff.setStatus(
       req.auth!,
@@ -91,6 +103,7 @@ export function platformStaffHandlers({ staff }: { staff: PlatformStaffService }
   return {
     listPlatformStaff,
     createPlatformStaff,
+    namePlatformStaff,
     deactivatePlatformStaff,
     reactivatePlatformStaff,
     setPlatformStaffPermissions,

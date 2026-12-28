@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type FormEvent } from 'react';
+import { useRef, type FormEvent, type ReactNode } from 'react';
 import { formatMoney } from '../money';
 import { useChange } from '../ui/use-change';
 
@@ -30,6 +30,7 @@ export function PaymentForm({
   saved,
   send,
   keys,
+  payTo,
 }: {
   label: string;
   invoiceId: string;
@@ -40,6 +41,8 @@ export function PaymentForm({
   saved: string;
   send: (params: { header: { 'idempotency-key': string } }, body: Claim) => Promise<unknown>;
   keys: readonly string[];
+  /** Where the money goes, said beside the amount. */
+  payTo?: ReactNode;
 }) {
   const change = useChange(keys);
   const sent = useRef<{ entry: string; key: string }>(undefined);
@@ -69,6 +72,7 @@ export function PaymentForm({
       <p>
         {label}: {formatMoney(amount)}
       </p>
+      {payTo}
       <label>
         Paid by
         <select name="method">

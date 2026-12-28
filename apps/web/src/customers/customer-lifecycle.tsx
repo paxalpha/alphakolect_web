@@ -102,7 +102,7 @@ export function CustomerLifecycle({ customer }: { customer: Schemas['Customer'] 
   if (customer.status === 'anonymised' && !notice && !message) return null;
 
   return (
-    <section aria-labelledby="customer-lifecycle-heading">
+    <section className="lifecycle" aria-labelledby="customer-lifecycle-heading">
       <h2 id="customer-lifecycle-heading" ref={heading} tabIndex={-1}>
         Customer lifecycle
       </h2>
@@ -131,6 +131,7 @@ export function CustomerLifecycle({ customer }: { customer: Schemas['Customer'] 
           ) : null}
           <button
             type="submit"
+            className={action === 'anonymise' ? 'danger' : undefined}
             disabled={
               !available(action) ||
               change.isPending ||
@@ -156,7 +157,7 @@ export function CustomerLifecycle({ customer }: { customer: Schemas['Customer'] 
             </button>
           ) : null}{' '}
           {available('anonymise') ? (
-            <button type="button" disabled={!ready} onClick={() => choose('anonymise')}>
+            <button type="button" className="danger" disabled={!ready} onClick={() => choose('anonymise')}>
               {WORDS.anonymise.title}
             </button>
           ) : null}

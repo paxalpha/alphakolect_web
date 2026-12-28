@@ -13,13 +13,15 @@ createServer((request, response) => {
   let body = '';
   request.on('data', (chunk) => (body += chunk));
   request.on('end', () => {
-    if (request.url === '/hook') keep('webhook.txt', body);
+    if (request.url.split('?')[0] === '/hook') keep('webhook.txt', body);
     if (request.url === '/beat') keep('beat.txt', 'beat');
     response.end('ok');
   });
 }).listen(18099, '127.0.0.1');
 
-createServer((_request, response) => response.end('ok')).listen(13000, '127.0.0.1');
+// Not where the real web app is running (rehearse-staging.sh).
+if (process.argv[3] !== 'no-web')
+  createServer((_request, response) => response.end('ok')).listen(13000, '127.0.0.1');
 
 createTcp((socket) => {
   let pending = '';

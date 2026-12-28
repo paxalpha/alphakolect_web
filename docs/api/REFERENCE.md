@@ -131,6 +131,16 @@ Needs `Authorization: Bearer <accessToken>`.
 | 200 | One page, oldest first | [AgentCollectionList](#agentcollectionlist) |
 | 400 | VALIDATION_ERROR; INVALID_CURSOR | [ErrorResponse](#errorresponse) |
 
+### `GET /v1/agent/collections/totals`
+
+What the signed-in agent collected today, and what of theirs still awaits approval.
+
+Needs `Authorization: Bearer <accessToken>`.
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | The totals | [AgentCollectionTotals](#agentcollectiontotals) |
+
 ## Customer app
 
 ### `POST /v1/auth/customer/login`
@@ -318,6 +328,7 @@ A collection the agent recorded
 | `createdAt` | [Timestamp](#timestamp) | yes |  |
 | `approvedAt` | [Timestamp](#timestamp) or null | yes |  |
 | `cancelledAt` | [Timestamp](#timestamp) or null | yes |  |
+| `reversedAt` | [Timestamp](#timestamp) or null | no |  |
 
 ### AgentCollectionList
 
@@ -327,6 +338,16 @@ Oldest first
 |---|---|---|---|
 | `items` | list of [AgentCollection](#agentcollection) | yes |  |
 | `nextCursor` | string or null | yes |  |
+
+### AgentCollectionTotals
+
+date is today in Lagos. today: collected that day, cancelled ones left out. waiting: awaiting approval, whatever its day.
+
+| Field | Type | Always there | Notes |
+|---|---|---|---|
+| `date` | [LedgerDate](#ledgerdate) | yes |  |
+| `today` | [CollectionTotal](#collectiontotal) | yes |  |
+| `waiting` | [CollectionTotal](#collectiontotal) | yes |  |
 
 ### AgentCreateCustomerRequest
 
@@ -425,6 +446,13 @@ string
 
 `recorded`, `approved`, `cancelled`
 
+### CollectionTotal
+
+| Field | Type | Always there | Notes |
+|---|---|---|---|
+| `amount` | [Money](#money) | yes |  |
+| `count` | integer | yes |  |
+
 ### Currency
 
 ISO 4217 currency code. Only NGN is accepted.
@@ -473,6 +501,7 @@ One of the customer’s collections; "recorded" is awaiting the business’s con
 | `createdAt` | [Timestamp](#timestamp) | yes |  |
 | `approvedAt` | [Timestamp](#timestamp) or null | yes |  |
 | `cancelledAt` | [Timestamp](#timestamp) or null | yes |  |
+| `reversedAt` | [Timestamp](#timestamp) or null | no |  |
 
 ### CustomerCollectionList
 

@@ -6,6 +6,7 @@ import { unwrap } from '../api/errors';
 import { useCan } from '../session/signed-in';
 import { More, useCursorPages } from '../ui/pages';
 import { Failure, Loading } from '../ui/states';
+import { personName } from '../people/person-name';
 
 export type CollectionScope = { customerId?: string; agentMembershipId?: string; remittanceId?: string };
 
@@ -156,7 +157,7 @@ function AgentFilter({ current, onSelect }: Picker) {
           ) : null}
           {agents.map((item) => (
             <option key={item.membershipId} value={item.membershipId}>
-              {item.email}
+              {personName(item)}
               {item.status === 'deactivated' ? ' (deactivated)' : ''}
             </option>
           ))}

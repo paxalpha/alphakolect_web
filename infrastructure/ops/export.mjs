@@ -34,6 +34,7 @@ const TABLES = [
   'savings.collections',
   'savings.remittances',
   'savings.movements',
+  'savings.reversals',
   'savings.target_goals',
   'ledger.accounts',
   'ledger.journal_entries',

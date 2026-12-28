@@ -17,6 +17,7 @@ export function ResendVerification({ email }: { email: string }) {
       {sent ? <p role="status">If {email} is waiting for confirmation, a new link is on its way.</p> : null}
       <button
         type="button"
+        className="primary"
         disabled={!ready || busy}
         onClick={() =>
           void run(async () => {

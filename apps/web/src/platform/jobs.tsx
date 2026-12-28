@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type { FormEvent } from 'react';
+import { inWords } from '../ui/words';
 import { api, type Schemas } from '../api/client';
 import { unwrap } from '../api/errors';
 import { auditTimestamp } from '../audit/window';
@@ -37,7 +38,8 @@ function When({ at }: { at: string | null }) {
 const stateOf = (task: Schemas['ScheduledTask']) => {
   if (!task.enabled) return 'Disabled';
   if (task.consecutiveFailures > 0) return task.overdue ? 'Failing, overdue' : 'Failing';
-  return task.overdue ? 'Overdue' : 'On time';
+  if (task.overdue) return 'Overdue';
+  return task.lastSuccessAt ? 'On time' : 'Not run yet';
 };
 
 function Tasks() {
@@ -66,7 +68,7 @@ function Tasks() {
             <tbody>
               {query.data.items.map((task) => (
                 <tr key={task.task}>
-                  <td>{task.task}</td>
+                  <td>{inWords(task.task)}</td>
                   <td>{stateOf(task)}</td>
                   <td>
                     <When at={task.lastSuccessAt} />

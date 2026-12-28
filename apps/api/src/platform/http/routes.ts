@@ -51,6 +51,8 @@ export const BRANCH_RESOLVED_ENDPOINTS: ReadonlySet<string> = new Set([
   'enrolCustomer',
   'getCustomerSavings',
   'listSavingsMovements',
+  'getCustomerSettlement',
+  'createSettlementPayout',
   'cancelCollection',
   'createWithdrawal',
   'createTargetTransfer',

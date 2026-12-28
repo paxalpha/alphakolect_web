@@ -5,13 +5,14 @@ import { type FormEvent, Fragment } from 'react';
 import { api } from '../api/client';
 import { ApiError, unwrap } from '../api/errors';
 import { formatMoney, parseAmount } from '../money';
-import { More, useCursorPages } from '../ui/pages';
+import { allPages, More, useCursorPages } from '../ui/pages';
 import { Empty, Failure, Loading } from '../ui/states';
 import { useChange } from '../ui/use-change';
 import { teamLastDay } from '../subscription/last-day';
 import { PaymentForm, paymentMethods, paymentStatuses } from '../subscription/payment-form';
 import { Cancellations, CancelInvoiceForm } from './cancellations';
 import { NoticeProblems } from './notice-problems';
+import { PaymentAccountSettings } from './payment-account';
 import { usePlatformPermission } from './platform-session';
 
 // AlphaKolect's team (P10): prices, subscriptions, invoices and payments. Money moves outside the system; here a
@@ -33,6 +34,7 @@ export function PlatformBilling() {
       {mayRead ? (
         <>
           {mayIssue ? <IssueInvoices /> : null}
+          <PaymentAccountSettings />
           <NoticeProblems />
           <Subscriptions />
           <Invoices />
@@ -56,6 +58,7 @@ function IssueInvoices() {
       <p>Issues every invoice due today or earlier. Pressing it again issues nothing more.</p>
       <button
         type="button"
+        className="primary"
         disabled={change.disabled}
         onClick={() =>
           void change.run(async () => {
@@ -272,6 +275,7 @@ function Payments() {
                       <>
                         <button
                           type="button"
+                          className="primary"
                           disabled={change.disabled}
                           onClick={() => void confirm(item.paymentId)}
                         >
@@ -452,7 +456,19 @@ function NewPrice() {
 export function BusinessBilling({ merchantId }: { merchantId: string }) {
   const mayStart = usePlatformPermission('platform.billing.manage');
   const mayPrice = usePlatformPermission('platform.billing.custom_price');
+  const mayRead = usePlatformPermission('platform.billing.read');
   const change = useChange(['platform-subscriptions']);
+  const subscriptions = useQuery({
+    queryKey: ['platform-subscriptions', 'every one'],
+    enabled: mayStart && mayRead,
+    queryFn: () =>
+      allPages((cursor) =>
+        unwrap(
+          api().GET('/v1/platform/billing/subscriptions', { params: { query: { cursor, limit: 100 } } }),
+        ),
+      ),
+  });
+  const held = subscriptions.data?.find((item) => item.merchantId === merchantId);
   if (!mayStart && !mayPrice) return null;
 
   function setPrice(event: FormEvent<HTMLFormElement>) {
@@ -478,9 +494,12 @@ export function BusinessBilling({ merchantId }: { merchantId: string }) {
   return (
     <section aria-label="Business billing">
       <h3>Billing</h3>
-      {mayStart ? (
+      {held ? (
+        <p>Subscribed: {statuses[held.status]}.</p>
+      ) : mayStart && !(mayRead && subscriptions.isPending) ? (
         <button
           type="button"
+          className="primary"
           disabled={change.disabled}
           onClick={() =>
             void change.run(async () => {

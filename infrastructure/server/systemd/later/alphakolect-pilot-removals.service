@@ -1,0 +1,21 @@
+# Writes which customers' personal details were removed (ids only) to the off-machine store, encrypted like the backups,
+# so that a recovery after losing this server can remove them again (docs/operations/CONTINUOUS_RECOVERY.md section 5).
+[Unit]
+Description=AlphaKolect pilot record of removals to the off-machine store
+After=docker.service
+# Not while a database recovery is open (docs/operations/CONTINUOUS_RECOVERY.md section 5).
+AssertPathExists=!/var/lib/alphakolect-recovery/open
+
+[Service]
+Type=oneshot
+# As root, and only this: it reaches the database through Docker.
+User=root
+Group=root
+WorkingDirectory=/opt/alphakolect-pilot/current
+ExecStart=/usr/bin/bash /opt/alphakolect-pilot/current/infrastructure/server/recovery.sh record
+NoNewPrivileges=true
+ProtectSystem=strict
+StateDirectory=alphakolect-recovery
+StateDirectoryMode=0755
+PrivateTmp=true
+SyslogIdentifier=alphakolect-pilot-removals

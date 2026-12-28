@@ -13,7 +13,12 @@ import {
   requiredHeaders,
 } from '../support/ledger.js';
 import { customerBodies, customerOf, CUSTOMERS_SNAPSHOT_SQL } from '../support/customers.js';
-import { savingsBodies, savingsResources, SAVINGS_SNAPSHOT_SQL } from '../support/savings.js';
+import {
+  reversalResources,
+  savingsBodies,
+  savingsResources,
+  SAVINGS_SNAPSHOT_SQL,
+} from '../support/savings.js';
 import { loanBodies, loanResources, LOANS_SNAPSHOT_SQL } from '../support/loans.js';
 import { investmentBodies, investmentResources, INVESTMENTS_SNAPSHOT_SQL } from '../support/investments.js';
 import { paymentBodies, paymentResources, PAYMENTS_SNAPSHOT_SQL } from '../support/payments.js';
@@ -54,8 +59,14 @@ async function setUp(name: string) {
   }).set('Idempotency-Key', `matrix-${randomBytes(8).toString('hex')}`);
   expect(ticket.status).toBe(201);
   const ledger = await ledgerResources(owner, b.merchantId);
-  // An entry in a long-ended month: the month closeLedgerPeriod's sample closes.
+  // A long-ended month with an entry, closed: closing it again answers as closed, and it is the latest closed month
+  // that requestPeriodReopen's sample asks to reopen, whichever of the two runs first.
   await fixtureEntry(owner, b.merchantId, ledger, '2020-01-15');
+  const closed = await owner.query(`SELECT outcome FROM ledger.close_period($1, '2020-01-01')`, [
+    b.owner.sessionId,
+  ]);
+  expect(closed.rows[0].outcome).toBe('ok');
+  const savings = await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId, agent);
   return {
     ...b,
     ticketId: ticket.body.id as string,
@@ -65,7 +76,8 @@ async function setUp(name: string) {
     invitationId: invited.body.invitationId as string,
     ledger,
     customerId: await customerOf(owner, b.merchantId, b.branchId),
-    savings: await savingsResources(owner, b.merchantId, b.branchId, b.owner.sessionId, agent),
+    savings,
+    reversals: await reversalResources(owner, b.owner.sessionId, b.branchId, savings),
     loans: await loanResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     investments: await investmentResources(owner, b.merchantId, b.branchId, b.owner.sessionId),
     payments: await paymentResources(owner, b.merchantId),
@@ -84,16 +96,25 @@ const RESOLVERS: Record<string, (t: Tenant) => string> = {
   customerId: (t) => t.customerId,
   packageId: (t) => t.savings.packageId,
   openingBalanceId: (t) => t.savings.openingBalanceId,
+  movementId: (t) => t.reversals.movementId,
   productId: (t) => t.loans.productId,
   applicationId: (t) => t.loans.applicationId,
   investmentProductId: (t) => t.investments.productId,
   investmentApplicationId: (t) => t.investments.applicationId,
   collectionId: (t) => t.savings.collectionId,
+  confirmationId: (t) => t.ledger.confirmationId,
   receiptId: (t) => t.payments.receiptId,
   transactionId: (t) => t.payments.transactionId,
   findingId: (t) => t.payments.findingId,
   ticketId: (t) => t.ticketId,
 };
+
+/** The resource for one endpoint's parameter: an undoing is confirmed or withdrawn by its own kind of request. */
+function resourceOf(id: keyof typeof endpoints, p: string, t: Tenant): string {
+  if (p === 'confirmationId' && id.endsWith('CollectionReversal')) return t.reversals.collectionReversalId;
+  if (p === 'confirmationId' && id.endsWith('MovementReversal')) return t.reversals.movementReversalId;
+  return RESOLVERS[p]!(t);
+}
 
 /** A valid request body for each tenant endpoint that takes one (`t` is the CALLER's tenant). */
 const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
@@ -112,6 +133,7 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
   updateRole: () => ({ name: `Role ${randomBytes(3).toString('hex')}` }),
   setRolePermissions: () => ({ permissions: [] }),
   assignMember: (t) => ({ roleId: t.roleId, branchId: null }),
+  nameMember: () => ({ displayName: 'Matrix Name' }),
   createInvitation: () => ({ email: uniqueEmail('matrix'), kind: 'agent' }),
   openSupportTicket: () => ({ category: 'other', subject: 'Matrix', message: 'A question' }),
   replySupportTicket: () => ({ message: 'More' }),
@@ -125,6 +147,12 @@ const BODIES: Partial<Record<keyof typeof endpoints, (t: Tenant) => object>> = {
  * answers them 409, never a secret — and nothing of any tenant either way.
  */
 const ALREADY_ENROLLED: ReadonlyArray<keyof typeof endpoints> = ['beginTotpEnrollmentWithPassword'];
+
+/**
+ * The own-branch read answers only a member limited to a branch. The matrix's owner and staff are limited to none, so
+ * it answers them 404 and names nothing; what a limited member sees, of which branch, is savings/my-branch-api.test.ts.
+ */
+const NOT_LIMITED: ReadonlyArray<keyof typeof endpoints> = ['getMyBranch'];
 
 const TENANT_ENDPOINTS = (
   Object.entries(endpoints) as Array<[keyof typeof endpoints, EndpointContract]>
@@ -229,7 +257,7 @@ describe('another tenant’s resources are not found (T15)', () => {
     '%s: B’s resource → 404, the same answer as a missing one; B unchanged',
     async (id, e) => {
       const before = await snapshot(B.merchantId);
-      const foreign = await send(id, e, callerFor(e, A), (p) => RESOLVERS[p]!(B), A);
+      const foreign = await send(id, e, callerFor(e, A), (p) => resourceOf(id, p, B), A);
       const missing = await send(id, e, callerFor(e, A), () => MISSING, A);
       expect(answer(foreign), JSON.stringify(foreign.body)).toEqual({
         status: 404,
@@ -244,7 +272,7 @@ describe('another tenant’s resources are not found (T15)', () => {
   it.each(withParams)(
     '%s: control — the same call on A’s own resource is not a 404 or a 5xx',
     async (id, e) => {
-      const own = await send(id, e, callerFor(e, A), (p) => RESOLVERS[p]!(A), A);
+      const own = await send(id, e, callerFor(e, A), (p) => resourceOf(id, p, A), A);
       const detail = `${id}: ${own.status} ${JSON.stringify(own.body)}`;
       expect(own.status, detail).not.toBe(404);
       expect(own.status, detail).toBeLessThan(500);
@@ -281,6 +309,8 @@ describe('collections show nothing of another tenant', () => {
         status: 409,
         code: 'MFA_ALREADY_ENROLLED',
       });
+    } else if (NOT_LIMITED.includes(id)) {
+      expect(answer(res), JSON.stringify(res.body)).toMatchObject({ status: 404, code: 'NOT_FOUND' });
     } else {
       expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
     }
@@ -342,6 +372,9 @@ describe('same tenant, wrong kind (T9)', () => {
       // reads and writes only the caller's identity, never branch-scoped or tenant data).
       'beginTotpEnrollmentWithPassword',
       'getCurrentMembership',
+      // The caller's own branch, for a member limited to one: scoped in the database to that branch, its agents only
+      // with the approval permission (savings/my-branch-api.test.ts).
+      'getMyBranch',
     ]);
     expect(TENANT_ENDPOINTS.filter(([, e]) => e.audience === 'agent').map(([id]) => id)).toEqual([
       'getAgentMembership',
@@ -350,6 +383,7 @@ describe('same tenant, wrong kind (T9)', () => {
       // P8: the agent's cash collections, for their own customers (BR-3, D1)
       'recordCollection',
       'listAgentCollections',
+      'getAgentCollectionTotals',
     ]);
   });
 
@@ -367,6 +401,8 @@ describe('same tenant, wrong kind (T9)', () => {
           code: 'MFA_ALREADY_ENROLLED',
         });
         expect(await snapshot(A.merchantId)).toBe(before);
+      } else if (NOT_LIMITED.includes(id)) {
+        expect(answer(res), JSON.stringify(res.body)).toMatchObject({ status: 404, code: 'NOT_FOUND' });
       } else {
         expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
       }

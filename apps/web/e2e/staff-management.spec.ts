@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, enterSignIn, heading, section, signIn } from './support/browser';
+import { call, enterRecoveryCode, enterSignIn, heading, section, signIn } from './support/browser';
 import { listed } from './support/business';
 import { API, mailedToken, newBusiness, person } from './support/synthetic';
 
@@ -50,10 +50,12 @@ test('an owner manages invitations, staff assignments and access while staff can
   const row = members.getByRole('row').filter({ hasText: clerk.email });
   const ownerRow = members.getByRole('row').filter({ hasText: owner.email });
   await expect(ownerRow).toContainText('Owner');
-  await expect(ownerRow.getByRole('button')).toHaveCount(0);
+  // The owner's membership is not assigned or deactivated here; only their name can be changed.
+  await expect(ownerRow.getByRole('button')).toHaveText(['Change name']);
   await expect(invitations.getByText('No open invitations.')).toBeVisible();
 
   const invite = async (email: string) => {
+    await invitations.getByLabel('Name of the person to invite').fill('Tola Ade');
     await invitations.getByLabel('Email address of the person to invite').fill(email);
     await invitations.getByRole('combobox', { name: 'Role', exact: true }).selectOption(firstRoleId);
     await invitations.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(firstBranchId);
@@ -232,7 +234,35 @@ test('an owner manages invitations, staff assignments and access while staff can
     await expect(theirMembers).toHaveCount(0);
     await expect(theirInvitations).toHaveCount(0);
     await expect(theirs.getByRole('link', { name: 'Staff', exact: true })).toHaveCount(0);
+
+    // Their own password: a wrong current one changes nothing; a change signs them out, and the new one works.
+    await theirs.getByRole('link', { name: 'Password', exact: true }).click();
+    const next = `${clerk.password} changed`;
+    const change = async (current: string) => {
+      await theirs.getByLabel('Current password').fill(current);
+      await theirs.getByLabel('New password').fill(next);
+      await theirs.getByLabel('Repeat the password').fill(next);
+      await theirs.getByRole('button', { name: 'Change password' }).click();
+    };
+    await change('not the password at all');
+    await expect(theirs.locator('form').getByRole('alert')).toContainText('current password is not right');
+    await change(clerk.password);
+    await expect(theirs.getByRole('status')).toContainText('Your password is changed.');
+    expect((await call(theirs, 'GET', '/v1/auth/session')).status).toBe(401);
+    await signIn(theirs, { ...clerk, password: next }, owner.business);
   } finally {
     await theirContext.close();
   }
+
+  // An owner's new password does not replace the second factor: it is still asked for.
+  const renewed = `${owner.password} changed`;
+  await page.getByRole('link', { name: 'Password', exact: true }).click();
+  await page.getByLabel('Current password').fill(owner.password);
+  await page.getByLabel('New password').fill(renewed);
+  await page.getByLabel('Repeat the password').fill(renewed);
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await expect(page.getByRole('status')).toContainText('Your password is changed.');
+  await enterSignIn(page, { ...owner, password: renewed });
+  await enterRecoveryCode(page, owner.factor!);
+  await expect(heading(page, owner.business)).toBeVisible();
 });

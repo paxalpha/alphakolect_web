@@ -73,7 +73,7 @@ export class PlatformMerchantListService {
     // One transaction, one call: the function records #36 against the business and returns the page.
     const rows = await this.deps.db.transaction((tx) =>
       tx.query<MembershipRow>(
-        `SELECT outcome, id, id AS membership_id, kind, status, email, role_id, branch_id, created_at, deactivated_at,
+        `SELECT outcome, id, id AS membership_id, kind, status, email, role_id, branch_id, created_at, deactivated_at, display_name,
                 ${POSITION_AT}
            FROM tenancy.platform_list_merchant_members($1, $2, $3, $4::timestamptz, $5, $6, $7, $8)`,
         [

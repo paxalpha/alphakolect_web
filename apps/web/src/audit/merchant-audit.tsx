@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { inWords } from '../ui/words';
 import { api } from '../api/client';
 import { unwrap } from '../api/errors';
 import { useCan, useMembership } from '../session/signed-in';
@@ -94,7 +95,7 @@ function AuditHistory({ merchantId }: { merchantId: string }) {
                   <td>
                     <time dateTime={event.occurredAt}>{timestamp.format(new Date(event.occurredAt))}</time>
                   </td>
-                  <th scope="row">{event.event}</th>
+                  <th scope="row">{inWords(event.event)}</th>
                   <td>{event.outcome}</td>
                   <td>{event.actorLabel ?? event.actor?.email ?? event.actor?.audience ?? '—'}</td>
                   <td>

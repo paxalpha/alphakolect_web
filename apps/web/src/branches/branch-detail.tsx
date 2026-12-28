@@ -136,6 +136,7 @@ function BranchRecord({ branchId }: { branchId: string }) {
           )}
           <button
             type="button"
+            className="primary"
             disabled={!ready || busy}
             onClick={() =>
               void (edit === 'archive'

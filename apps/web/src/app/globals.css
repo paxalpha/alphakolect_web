@@ -44,17 +44,24 @@ main,
 .bar button {
   margin-left: auto;
 }
+textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
 .hint {
   margin: -0.25rem 0 0.75rem;
   font-size: 0.875rem;
   color: var(--muted, #555);
 }
+/* On a wide screen a field stays near its words instead of running the width of the page. */
 label {
   display: block;
+  max-width: 30rem;
   margin-bottom: 0.75rem;
 }
 input,
-select {
+select,
+textarea {
   display: block;
   width: 100%;
   padding: 0.55rem;
@@ -70,6 +77,61 @@ button {
   border: 0;
   border-radius: 0.375rem;
   cursor: pointer;
+}
+/* Neighbours do not touch. The room is on the first one's side, so a line that wraps is not indented. */
+button:has(+ button),
+button:has(+ a),
+a:has(+ button) {
+  margin: 0 0.5rem 0.25rem 0;
+}
+/* In the menu the group's own gap does that: a margin there lifts one link above its neighbour. */
+.nav-group a:has(+ button) {
+  margin: 0;
+}
+/* In a table a button has its own line, so it does not run into the words before it. */
+td > button {
+  display: block;
+  margin-top: 0.25rem;
+}
+/* Asking to undo happens in a table cell. On a narrow screen or at 200% zoom, while a step is open, each record is
+   listed down the page under its own labels, so the words, the reason, the buttons and any refusal are read without
+   swiping. The record being undone is marked. */
+@media (max-width: 48rem) {
+  .table:has(.undo-step) :is(table, tbody, tr, td) {
+    display: block;
+  }
+  .table:has(.undo-step) thead {
+    display: none;
+  }
+  .table:has(.undo-step) td {
+    padding: 0.125rem 0.5rem;
+    border: 0;
+  }
+  .table:has(.undo-step) td:empty {
+    display: none;
+  }
+  .table:has(.undo-step) td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--muted);
+  }
+  .table:has(.undo-step) tr {
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .table tr:has(.undo-step) {
+    box-shadow: inset 4px 0 0 var(--action);
+  }
+}
+/* A button that only opens, closes or goes back is quieter than the one that does the thing: an outline, at
+   6.7:1 on white. A main action outside a form says so with "primary". */
+button[type='button']:not(.primary, .danger) {
+  color: var(--action);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--action);
+}
+/* What cannot be undone does not look like everything else. */
+button.danger {
+  background: var(--danger);
 }
 button:disabled {
   opacity: 0.6;
@@ -89,8 +151,36 @@ button:disabled {
   flex-wrap: wrap;
   gap: 0.75rem;
 }
+/* The merchant's menu has three groups, each wrapping: every link is in sight at any width. */
+.bar nav.grouped {
+  flex-direction: column;
+  width: 100%;
+  gap: 0.5rem;
+}
+.nav-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.nav-group + .nav-group:not(:empty) {
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+}
+.nav-group:empty {
+  display: none;
+}
+/* A shadow on whichever side has more to scroll to: a cut column must not look like the last one. */
 .table {
   overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--ground) 30%, transparent) left / 3rem 100% no-repeat local,
+    linear-gradient(to left, var(--ground) 30%, transparent) right / 3rem 100% no-repeat local,
+    linear-gradient(to right, rgb(22 32 42 / 0.25), transparent) left / 1rem 100% no-repeat scroll,
+    linear-gradient(to left, rgb(22 32 42 / 0.25), transparent) right / 1rem 100% no-repeat scroll;
+}
+td button {
+  white-space: nowrap;
 }
 table {
   width: 100%;
@@ -113,10 +203,26 @@ dd {
 section {
   margin-bottom: 1.5rem;
 }
-input[type='checkbox'] {
+/* Deactivating and removing sit apart from everyday work, and from each other. */
+section.lifecycle {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 2px solid var(--line);
+}
+section.lifecycle button {
+  margin: 0 0.5rem 0.5rem 0;
+}
+input[type='checkbox'],
+input[type='radio'] {
   display: inline;
   width: auto;
   margin-right: 0.5rem;
+}
+/* The whole line of a choice is its target. */
+label:has(> input[type='radio']),
+label:has(> input[type='checkbox']) {
+  padding: 0.375rem 0;
+  cursor: pointer;
 }
 .state {
   color: var(--muted);
@@ -143,4 +249,28 @@ dl {
 }
 fieldset {
   min-width: 0;
+}
+/* On a phone the platform's sections are one line to swipe along, not half the screen. */
+@media (max-width: 40rem) {
+  .bar {
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+  }
+  .bar nav:not(.grouped) {
+    order: 1;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding: 0.5rem 0;
+    mask-image: linear-gradient(to right, #000 85%, transparent);
+  }
+  .bar nav:not(.grouped)::after {
+    content: '';
+    padding-right: 3rem;
+  }
+  th,
+  td {
+    padding: 0.4rem 0.3rem;
+  }
 }

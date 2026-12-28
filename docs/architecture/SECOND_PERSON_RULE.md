@@ -1,6 +1,6 @@
 # A second person for the sensitive commands
 
-**Not approved and not built.** The loan, investment and period close contracts refer to this rule; it is built with them. Marked **[D]**: chosen under the owner's delegation; **no accountant has confirmed it**.
+**Accepted as an accounting implementation specification** by the independent reviewer on 24 December 2026 (20:11), at `783a7854`. It is not accountant confirmation and not approval for real money: every **[D]** mark stays, and every money slice goes to the independent reviewer before `main`. The loan, investment and period close contracts refer to this rule; it is built with them. Marked **[D]**: chosen under the owner's delegation; **no accountant has confirmed it**.
 
 ## Which commands [D]
 
@@ -13,6 +13,8 @@
 | Reverse an investment's maturity | members holding `merchant.investments.approve` for its branch | the person who funded it; the person who made the standing maturity |
 | Reverse an investment's funding or withdrawal | the same | |
 | Reopen a month | the owner asks; a member the owner has allowed to confirm reopenings confirms (a new permission the owner can give) | |
+| Undo an approved collection [D] | members who may approve hand-ins, for the customer's branch | the person who approved the hand-in |
+| Undo a withdrawal or a move to target savings [D] | members who may pay withdrawals, for the customer's branch | the person who made it |
 
 ## How [D]
 
@@ -48,3 +50,12 @@ The request and the confirmation each write an event in their own transaction, a
 | S-9 | each reversal (disbursement, repayment, write-off, funding, maturity, withdrawal) tried by one person, where someone else may | refused; nothing posts |
 | S-10 | a repayment is recorded between asking to reverse the newest one and confirming | refused: it is no longer the newest |
 | S-11 | a daily accrual posts between asking to reverse a funding and confirming | posts; that accrual is reversed too |
+
+## Undoing a savings record [D]
+
+Added under the owner's delegation; **no accountant has confirmed it**. It is the correcting entry of rule 11.1 and of the owner's answer Q6 (25 October 2026). The mirror of each entry is posted, for the whole amount, dated the day it is confirmed; nothing is edited or deleted, and the record keeps its status (the lists say when it was undone).
+
+- Refused, changing nothing: savings, target savings or office cash would go below zero; it was undone already; the customer is removed or deactivated; or it is the collection that opened a cycle while others of that cycle stand (that one carries the cycle's days and, for a first-contribution package, the fee).
+- A cycle with nothing left standing is set aside, so the collection entered anew opens a cycle and pays its fee.
+- Not covered: part amounts, missing agent cash, loans, payments.
+

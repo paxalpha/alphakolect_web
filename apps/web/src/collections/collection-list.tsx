@@ -12,7 +12,7 @@ import { Empty, Failure, Loading } from '../ui/states';
 import { Undo, UndoRequests } from '../savings/reversal';
 import { CollectionCancel } from './collection-cancel';
 import { CollectionFilters, isCollectionReference, type CollectionScope } from './collection-filters';
-import { COLLECTION_STATUS } from './collection-status';
+import { COLLECTION_STATUS, collectionStatus } from './collection-status';
 
 type Status = Schemas['CollectionStatus'];
 
@@ -109,7 +109,7 @@ export function CollectionList({ customerId, remittanceId }: { customerId?: stri
                   <td>{nameOf(collection.agentMembershipId)}</td>
                   <td>{formatMoney(collection.amount)}</td>
                   <td>
-                    {COLLECTION_STATUS[collection.status]}
+                    {collectionStatus(collection)}
                     {collection.cancelReason ? `: ${collection.cancelReason}` : ''}
                     {mayCancel && collection.status === 'recorded' ? (
                       <CollectionCancel

@@ -30,8 +30,9 @@ const explain = async (error: unknown) =>
     ? undefined
     : error.code === 'INSUFFICIENT_BALANCE'
       ? 'The money has moved on since, so this cannot be undone now. Nothing was changed.'
-      : error.code === 'INACTIVE_CUSTOMER'
-        ? 'The customer is removed or deactivated, so nothing of theirs can be undone.'
+      : // Removed or deactivated, or who must ask instead: the server's own words say which.
+        error.code === 'INACTIVE_CUSTOMER' || error.code === 'SECOND_PERSON_NEEDED'
+        ? `${error.message}.`
         : error.code === 'ALREADY_REVERSED'
           ? 'This was already undone. Reload the page.'
           : undefined;

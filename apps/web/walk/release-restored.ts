@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
-import { heading, section } from '../e2e/support/browser';
+import { call, heading, section } from '../e2e/support/browser';
 import { lagosDay } from '../e2e/support/date';
 import { all, api } from './api';
 import { check, step } from './capture';
@@ -141,6 +142,27 @@ async function journey(b: Business, size: Size) {
     `savings ${held.savings.amountMinor}, target ${held.targetSavings.amountMinor}`,
   );
   await shown(b, c, size, 'once settled');
+  const kept = database(
+    `SELECT string_agg(settlement_payment || ' ' || coalesce(settlement_paid_on::text, '-'), ', ' ORDER BY created_at)
+       FROM savings.movements WHERE customer_id = '${c.id}'`,
+  );
+  check(
+    `${size}: each movement keeps how it was paid and its day`,
+    kept === `already_paid ${paidOn}, paid_now -`,
+    kept,
+  );
+  const again = await call(
+    o,
+    'POST',
+    `${endpoint}/settlement/payouts`,
+    { wallet: 'savings', amountMinor: '100', payment: 'paid_now' },
+    { idempotencyKey: randomUUID() },
+  );
+  check(
+    `${size}: once settled no further payout is accepted`,
+    again.status === 409 && again.body?.code === 'SETTLEMENT_NOT_OPEN',
+    `${again.status} ${JSON.stringify(again.body).slice(0, 160)}`,
+  );
   await picture('r30-settled');
   o.off('request', count);
 }

@@ -3,6 +3,7 @@ import {
   QueryClient,
   type InvalidateOptions,
   type InvalidateQueryFilters,
+  type QueryClientConfig,
   type QueryKey,
 } from '@tanstack/react-query';
 
@@ -12,6 +13,16 @@ import {
  * the answer from before it.
  */
 export class AppQueryClient extends QueryClient {
+  /**
+   * A change is always attempted when it is asked for. By default the library holds one made while the browser is
+   * offline and sends it when the connection returns, with nothing said to the person, who may by then have done the
+   * same thing again. Sent at once it fails, and the screen says so.
+   */
+  constructor(config: QueryClientConfig = {}) {
+    const { mutations, ...others } = config.defaultOptions ?? {};
+    super({ ...config, defaultOptions: { ...others, mutations: { networkMode: 'always', ...mutations } } });
+  }
+
   override invalidateQueries<TKey extends QueryKey = QueryKey>(
     filters?: InvalidateQueryFilters<TKey>,
     options?: InvalidateOptions,

@@ -24,6 +24,18 @@ const PERMISSION = {
 const WORDS = { collection: 'collection', movement: 'withdrawal or move' } as const;
 const KEY = 'reversal-requests';
 
+/** Said before asking and before confirming: the books change, and no cash does. */
+function NoCashMoves({ recordType }: { recordType: RecordType }) {
+  return (
+    <p>
+      <strong>This corrects the books. It moves no cash.</strong> Check where the cash really is first.{' '}
+      {recordType === 'collection'
+        ? 'Undo a collection only if the cash was never received, or has been returned to the customer.'
+        : 'Undo a cash withdrawal only if the money was not paid out, or has been given back.'}
+    </p>
+  );
+}
+
 /** Words for the refusals that mean something else here than where they were first written. */
 const explain = async (error: unknown) =>
   !(error instanceof ApiError)
@@ -117,6 +129,7 @@ export function Undo({
       }}
     >
       <p>Ask to undo this {WORDS[recordType]}. Nothing changes until someone confirms it.</p>
+      <NoCashMoves recordType={recordType} />
     </IdempotentConfirmation>
   );
 }
@@ -181,6 +194,7 @@ export function UndoRequests({ recordType, customerId }: { recordType: RecordTyp
                 }}
               >
                 <p>The whole amount is reversed in the books, dated today.</p>
+                <NoCashMoves recordType={recordType} />
               </IdempotentConfirmation>
             ) : request.mayConfirm && mayAct ? (
               <button type="button" onClick={() => setConfirming(request.confirmationId)}>

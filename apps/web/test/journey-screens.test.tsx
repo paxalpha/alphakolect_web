@@ -524,6 +524,15 @@ describe('a waiting request to undo', () => {
     expect(seen.withdraw).toBeNull();
   });
 
+  it('says before confirming that the books change and no cash moves', async () => {
+    await open({ 'GET /v1/merchant/savings/reversal-requests': waiting(false) });
+    press('Review undo');
+    expect(screen.getByText('This corrects the books. It moves no cash.')).toBeDefined();
+    expect(screen.getByRole('group', { name: 'Confirm undo' }).textContent).toContain(
+      'only if the cash was never received, or has been returned to the customer',
+    );
+  });
+
   it('offers the owner both on another person’s request', async () => {
     const seen = await open({ 'GET /v1/merchant/savings/reversal-requests': waiting(false) });
     expect(seen.review).not.toBeNull();

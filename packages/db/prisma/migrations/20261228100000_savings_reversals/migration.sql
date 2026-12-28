@@ -54,8 +54,8 @@ INSERT INTO audit.event_catalog (identifier, outcome, class, writer_pattern, sum
    '{"customerId": {"type": "string", "max": 36}, "amountMinor": {"type": "string", "max": 20}, "secondPerson": {"type": "boolean"}}'),
   ('savings.movement_reversed', 'success', 'atomic', 'A',
    '{"customerId": {"type": "string", "max": 36}, "amountMinor": {"type": "string", "max": 20}, "secondPerson": {"type": "boolean"}}'),
-  ('savings.collection_reversed', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}'),
-  ('savings.movement_reversed', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}}');
+  ('savings.collection_reversed', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}, "kind": {"type": "string", "max": 16}}'),
+  ('savings.movement_reversed', 'denied', 'best_effort', NULL, '{"reason": {"type": "string", "max": 64}, "kind": {"type": "string", "max": 16}}');
 
 -- The confirmation mechanism learns the two kinds. Who records may ask and confirm: no new permission.
 CREATE OR REPLACE FUNCTION tenancy.confirmation_permissions(p_kind text)
@@ -421,15 +421,24 @@ BEGIN
   END IF;
   PERFORM tenancy.complete_confirmation(p_confirmation_id, v_actor, v_actor_identity, p_ip, p_user_agent,
                                         p_request_id);
-  INSERT INTO audit.audit_events
-    (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
-     ip, user_agent, request_id, summary)
-  VALUES (v_merchant, v_actor_identity, 'merchant', v_actor,
-          CASE v_request.subject_type WHEN 'savings_collection' THEN 'savings.collection_reversed'
-                                      ELSE 'savings.movement_reversed' END,
-          v_request.subject_type, v_subject::text, 'success', p_ip, left(p_user_agent, 512), p_request_id,
-          jsonb_build_object('customerId', v_customer::text, 'amountMinor', v_amount::text,
-                             'secondPerson', v_judged.second_person));
+  -- One statement for each action, each naming its own.
+  IF v_request.subject_type = 'savings_collection' THEN
+    INSERT INTO audit.audit_events
+      (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+       ip, user_agent, request_id, summary)
+    VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'savings.collection_reversed', v_request.subject_type, v_subject::text,
+            'success', p_ip, left(p_user_agent, 512), p_request_id,
+            jsonb_build_object('customerId', v_customer::text, 'amountMinor', v_amount::text,
+                               'secondPerson', v_judged.second_person));
+  ELSE
+    INSERT INTO audit.audit_events
+      (merchant_id, actor_identity_id, actor_audience, actor_membership_id, action, target_type, target_id, outcome,
+       ip, user_agent, request_id, summary)
+    VALUES (v_merchant, v_actor_identity, 'merchant', v_actor, 'savings.movement_reversed', v_request.subject_type, v_subject::text,
+            'success', p_ip, left(p_user_agent, 512), p_request_id,
+            jsonb_build_object('customerId', v_customer::text, 'amountMinor', v_amount::text,
+                               'secondPerson', v_judged.second_person));
+  END IF;
   UPDATE util.idempotency_records r
      SET state = 'completed', completed_at = now(), response = jsonb_build_object('confirmationId', p_confirmation_id::text)
    WHERE r.id = v_claim;

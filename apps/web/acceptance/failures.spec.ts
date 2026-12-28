@@ -224,6 +224,7 @@ test('failures', async ({ browser, request, playwright }) => {
       await restore();
       await actor.context().setOffline(false);
       posts.length = 0;
+      written.length = 0;
       s.watch(actor);
       return body(s);
     });

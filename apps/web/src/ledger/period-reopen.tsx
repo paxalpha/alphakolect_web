@@ -85,7 +85,6 @@ export function PeriodReopen({ latestClosed }: { latestClosed: string | null }) 
           {mayAsk ? (
             <button
               type="button"
-              className="primary"
               disabled={change.disabled}
               onClick={() =>
                 void change.run(async () => {

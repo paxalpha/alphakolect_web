@@ -386,7 +386,9 @@ describe('a reload that gets no answer', () => {
         ],
       }),
     });
-    fireEvent.change(await screen.findByLabelText('Opening amount (NGN)'), { target: { value: '100' } });
+    // The list comes from a request of its own, and can still be loading when the form is there.
+    await screen.findByRole('button', { name: 'Reverse' });
+    fireEvent.change(screen.getByLabelText('Opening amount (NGN)'), { target: { value: '100' } });
     type('Reason (kept in the audit history)', 'Brought over');
     await vi.waitFor(() => expect(fieldsetOf('Review opening balance').disabled).toBe(false));
     press('Review opening balance');

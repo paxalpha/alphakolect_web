@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { KEPT_WHEN_RESTRICTED, PERMISSIONS } from '@alphakolect/contracts';
 import { createApiClient } from '@alphakolect/contracts/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AppQueryClient } from '../src/api/query-client';
 import { CollectionList } from '../src/collections/collection-list';
 import { Remittances } from '../src/collections/remittance';
 import { CustomerCreate } from '../src/customers/customer-create';
@@ -12,7 +13,9 @@ import { Today } from '../src/dashboard/today';
 import { CustomerList } from '../src/customers/customer-list';
 import { UndoRequests } from '../src/savings/reversal';
 import { Enrolment } from '../src/savings/enrolment';
-import { SavingsSummary } from '../src/savings/savings-view';
+import { OpeningBalances } from '../src/savings/opening-balances';
+import { SavingsMove } from '../src/savings/savings-move';
+import { Movements, SavingsSummary } from '../src/savings/savings-view';
 import { Settlement } from '../src/savings/settlement';
 import { keptWhenRestricted, SignedIn } from '../src/session/signed-in';
 
@@ -76,7 +79,7 @@ function show(under: React.ReactNode, routes: Record<string, (url?: URL) => Answ
     'GET /v1/merchant/savings/reversal-requests': ok({ items: [] }),
     ...routes,
   };
-  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  cache = new AppQueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={cache}>
       <SignedIn go={vi.fn()}>{under}</SignedIn>
@@ -342,6 +345,157 @@ describe('a reload that gets no answer', () => {
     const [first, again] = calls(post);
     expect(first!.key).toBeTruthy();
     expect(again).toEqual(first);
+  });
+
+  const balances = 'GET /v1/merchant/customers/c-1/savings';
+  const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  const fieldsetOf = (name: string) => button(name).closest('fieldset')!;
+
+  it('starts no new withdrawal or move from old balances', async () => {
+    show(<SavingsMove customerId="c-1" />, { [balances]: savings });
+    for (const action of ['savings', 'transfer']) {
+      fireEvent.change(await screen.findByLabelText('Movement amount (NGN)'), { target: { value: '100' } });
+      fireEvent.change(screen.getByLabelText('Action'), { target: { value: action } });
+      await vi.waitFor(() => expect(fieldsetOf('Review movement').disabled).toBe(false));
+      press('Review movement');
+      const confirm = () => button(/^Confirm (withdrawal record|transfer)$/);
+      server.routes[balances] = failing;
+      await reload();
+      await vi.waitFor(() => expect(confirm().disabled).toBe(true));
+      press('Back');
+      expect(fieldsetOf('Review movement').disabled).toBe(true);
+      server.routes[balances] = savings;
+      await reload();
+    }
+    expect(server.sent.filter((sent) => sent.call.startsWith('POST '))).toHaveLength(0);
+  });
+
+  it('records and reverses no opening balance from old figures', async () => {
+    show(<OpeningBalances customerId="c-1" active />, {
+      [balances]: savings,
+      'GET /v1/merchant/customers/c-1/opening-balances': ok({
+        items: [
+          {
+            openingBalanceId: 'o-1',
+            wallet: 'target_savings',
+            amount: naira('5000'),
+            reason: 'Brought over',
+            recordedAt: '2026-12-01T09:00:00.000Z',
+            reversedAt: null,
+            reversalReason: null,
+            replacesOpeningBalanceId: null,
+          },
+        ],
+      }),
+    });
+    // The list comes from a request of its own, and can still be loading when the form is there.
+    await screen.findByRole('button', { name: 'Reverse' });
+    fireEvent.change(screen.getByLabelText('Opening amount (NGN)'), { target: { value: '100' } });
+    type('Reason (kept in the audit history)', 'Brought over');
+    await vi.waitFor(() => expect(fieldsetOf('Review opening balance').disabled).toBe(false));
+    press('Review opening balance');
+    press('Reverse');
+    type('Reason for reversing (kept in the audit history)', 'Wrong');
+    server.routes[balances] = failing;
+    await reload();
+    await vi.waitFor(() => expect(button('Record opening balance').disabled).toBe(true));
+    expect(button('Confirm reversal').disabled).toBe(true);
+    press('Back');
+    expect(fieldsetOf('Review opening balance').disabled).toBe(true);
+    press('Keep it');
+    expect(button('Reverse').disabled).toBe(true);
+  });
+
+  const collections = page([
+    {
+      collectionId: 'k-1',
+      customerId: 'c-1',
+      agentMembershipId: 'agent-000001',
+      amount: naira('150000'),
+      collectedOn: '2026-12-05',
+      status: 'recorded',
+      fee: null,
+      cancelReason: null,
+    },
+  ]);
+  const movements = page([
+    { movementId: 'm-1', kind: 'withdrawal_savings', amount: naira('150000'), createdAt: '2026-12-05' },
+  ]);
+
+  it.each([
+    ['balances', <SavingsSummary key="s" customerId="c-1" />, balances, savings],
+    ['collections', <CollectionList key="c" />, 'GET /v1/merchant/collections', collections],
+    [
+      'withdrawals',
+      <Movements key="m" customerId="c-1" />,
+      'GET /v1/merchant/customers/c-1/savings/movements',
+      movements,
+    ],
+  ])('keeps the %s through a passing failure only', async (_what, under, route, answer) => {
+    for (const [status, code] of [
+      [401, 'UNAUTHENTICATED'],
+      [403, 'FORBIDDEN'],
+      [404, 'NOT_FOUND'],
+    ] as const) {
+      show(under, { [route]: answer, 'GET /v1/merchant/customers/c-1': ok(customer) });
+      const record = () => screen.queryAllByText('NGN 1,500.00');
+      await vi.waitFor(() => expect(record().length).toBeGreaterThan(0));
+      server.routes[route] = failing;
+      await reload();
+      await vi.waitFor(() => expect(outOfDate()).toHaveLength(1));
+      expect(record().length).toBeGreaterThan(0);
+      server.routes[route] = refuse(status, code);
+      await reload();
+      await vi.waitFor(() => expect(record()).toHaveLength(0));
+      expect(outOfDate()).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: 'Cancel entry' })).toBeNull();
+      // A later failure that says nothing must not bring back what was refused.
+      server.routes[route] = failing;
+      await reload();
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy());
+      expect(record()).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it('drops an unanswered withdrawal once the balances are refused', async () => {
+    const post = 'POST /v1/merchant/customers/c-1/withdrawals';
+    show(<SavingsMove customerId="c-1" />, { [balances]: savings, [post]: failing });
+    fireEvent.change(await screen.findByLabelText('Movement amount (NGN)'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'savings' } });
+    press('Review movement');
+    press('Confirm withdrawal record');
+    await screen.findByRole('button', { name: 'Retry the same request' });
+    server.routes[balances] = refuse(403, 'FORBIDDEN');
+    await reload();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Retry the same request' })).toBeNull(),
+    );
+    expect(screen.queryByRole('button', { name: 'Review movement' })).toBeNull();
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(calls(post)).toHaveLength(1);
+  });
+
+  it('drops an unanswered opening balance once the balances are refused', async () => {
+    const post = 'POST /v1/merchant/customers/c-1/opening-balances';
+    show(<OpeningBalances customerId="c-1" active />, {
+      [balances]: savings,
+      'GET /v1/merchant/customers/c-1/opening-balances': page([]),
+      [post]: failing,
+    });
+    fireEvent.change(await screen.findByLabelText('Opening amount (NGN)'), { target: { value: '100' } });
+    type('Reason (kept in the audit history)', 'Brought over');
+    press('Review opening balance');
+    press('Record opening balance');
+    await screen.findByRole('button', { name: 'Retry the same request' });
+    server.routes[balances] = refuse(403, 'FORBIDDEN');
+    await reload();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Retry the same request' })).toBeNull(),
+    );
+    expect(screen.queryByRole('button', { name: 'Review opening balance' })).toBeNull();
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(calls(post)).toHaveLength(1);
   });
 
   it('starts no new payout from old figures, and still retries the one already sent', async () => {

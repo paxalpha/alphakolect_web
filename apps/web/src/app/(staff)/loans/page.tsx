@@ -5,7 +5,13 @@ import { LoanProducts } from '../../../loans/products';
 import { useCan } from '../../../session/signed-in';
 
 export default function LoansPage() {
-  if (!useCan('merchant.loans.read')) return <p role="alert">Your account is not allowed to view loans.</p>;
+  if (!useCan('merchant.loans.read'))
+    return (
+      <>
+        <h1>Loans</h1>
+        <p role="alert">Your account is not allowed to view loans.</p>
+      </>
+    );
   return (
     <>
       <h1>Loans</h1>

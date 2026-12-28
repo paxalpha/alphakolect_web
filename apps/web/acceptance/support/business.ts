@@ -173,7 +173,11 @@ export async function newBusiness({ browser, request, playwright }: Tools, label
   };
 
   const sessions = new Map<string, Awaited<ReturnType<typeof agentSession>>>();
-  const collect = async (agent: Member, customerId: string, amountMinor: string) => {
+  const collect = async (
+    agent: Member,
+    customerId: string,
+    amountMinor: string,
+  ): Promise<string> => {
     let session = sessions.get(agent.membershipId);
     if (!session) {
       const context = await playwright.request.newContext();
@@ -192,6 +196,11 @@ export async function newBusiness({ browser, request, playwright }: Tools, label
       sessions.set(agent.membershipId, session);
     }
     const res = await session.collect(customerId, amountMinor, randomUUID());
+    // A scenario may have ended this agent's sessions (deactivation, password reset): sign in afresh and ask again.
+    if (res.status === 401) {
+      sessions.delete(agent.membershipId);
+      return collect(agent, customerId, amountMinor);
+    }
     expect(res.collectionId, `collect: ${res.status} ${res.code}`).toBeTruthy();
     return res.collectionId!;
   };

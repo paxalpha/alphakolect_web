@@ -1,0 +1,53 @@
+# A host that already serves others, in small: AlmaLinux 9, 2 processors, 2 GB. Synthetic data only; nothing is
+# deployed anywhere.
+name: Shared server
+
+on:
+  pull_request:
+    paths:
+      - 'infrastructure/**'
+      - '.github/workflows/shared-server.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: shared-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    name: Install beside neighbours on a small AlmaLinux 9 machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CANDIDATE_RUN: '52364296127'
+      CANDIDATE_ARTIFACT: alphakolect-release-6014b178d10c
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: The shell scripts are well formed
+        run: >-
+          shellcheck -S warning infrastructure/server/setup-shared.sh infrastructure/server/rehearse-shared.sh
+          infrastructure/server/rehearse-shared-neighbours.sh
+      - name: The work script parses
+        run: node --check infrastructure/server/rehearse-shared-work.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: API_ORIGIN=http://127.0.0.1:14000 pnpm build
+      # The release candidate's own archive, as the Releases workflow made it, installed unchanged.
+      - name: Take the candidate's archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$CANDIDATE_RUN" --name "$CANDIDATE_ARTIFACT" --dir "$RUNNER_TEMP/candidate"
+      # The same build under another version: enough to change the release on a server and roll it back.
+      - run: RELEASE_VERSION=rehearsal-next bash infrastructure/server/make-release.sh . "$RUNNER_TEMP/release"
+      - name: Rehearse
+        run: >-
+          bash infrastructure/server/rehearse-shared.sh "$(ls "$RUNNER_TEMP"/candidate/*.tar.gz)"
+          "$RUNNER_TEMP/release/alphakolect-rehearsal-next.tar.gz"

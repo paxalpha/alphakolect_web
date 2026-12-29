@@ -141,9 +141,9 @@ A release is not put back over a migration that is not stated safe for it (`RELE
 
 ## Uninstall
 
-The settings file must name the folders the installation was made with, or nothing is removed. After an uninstall that
-kept the records, to delete them install again and then uninstall with `--delete-data`. `SETTINGS_DIR` and `BACKUP_DIR`
-must not exist before the first install: they are removed whole.
+The settings file must name the folders the installation was made with, or nothing is removed. `SETTINGS_DIR` and
+`BACKUP_DIR` must not exist before the first install: they are removed whole. After an uninstall that keeps the records,
+the next install looks at the machine afresh, and `uninstall --delete-data` removes the kept records without installing.
 
 ```sh
 bash setup-shared.sh uninstall shared.conf                 # keeps the database, the keys and the backups

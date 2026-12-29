@@ -59,6 +59,9 @@ docker_repo=/etc/yum.repos.d/docker-ce.repo
 services="api web jobs relay"
 docker_packages="docker-ce docker-ce-cli containerd.io docker-compose-plugin"
 docker_packages_url=https://download.docker.com/linux/centos/9/x86_64/stable
+# Where Docker keeps the database (the project and volume names are compose.yaml's).
+database_volume=alphakolect-pilot_pilot-postgres16-data
+docker_volumes=/var/lib/docker/volumes
 # Docker's own entries in the firewall's permanent settings.
 firewall_files="zones/docker.xml policies/docker-forwarding.xml"
 
@@ -641,11 +644,8 @@ publish() {
 }
 
 # ── Taking it away ──────────────────────────────────────────────────────────────────────────────────────────────
-uninstall() { # <--delete-data or nothing>
-  [ "$(id -u)" = 0 ] || fail "run it as root"
-  local delete=${1:-}
-  [ -z "$delete" ] || [ "$delete" = --delete-data ] || fail "the only option is --delete-data"
-  installed_here || fail "nothing was installed here by this script; nothing is removed"
+# The folders named in the settings must be the ones recorded, or nothing is removed.
+folders_are_as_recorded() {
   look_at_the_folders
   [ "${#problems[@]}" -eq 0 ] || fail "${problems[0]}; nothing is removed"
   local key
@@ -653,6 +653,36 @@ uninstall() { # <--delete-data or nothing>
     [ "$(recorded "${key%%:*}")" = "${key#*:}" ] ||
       fail "the settings say ${key#*:}, and this was installed with $(recorded "${key%%:*}"); nothing is removed"
   done
+}
+
+# After an uninstall that kept the records, only they and the mark naming their folders are left.
+delete_kept_records() {
+  marker=$kept_marker
+  folders_are_as_recorded
+  step "the kept records"
+  if command -v docker >/dev/null 2>&1; then
+    if docker volume inspect "$database_volume" >/dev/null 2>&1; then
+      docker volume rm "$database_volume" >/dev/null || fail "the database volume is in use; nothing else is removed"
+    fi
+  elif [ -d "$docker_volumes/$database_volume" ]; then
+    rm -rf "${docker_volumes:?}/$database_volume"
+    # With no other volume beside it, Docker's own list of volumes goes too: it would still name this one.
+    [ -n "$(find "$docker_volumes" -mindepth 1 -maxdepth 1 -type d)" ] || rm -rf "$docker_volumes"
+  fi
+  rm -rf "$etc" "$backups"
+  echo "removed: the records, keys and backups that had been kept"
+}
+
+uninstall() { # <--delete-data or nothing>
+  [ "$(id -u)" = 0 ] || fail "run it as root"
+  local delete=${1:-}
+  [ -z "$delete" ] || [ "$delete" = --delete-data ] || fail "the only option is --delete-data"
+  if ! installed_here && [ -f "$kept_marker" ] && [ -n "$delete" ]; then
+    delete_kept_records
+    return 0
+  fi
+  installed_here || fail "nothing was installed here by this script; nothing is removed"
+  folders_are_as_recorded
   unpublish
   step "the services"
   local unit name
@@ -700,7 +730,10 @@ uninstall() { # <--delete-data or nothing>
     rm -rf "$etc" "$backups"
     echo "removed, with its records, keys and backups"
   else
-    mv "$marker" "$kept_marker"
+    # What was recorded about the machine goes: the next install looks at it afresh, with every refusal. What is left
+    # says only whose folders these are.
+    grep -E '^(home_dir|settings_dir|backup_dir)=' "$marker" >"$kept_marker"
+    rm -f "$marker" "$etc/packages-before" "$etc/packages-added" "$etc/versions-before"
     echo "removed. KEPT: the database volume, the keys and settings in $etc and the backups in $backups"
   fi
 }

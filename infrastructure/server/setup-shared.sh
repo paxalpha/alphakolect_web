@@ -55,6 +55,8 @@ marker=$etc/installed-by-setup-shared
 site=$nginx_conf/alphakolect.conf
 docker_repo=/etc/yum.repos.d/docker-ce.repo
 services="api web jobs relay"
+# Docker's own entries in the firewall's permanent settings.
+firewall_files="zones/docker.xml policies/docker-forwarding.xml"
 
 # What the machine has to have free beside its neighbours, from the measured rehearsal.
 need_available_mb=900
@@ -75,10 +77,22 @@ problems=()
 refuse() { problems+=("$1"); }
 meminfo() { awk -v k="$1:" '$1 == k {print int($2 / 1024)}' /proc/meminfo; }
 installed_here() { [ -f "$marker" ]; }
-# What the next boot will do about SELinux, whatever is running now.
-selinux_setting() { sed -n 's/^SELINUX=//p' /etc/selinux/config 2>/dev/null | tail -n 1; }
-# Not "selinuxenabled": it answers yes as soon as a setting file exists, policy or none.
-selinux_enforcing_now() { [ "$(getenforce 2>/dev/null || true)" = Enforcing ]; }
+# SELinux as it runs now, and as the next boot will have it. This script reads both and never writes either.
+selinux_now() { getenforce 2>/dev/null | tr '[:upper:]' '[:lower:]' || echo disabled; }
+selinux_boot_arguments() { grubby --info=DEFAULT 2>/dev/null | sed -n 's/^args=//p' | tr -d '"'; }
+selinux_next_boot() {
+  local arguments
+  arguments=" $(selinux_boot_arguments) "
+  case "$arguments" in
+    *" selinux=0 "*) echo disabled ;;
+    *" enforcing=0 "*) echo permissive ;;
+    *) sed -n 's/^SELINUX=//p' /etc/selinux/config 2>/dev/null | tail -n 1 ;;
+  esac
+}
+# The setting file and the default boot entry, as one line to compare.
+selinux_files() {
+  echo "$(sha256sum /etc/selinux/config 2>/dev/null | cut -c1-64) $(selinux_boot_arguments | tr ' ' '\n' | grep -E '^(selinux|enforcing)=' | tr '\n' ' ')"
+}
 
 look_at_the_settings() {
   [[ $host =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || refuse "HOST_NAME is not a host name"
@@ -168,9 +182,15 @@ look_for_others() {
 }
 
 look_at_selinux() {
-  if ! installed_here && ! selinux_enforcing_now && [ "$(selinux_setting)" = enforcing ]; then
-    refuse "SELinux does not enforce now and is set to at the next boot: the owner of the server settles that first"
+  if [ ! -f /etc/selinux/config ]; then
+    refuse "there is no /etc/selinux/config: a package installed later could bring one that enforces at the next boot,
+    over a disk never labelled. The owner of the server writes the file first, saying what SELinux is to be"
+    return 0
   fi
+  command -v grubby >/dev/null 2>&1 || { refuse "grubby is not installed: the default boot entry cannot be read"; return 0; }
+  [ "$(selinux_now)" = "$(selinux_next_boot)" ] ||
+    refuse "SELinux is $(selinux_now) now and will be $(selinux_next_boot) after the next boot: the owner of the server
+    settles that first"
 }
 
 look_at_the_name() {
@@ -218,6 +238,10 @@ remember_the_machine() {
     echo "forward_policy=$(iptables -S FORWARD 2>/dev/null | awk '$1 == "-P" {print $3}')"
     echo "docker_repo_was_there=$([ -e "$docker_repo" ] && echo yes || echo no)"
   } >"$marker"
+  local file
+  for file in $firewall_files; do
+    [ ! -e "/etc/firewalld/$file" ] || echo "firewall_file_was_there=$file" >>"$marker"
+  done
   rpm -qa --qf '%{NAME}\n' | sort >"$etc/packages-before"
 }
 
@@ -225,17 +249,15 @@ container_engine() {
   step "Docker, beside what is here: no package is removed to make room for it"
   if ! command -v docker >/dev/null 2>&1; then
     local before
-    before=$(selinux_setting)
+    before="$(selinux_files) $(selinux_next_boot)"
     dnf install -y -q dnf-plugins-core >/dev/null
     [ -e "$docker_repo" ] || dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo >/dev/null
     dnf install -y -q docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
     rpm -qa --qf '%{NAME}\n' | sort | comm -13 "$etc/packages-before" - >"$etc/packages-added"
-    # Docker's packages can bring a SELinux policy to a machine that had none. Its setting would then enforce, at the
-    # next boot, over a disk that was never labelled. What was off stays off.
-    if [ "$before" != enforcing ] && ! selinux_enforcing_now && [ "$(selinux_setting)" = enforcing ]; then
-      sed -i "s/^SELINUX=.*/SELINUX=${before:-disabled}/" /etc/selinux/config
-      echo "SELinux did not enforce and will not: a new package had set it to at the next boot; now ${before:-disabled}"
-    fi
+    # Docker's packages bring a SELinux policy. Its installation must not change what the next boot does.
+    [ "$before" = "$(selinux_files) $(selinux_next_boot)" ] || fail "STOP, AND DO NOT REBOOT THIS SERVER: installing
+Docker's packages changed /etc/selinux/config or the default boot entry. SELinux is $(selinux_now) now and would be
+$(selinux_next_boot) after a boot. This script writes neither. The owner of the server looks at both first"
   fi
   # Docker's own units say "kill me last of all", ahead of the neighbours: not on this machine.
   if [ -s "$etc/packages-added" ]; then
@@ -536,7 +558,11 @@ uninstall() { # <--delete-data or nothing>
       policy=$(sed -n 's/^forward_policy=//p' "$marker")
       [ -z "$policy" ] || iptables -P FORWARD "$policy"
       # What Docker told the firewall about itself. No reload here: it would drop rules others added for now only.
-      rm -f /etc/firewalld/zones/docker.xml /etc/firewalld/policies/docker-forwarding.xml
+      local file
+      for file in $firewall_files; do
+        # Only what was not there before this script installed.
+        grep -qxF "firewall_file_was_there=$file" "$marker" || rm -f "/etc/firewalld/$file"
+      done
       rm -f "$etc/packages-added" /etc/systemd/system/{docker,containerd}.service.d/alphakolect.conf
       rmdir /etc/systemd/system/{docker,containerd}.service.d 2>/dev/null || true
       systemctl daemon-reload

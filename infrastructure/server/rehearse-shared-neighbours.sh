@@ -106,7 +106,7 @@ UNIT
     'BuildArch: noarch' '%description' 'stand-in' '%files' >/root/old.spec
   rpmbuild -bb --define '_topdir /root/rpm' /root/old.spec >/dev/null 2>&1
   cp /root/rpm/RPMS/noarch/selinux-policy-38.1.80-1.noarch.rpm /root/old.rpm
-  rpm -qa --qf '%{NAME}\n' | sort -u >/root/their-packages
+  rpm -qa --qf '%{NAME}\n' | sed '/^gpg-pubkey$/d' | sort -u >/root/their-packages
 
   sleep 5
   more=$((900 - $(awk '/^MemTotal/ {t = $2} /^MemAvailable/ {a = $2} END {print int((t - a) / 1024)}' /proc/meminfo)))
@@ -142,6 +142,8 @@ state() {
   echo "site with a name: $(curl -s -m 10 -H 'Host: shop.test' http://127.0.0.1/ || echo 'NO ANSWER')"
   # Each package that is theirs, at its version: none upgraded or removed.
   xargs rpm -q </root/their-packages | sort
+  # Signing keys: all but Docker's own, which its installation adds and uninstall takes away.
+  rpm -qa 'gpg-pubkey*' --qf 'key %{VERSION}-%{RELEASE} %{SUMMARY}\n' | sed '/docker/Id' | sort
   echo "selinux: $(getenforce) | $(sha256sum /etc/selinux/config 2>/dev/null | cut -c1-64 || true) | $(grubby --info=DEFAULT | sed -n 's/^args=//p')"
   echo "public zone: $(firewall-cmd --zone=public --list-services) | $(firewall-cmd --zone=public --list-ports)"
 }

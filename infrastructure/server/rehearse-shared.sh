@@ -246,6 +246,7 @@ no_harm() { # <when>
 selinux_as_set | diff "$work/selinux" - || fail "installing changed SELinux's setting, boot entry or mode"
 result "SELinux after installing: setting, boot entry and mode unchanged"
 result "added to the firewall by Docker: $(in_vm bash -c 'cd /etc/firewalld && ls zones/docker.xml policies/docker-forwarding.xml 2>/dev/null' | tr '\n' ' ')"
+result "added to rpm's trusted keys by Docker: $(in_vm bash -c 'rpm -qa "gpg-pubkey*" --qf "%{VERSION} %{SUMMARY}\n" | grep -i docker' | tr '\n' ' ')"
 works "installed"
 private "installed"
 in_vm bash -c 'postqueue -p | grep -q admin@example.test || grep -q "to=<admin@example.test>" /var/log/maillog' ||
@@ -471,10 +472,11 @@ in_vm bash -c 'test -e /etc/alphakolect-pilot/backup.key && ls /var/backups/alph
 left() {
   in_vm bash -c 'ls -d /opt/alphakolect-pilot /srv/panel/conf.d/alphakolect.conf /etc/systemd/system/alphakolect-pilot-* /usr/bin/docker \
       /etc/firewalld/zones/docker.xml /etc/firewalld/policies/docker-forwarding.xml 2>/dev/null
-    getent passwd | grep "^ak-" || true' || true
+    getent passwd | grep "^ak-" || true
+    rpm -qa "gpg-pubkey*" --qf "%{SUMMARY}\n" | grep -i docker || true' || true
 }
 [ -z "$(left)" ] || fail "something of ours was left: $(left)"
-result "Docker's two firewall files, absent before the install, are gone after the uninstall"
+result "Docker's two firewall files and its signing key, absent before the install, are gone after the uninstall"
 in_vm bash -c 'mkdir -p /etc/firewalld/zones && printf "%s\n" "<?xml version=\"1.0\" encoding=\"utf-8\"?>" "<zone><short>docker</short></zone>" >/etc/firewalld/zones/docker.xml'
 in_vm test ! -e /etc/alphakolect-pilot/installed-by-setup-shared -a ! -e /etc/alphakolect-pilot/packages-before ||
   fail "the record of the machine outlived the uninstall"

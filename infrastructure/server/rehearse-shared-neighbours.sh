@@ -100,10 +100,11 @@ UNIT
 
   # A package of theirs that Docker's would have to replace with a newer one: built here, installed only for the
   # rehearsal of that refusal.
-  printf '%s\n' 'Name: container-selinux' 'Epoch: 2' 'Version: 1.0' 'Release: 1' 'Summary: stand-in' 'License: MIT' \
+  # Docker's packages ask for container-selinux at any version, and it asks for a newer selinux-policy than this.
+  printf '%s\n' 'Name: selinux-policy' 'Version: 1.0' 'Release: 1' 'Summary: stand-in' 'License: MIT' \
     'BuildArch: noarch' '%description' 'stand-in' '%files' >/root/old.spec
   rpmbuild -bb --define '_topdir /root/rpm' /root/old.spec >/dev/null 2>&1
-  cp /root/rpm/RPMS/noarch/container-selinux-1.0-1.noarch.rpm /root/old.rpm
+  cp /root/rpm/RPMS/noarch/selinux-policy-1.0-1.noarch.rpm /root/old.rpm
   rpm -qa --qf '%{NAME}\n' | sort -u >/root/their-packages
 
   sleep 5

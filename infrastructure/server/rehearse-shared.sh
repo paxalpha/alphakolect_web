@@ -178,8 +178,10 @@ in_vm sed -i '/^fd00::10 /d' /etc/hosts
 in_vm bash -c 'mkdir -p /srv/theirs/files && echo theirs >/srv/theirs/files/one && sed "\$ a BACKUP_DIR=/srv/theirs/files" /root/shared.conf >/root/theirs.conf'
 refuses_with /root/theirs.conf '/srv/theirs/files exists and was not put there'
 in_vm rpm -i /root/old.rpm
-refused 'would also upgrade, downgrade, replace or remove: .*container-selinux'
-in_vm rpm -e container-selinux
+# What dnf itself says it would do, so that a stand-in that no longer forces an upgrade is read at once.
+in_vm bash -c 'LC_ALL=C dnf --repofrompath="ak-docker-check,https://download.docker.com/linux/centos/9/x86_64/stable" --setopt=ak-docker-check.gpgcheck=0 --assumeno install docker-ce docker-ce-cli containerd.io docker-compose-plugin 2>&1' || true
+refused 'would also upgrade, downgrade, replace or remove: .*selinux-policy'
+in_vm rpm -e selinux-policy
 sleep 5
 same_neighbours "after the refusals"
 

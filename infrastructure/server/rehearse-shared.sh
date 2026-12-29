@@ -96,13 +96,6 @@ push "$work/shared.conf" /root/shared.conf
 printf 'SMTP_URL=smtp://127.0.0.1:25\nMAIL_FROM=zzsecretzz@example.test\n' >"$work/mail.env"
 push "$work/mail.env" /root/mail.env
 
-in_vm bash /root/neighbours.sh state >"$work/before"
-cat "$work/before"
-grep -q 'NO ANSWER' "$work/before" && fail "a stand-in neighbour does not answer before anything was done"
-grep -q 'port 80: neighbour-row' "$work/before" || fail "the neighbours' site does not reach its database"
-base=$(used)
-result "the neighbours alone: $base MB in use"
-
 same_neighbours() { # <when>
   in_vm bash /root/neighbours.sh state >"$work/now"
   # A reboot restarts everything, so the times since which each runs are left out there.
@@ -113,6 +106,35 @@ same_neighbours() { # <when>
   fi
   echo "$1: the neighbours answer, are set and have run as before"
 }
+
+echo "── SELinux, as on a server that runs with it off ──"
+refuses_selinux() { # <words>
+  if setup check /root/shared.conf "$release" >"$work/refusal" 2>&1; then cat "$work/refusal"; fail "not refused: $1"; fi
+  grep -q "$1" "$work/refusal" || { cat "$work/refusal"; fail "refused, but not for: $1"; }
+  echo "refused, nothing changed: $1"
+}
+in_vm test ! -e /etc/selinux/config || fail "the image has a setting file: the missing one cannot be tried"
+refuses_selinux 'there is no /etc/selinux/config'
+in_vm bash -c 'mkdir -p /etc/selinux && echo SELINUX=enforcing >/etc/selinux/config'
+refuses_selinux 'after the next boot'
+# The setting and the boot entry both say off, and the machine has started once like that before anything is installed.
+in_vm bash -euc 'echo SELINUX=disabled >/etc/selinux/config; grubby --update-kernel=DEFAULT --args=selinux=0'
+sudo lxc restart "$vm"
+ready
+sleep 45
+[ "$(address)" = "$ip" ] || fail "the machine came back with another address"
+in_vm bash -c "grep -q ' $name\$' /etc/hosts || echo '$ip $name' >>/etc/hosts"
+[ "$(in_vm getenforce)" = Disabled ] || fail "SELinux is not off after the machine started again"
+selinux_as_set() { in_vm bash -c 'sha256sum /etc/selinux/config; grubby --info=DEFAULT | grep ^args=; getenforce'; }
+selinux_as_set >"$work/selinux"
+result "SELinux before installing: $(tr '\n' ' ' <"$work/selinux" | cut -c65-)"
+in_vm bash /root/neighbours.sh state >"$work/before"
+cat "$work/before"
+grep -q 'NO ANSWER' "$work/before" && fail "a stand-in neighbour does not answer before anything was done"
+grep -q 'port 80: neighbour-row' "$work/before" || fail "the neighbours' site does not reach its database"
+base=$(used)
+result "the neighbours alone: $base MB in use"
+
 
 echo "── it refuses, and changes nothing ──"
 untouched() { in_vm bash -c 'ls -d /etc/alphakolect-pilot /opt/alphakolect-pilot /usr/bin/docker /srv/panel/conf.d/* 2>/dev/null' || true; }
@@ -139,13 +161,7 @@ in_vm systemd-run -q --unit=squatter python3 -m http.server 13000 --bind 127.0.0
 sleep 2
 refused 'port 13000 is in use'
 in_vm systemctl stop squatter
-if in_vm selinuxenabled; then
-  in_vm setsebool httpd_can_network_connect 0
-  refused 'SELinux keeps the web server'
-  in_vm setsebool httpd_can_network_connect 1
-else
-  result "SELinux is off in this image: the refusal that reads it is not proved here"
-fi
+result "NOT PROVED: the refusal where SELinux enforces and keeps the web server from the application"
 in_vm sysctl -qw net.ipv4.ip_forward=1
 refused 'forwards traffic already'
 in_vm sysctl -qw net.ipv4.ip_forward=0
@@ -210,6 +226,8 @@ no_harm() { # <when>
     fail "$1: something was killed for memory"
   fi
 }
+selinux_as_set | diff "$work/selinux" - || fail "installing changed SELinux's setting, boot entry or mode"
+result "SELinux after installing: setting, boot entry and mode unchanged"
 result "added to the firewall by Docker: $(in_vm bash -c 'cd /etc/firewalld && ls zones/docker.xml policies/docker-forwarding.xml 2>/dev/null' | tr '\n' ' ')"
 works "installed"
 private "installed"
@@ -328,6 +346,8 @@ sudo lxc restart "$vm"
 ready
 sleep 45
 [ "$(address)" = "$ip" ] || fail "the machine came back with another address"
+selinux_as_set | diff "$work/selinux" - || fail "after the reboot SELinux is not as before"
+result "after the reboot SELinux is still off, its setting and boot entry unchanged"
 works "after a reboot" published
 private "after a reboot"
 no_harm "after a reboot"
@@ -370,9 +390,14 @@ left() {
     getent passwd | grep "^ak-" || true' || true
 }
 [ -z "$(left)" ] || fail "something of ours was left: $(left)"
+result "Docker's two firewall files, absent before the install, are gone after the uninstall"
+in_vm bash -c 'mkdir -p /etc/firewalld/zones && printf "%s\n" "<?xml version=\"1.0\" encoding=\"utf-8\"?>" "<zone><short>docker</short></zone>" >/etc/firewalld/zones/docker.xml'
 setup install /root/shared.conf "$release" >"$work/again" 2>&1 || { cat "$work/again"; fail "it cannot be installed again over the kept records"; }
 works "installed again"
 setup uninstall /root/shared.conf --delete-data
+in_vm test -e /etc/firewalld/zones/docker.xml || fail "a firewall file that was there before the install was removed"
+result "a firewall file that was there before the install is kept by the uninstall"
+in_vm rm /etc/firewalld/zones/docker.xml
 [ -z "$(left)" ] || fail "something of ours was left: $(left)"
 in_vm test ! -e /etc/alphakolect-pilot || fail "the settings are still there"
 in_vm test ! -e /var/backups/alphakolect-pilot || fail "the backups are still there"

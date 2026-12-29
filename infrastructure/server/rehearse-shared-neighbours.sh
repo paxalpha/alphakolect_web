@@ -124,9 +124,7 @@ state() {
     /etc/postfix /var/lib/pgsql/data/postgresql.conf /var/lib/pgsql/data/pg_hba.conf /etc/firewalld -type f \
     ! -path /srv/panel/conf.d/alphakolect.conf \
     ! -path /etc/firewalld/zones/docker.xml ! -path /etc/firewalld/policies/docker-forwarding.xml -print0 | sort -z | xargs -0 sha256sum
-  # What the next boot will do about SELinux, which must not change: the file itself may be a new package's.
-  port=$(sed -n 's/^SELINUX=//p' /etc/selinux/config 2>/dev/null || true)
-  echo "selinux at the next boot: $([ "$port" = enforcing ] && echo enforcing || echo 'not enforcing')"
+  echo "selinux: $(getenforce) | $(sha256sum /etc/selinux/config 2>/dev/null | cut -c1-64 || true) | $(grubby --info=DEFAULT | sed -n 's/^args=//p')"
   echo "public zone: $(firewall-cmd --zone=public --list-services) | $(firewall-cmd --zone=public --list-ports)"
 }
 

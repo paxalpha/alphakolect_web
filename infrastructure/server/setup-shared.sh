@@ -592,8 +592,6 @@ uninstall() { # <--delete-data or nothing>
   [ "$(id -u)" = 0 ] || fail "run it as root"
   local delete=${1:-}
   [ -z "$delete" ] || [ "$delete" = --delete-data ] || fail "the only option is --delete-data"
-  # After an uninstall that kept them, the records can still be removed.
-  if ! installed_here && [ -n "$delete" ] && [ -f "$kept_marker" ]; then marker=$kept_marker; fi
   installed_here || fail "nothing was installed here by this script; nothing is removed"
   look_at_the_folders
   [ "${#problems[@]}" -eq 0 ] || fail "${problems[0]}; nothing is removed"
@@ -649,7 +647,7 @@ uninstall() { # <--delete-data or nothing>
     rm -rf "$etc" "$backups"
     echo "removed, with its records, keys and backups"
   else
-    [ "$marker" = "$kept_marker" ] || mv "$marker" "$kept_marker"
+    mv "$marker" "$kept_marker"
     echo "removed. KEPT: the database volume, the keys and settings in $etc and the backups in $backups"
   fi
 }

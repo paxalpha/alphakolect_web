@@ -51,3 +51,34 @@ jobs:
         run: >-
           bash infrastructure/server/rehearse-shared.sh "$(ls "$RUNNER_TEMP"/candidate/*.tar.gz)"
           "$RUNNER_TEMP/release/alphakolect-rehearsal-next.tar.gz"
+
+  # Temporary: why a machine with no SELinux setting did not give its agent back after Docker and a reboot. It is taken
+  # out once the boot log has been read.
+  selinux-cause:
+    name: What Docker's packages do to a machine with no SELinux setting
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install Docker, restart, and keep the serial console
+        run: |
+          set -x
+          sudo snap list lxd >/dev/null 2>&1 || sudo snap install lxd
+          sudo lxd waitready && sudo lxd init --auto
+          sudo iptables -P FORWARD ACCEPT
+          sudo lxc launch images:almalinux/9/cloud cause --vm -c limits.cpu=2 -c limits.memory=2GiB \
+            -c boot.mode=uefi-nosecureboot -d root,size=20GiB
+          in_vm() { sudo lxc exec cause -- bash -c "$1"; }
+          for _ in $(seq 1 120); do in_vm true 2>/dev/null && break; sleep 2; done
+          in_vm 'cloud-init status --wait' || true
+          state='echo "CAUSE getenforce=$(getenforce) config=$(grep ^SELINUX /etc/selinux/config 2>&1 | tr "\n" " ") packages=$(rpm -q selinux-policy-targeted container-selinux 2>&1 | tr "\n" " ")"; grubby --info=DEFAULT | grep ^args='
+          in_vm "$state"
+          in_vm 'dnf install -y -q dnf-plugins-core && dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo && dnf install -y -q docker-ce docker-ce-cli containerd.io docker-compose-plugin' >/dev/null
+          in_vm "$state"
+          in_vm 'grubby --update-kernel=DEFAULT --args="console=ttyS0 systemd.journald.forward_to_console=1"'
+          sudo lxc stop cause
+          sudo timeout 240 script -qfc 'lxc start cause --console' console.log >/dev/null || true
+          sudo lxc info cause | head -n 8
+          if in_vm true; then echo "CAUSE the agent came back"; in_vm "$state"; else echo "CAUSE the agent did not come back"; fi
+          echo "── from the serial console ──"
+          sudo cat console.log | tr -d '\r' | grep -a -i -E 'selinux|avc:|lxd.?agent|incus.?agent|denied|relabel|Failed to start|emergency' | head -n 80
+

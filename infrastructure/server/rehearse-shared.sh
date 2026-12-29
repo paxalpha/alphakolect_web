@@ -320,6 +320,8 @@ try_signup() { # <form>
     -d "{\"email\":\"robot-$RANDOM$RANDOM@example.test\",\"password\":\"synthetic robot passphrase $RANDOM\",\"businessName\":\"Robot $RANDOM\"}" \
     "https://$name$1" || true
 }
+# Encoded twice: nginx decodes once, and the web app and the API may each decode again. Any answer, but no business.
+twice_encoded="/v1/auth/%2573ignup /v1%252Fauth%252Fsignup"
 closed_to_all() { # <when>
   local form code before
   before=$(businesses)
@@ -327,9 +329,11 @@ closed_to_all() { # <when>
     code=$(try_signup "$form")
     [ "$code" = 403 ] || fail "$1: sign-up is closed, and $form answers $code"
   done
+  local answers=""
+  for form in $twice_encoded; do answers+="$form answers $(try_signup "$form"); "; done
   sleep 3
   [ "$(businesses)" = "$before" ] || fail "$1: a business was made while sign-up was closed"
-  result "$1: sign-up answers 403 in each of $(wc -w <<<"$signup_forms") forms, and no business is made"
+  result "$1: sign-up answers 403 in each of $(wc -w <<<"$signup_forms") forms; twice encoded, ${answers}no business is made"
 }
 closed_to_all "closed by default"
 in_vm bash -c "sed '\$ a SIGN_UP=open' /root/shared.conf >/root/open.conf"

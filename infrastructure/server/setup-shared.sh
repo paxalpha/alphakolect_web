@@ -42,6 +42,8 @@ tls_cert=$(setting TLS_CERT)
 tls_key=$(setting TLS_KEY)
 mail_settings=$(setting MAIL_SETTINGS)
 admin=$(setting ADMIN_EMAIL)
+# Public sign-up has no check against robots yet, so it is closed unless the owner opens it.
+sign_up=$(setting SIGN_UP closed)
 home=$(setting HOME_DIR /opt/alphakolect-pilot)
 etc=$(setting SETTINGS_DIR /etc/alphakolect-pilot)
 backups=$(setting BACKUP_DIR /var/backups/alphakolect-pilot)
@@ -120,6 +122,7 @@ look_at_the_settings() {
     refuse "LISTEN_ADDRESS is not an IPv4 address"
   [[ $admin =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ ]] || refuse "ADMIN_EMAIL is not an email address"
   look_at_the_folders
+  [[ $sign_up == closed || $sign_up == open ]] || refuse "SIGN_UP is closed or open"
   [[ $web_port =~ ^[0-9]{2,5}$ && $db_port =~ ^[0-9]{2,5}$ ]] || refuse "WEB_PORT and DB_PORT are port numbers"
   if [ ! -f "$mail_settings" ]; then
     refuse "MAIL_SETTINGS names no file: real mail settings are required"
@@ -593,6 +596,19 @@ publish() {
       -e "s/listen 80;/listen ${on}80;/" -e "s/listen 443 ssl;/listen ${on}443 ssl;/" \
       -e "s#/etc/alphakolect-pilot/tls/fullchain.pem#$tls_cert#" -e "s#/etc/alphakolect-pilot/tls/privkey.pem#$tls_key#" \
       -e "s#/var/log/nginx/#$nginx_logs/#g" -e "s#/var/www/alphakolect-pilot-acme#$home/acme#" >"$draft"
+  if [ "$sign_up" = closed ]; then
+    # Written here, not taken from the release's template. nginx matches the decoded address with its slashes merged, so
+    # this covers each way of writing it that the API, which ignores letter case and a last slash, would accept.
+    local closed
+    closed=$(mktemp)
+    awk '/location \/v1\/auth\/ \{/ {
+        print "    location ~* \"^/+v1/+auth/+signup/*$\" { return 403; }"
+        found = 1
+      }
+      { print }
+      END { exit !found }' "$draft" >"$closed" || fail "the site's template has changed: sign-up could not be closed"
+    mv "$closed" "$draft"
+  fi
   install -d "$home/acme"
   local previous=""
   if [ -e "$site" ]; then
@@ -621,7 +637,7 @@ publish() {
     fail "asked for $host, the server did not answer with the application ($code): what was there is back"
   fi
   rm -f "${previous:-}"
-  echo "published: https://$host"
+  echo "published: https://$host (public sign-up $sign_up)"
 }
 
 # ── Taking it away ──────────────────────────────────────────────────────────────────────────────────────────────

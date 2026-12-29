@@ -470,12 +470,30 @@ left() {
 [ -z "$(left)" ] || fail "something of ours was left: $(left)"
 result "Docker's two firewall files, absent before the install, are gone after the uninstall"
 in_vm bash -c 'mkdir -p /etc/firewalld/zones && printf "%s\n" "<?xml version=\"1.0\" encoding=\"utf-8\"?>" "<zone><short>docker</short></zone>" >/etc/firewalld/zones/docker.xml'
+in_vm test ! -e /etc/alphakolect-pilot/installed-by-setup-shared -a ! -e /etc/alphakolect-pilot/packages-before ||
+  fail "the record of the machine outlived the uninstall"
+in_vm systemd-run -q --unit=squatter2 python3 -m http.server 13000 --bind 127.0.0.1
+sleep 2
+if setup install /root/shared.conf "$release" >"$work/again" 2>&1; then fail "installed over kept records although a port is in use"; fi
+grep -q 'port 13000 is in use' "$work/again" || { cat "$work/again"; fail "refused for another reason"; }
+[ -z "$(left | grep -v firewalld)" ] || fail "the refused second install changed something: $(left)"
+in_vm systemctl stop squatter2
+result "after an uninstall that keeps the records, the next install is refused for a port in use, as a first one is"
 setup install /root/shared.conf "$release" >"$work/again" 2>&1 || { cat "$work/again"; fail "it cannot be installed again over the kept records"; }
 works "installed again"
 setup uninstall /root/shared.conf --delete-data
 in_vm test -e /etc/firewalld/zones/docker.xml || fail "a firewall file that was there before the install was removed"
 result "a firewall file that was there before the install is kept by the uninstall"
 in_vm rm /etc/firewalld/zones/docker.xml
+[ -z "$(left)" ] || fail "something of ours was left: $(left)"
+
+echo "── kept records, then deleted ──"
+setup install /root/shared.conf "$release" >"$work/again" 2>&1 || { cat "$work/again"; fail "the third install failed"; }
+setup uninstall /root/shared.conf
+in_vm test -d /var/lib/docker/volumes/alphakolect-pilot_pilot-postgres16-data || fail "the database volume is not there to be kept"
+setup uninstall /root/shared.conf --delete-data
+in_vm test ! -e /var/lib/docker/volumes/alphakolect-pilot_pilot-postgres16-data || fail "the database volume was left"
+result "--delete-data after an uninstall that kept the records removes the volume, the settings and the backups"
 [ -z "$(left)" ] || fail "something of ours was left: $(left)"
 in_vm test ! -e /etc/alphakolect-pilot || fail "the settings are still there"
 in_vm test ! -e /var/backups/alphakolect-pilot || fail "the backups are still there"

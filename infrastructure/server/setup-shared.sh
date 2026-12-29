@@ -335,10 +335,11 @@ container_engine() {
     installed_versions >"$etc/versions-before"
     # shellcheck disable=SC2086 # one package name a word
     dnf install -y -q $docker_packages >/dev/null
+    # Listed before any check that can stop here, so that uninstall can still take them away.
+    rpm -qa --qf '%{NAME}\n' | sort | comm -13 "$etc/packages-before" - >"$etc/packages-added"
     local moved
     moved=$(installed_versions | comm -23 "$etc/versions-before" - | tr '\n' ' ')
     [ -z "$moved" ] || fail "installing Docker changed packages that were here: $moved"
-    rpm -qa --qf '%{NAME}\n' | sort | comm -13 "$etc/packages-before" - >"$etc/packages-added"
     # Docker's packages bring a SELinux policy. Its installation must not change what the next boot does.
     [ "$before" = "$(selinux_files) $(selinux_next_boot)" ] || fail "STOP, AND DO NOT REBOOT THIS SERVER: installing
 Docker's packages changed /etc/selinux/config or the default boot entry. SELinux is $(selinux_now) now and would be

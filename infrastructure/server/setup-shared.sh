@@ -181,9 +181,12 @@ look_for_others() {
   "$nginx_bin" -t >/dev/null 2>&1 || refuse "the web server's configuration does not pass its own test now"
   local whole
   whole=$("$nginx_bin" -T 2>/dev/null || true)
-  # A name another file already answers for is not ours to take.
-  if ! installed_here && grep -E "^[[:space:]]*server_name[[:space:]].*[[:space:]]${host//./\\.}[[:space:];]" <<<"$whole" >/dev/null; then
-    refuse "the web server already answers for $host"
+  # A name another file answers for is not ours to take: nginx only warns, and the first file it reads wins.
+  local others
+  others=$(files_answering_for "$host" <<<"$whole" | sort -u | tr '\n' ' ')
+  [ -z "$others" ] || refuse "the web server already answers for $host, in: $others"
+  if installed_here && [ "$(recorded host_name)" != "$host" ]; then
+    refuse "HOST_NAME is $host, and this was installed for $(recorded host_name)"
   fi
   # A site that listens on one address is preferred to one that listens on all of them.
   if [ -z "$listen_address" ] && grep -qE '^[[:space:]]*listen[[:space:]]+([0-9]{1,3}\.){3}[0-9]{1,3}:' <<<"$whole" &&
@@ -195,6 +198,25 @@ look_for_others() {
     refuse "SELinux keeps the web server from reaching the application (httpd_can_network_connect is off); the owner of
     the server decides whether to set it: setsebool -P httpd_can_network_connect 1"
   fi
+}
+
+# From "nginx -T" on stdin: every file, ours apart, with a server_name of this name.
+files_answering_for() { # <name>
+  awk -v host="$1" -v ours="$site" '
+    /^# configuration file / { file = $4; sub(/:$/, "", file); inside = 0; next }
+    { line = $0; sub(/#.*/, "", line) }
+    line ~ /(^|[;{}[:space:]])server_name([[:space:]]|$)/ { inside = 1; sub(/.*server_name/, "", line) }
+    inside {
+      end = index(line, ";")
+      if (end) line = substr(line, 1, end - 1)
+      n = split(tolower(line), word, /[[:space:]]+/)
+      for (i = 1; i <= n; i++) {
+        value = word[i]
+        gsub(/["\047]/, "", value)
+        if ((value == host || value == "." host) && file != ours) print file
+      }
+      if (end) inside = 0
+    }'
 }
 
 look_at_selinux() {
@@ -511,6 +533,16 @@ unpublish() {
   echo "the public name is no longer answered for"
 }
 
+# The site file as it was before this publish; a first publish had none.
+put_back() { # <copy, or nothing>
+  if [ -n "$1" ]; then
+    cp -p "$1" "$site"
+    rm -f "$1"
+  else
+    rm -f "$site"
+  fi
+}
+
 publish() {
   installed_here && [ -L "$home/current" ] || fail "nothing is installed here"
   local from=$home/current/infrastructure/server/nginx on proxy draft
@@ -525,13 +557,21 @@ publish() {
       -e "s#/etc/alphakolect-pilot/tls/fullchain.pem#$tls_cert#" -e "s#/etc/alphakolect-pilot/tls/privkey.pem#$tls_key#" \
       -e "s#/var/log/nginx/#$nginx_logs/#g" -e "s#/var/www/alphakolect-pilot-acme#$home/acme#" >"$draft"
   install -d "$home/acme"
+  local previous=""
+  if [ -e "$site" ]; then
+    previous=$(mktemp)
+    cp -p "$site" "$previous"
+  fi
   install -m 644 "$draft" "$site"
   rm -f "$draft"
   if ! "$nginx_bin" -t >/dev/null 2>&1; then
-    rm -f "$site"
-    fail "the web server does not accept our file; it is taken away again and nothing was reloaded"
+    put_back "$previous"
+    fail "the web server does not accept our file; what was there is back and nothing was reloaded"
   fi
-  reload_web_server
+  if ! reload_web_server; then
+    put_back "$previous"
+    fail "the web server did not reload; what was there is back"
+  fi
   local code=""
   for _ in $(seq 1 15); do
     code=$(curl -sk -o /dev/null --max-time 5 -w '%{http_code}' --resolve "$host:443:$address" "https://$host/" || true)
@@ -539,9 +579,11 @@ publish() {
     sleep 1
   done
   if [[ $code != [23]* ]]; then
-    unpublish
-    fail "asked for $host, the server did not answer with the application ($code): the name is given back"
+    put_back "$previous"
+    "$nginx_bin" -t >/dev/null 2>&1 && reload_web_server
+    fail "asked for $host, the server did not answer with the application ($code): what was there is back"
   fi
+  rm -f "${previous:-}"
   echo "published: https://$host"
 }
 

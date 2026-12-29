@@ -9,7 +9,8 @@ service, a control panel's own way of managing its web server, and backups kept 
 
 ## What it does to the neighbours
 
-It never stops, edits, restarts or removes another program, site, database or package. It adds:
+It never stops, edits, restarts or removes another program, site, database or package, and upgrades none: it refuses
+instead. It adds:
 
 - Docker CE (only where there is no Docker), for the one database, on `127.0.0.1`. Docker turns forwarding on and sets
   the forwarding policy to DROP: on a machine that already forwards traffic the installer refuses.
@@ -57,6 +58,8 @@ NGINX_BIN=/usr/sbin/nginx
 NGINX_CONF_DIR=/etc/nginx/conf.d
 NGINX_LOG_DIR=/var/log/nginx
 NGINX_RELOAD=
+# Public sign-up: closed (the default) or open. See "The first business".
+SIGN_UP=closed
 # Only if the sites already there listen on one address rather than on all of them.
 LISTEN_ADDRESS=
 ```
@@ -82,13 +85,37 @@ bash setup-shared.sh publish shared.conf                             # answers f
 The checksum shows a damaged or altered archive. It does not show that both files are the ones the workflow made:
 compare the checksum with the one in the workflow run.
 
-`publish` asks the web server to test its configuration, reloads it, and asks for the name. If either fails it takes its
-file away again. **The way back:** `bash setup-shared.sh unpublish shared.conf`.
+`check` and `install` ask dnf what installing Docker would do. If it would upgrade, downgrade, replace or remove any
+package already there (a server with updates pending), they refuse and name the packages: the server's owner updates
+those first, as a decision of their own. A name with an IPv6 address is refused: the site listens on IPv4 only.
+
+`publish` refuses a name that another file of the web server answers for, and a `HOST_NAME` other than the one
+installed. A publish that fails leaves the site file as it was.
+
+`publish` asks the web server to test its configuration, reloads it, and asks for the name. If either fails, what
+was there before is put back. **The way back:** `bash setup-shared.sh unpublish shared.conf`.
 
 A control panel may rewrite its web server's folder. _Not proved here:_ after any change in the panel, check the site.
 
 Alerts are not sent until a destination is put in `/etc/alphakolect-pilot/monitor.env` and `install` is run again
 (`MONITORING.md`).
+
+## The first business
+
+Public sign-up has no check against robots yet, so the published site answers **403** to it unless `SIGN_UP=open`. To
+register the one business, in this order:
+
+1. Put `SIGN_UP=open` in the settings file and run `bash setup-shared.sh publish shared.conf`.
+2. Register the business on the site's sign-up page.
+3. Put `SIGN_UP=closed` back and run `publish` again.
+4. Check it is closed; this must print `403`:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://books.example.org/v1/auth/signup
+```
+
+Signing in, invitations, password reset and email confirmation work while it is closed. The sign-up page itself still
+shows; sending it is refused.
 
 ## Backups
 
@@ -113,6 +140,10 @@ bash /opt/alphakolect-pilot/current/infrastructure/server/releases.sh rollback
 A release is not put back over a migration that is not stated safe for it (`RELEASES_AND_STAGING.md`).
 
 ## Uninstall
+
+The settings file must name the folders the installation was made with, or nothing is removed. After an uninstall that
+kept the records, to delete them install again and then uninstall with `--delete-data`. `SETTINGS_DIR` and `BACKUP_DIR`
+must not exist before the first install: they are removed whole.
 
 ```sh
 bash setup-shared.sh uninstall shared.conf                 # keeps the database, the keys and the backups

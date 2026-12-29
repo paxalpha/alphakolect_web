@@ -55,6 +55,8 @@ marker=$etc/installed-by-setup-shared
 site=$nginx_conf/alphakolect.conf
 docker_repo=/etc/yum.repos.d/docker-ce.repo
 services="api web jobs relay"
+docker_packages="docker-ce docker-ce-cli containerd.io docker-compose-plugin"
+docker_packages_url=https://download.docker.com/linux/centos/9/x86_64/stable
 # Docker's own entries in the firewall's permanent settings.
 firewall_files="zones/docker.xml policies/docker-forwarding.xml"
 
@@ -231,6 +233,28 @@ look_at_selinux() {
     settles that first"
 }
 
+# What dnf would do, asked before anything is changed. Docker's packages may only be added: one already here that they
+# would upgrade, downgrade, replace or remove is the server owner's to deal with first.
+look_at_packages() {
+  command -v docker >/dev/null 2>&1 && return 0
+  local plan changed
+  # shellcheck disable=SC2086 # one package name a word
+  plan=$(LC_ALL=C dnf --repofrompath="ak-docker-check,$docker_packages_url" --setopt=ak-docker-check.gpgcheck=0 \
+    --assumeno install $docker_packages 2>&1 || true)
+  if ! grep -q '^Transaction Summary' <<<"$plan"; then
+    refuse "dnf cannot say what installing Docker would do: $(tail -n 3 <<<"$plan" | tr '\n' ' ')"
+    return 0
+  fi
+  changed=$(awk '
+    /^Transaction Summary/ { exit }
+    /^[A-Z].*:$/ { other = ($0 !~ /^Installing( dependencies| weak dependencies)?:$/); next }
+    /^ +replacing / { print $2 }
+    other && /^ [^ ]/ { print $1 }' <<<"$plan" | sort -u | tr '\n' ' ')
+  [ -z "$changed" ] || refuse "installing Docker would also upgrade, downgrade, replace or remove: ${changed% }. The owner
+    of the server updates these first, as a decision of their own"
+}
+installed_versions() { rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n' | sort; }
+
 look_at_the_name() {
   getent ahostsv4 "$host" | awk '{print $1}' | grep -qxF "$address" || refuse "$host does not point at $address"
   if [ ! -f "$tls_cert" ] || [ ! -f "$tls_key" ]; then
@@ -254,7 +278,7 @@ look_at_the_archive() {
 
 look() { # [<archive>]
   look_at_the_settings
-  [ "${#problems[@]}" -gt 0 ] || { look_at_the_machine "${1:-}"; look_for_others; look_at_selinux; look_at_the_name; }
+  [ "${#problems[@]}" -gt 0 ] || { look_at_the_machine "${1:-}"; look_for_others; look_at_selinux; look_at_the_name; look_at_packages; }
   [ -z "${1:-}" ] || look_at_the_archive "$1"
   if [ "${#problems[@]}" -gt 0 ]; then
     printf 'NOT READY, and nothing was changed:\n' >&2
@@ -293,9 +317,13 @@ container_engine() {
   if ! command -v docker >/dev/null 2>&1; then
     local before
     before="$(selinux_files) $(selinux_next_boot)"
-    dnf install -y -q dnf-plugins-core >/dev/null
-    [ -e "$docker_repo" ] || dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo >/dev/null
-    dnf install -y -q docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
+    [ -e "$docker_repo" ] || curl -fsSL https://download.docker.com/linux/centos/docker-ce.repo -o "$docker_repo"
+    installed_versions >"$etc/versions-before"
+    # shellcheck disable=SC2086 # one package name a word
+    dnf install -y -q $docker_packages >/dev/null
+    local moved
+    moved=$(installed_versions | comm -23 "$etc/versions-before" - | tr '\n' ' ')
+    [ -z "$moved" ] || fail "installing Docker changed packages that were here: $moved"
     rpm -qa --qf '%{NAME}\n' | sort | comm -13 "$etc/packages-before" - >"$etc/packages-added"
     # Docker's packages bring a SELinux policy. Its installation must not change what the next boot does.
     [ "$before" = "$(selinux_files) $(selinux_next_boot)" ] || fail "STOP, AND DO NOT REBOOT THIS SERVER: installing

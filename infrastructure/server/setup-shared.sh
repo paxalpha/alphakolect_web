@@ -264,6 +264,8 @@ look_at_packages() {
     of the server updates these first, as a decision of their own"
 }
 installed_versions() { rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n' | sort; }
+# rpm lists every trusted signing key as a package named gpg-pubkey: they are told apart by their full names.
+signing_keys() { rpm -qa 'gpg-pubkey*' | sort; }
 
 look_at_the_name() {
   getent ahostsv4 "$host" | awk '{print $1}' | grep -qxF "$address" || refuse "$host does not point at $address"
@@ -333,10 +335,12 @@ container_engine() {
     before="$(selinux_files) $(selinux_next_boot)"
     [ -e "$docker_repo" ] || curl -fsSL https://download.docker.com/linux/centos/docker-ce.repo -o "$docker_repo"
     installed_versions >"$etc/versions-before"
+    signing_keys >"$etc/keys-before"
     # shellcheck disable=SC2086 # one package name a word
     dnf install -y -q $docker_packages >/dev/null
     # Listed before any check that can stop here, so that uninstall can still take them away.
-    rpm -qa --qf '%{NAME}\n' | sort | comm -13 "$etc/packages-before" - >"$etc/packages-added"
+    rpm -qa --qf '%{NAME}\n' | sort | comm -13 "$etc/packages-before" - | sed '/^gpg-pubkey$/d' >"$etc/packages-added"
+    signing_keys | comm -13 "$etc/keys-before" - >"$etc/keys-added"
     local moved
     moved=$(installed_versions | comm -23 "$etc/versions-before" - | tr '\n' ' ')
     [ -z "$moved" ] || fail "installing Docker changed packages that were here: $moved"
@@ -706,6 +710,9 @@ uninstall() { # <--delete-data or nothing>
       systemctl disable --now docker docker.socket containerd >/dev/null 2>&1 || true
       # shellcheck disable=SC2046 # one package name a line
       dnf remove -y -q --noautoremove $(cat "$etc/packages-added") >/dev/null
+      # Docker's signing key, which its installation added. Every other key stays.
+      # shellcheck disable=SC2046 # one key a line
+      [ ! -s "$etc/keys-added" ] || rpm -e $(cat "$etc/keys-added")
       grep -qx 'docker_repo_was_there=no' "$marker" && rm -f "$docker_repo"
       sysctl -qw net.ipv4.ip_forward=0
       local policy
@@ -717,7 +724,7 @@ uninstall() { # <--delete-data or nothing>
         # Only what was not there before this script installed.
         grep -qxF "firewall_file_was_there=$file" "$marker" || rm -f "/etc/firewalld/$file"
       done
-      rm -f "$etc/packages-added" /etc/systemd/system/{docker,containerd}.service.d/alphakolect.conf
+      rm -f "$etc/packages-added" "$etc/keys-added" /etc/systemd/system/{docker,containerd}.service.d/alphakolect.conf
       rmdir /etc/systemd/system/{docker,containerd}.service.d 2>/dev/null || true
       systemctl daemon-reload
     else
@@ -734,7 +741,7 @@ uninstall() { # <--delete-data or nothing>
     # What was recorded about the machine goes: the next install looks at it afresh, with every refusal. What is left
     # says only whose folders these are.
     grep -E '^(home_dir|settings_dir|backup_dir)=' "$marker" >"$kept_marker"
-    rm -f "$marker" "$etc/packages-before" "$etc/packages-added" "$etc/versions-before"
+    rm -f "$marker" "$etc/packages-before" "$etc/packages-added" "$etc/versions-before" "$etc/keys-before" "$etc/keys-added"
     echo "removed. KEPT: the database volume, the keys and settings in $etc and the backups in $backups"
   fi
 }

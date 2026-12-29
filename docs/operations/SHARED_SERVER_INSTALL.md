@@ -16,6 +16,7 @@ instead. It adds:
   the forwarding policy to DROP: on a machine that already forwards traffic the installer refuses.
 - Where Docker is added under firewalld, two firewall files of Docker's own: a `docker` zone and a `docker-forwarding`
   policy. The zones and rules already there are unchanged. `uninstall` removes each with Docker only if it was not there before the install.
+- Docker's signing key, added to the keys `rpm` trusts. `uninstall` removes it with Docker; every other key stays.
 - Nothing to SELinux: neither `/etc/selinux/config` nor the boot entry is written. It refuses when the file is
   missing, or when SELinux now is not what the next boot will make it, and stops with a warning not to reboot if
   installing Docker changed either.

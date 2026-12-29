@@ -22,7 +22,7 @@ start() {
     echo '/swapfile none swap defaults 0 0' >>/etc/fstab
   fi
   dnf install -y -q firewalld nginx httpd php php-fpm php-mysqlnd mariadb-server postgresql-server postfix \
-    python3 curl tar xz openssl policycoreutils-python-utils >/dev/null
+    python3 curl tar xz openssl policycoreutils-python-utils rpm-build >/dev/null
 
   systemctl enable --now firewalld >/dev/null 2>&1
   firewall-cmd -q --permanent --add-service=http
@@ -54,6 +54,11 @@ http {
   server {
     listen 80 default_server;
     location / { proxy_pass http://127.0.0.1:8080; }
+  }
+  server {
+    listen 80;
+    server_name shop.test;
+    location / { proxy_pass http://127.0.0.1:3000; }
   }
   include /srv/panel/conf.d/*.conf;
 }
@@ -93,6 +98,14 @@ UNIT
   openssl req -x509 -newkey rsa:2048 -nodes -days 60 -subj "/CN=$name" -addext "subjectAltName=DNS:$name" \
     -keyout /root/tls/key.pem -out /root/tls/cert.pem 2>/dev/null
 
+  # A package of theirs that Docker's would have to replace with a newer one: built here, installed only for the
+  # rehearsal of that refusal.
+  printf '%s\n' 'Name: container-selinux' 'Epoch: 2' 'Version: 1.0' 'Release: 1' 'Summary: stand-in' 'License: MIT' \
+    'BuildArch: noarch' '%description' 'stand-in' '%files' >/root/old.spec
+  rpmbuild -bb --define '_topdir /root/rpm' /root/old.spec >/dev/null 2>&1
+  cp /root/rpm/RPMS/noarch/container-selinux-1.0-1.noarch.rpm /root/old.rpm
+  rpm -qa --qf '%{NAME}\n' | sort -u >/root/their-packages
+
   sleep 5
   more=$((900 - $(awk '/^MemTotal/ {t = $2} /^MemAvailable/ {a = $2} END {print int((t - a) / 1024)}' /proc/meminfo)))
   if [ "$more" -gt 0 ]; then
@@ -124,6 +137,9 @@ state() {
     /etc/postfix /var/lib/pgsql/data/postgresql.conf /var/lib/pgsql/data/pg_hba.conf /etc/firewalld -type f \
     ! -path /srv/panel/conf.d/alphakolect.conf \
     ! -path /etc/firewalld/zones/docker.xml ! -path /etc/firewalld/policies/docker-forwarding.xml -print0 | sort -z | xargs -0 sha256sum
+  echo "site with a name: $(curl -s -m 10 -H 'Host: shop.test' http://127.0.0.1/ || echo 'NO ANSWER')"
+  # Each package that is theirs, at its version: none upgraded or removed.
+  xargs rpm -q </root/their-packages | sort
   echo "selinux: $(getenforce) | $(sha256sum /etc/selinux/config 2>/dev/null | cut -c1-64 || true) | $(grubby --info=DEFAULT | sed -n 's/^args=//p')"
   echo "public zone: $(firewall-cmd --zone=public --list-services) | $(firewall-cmd --zone=public --list-ports)"
 }

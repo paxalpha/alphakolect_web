@@ -138,6 +138,13 @@ result "the neighbours alone: $base MB in use"
 
 echo "── it refuses, and changes nothing ──"
 untouched() { in_vm bash -c 'ls -d /etc/alphakolect-pilot /opt/alphakolect-pilot /usr/bin/docker /srv/panel/conf.d/* 2>/dev/null' || true; }
+refuses_with() { # <settings> <words>
+  if setup check "$1" "$release" >"$work/refusal" 2>&1; then cat "$work/refusal"; fail "not refused: $2"; fi
+  grep -q "$2" "$work/refusal" || { cat "$work/refusal"; fail "refused, but not for: $2"; }
+  if setup install "$1" "$release" >"$work/refusal" 2>&1; then fail "installed although: $2"; fi
+  [ -z "$(untouched)" ] || fail "something was changed although it refused: $(untouched)"
+  echo "refused, nothing changed: $2"
+}
 refused() { # <words> [<archive>]
   if setup check /root/shared.conf "${2:-$release}" >"$work/refusal" 2>&1; then cat "$work/refusal"; fail "not refused: $1"; fi
   grep -q 'NOT READY, and nothing was changed' "$work/refusal" && grep -q "$1" "$work/refusal" ||
@@ -165,6 +172,14 @@ result "NOT PROVED: the refusal where SELinux enforces and keeps the web server 
 in_vm sysctl -qw net.ipv4.ip_forward=1
 refused 'forwards traffic already'
 in_vm sysctl -qw net.ipv4.ip_forward=0
+in_vm bash -c "echo 'fd00::10 $name' >>/etc/hosts"
+refused 'also has an IPv6 address'
+in_vm sed -i '/^fd00::10 /d' /etc/hosts
+in_vm bash -c 'mkdir -p /srv/theirs/files && echo theirs >/srv/theirs/files/one && sed "\$ a BACKUP_DIR=/srv/theirs/files" /root/shared.conf >/root/theirs.conf'
+refuses_with /root/theirs.conf '/srv/theirs/files exists and was not put there'
+in_vm rpm -i /root/old.rpm
+refused 'would also upgrade, downgrade, replace or remove: .*container-selinux'
+in_vm rpm -e container-selinux
 sleep 5
 same_neighbours "after the refusals"
 
@@ -238,17 +253,44 @@ if curl -sk -m 5 --resolve "$name:443:$ip" "https://$name/" 2>/dev/null | grep -
   fail "installing took over the public name"
 fi
 
+result "rehearsed with Node $(in_vm /opt/alphakolect-pilot/tools/node/bin/node --version), Docker $(in_vm docker version --format '{{.Server.Version}}'), containerd $(in_vm bash -c "rpm -q --qf '%{VERSION}' containerd.io"), Compose $(in_vm docker compose version --short)"
+result "database image $(in_vm docker image inspect --format '{{index .RepoDigests 0}}' postgres:16)"
+
 echo "── the public name: taken, given back, and refused when the web server does not accept the file ──"
+site_sum() { in_vm sha256sum /srv/panel/conf.d/alphakolect.conf; }
 setup publish /root/shared.conf
 works "published" published
 private "published"
 in_vm bash -c 'openssl genrsa -out /root/tls/other.pem 2048 2>/dev/null; sed s#/root/tls/key.pem#/root/tls/other.pem# /root/shared.conf >/root/wrong.conf'
+site_sum >"$work/site"
+if setup publish /root/wrong.conf >"$work/wrong" 2>&1; then fail "published again with a key that is not the certificate's"; fi
+site_sum | diff "$work/site" - || fail "a failed second publish changed the working site file"
+works "after a failed second publish" published
+result "a failed second publish keeps the file that was working"
 setup unpublish /root/wrong.conf
 if setup publish /root/wrong.conf >"$work/wrong" 2>&1; then fail "published with a key that is not the certificate's"; fi
 grep -q 'taken away again and nothing was reloaded' "$work/wrong" || { cat "$work/wrong"; fail "it failed for another reason"; }
 in_vm test ! -e /srv/panel/conf.d/alphakolect.conf || fail "our file was left behind"
 in_vm panel-nginx -t || fail "the web server's configuration was left broken"
 same_neighbours "after a refused publish"
+
+echo "── a name that is a neighbour's is not taken ──"
+in_vm bash -c "printf 'server { listen 80; server_name $name; location / { return 204; } }\n' >/srv/panel/conf.d/aa-neighbour.conf && panel-nginx -s reload"
+if setup publish /root/shared.conf >"$work/wrong" 2>&1; then fail "published over a name another file answers for"; fi
+grep -q "already answers for $name, in: /srv/panel/conf.d/aa-neighbour.conf" "$work/wrong" || { cat "$work/wrong"; fail "refused for another reason"; }
+in_vm bash -c 'rm /srv/panel/conf.d/aa-neighbour.conf && panel-nginx -s reload'
+in_vm bash -c "sed 's/^HOST_NAME=.*/HOST_NAME=shop.test/' /root/shared.conf >/root/renamed.conf"
+if setup publish /root/renamed.conf >"$work/wrong" 2>&1; then fail "published over a neighbour's site"; fi
+grep -q 'already answers for shop.test' "$work/wrong" && grep -q "this was installed for $name" "$work/wrong" ||
+  { cat "$work/wrong"; fail "refused for another reason"; }
+in_vm test ! -e /srv/panel/conf.d/alphakolect.conf || fail "a refused publish wrote a file"
+same_neighbours "after publishing over a neighbour was refused"
+result "publish refuses a name another file answers for, and a host name other than the installed one"
+in_vm bash -c "sed '\$ a BACKUP_DIR=/srv/theirs/files' /root/shared.conf >/root/theirs.conf"
+if setup uninstall /root/theirs.conf --delete-data >"$work/wrong" 2>&1; then fail "uninstalled with another backup folder"; fi
+grep -q 'nothing is removed' "$work/wrong" || { cat "$work/wrong"; fail "refused for another reason"; }
+in_vm test -e /srv/theirs/files/one -a -e /opt/alphakolect-pilot/current || fail "a refused uninstall removed something"
+result "uninstall refuses folders other than the ones recorded at install"
 setup publish /root/shared.conf
 
 echo "── the order in which processes are killed when memory runs out ──"
@@ -267,8 +309,44 @@ done
 echo "── ten minutes of a merchant's work, the neighbours' busy hour inside it ──"
 in_vm cat /root/tls/cert.pem >"$work/cert.pem"
 echo "$ip $name" | sudo tee -a /etc/hosts >/dev/null
-NODE_EXTRA_CA_CERTS=$work/cert.pem node "$here/rehearse-shared-work.mjs" "https://$name" 600 >"$work/work" 2>&1 &
+businesses() {
+  in_vm bash -c 'docker exec alphakolect-pilot-postgres psql -U alphakolect -d alphakolect -XqAt -c "SELECT count(*) FROM tenancy.merchants"'
+}
+# Every way of writing the sign-up address that the API might take for it.
+signup_forms="/v1/auth/signup /V1/Auth/SignUp /v1/auth/signup/ //v1//auth///signup /v1%2Fauth%2Fsignup /v1/auth/%73ignup /v1/auth/signup?x=1 /v1/auth/./signup /v1/x/../auth/signup /v1/auth//signup//"
+try_signup() { # <form>
+  curl -sk --path-as-is -o /dev/null -w '%{http_code}' --resolve "$name:443:$ip" -H 'content-type: application/json' \
+    -H "origin: https://$name" \
+    -d "{\"email\":\"robot-$RANDOM$RANDOM@example.test\",\"password\":\"synthetic robot passphrase $RANDOM\",\"businessName\":\"Robot $RANDOM\"}" \
+    "https://$name$1" || true
+}
+closed_to_all() { # <when>
+  local form code before
+  before=$(businesses)
+  for form in $signup_forms; do
+    code=$(try_signup "$form")
+    [ "$code" = 403 ] || fail "$1: sign-up is closed, and $form answers $code"
+  done
+  sleep 3
+  [ "$(businesses)" = "$before" ] || fail "$1: a business was made while sign-up was closed"
+  result "$1: sign-up answers 403 in each of $(wc -w <<<"$signup_forms") forms, and no business is made"
+}
+closed_to_all "closed by default"
+in_vm bash -c "sed '\$ a SIGN_UP=open' /root/shared.conf >/root/open.conf"
+setup publish /root/open.conf
+NODE_EXTRA_CA_CERTS=$work/cert.pem node "$here/rehearse-shared-work.mjs" "https://$name" 600 "$work/closed-again" >"$work/work" 2>&1 &
 worker=$!
+for _ in $(seq 1 150); do
+  grep -qx registered "$work/work" && break
+  kill -0 "$worker" 2>/dev/null || break
+  sleep 2
+done
+grep -qx registered "$work/work" || { cat "$work/work"; fail "the merchant could not register while sign-up was open"; }
+result "open: the merchant registers"
+setup publish /root/shared.conf
+closed_to_all "closed again"
+# What follows of the work is done with sign-up closed: confirming the address, signing in, inviting, resetting.
+: >"$work/closed-again"
 for _ in $(seq 1 300); do
   grep -qx working "$work/work" && break
   kill -0 "$worker" 2>/dev/null || break

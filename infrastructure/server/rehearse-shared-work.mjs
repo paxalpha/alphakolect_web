@@ -2,19 +2,21 @@
 // machine's memory is watched. Everything is invented. Runs on the CI runner; the mail is read from the queue of the
 // neighbour's mail service inside the virtual machine, which holds it because example.test goes nowhere.
 //
-//   node rehearse-shared-work.mjs https://<name> <seconds>
+//   node rehearse-shared-work.mjs https://<name> <seconds> <file that appears once sign-up is closed again>
 //
 // It exits with a failure on any answer it did not ask for: a 5xx, a refused step, two approvals of one hand-in, or a
 // trial balance that does not balance.
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { totpCode } from '../../apps/web/demo/totp.mjs';
 
 if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('invented data for CI only');
-const [origin, seconds] = process.argv.slice(2);
-if (!origin?.startsWith('https://') || !Number(seconds)) throw new Error('use: <https://name> <seconds>');
+const [origin, seconds, closed] = process.argv.slice(2);
+if (!origin?.startsWith('https://') || !Number(seconds) || !closed)
+  throw new Error('use: <https://name> <seconds> <file>');
 
 const id = randomBytes(5).toString('hex');
 const password = () => `synthetic ${randomBytes(12).toString('hex')}`;
@@ -82,6 +84,12 @@ await send('POST', '/v1/auth/signup', {
   body: { ...owner, businessName: `Invented MFI ${id}` },
   want: [202],
 });
+// Registered while sign-up is open; everything after waits until it is closed again.
+process.stdout.write('registered\n');
+for (let n = 0; !existsSync(closed); n += 1) {
+  if (n > 300) throw new Error('sign-up was not closed again');
+  await sleep(1000);
+}
 await send('POST', '/v1/auth/email/verify', {
   body: { token: await mailedToken(owner.email, 'verify-email') },
   want: [204],
@@ -112,6 +120,13 @@ const { packageId } = await asOwner('POST', '/v1/merchant/packages', {
 await asOwner('POST', '/v1/merchant/invitations', { email: agent.email, kind: 'agent' });
 await send('POST', '/v1/auth/password/setup', {
   body: { token: await mailedToken(agent.email, 'set-password'), password: agent.password },
+  want: [204],
+});
+// A forgotten password, with sign-up closed.
+await send('POST', '/v1/auth/password/forgot', { body: { email: agent.email }, want: [200, 202] });
+agent.password = password();
+await send('POST', '/v1/auth/password/reset', {
+  body: { token: await mailedToken(agent.email, 'reset-password'), password: agent.password },
   want: [204],
 });
 const members = await asOwner('GET', '/v1/merchant/members?limit=100');

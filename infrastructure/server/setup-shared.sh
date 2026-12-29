@@ -60,6 +60,10 @@ docker_packages_url=https://download.docker.com/linux/centos/9/x86_64/stable
 # Docker's own entries in the firewall's permanent settings.
 firewall_files="zones/docker.xml policies/docker-forwarding.xml"
 
+# The runtime that was rehearsed, and no other: its version and the SHA-256 of its archive, from nodejs.org.
+node_version=24.24.0
+node_sha256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+
 # What the machine has to have free beside its neighbours, from the measured rehearsal.
 need_available_mb=900
 need_swap_mb=1000
@@ -343,15 +347,15 @@ $(selinux_next_boot) after a boot. This script writes neither. The owner of the 
 }
 
 node_runtime() {
-  step "Node, under this application's own folder"
-  [ -x "$node" ] && return 0
-  install -d -o root -g root -m 755 "$home" "$home/releases" "$home/tools/node"
-  local folder file
+  step "Node $node_version, under this application's own folder"
+  [ "$("$node" --version 2>/dev/null || true)" = "v$node_version" ] && return 0
+  local folder file=node-v$node_version-linux-x64.tar.xz
   folder=$(mktemp -d)
-  curl -fsS https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt -o "$folder/SHASUMS256.txt"
-  file=$(awk '/linux-x64.tar.xz$/ {print $2}' "$folder/SHASUMS256.txt")
-  curl -fsS "https://nodejs.org/dist/latest-v24.x/$file" -o "$folder/$file"
-  (cd "$folder" && grep " $file\$" SHASUMS256.txt | sha256sum --quiet -c) || fail "Node's download is damaged"
+  curl -fsS "https://nodejs.org/dist/v$node_version/$file" -o "$folder/$file"
+  echo "$node_sha256  $folder/$file" | sha256sum --quiet -c || fail "Node's download is not the one that was rehearsed"
+  install -d -o root -g root -m 755 "$home" "$home/releases"
+  rm -rf "$home/tools/node"
+  install -d -m 755 "$home/tools/node"
   tar --no-same-owner -xJf "$folder/$file" -C "$home/tools/node" --strip-components=1
   rm -rf "$folder"
 }
@@ -527,6 +531,7 @@ upgrade() { # <archive>
   one=$(tar -tzvf "$1" | awk '{s += $3} END {print int(s / 1048576) + 1}')
   free=$(df -BM --output=avail "$home" | tail -n 1 | tr -dc 0-9)
   [ "$free" -ge $((one + 500)) ] || fail "only $free MB of disk is free; $((one + 500)) MB is needed for one more release"
+  node_runtime
   step "a backup first"
   systemctl start alphakolect-pilot-backup.service
   step "the release"

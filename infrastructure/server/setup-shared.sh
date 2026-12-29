@@ -261,6 +261,10 @@ installed_versions() { rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n' | 
 
 look_at_the_name() {
   getent ahostsv4 "$host" | awk '{print $1}' | grep -qxF "$address" || refuse "$host does not point at $address"
+  # The site listens on IPv4 only: a caller who used an IPv6 address would reach whatever else answers there.
+  if getent ahostsv6 "$host" | awk '{print $1}' | grep -qv '^::ffff:'; then
+    refuse "$host also has an IPv6 address, and the site listens on IPv4 only: take that record away first"
+  fi
   if [ ! -f "$tls_cert" ] || [ ! -f "$tls_key" ]; then
     refuse "TLS_CERT and TLS_KEY must name the certificate and key for $host"
   else

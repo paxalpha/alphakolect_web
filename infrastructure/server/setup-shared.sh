@@ -325,7 +325,7 @@ remember_the_machine() {
   for file in $firewall_files; do
     [ ! -e "/etc/firewalld/$file" ] || echo "firewall_file_was_there=$file" >>"$marker"
   done
-  rpm -qa --qf '%{NAME}\n' | sort >"$etc/packages-before"
+  rpm -qa --qf '%{NAME}\n' | sort -u >"$etc/packages-before"
 }
 
 container_engine() {
@@ -339,7 +339,8 @@ container_engine() {
     # shellcheck disable=SC2086 # one package name a word
     dnf install -y -q $docker_packages >/dev/null
     # Listed before any check that can stop here, so that uninstall can still take them away.
-    rpm -qa --qf '%{NAME}\n' | sort | comm -13 "$etc/packages-before" - | sed '/^gpg-pubkey$/d' >"$etc/packages-added"
+    # Names, once each: a second version of a package that was here does not make its name one that was added.
+    rpm -qa --qf '%{NAME}\n' | sort -u | comm -13 "$etc/packages-before" - | sed '/^gpg-pubkey$/d' >"$etc/packages-added"
     signing_keys | comm -13 "$etc/keys-before" - >"$etc/keys-added"
     local moved
     moved=$(installed_versions | comm -23 "$etc/versions-before" - | tr '\n' ' ')

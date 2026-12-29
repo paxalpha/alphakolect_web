@@ -14,9 +14,10 @@ It never stops, edits, restarts or removes another program, site, database or pa
 - Docker CE (only where there is no Docker), for the one database, on `127.0.0.1`. Docker turns forwarding on and sets
   the forwarding policy to DROP: on a machine that already forwards traffic the installer refuses.
 - Where Docker is added under firewalld, two firewall files of Docker's own: a `docker` zone and a `docker-forwarding`
-  policy. The zones and rules already there are unchanged. `uninstall` removes the two files with Docker.
-- Nothing to SELinux's mode. Where it does not enforce and Docker's packages set it to at the next boot, the installer
-  puts the setting back and says so.
+  policy. The zones and rules already there are unchanged. `uninstall` removes each with Docker only if it was not there before the install.
+- Nothing to SELinux: neither `/etc/selinux/config` nor the boot entry is written. It refuses when the file is
+  missing, or when SELinux now is not what the next boot will make it, and stops with a warning not to reboot if
+  installing Docker changed either.
 - Its own folders, accounts (`ak-*`) and `alphakolect-pilot-*` services.
 - One file in the web server's configuration folder, only on `publish`.
 

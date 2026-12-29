@@ -77,6 +77,9 @@ problems=()
 refuse() { problems+=("$1"); }
 meminfo() { awk -v k="$1:" '$1 == k {print int($2 / 1024)}' /proc/meminfo; }
 installed_here() { [ -f "$marker" ]; }
+# Left by an uninstall that kept the records: whose folders these are.
+kept_marker=$etc/records-kept-by-setup-shared
+recorded() { sed -n "s/^$1=//p" "$marker" 2>/dev/null | tail -n 1; }
 # SELinux as it runs now, and as the next boot will have it. This script reads both and never writes either.
 selinux_now() { getenforce 2>/dev/null | tr '[:upper:]' '[:lower:]' || echo disabled; }
 selinux_boot_arguments() { grubby --info=DEFAULT 2>/dev/null | sed -n 's/^args=//p' | tr -d '"'; }
@@ -94,16 +97,23 @@ selinux_files() {
   echo "$(sha256sum /etc/selinux/config 2>/dev/null | cut -c1-64) $(selinux_boot_arguments | tr ' ' '\n' | grep -E '^(selinux|enforcing)=' | tr '\n' ' ')"
 }
 
+# Folders this script creates and later removes: a name of its own, two levels down, with no way round in it.
+look_at_the_folders() {
+  local path
+  for path in "$home" "$etc" "$backups"; do
+    [[ $path =~ ^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$ ]] && ! [[ $path/ == */./* || $path/ == */../* ]] ||
+      refuse "not a folder of its own: $path"
+  done
+  [[ $home != "$etc" && $home != "$backups" && $etc != "$backups" ]] || refuse "the three folders must differ"
+}
+
 look_at_the_settings() {
   [[ $host =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || refuse "HOST_NAME is not a host name"
   [[ $address =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || refuse "SERVER_ADDRESS is not an IPv4 address"
   [ -z "$listen_address" ] || [[ $listen_address =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] ||
     refuse "LISTEN_ADDRESS is not an IPv4 address"
   [[ $admin =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ ]] || refuse "ADMIN_EMAIL is not an email address"
-  local path
-  for path in "$home" "$etc" "$backups"; do
-    [[ $path =~ ^/[A-Za-z0-9._/-]+/[A-Za-z0-9._-]+$ ]] || refuse "not a folder of its own: $path"
-  done
+  look_at_the_folders
   [[ $web_port =~ ^[0-9]{2,5}$ && $db_port =~ ^[0-9]{2,5}$ ]] || refuse "WEB_PORT and DB_PORT are port numbers"
   if [ ! -f "$mail_settings" ]; then
     refuse "MAIL_SETTINGS names no file: real mail settings are required"
@@ -152,6 +162,12 @@ look_for_others() {
       refuse "this machine forwards traffic already (ip_forward=1), and Docker sets the forwarding policy to DROP"
     for name in "$home" "$site"; do
       [ ! -e "$name" ] || refuse "$name exists and was not put there by this script"
+    done
+    # --delete-data removes these two whole: one that holds somebody's files is refused now.
+    local key
+    for key in settings_dir:"$etc" backup_dir:"$backups"; do
+      [ ! -e "${key#*:}" ] || grep -qxF "${key%%:*}=${key#*:}" "$kept_marker" 2>/dev/null ||
+        refuse "${key#*:} exists and was not put there by this script"
     done
     for name in api web jobs relay backup monitor; do
       [ ! -e "/etc/systemd/system/alphakolect-pilot-$name.service" ] || refuse "a service of this name exists: $name"
@@ -235,9 +251,14 @@ remember_the_machine() {
   install -d -m 755 "$etc"
   [ -f "$marker" ] && return 0
   {
+    echo "host_name=$host"
+    echo "home_dir=$home"
+    echo "settings_dir=$etc"
+    echo "backup_dir=$backups"
     echo "forward_policy=$(iptables -S FORWARD 2>/dev/null | awk '$1 == "-P" {print $3}')"
     echo "docker_repo_was_there=$([ -e "$docker_repo" ] && echo yes || echo no)"
   } >"$marker"
+  rm -f "$kept_marker"
   local file
   for file in $firewall_files; do
     [ ! -e "/etc/firewalld/$file" ] || echo "firewall_file_was_there=$file" >>"$marker"
@@ -527,9 +548,18 @@ publish() {
 # ── Taking it away ──────────────────────────────────────────────────────────────────────────────────────────────
 uninstall() { # <--delete-data or nothing>
   [ "$(id -u)" = 0 ] || fail "run it as root"
-  installed_here || fail "nothing was installed here by this script; nothing is removed"
   local delete=${1:-}
   [ -z "$delete" ] || [ "$delete" = --delete-data ] || fail "the only option is --delete-data"
+  # After an uninstall that kept them, the records can still be removed.
+  if ! installed_here && [ -n "$delete" ] && [ -f "$kept_marker" ]; then marker=$kept_marker; fi
+  installed_here || fail "nothing was installed here by this script; nothing is removed"
+  look_at_the_folders
+  [ "${#problems[@]}" -eq 0 ] || fail "${problems[0]}; nothing is removed"
+  local key
+  for key in home_dir:"$home" settings_dir:"$etc" backup_dir:"$backups"; do
+    [ "$(recorded "${key%%:*}")" = "${key#*:}" ] ||
+      fail "the settings say ${key#*:}, and this was installed with $(recorded "${key%%:*}"); nothing is removed"
+  done
   unpublish
   step "the services"
   local unit name
@@ -577,6 +607,7 @@ uninstall() { # <--delete-data or nothing>
     rm -rf "$etc" "$backups"
     echo "removed, with its records, keys and backups"
   else
+    [ "$marker" = "$kept_marker" ] || mv "$marker" "$kept_marker"
     echo "removed. KEPT: the database volume, the keys and settings in $etc and the backups in $backups"
   fi
 }

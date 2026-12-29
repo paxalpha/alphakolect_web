@@ -269,7 +269,7 @@ works "after a failed second publish" published
 result "a failed second publish keeps the file that was working"
 setup unpublish /root/wrong.conf
 if setup publish /root/wrong.conf >"$work/wrong" 2>&1; then fail "published with a key that is not the certificate's"; fi
-grep -q 'taken away again and nothing was reloaded' "$work/wrong" || { cat "$work/wrong"; fail "it failed for another reason"; }
+grep -q 'the web server does not accept our file; what was there is back and nothing was reloaded' "$work/wrong" || { cat "$work/wrong"; fail "it failed for another reason"; }
 in_vm test ! -e /srv/panel/conf.d/alphakolect.conf || fail "our file was left behind"
 in_vm panel-nginx -t || fail "the web server's configuration was left broken"
 same_neighbours "after a refused publish"

@@ -20,8 +20,15 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 60 -subj "/CN=$host" -addext "su
   -keyout "$work/site.key" -out "$work/site.crt" 2>/dev/null
 echo "the old application" >/srv/old/index.html
 echo "the new application" >/srv/new/index.html
-python3 -m http.server 3000 --bind 127.0.0.1 --directory /srv/old >/dev/null 2>&1 &
-python3 -m http.server 13000 --bind 127.0.0.1 --directory /srv/new >/dev/null 2>&1 &
+serve() { # <port> <folder>: returns once it answers
+  python3 -m http.server "$1" --bind 127.0.0.1 --directory "$2" >/dev/null 2>&1 &
+  for _ in $(seq 1 50); do
+    curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$1/" && return 0
+    sleep 0.2
+  done
+  fail "the stand-in on port $1 does not answer"
+}
+serve 3000 /srv/old
 
 # The old site, as such a server has it: both names in one file, and the answers to certificate renewals in a folder.
 old=/etc/nginx/conf.d/oldsite.conf
@@ -148,12 +155,10 @@ touch "$work/install-fails"
 if replace go; then fail "a failed install was taken for a success"; fi
 rm "$work/install-fails"
 is_old "after a failed install"
-# The application does not answer, so publishing fails.
-pkill -f 'http.server 13000'
+# Nothing answers in the application's place yet, so publishing fails.
 if replace go; then fail "a failed publish was taken for a success"; fi
 is_old "after a failed publish"
-python3 -m http.server 13000 --bind 127.0.0.1 --directory /srv/new >/dev/null 2>&1 &
-sleep 1
+serve 13000 /srv/new
 # The folder of the renewals cannot be read by the web server, so the last look fails.
 chmod 700 /var/old-acme
 if replace go; then fail "a renewal nobody would answer was taken for a success"; fi

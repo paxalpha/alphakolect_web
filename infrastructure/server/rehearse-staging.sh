@@ -135,11 +135,22 @@ serves "installed"
 in_vm curl -sf http://127.0.0.1:8025/api/v1/messages | grep -q 'admin@example.test' ||
   fail "the set-password mail is not in the test inbox"
 in_vm bash -c 'ls /var/backups/alphakolect-pilot/*.dump.enc >/dev/null' || fail "there is no backup"
-in_vm systemctl start alphakolect-pilot-monitor.service || fail "the monitor cannot look"
 
 current=/opt/alphakolect-pilot/current
 node=/opt/alphakolect-pilot/tools/node/bin/node
 sql() { in_vm docker exec -i alphakolect-pilot-postgres psql -XqAt -v ON_ERROR_STOP=1 -U alphakolect -d alphakolect -c "$1"; }
+
+# Nothing receives alerts yet, so a look that finds anything fails. In the week from the first working day of each month
+# there is one thing to find on a sound server: the reminder of the monthly clean-up. That alone is let through, and only
+# when the database says it is due.
+if ! in_vm systemctl start alphakolect-pilot-monitor.service; then
+  look_id=$(in_vm systemctl show alphakolect-pilot-monitor.service --property InvocationID --value)
+  found=$(in_vm journalctl "_SYSTEMD_INVOCATION_ID=$look_id" -o cat --no-pager | grep '^problem: ' || true)
+  [ "$found" = 'problem: the scheduled task jobs.purge_reminder_state asks for a person' ] ||
+    fail "the monitor cannot look, or found a fault: ${found:-it named none}"
+  [ "$(sql 'SELECT due FROM jobs.purge_reminder_state()')" = t ] || fail "the monthly reminder came when it was not due"
+  echo "the monitor looks, and has only the monthly clean-up to tell"
+fi
 
 # Each service is its own account: it can read its own settings and nothing else's, and cannot use Docker.
 isolated() {

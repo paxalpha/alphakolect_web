@@ -338,9 +338,27 @@ closed_to_all() { # <when>
   [ "$(businesses)" = "$before" ] || fail "$1: a business was made while sign-up was closed"
   result "$1: sign-up answers 403 in each of $(wc -w <<<"$signup_forms") forms; twice encoded, ${answers}no business is made"
 }
+# A reload is only asked for: for a moment processes with the old settings still answer. Waits until three answers in a
+# row are of the new ones, and says how long that took. The form is empty, so it can make no business.
+changed_over() { # <open|closed>
+  local code now row=0 begun=$SECONDS
+  while [ $((SECONDS - begun)) -lt 20 ]; do
+    code=$(curl -sk -o /dev/null --max-time 5 -w '%{http_code}' --resolve "$name:443:$ip" \
+      -H 'content-type: application/json' -H "origin: https://$name" -d '{}' "https://$name/v1/auth/signup" || true)
+    case $code in 403) now=closed ;; 400 | 422) now=open ;; *) now="answering $code" ;; esac
+    if [ "$now" = "$1" ]; then row=$((row + 1)); else row=0; fi
+    if [ "$row" = 3 ]; then
+      echo "sign-up is $1, $((SECONDS - begun)) s after it was published so"
+      return
+    fi
+    sleep 0.5
+  done
+  fail "sign-up was published as $1, and 20 s later it is $now"
+}
 closed_to_all "closed by default"
 in_vm bash -c "sed '\$ a SIGN_UP=open' /root/shared.conf >/root/open.conf"
 setup publish /root/open.conf
+changed_over open
 NODE_EXTRA_CA_CERTS=$work/cert.pem node "$here/rehearse-shared-work.mjs" "https://$name" 600 "$work/closed-again" >"$work/work" 2>&1 &
 worker=$!
 for _ in $(seq 1 150); do
@@ -351,6 +369,7 @@ done
 grep -qx registered "$work/work" || { cat "$work/work"; fail "the merchant could not register while sign-up was open"; }
 result "open: the merchant registers"
 setup publish /root/shared.conf
+changed_over closed
 closed_to_all "closed again"
 # What follows of the work is done with sign-up closed: confirming the address, signing in, inviting, resetting.
 : >"$work/closed-again"

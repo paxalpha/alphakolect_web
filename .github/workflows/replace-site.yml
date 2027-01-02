@@ -1,0 +1,32 @@
+# AlphaKolect in the place of a site that already has the name, and that site back again. A throwaway container with
+# invented names; nothing is deployed anywhere.
+name: Replace a site
+
+on:
+  push:
+    branches: ['feat/replace-site']
+  pull_request:
+    paths:
+      - 'infrastructure/server/*replace-site.sh'
+      - 'infrastructure/server/setup-shared.sh'
+      - '.github/workflows/replace-site.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: replace-site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    name: Take a name over and give it back
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -S warning infrastructure/server/replace-site.sh infrastructure/server/rehearse-replace-site.sh
+      - name: Rehearse
+        run: >-
+          docker run --rm --sysctl net.ipv4.ip_forward=0 -e ALPHAKOLECT_THROWAWAY=yes -v "$PWD:/src:ro" almalinux:9
+          bash /src/infrastructure/server/rehearse-replace-site.sh

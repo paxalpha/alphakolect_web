@@ -13,7 +13,7 @@ mkdir -p "$work" /var/old-acme/www /srv/old /srv/new/v1
 fail() { echo "::error::$*"; exit 1; }
 result() { echo "RESULT $*"; }
 
-dnf install -y -q nginx openssl python3 iproute diffutils findutils gawk tar >/dev/null
+dnf install -y -q nginx openssl python3 iproute procps-ng diffutils findutils gawk tar >/dev/null
 grep -q "$host" /etc/hosts || echo "127.0.0.1 $host www.$host" >>/etc/hosts
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 60 -subj "/CN=$host" -addext "subjectAltName=DNS:$host,DNS:www.$host" \

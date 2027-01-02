@@ -118,6 +118,37 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://books.example.org/v1/au
 Signing in, invitations, password reset and email confirmation work while it is closed. The sign-up page itself still
 shows; sending it is refused.
 
+## In the place of another site
+
+The installer refuses a name that another site on the server answers for. `replace-site.sh` takes that site off the name,
+installs, publishes and checks. On any failure it puts the old site back by itself. Only the old site's one web server
+file is moved: its programs, database and files stay. **The name is off the air while the installation runs.**
+
+Rehearsed in CI (**Replace a site** workflow) in a container, with the installation itself left out. _Not proved here:_
+any real server, and how long a real installation keeps the name off the air. Back up the old application first.
+
+```ini
+OLD_SITE=/etc/nginx/conf.d/oldsite.conf
+# sha256sum of that file, so that one changed since it was read is not moved.
+OLD_SITE_SHA256=
+INSTALLER=/root/alphakolect/setup-shared.sh
+INSTALLER_SHA256=
+INSTALLER_SETTINGS=/root/alphakolect/shared.conf
+ARCHIVE=/root/alphakolect/alphakolect-v1.0.0.tar.gz
+KEEP_DIR=/root/alphakolect/old-site
+# The folder in which the certificate's renewals put their answers now.
+ACME_WEBROOT=/var/www/acme
+```
+
+```sh
+bash replace-site.sh check replace.conf   # changes nothing
+bash replace-site.sh go    replace.conf
+bash replace-site.sh back  replace.conf   # the old site answers again; the new one stays installed, unpublished
+```
+
+It also answers for `www.` by leading to the name without it, and keeps certificate renewals working for both. What was
+entered in the new application stays there after `back`, and is not carried to the old one.
+
 ## Backups
 
 A nightly encrypted copy is written to the backup folder, 35 are kept, and `install` takes the first one. **These are on

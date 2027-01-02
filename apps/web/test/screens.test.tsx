@@ -231,9 +231,19 @@ describe('behind sign-in', () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText('unfinished')).toBeTruthy();
+    // Noted as it happens: an ended session empties the cache at once, and the failure is gone before a look at it.
+    let failed = false;
+    cache.getQueryCache().subscribe((event) => {
+      if (
+        event.type === 'updated' &&
+        event.action.type === 'error' &&
+        event.query.queryKey[0] === 'membership'
+      )
+        failed = true;
+    });
     server.answer = () => answer;
     await act(() => cache.invalidateQueries());
-    await vi.waitFor(() => expect(cache.getQueryState(['membership'])?.status).toBe('error'));
+    await vi.waitFor(() => expect(failed).toBe(true));
     await vi.waitFor(() => expect(screen.queryByText('unfinished') !== null).toBe(kept));
   });
 

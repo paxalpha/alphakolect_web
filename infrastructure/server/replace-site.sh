@@ -52,7 +52,12 @@ www_mark="# Written by replace-site.sh"
 kept=$keep/$(basename "$old_site")
 
 sum() { sha256sum "$1" 2>/dev/null | cut -c1-64; }
-reload() { "$nginx_bin" -t >/dev/null 2>&1 && "$nginx_bin" -s reload; }
+# A reload is only asked for: for a moment the processes with the old settings still answer, and a look made then sees
+# the site that is going away.
+reload() {
+  "$nginx_bin" -t >/dev/null 2>&1 && "$nginx_bin" -s reload 2>/dev/null || return 1
+  sleep 3
+}
 ask() { # <address> <what curl prints>
   curl -sk --max-time 10 -o /dev/null -w "$2" --resolve "$host:80:$address" --resolve "$host:443:$address" \
     --resolve "www.$host:80:$address" --resolve "www.$host:443:$address" "$1" || true
